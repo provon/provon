@@ -1,0 +1,26 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "tsBuildInfoFile": "./dist/.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["src/**/*"],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.spec.ts",
+    "src/**/__tests__/**",
+    "src/**/__fixtures__/**",
+    "src/**/__mocks__/**",
+    "dist"
+  ],
+  "references": [
+    {
+      "path": "../packages/telemetry-schema"
+    },
+    {
+      "path": "../packages/observability"
+    }
+  ]
+}

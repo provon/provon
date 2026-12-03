@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="460" viewBox="0 0 1120 460" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">Provon security gateway</title>
+  <desc id="desc">An agent routes model requests through the AI Gateway and tool access through the MCP Gateway. Trace evidence is reviewed to produce Findings with a cause and repair direction.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="m1 1 3 2.5L1 6" stroke="#a1a1aa" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <path id="mark" d="M148 104h260v44H148zM104 148h44v216h-44zM364 148h44v216h-44zM48 234h170v44H48zM294 234h170v44H294zM104 364h260v44H104z"/>
+  </defs>
+  <rect width="1120" height="460" rx="24" fill="#fafafa"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="64" y="61" fill="#18181b" font-size="25" font-weight="600">Guard the agent. Diagnose the task.</text>
+
+    <g stroke="#a1a1aa" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M184 246h60q20 0 20-20v-14h181" marker-end="url(#arrow)"/>
+      <path d="M244 246q20 0 20 20v20h181" marker-end="url(#arrow)"/>
+      <path d="M678 212h257" marker-end="url(#arrow)"/>
+      <path d="M678 286h257" marker-end="url(#arrow)"/>
+      <path d="M562 340v49h193" stroke-dasharray="4 6" marker-end="url(#arrow)"/>
+    </g>
+    <text x="300" y="193" fill="#71717a" font-size="13">Model calls</text>
+    <text x="300" y="267" fill="#71717a" font-size="13">Tool access</text>
+    <text x="752" y="193" fill="#71717a" font-size="12">Allowed request</text>
+    <text x="752" y="267" fill="#71717a" font-size="12">Authorized call</text>
+    <text x="603" y="377" fill="#71717a" font-size="12">Trace + review</text>
+
+    <circle cx="144" cy="246" r="40" fill="#fff" stroke="#d4d4d8"/>
+    <g transform="translate(126 226)" stroke="#18181b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 9V3h-6M3 23H0m36 0h3"/>
+      <rect x="3" y="10" width="33" height="26" rx="8"/>
+      <path d="M13 21v4m11-4v4m-11 6h11"/>
+    </g>
+    <text x="144" y="314" text-anchor="middle" fill="#18181b" font-size="15" font-weight="600">Agent</text>
+
+    <rect x="446" y="98" width="232" height="242" rx="24" fill="#fff" stroke="#d4d4d8"/>
+    <use href="#mark" transform="translate(465 111) scale(.085)" fill="#18181b"/>
+    <text x="520" y="144" fill="#18181b" font-size="20" font-weight="600">Provon</text>
+    <text x="520" y="165" fill="#71717a" font-size="12">Security Gateway</text>
+
+    <rect x="465" y="187" width="194" height="50" rx="11" fill="#f4f4f5"/>
+    <circle cx="486" cy="212" r="10" fill="#e9f3ee"/>
+    <path d="m482 212 3 3 5-6" stroke="#147d64" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="507" y="208" fill="#18181b" font-size="14" font-weight="600">AI Gateway</text>
+    <text x="507" y="225" fill="#71717a" font-size="11">Audit · redact · block</text>
+    <rect x="465" y="261" width="194" height="50" rx="11" fill="#f4f4f5"/>
+    <circle cx="486" cy="286" r="10" fill="#e9f3ee"/>
+    <path d="m482 286 3 3 5-6" stroke="#147d64" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="507" y="282" fill="#18181b" font-size="14" font-weight="600">MCP Gateway</text>
+    <text x="507" y="299" fill="#71717a" font-size="11">Access + credentials</text>
+
+    <rect x="936" y="183" width="132" height="58" rx="14" fill="#fff" stroke="#d4d4d8"/>
+    <g transform="translate(952 200)" stroke="#52525b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m6 0-5 4v4l-2 4 2 4v4l5 4m10-24 5 4v4l2 4-2 4v4l-5 4"/>
+      <path d="M10 9v6"/>
+    </g>
+    <text x="988" y="218" fill="#18181b" font-size="14">Model</text>
+    <rect x="936" y="257" width="132" height="58" rx="14" fill="#fff" stroke="#d4d4d8"/>
+    <g transform="translate(953 274)" stroke="#52525b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 1a7 7 0 0 0-8 9L0 17a3 3 0 0 0 4 4l7-7a7 7 0 0 0 9-8l-5 5-5-5z"/>
+    </g>
+    <text x="988" y="292" fill="#18181b" font-size="14">Tools</text>
+
+    <rect x="756" y="354" width="312" height="74" rx="15" fill="#fff" stroke="#d4d4d8"/>
+    <g transform="translate(777 376)" stroke="#52525b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 0h13l7 7v23H2zM15 0v7h7M7 13h10M7 18h7M7 23h10"/>
+    </g>
+    <text x="817" y="384" fill="#18181b" font-size="15" font-weight="600">Finding</text>
+    <text x="817" y="405" fill="#71717a" font-size="13">Cause · evidence · repair direction</text>
+  </g>
+</svg>

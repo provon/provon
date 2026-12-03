@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.provon.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{PROVON_PREFIX}}/bin/provon-server</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PROVON_AUTH_SECRET</key>
+    <string>{{PROVON_AUTH_SECRET}}</string>
+    <key>PROVON_AUTH_ORIGIN</key>
+    <string>http://127.0.0.1:3000</string>
+    <key>PROVON_WORKBENCH_ORIGINS</key>
+    <string>http://127.0.0.1:3000</string>
+    <key>PROVON_AUTH_TRUST_HOST</key>
+    <string>true</string>
+    <key>PROVON_HTTP_HOST</key>
+    <string>127.0.0.1</string>
+    <key>PROVON_HTTP_PORT</key>
+    <string>3000</string>
+    <key>PROVON_META_DB_URL</key>
+    <string>libsql:{{PROVON_DATA_DIR}}/meta.db</string>
+    <key>PROVON_METERING_DB_URL</key>
+    <string>libsql:{{PROVON_DATA_DIR}}/metering.db</string>
+    <key>PROVON_TELEMETRY_DB_URL</key>
+    <string>duckdb:{{PROVON_DATA_DIR}}/telemetry.duckdb</string>
+    <key>PROVON_BLOBS_DIR</key>
+    <string>{{PROVON_DATA_DIR}}/blobs</string>
+    <key>NODE_ENV</key>
+    <string>production</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>{{PROVON_DATA_DIR}}/logs/server.log</string>
+  <key>StandardErrorPath</key>
+  <string>{{PROVON_DATA_DIR}}/logs/server.error.log</string>
+</dict>
+</plist>

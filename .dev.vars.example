@@ -1,0 +1,10 @@
+# Local Cloudflare Worker secrets for `pnpm dev:cf`.
+# Copy this file to `.dev.vars` and replace the placeholder values.
+# Do not commit `.dev.vars`.
+
+# Required for signing/encrypting login sessions and auth cookies.
+# Generate with: openssl rand -base64 32
+PROVON_AUTH_SECRET=replace-with-local-dev-secret
+
+# Required for Worker telemetry queries backed by Cloudflare Basin SQL.
+PROVON_BASIN_SQL_TOKEN=replace-with-your-basin-sql-token

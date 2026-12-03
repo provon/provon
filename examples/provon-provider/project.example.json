@@ -1,0 +1,150 @@
+{
+  "organizationId": "operator",
+  "projectId": "official-models",
+  "enabled": true,
+  "config": {
+    "providers": [],
+    "autoRouter": {
+      "enabled": false
+    },
+    "modelPolicies": [
+      {
+        "id": "deepseek-flash",
+        "modelPattern": "provon/deepseek-flash",
+        "primary": {
+          "provider": "deepseek",
+          "targetId": "deepseek-official"
+        },
+        "fallbacks": [
+          {
+            "provider": "cloudflare",
+            "targetId": "cf-ai"
+          }
+        ],
+        "substitutions": []
+      }
+    ]
+  },
+  "observability": {
+    "traceCapture": {
+      "mode": "off"
+    }
+  },
+  "plugins": [],
+  "usagePolicies": [],
+  "updatedAt": 1,
+  "targets": [
+    {
+      "id": "deepseek-official",
+      "provider": "deepseek",
+      "driverId": "deepseek",
+      "providerKind": "custom",
+      "displayName": "DeepSeek Official",
+      "enabled": true,
+      "authType": "byok",
+      "baseUrl": "https://api.deepseek.com/v1",
+      "endpointConfig": {
+        "mode": "base-url",
+        "baseUrl": "https://api.deepseek.com/v1",
+        "enabledEndpoints": ["chat-completions"]
+      },
+      "authScheme": {
+        "kind": "bearer"
+      },
+      "priority": 0,
+      "timeoutMs": 3000,
+      "fallbackPolicy": {
+        "enabled": true
+      },
+      "retryPolicy": {
+        "enabled": false
+      },
+      "circuitBreakerPolicy": {
+        "enabled": true,
+        "failureThreshold": 1
+      },
+      "headerOverrides": {},
+      "updatedAt": 1,
+      "credentials": [
+        {
+          "id": "official-key",
+          "secret": "official",
+          "enabled": true,
+          "priority": 0,
+          "updatedAt": 1
+        }
+      ],
+      "modelBindings": [
+        {
+          "id": "official-model",
+          "gatewayModelId": "provon/deepseek-flash",
+          "normalizedGatewayModelId": "provon/deepseek-flash",
+          "upstreamModelId": "deepseek-chat",
+          "normalizedUpstreamModelId": "deepseek-chat",
+          "endpointTypes": ["chat-completions"],
+          "features": ["streaming"],
+          "enabled": true,
+          "source": "manual",
+          "contextWindow": 65536,
+          "maxOutputTokens": 8192
+        }
+      ]
+    },
+    {
+      "id": "cf-ai",
+      "provider": "cloudflare",
+      "driverId": "cloudflare",
+      "providerKind": "custom",
+      "displayName": "Cloudflare Workers AI",
+      "enabled": true,
+      "authType": "byok",
+      "baseUrl": "https://api.cloudflare.com/client/v4/accounts/test/ai/run",
+      "endpointConfig": {
+        "mode": "base-url",
+        "baseUrl": "https://api.cloudflare.com/client/v4/accounts/test/ai/run",
+        "enabledEndpoints": ["chat-completions"]
+      },
+      "authScheme": {
+        "kind": "bearer"
+      },
+      "priority": 0,
+      "timeoutMs": 3000,
+      "fallbackPolicy": {
+        "enabled": true
+      },
+      "retryPolicy": {
+        "enabled": false
+      },
+      "circuitBreakerPolicy": {
+        "enabled": true,
+        "failureThreshold": 1
+      },
+      "headerOverrides": {},
+      "updatedAt": 1,
+      "credentials": [
+        {
+          "id": "cloudflare-key",
+          "secret": "cloudflare",
+          "enabled": true,
+          "priority": 0,
+          "updatedAt": 1
+        }
+      ],
+      "modelBindings": [
+        {
+          "id": "cloudflare-model",
+          "gatewayModelId": "provon/deepseek-flash",
+          "normalizedGatewayModelId": "provon/deepseek-flash",
+          "upstreamModelId": "@cf/deepseek-ai/deepseek-flash",
+          "normalizedUpstreamModelId": "@cf/deepseek-ai/deepseek-flash",
+          "endpointTypes": ["chat-completions"],
+          "features": ["streaming"],
+          "enabled": true,
+          "source": "manual",
+          "contextWindow": 32768,
+          "maxOutputTokens": 4096
+        }
+      ]
+    }
+  ]
+}

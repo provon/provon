@@ -1,0 +1,57 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-pool-workers/types"]
+  },
+  "include": ["src/**/*"],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.spec.ts",
+    "src/**/__tests__/**",
+    "src/**/__fixtures__/**",
+    "src/**/__mocks__/**",
+    "src/platform/runtime-test-entry.ts",
+    "src/platform/runtime-test-env.ts",
+    "src/platform/runtime-test-env.types.ts",
+    "src/platform/integration-driver-entry.ts",
+    "src/platform/integration-driver-env.ts",
+    "src/telemetry-warehouse/test-state-entry.ts",
+    "dist"
+  ],
+  "references": [
+    {
+      "path": "../../packages/tenancy"
+    },
+    {
+      "path": "../../packages/observability"
+    },
+    {
+      "path": "../../packages/diagnostics"
+    },
+    {
+      "path": "../../packages/gateway"
+    },
+    {
+      "path": "../../packages/telemetry-schema"
+    },
+    {
+      "path": "../../packages/meta-store"
+    },
+    {
+      "path": "../../packages/metering-store"
+    },
+    {
+      "path": "../../packages/telemetry-store"
+    },
+    {
+      "path": "../../packages/api"
+    },
+    {
+      "path": "../../packages/auth"
+    },
+    {
+      "path": "../../packages/model-pricing"
+    }
+  ]
+}

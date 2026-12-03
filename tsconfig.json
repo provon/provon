@@ -1,0 +1,54 @@
+{
+  "extends": "./tsconfig.base.json",
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/telemetry-schema"
+    },
+    {
+      "path": "./packages/auth"
+    },
+    {
+      "path": "./packages/tenancy"
+    },
+    {
+      "path": "./packages/model-pricing"
+    },
+    {
+      "path": "./packages/observability"
+    },
+    {
+      "path": "./packages/diagnostics"
+    },
+    {
+      "path": "./packages/gateway"
+    },
+    {
+      "path": "./packages/meta-store"
+    },
+    {
+      "path": "./packages/metering-store"
+    },
+    {
+      "path": "./packages/telemetry-store"
+    },
+    {
+      "path": "./cli"
+    },
+    {
+      "path": "./services/node-server"
+    },
+    {
+      "path": "./services/cloudflare"
+    },
+    {
+      "path": "./mcp"
+    },
+    {
+      "path": "./dsh"
+    },
+    {
+      "path": "./packages/guardrails"
+    }
+  ]
+}

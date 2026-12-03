@@ -1,0 +1,328 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "7803e148-f06b-4a69-a16a-ea81302f6d24",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "tables": {
+    "usage_fact_receipts": {
+      "name": "usage_fact_receipts",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "payload": {
+          "name": "payload",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "warehouse_attempted_at": {
+          "name": "warehouse_attempted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "0"
+        },
+        "warehouse_delivered_at": {
+          "name": "warehouse_delivered_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_usage_fact_receipts_expiration": {
+          "name": "idx_usage_fact_receipts_expiration",
+          "columns": ["expires_at"],
+          "isUnique": false
+        },
+        "idx_usage_fact_receipts_pending": {
+          "name": "idx_usage_fact_receipts_pending",
+          "columns": ["warehouse_attempted_at", "created_at", "id"],
+          "isUnique": false,
+          "where": "\"usage_fact_receipts\".\"warehouse_delivered_at\" IS NULL"
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "usage_fact_receipts_delivery_check": {
+          "name": "usage_fact_receipts_delivery_check",
+          "value": "\n      (\"usage_fact_receipts\".\"warehouse_delivered_at\" IS NULL AND \"usage_fact_receipts\".\"payload\" IS NOT NULL)\n      OR (\"usage_fact_receipts\".\"warehouse_delivered_at\" IS NOT NULL AND \"usage_fact_receipts\".\"payload\" IS NULL)"
+        },
+        "usage_fact_receipts_deadline_check": {
+          "name": "usage_fact_receipts_deadline_check",
+          "value": "\"usage_fact_receipts\".\"expires_at\" > \"usage_fact_receipts\".\"occurred_at\""
+        }
+      }
+    },
+    "usage_fact_daily": {
+      "name": "usage_fact_daily",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "day": {
+          "name": "day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "units": {
+          "name": "units",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "cache_read_input_tokens": {
+          "name": "cache_read_input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "cache_creation_input_tokens": {
+          "name": "cache_creation_input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reasoning_output_tokens": {
+          "name": "reasoning_output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "meter": {
+          "name": "meter",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "usage_fact_daily_unique": {
+          "name": "usage_fact_daily_unique",
+          "columns": ["organization_id", "project_id", "meter", "day"],
+          "isUnique": true
+        },
+        "idx_usage_fact_daily_org_day": {
+          "name": "idx_usage_fact_daily_org_day",
+          "columns": ["organization_id", "day"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "usage_fact_daily_meter_check": {
+          "name": "usage_fact_daily_meter_check",
+          "value": "meter in ('gateway_requests', 'telemetry_records', 'diagnosis_runs', 'model_tokens', 'storage_byte_days')"
+        },
+        "usage_fact_daily_units_check": {
+          "name": "usage_fact_daily_units_check",
+          "value": "\"usage_fact_daily\".\"units\" > 0"
+        },
+        "usage_fact_daily_token_usage_check": {
+          "name": "usage_fact_daily_token_usage_check",
+          "value": "(\"usage_fact_daily\".\"meter\" = 'model_tokens'\n      AND \"usage_fact_daily\".\"input_tokens\" IS NOT NULL AND \"usage_fact_daily\".\"input_tokens\" >= 0\n      AND \"usage_fact_daily\".\"cache_read_input_tokens\" IS NOT NULL AND \"usage_fact_daily\".\"cache_read_input_tokens\" >= 0\n      AND \"usage_fact_daily\".\"cache_creation_input_tokens\" IS NOT NULL AND \"usage_fact_daily\".\"cache_creation_input_tokens\" >= 0\n      AND \"usage_fact_daily\".\"output_tokens\" IS NOT NULL AND \"usage_fact_daily\".\"output_tokens\" >= 0\n      AND \"usage_fact_daily\".\"reasoning_output_tokens\" IS NOT NULL AND \"usage_fact_daily\".\"reasoning_output_tokens\" >= 0\n      AND \"usage_fact_daily\".\"input_tokens\" + \"usage_fact_daily\".\"cache_read_input_tokens\" + \"usage_fact_daily\".\"cache_creation_input_tokens\"\n        + \"usage_fact_daily\".\"output_tokens\" + \"usage_fact_daily\".\"reasoning_output_tokens\" = \"usage_fact_daily\".\"units\")\n      OR (\"usage_fact_daily\".\"meter\" <> 'model_tokens'\n        AND \"usage_fact_daily\".\"input_tokens\" IS NULL\n        AND \"usage_fact_daily\".\"cache_read_input_tokens\" IS NULL\n        AND \"usage_fact_daily\".\"cache_creation_input_tokens\" IS NULL\n        AND \"usage_fact_daily\".\"output_tokens\" IS NULL\n        AND \"usage_fact_daily\".\"reasoning_output_tokens\" IS NULL)"
+        }
+      }
+    },
+    "usage_fact_period": {
+      "name": "usage_fact_period",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "period_start": {
+          "name": "period_start",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "units": {
+          "name": "units",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "cache_read_input_tokens": {
+          "name": "cache_read_input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "cache_creation_input_tokens": {
+          "name": "cache_creation_input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reasoning_output_tokens": {
+          "name": "reasoning_output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "meter": {
+          "name": "meter",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "usage_fact_period_unique": {
+          "name": "usage_fact_period_unique",
+          "columns": ["organization_id", "project_id", "meter", "period_start"],
+          "isUnique": true
+        },
+        "idx_usage_fact_period_org_start": {
+          "name": "idx_usage_fact_period_org_start",
+          "columns": ["organization_id", "period_start"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "usage_fact_period_meter_check": {
+          "name": "usage_fact_period_meter_check",
+          "value": "meter in ('gateway_requests', 'telemetry_records', 'diagnosis_runs', 'model_tokens', 'storage_byte_days')"
+        },
+        "usage_fact_period_units_check": {
+          "name": "usage_fact_period_units_check",
+          "value": "\"usage_fact_period\".\"units\" > 0"
+        },
+        "usage_fact_period_token_usage_check": {
+          "name": "usage_fact_period_token_usage_check",
+          "value": "(\"usage_fact_period\".\"meter\" = 'model_tokens'\n      AND \"usage_fact_period\".\"input_tokens\" IS NOT NULL AND \"usage_fact_period\".\"input_tokens\" >= 0\n      AND \"usage_fact_period\".\"cache_read_input_tokens\" IS NOT NULL AND \"usage_fact_period\".\"cache_read_input_tokens\" >= 0\n      AND \"usage_fact_period\".\"cache_creation_input_tokens\" IS NOT NULL AND \"usage_fact_period\".\"cache_creation_input_tokens\" >= 0\n      AND \"usage_fact_period\".\"output_tokens\" IS NOT NULL AND \"usage_fact_period\".\"output_tokens\" >= 0\n      AND \"usage_fact_period\".\"reasoning_output_tokens\" IS NOT NULL AND \"usage_fact_period\".\"reasoning_output_tokens\" >= 0\n      AND \"usage_fact_period\".\"input_tokens\" + \"usage_fact_period\".\"cache_read_input_tokens\" + \"usage_fact_period\".\"cache_creation_input_tokens\"\n        + \"usage_fact_period\".\"output_tokens\" + \"usage_fact_period\".\"reasoning_output_tokens\" = \"usage_fact_period\".\"units\")\n      OR (\"usage_fact_period\".\"meter\" <> 'model_tokens'\n        AND \"usage_fact_period\".\"input_tokens\" IS NULL\n        AND \"usage_fact_period\".\"cache_read_input_tokens\" IS NULL\n        AND \"usage_fact_period\".\"cache_creation_input_tokens\" IS NULL\n        AND \"usage_fact_period\".\"output_tokens\" IS NULL\n        AND \"usage_fact_period\".\"reasoning_output_tokens\" IS NULL)"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

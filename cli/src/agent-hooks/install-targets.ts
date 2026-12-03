@@ -1,0 +1,97 @@
+// Coding-agent target selection and per-target install/uninstall dispatch shared
+// by the guard and trace hook commands. Each command owns a HookComponent; the
+// per-target installers keep guard and trace entries independent.
+
+import { execSync } from 'node:child_process';
+import type { HookComponent, HookConfigOptions, UninstallResult } from './merge.js';
+import { claudeConfigPresent, installClaudeHooks, uninstallClaudeHooks } from './claude.js';
+import { codexConfigPresent, installCodexHooks, uninstallCodexHooks } from './codex.js';
+import { cursorConfigPresent, installCursorHooks, uninstallCursorHooks } from './cursor.js';
+import { dshConfigPresent, installDshHooks, uninstallDshHooks } from './dsh.js';
+import { installOpencodeHooks, opencodeConfigPresent, uninstallOpencodeHooks } from './opencode.js';
+import { installPiHooks, piConfigPresent, uninstallPiHooks } from './pi.js';
+
+export type TargetName = 'claude' | 'codex' | 'opencode' | 'dsh' | 'cursor' | 'pi';
+
+export const ALL_TARGETS: TargetName[] = ['claude', 'codex', 'opencode', 'dsh', 'cursor', 'pi'];
+
+function commandAvailable(name: string): boolean {
+  try {
+    execSync(`command -v ${name}`, { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const targetDetectors: Record<TargetName, () => boolean> = {
+  claude: () => claudeConfigPresent() || commandAvailable('claude'),
+  codex: () => codexConfigPresent() || commandAvailable('codex'),
+  opencode: () => opencodeConfigPresent() || commandAvailable('opencode'),
+  dsh: () => dshConfigPresent() || commandAvailable('dsh'),
+  cursor: () =>
+    cursorConfigPresent() || commandAvailable('cursor-agent') || commandAvailable('agent'),
+  pi: () => piConfigPresent() || commandAvailable('pi'),
+};
+
+const undetectedReason: Record<TargetName, string> = {
+  claude: 'No ~/.claude directory or ~/.claude.json found, and the claude command is not on PATH',
+  codex: 'No ~/.codex directory found, and the codex command is not on PATH',
+  opencode:
+    'No ~/.config/opencode or ~/.local/share/opencode directory found, and the opencode command is not on PATH',
+  dsh: 'No ~/.dsh directory ($DSH_HOME) found, and the dsh command is not on PATH',
+  cursor: 'No ~/.cursor directory found, and the cursor-agent / agent command is not on PATH',
+  pi: 'No ~/.pi/agent or ~/.pi directory ($PI_CODING_AGENT_DIR) found, and the pi command is not on PATH',
+};
+
+export function targetDetected(target: TargetName): boolean {
+  return targetDetectors[target]();
+}
+
+export function targetUndetectedReason(target: TargetName): string {
+  return undetectedReason[target];
+}
+
+export function installHookTarget(input: {
+  target: TargetName;
+  component: HookComponent;
+  opts: HookConfigOptions;
+  projectDir?: string;
+}): Record<string, unknown> {
+  const common = { ...input.opts, projectDir: input.projectDir };
+  switch (input.target) {
+    case 'claude':
+      return installClaudeHooks(common, input.component) as unknown as Record<string, unknown>;
+    case 'codex':
+      return installCodexHooks(common, input.component) as unknown as Record<string, unknown>;
+    case 'opencode':
+      return installOpencodeHooks(common, input.component) as unknown as Record<string, unknown>;
+    case 'dsh':
+      return installDshHooks(common, input.component) as unknown as Record<string, unknown>;
+    case 'cursor':
+      return installCursorHooks(common, input.component) as unknown as Record<string, unknown>;
+    case 'pi':
+      return installPiHooks(common, input.component) as unknown as Record<string, unknown>;
+  }
+}
+
+export function uninstallHookTarget(
+  target: TargetName,
+  component: HookComponent,
+  projectDir?: string,
+): UninstallResult {
+  switch (target) {
+    case 'claude':
+      return uninstallClaudeHooks({ projectDir }, component);
+    case 'codex':
+      return uninstallCodexHooks({ projectDir }, component);
+    case 'opencode':
+      return uninstallOpencodeHooks({ projectDir }, component);
+    case 'dsh':
+      return uninstallDshHooks(component);
+    case 'cursor':
+      return uninstallCursorHooks({ projectDir }, component);
+    case 'pi':
+      return uninstallPiHooks({ projectDir }, component);
+  }
+}

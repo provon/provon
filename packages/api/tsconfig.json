@@ -1,0 +1,59 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "tsBuildInfoFile": "./dist/.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["src/**/*"],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.spec.ts",
+    "src/**/__tests__/**",
+    "src/**/__fixtures__/**",
+    "src/**/__mocks__/**",
+    "dist"
+  ],
+  "references": [
+    {
+      "path": "../auth"
+    },
+    {
+      "path": "../diagnostics"
+    },
+    {
+      "path": "../gateway"
+    },
+    {
+      "path": "../meta-store"
+    },
+    {
+      "path": "../metering-store"
+    },
+    {
+      "path": "../telemetry-store"
+    },
+    {
+      "path": "../mcp"
+    },
+    {
+      "path": "../model-pricing"
+    },
+    {
+      "path": "../observability"
+    },
+    {
+      "path": "../playground"
+    },
+    {
+      "path": "../telemetry-schema"
+    },
+    {
+      "path": "../tenancy"
+    },
+    {
+      "path": "../guardrails"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+packages:
+  - 'packages/*'
+  - 'services/*'
+  - 'cli'
+  - 'mcp'
+  - 'dsh'
+  - 'examples/*'
+allowBuilds:
+  esbuild: true
+  msw: false
+  protobufjs: false
+  workerd: true

@@ -1,0 +1,8 @@
+# Generated Workbench host-config bundle; source of truth is host-config.ts
+workbench-build/host-config.js
+
+# SvelteKit / Vite / materialization artifacts
+.svelte-kit
+.vite
+.generated
+build

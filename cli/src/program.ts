@@ -1,0 +1,64 @@
+import { Command } from 'commander';
+import type { CliRuntime } from './cli-runtime.js';
+import { registerApiKeyCommands } from './commands/api-key.js';
+import { registerAuthCommands } from './commands/auth.js';
+import { registerConfigCommands } from './commands/config.js';
+import { registerConnectorCommands } from './commands/connector.js';
+import { registerDiagnoseCommands } from './commands/diagnose.js';
+import { registerFindingCommands } from './commands/finding.js';
+import { registerGatewayCommands } from './commands/gateway.js';
+import { registerGuardCommands } from './guard/register-commands.js';
+import { registerIngestCommands } from './ingest/register-commands.js';
+import { registerMcpCommands } from './commands/mcp.js';
+import { registerProjectCommands } from './commands/project.js';
+import { registerTraceCommands } from './commands/trace.js';
+import { registerWorkspaceCommands } from './commands/workspace.js';
+import { registerSetupCommands } from './setup/register-commands.js';
+
+export interface CliProgramOptions {
+  version: string;
+  stdout: (chunk: string) => void;
+  stderr: (chunk: string) => void;
+  runtime: Omit<CliRuntime, 'stdout' | 'stderr'>;
+}
+
+export function createCliProgram(options: CliProgramOptions): Command {
+  const program = new Command();
+  program
+    .name('provon')
+    .description('Agent-oriented command-line workflows for the Provon platform.')
+    .version(options.version, '-v, --version', 'print the CLI version')
+    .option('--api-key <key>', 'Provon project API key (env: PROVON_API_KEY)')
+    .option('--project <id>', 'project id for workspace-scoped API routes (env: PROVON_PROJECT_ID)')
+    .option('--profile <name>', 'local auth profile name (env: PROVON_PROFILE)')
+    .allowExcessArguments(false)
+    .exitOverride();
+
+  program.configureOutput({
+    writeOut: options.stdout,
+    writeErr: options.stderr,
+  });
+
+  const runtime = {
+    stdout: options.stdout,
+    stderr: options.stderr,
+    ...options.runtime,
+  };
+
+  registerAuthCommands(program, runtime);
+  registerApiKeyCommands(program, runtime);
+  registerConfigCommands(program, runtime);
+  registerConnectorCommands(program, runtime);
+  registerDiagnoseCommands(program, runtime);
+  registerFindingCommands(program, runtime);
+  registerGatewayCommands(program, runtime);
+  registerGuardCommands(program, runtime);
+  registerIngestCommands(program, runtime);
+  registerMcpCommands(program, runtime);
+  registerProjectCommands(program, runtime);
+  registerSetupCommands(program, runtime);
+  registerTraceCommands(program, runtime);
+  registerWorkspaceCommands(program, runtime);
+
+  return program;
+}

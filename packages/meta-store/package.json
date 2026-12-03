@@ -1,0 +1,56 @@
+{
+  "name": "@provon/meta-store",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Relational metadata persistence for users, projects, findings, and workspace state.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/db/meta-db.js",
+  "types": "./dist/db/meta-db.d.ts",
+  "exports": {
+    "./drizzle/*": "./drizzle/*",
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist",
+    "drizzle",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist",
+    "db:generate": "corepack pnpm run build && drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:check": "drizzle-kit check",
+    "db:push": "corepack pnpm run build && drizzle-kit push"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15",
+    "@provon/auth": "workspace:*",
+    "@provon/diagnostics": "workspace:*",
+    "@provon/gateway": "workspace:*",
+    "@provon/guardrails": "workspace:*",
+    "@provon/mcp": "workspace:*",
+    "@provon/model-pricing": "workspace:*",
+    "@provon/observability": "workspace:*",
+    "@provon/playground": "workspace:*",
+    "@provon/tenancy": "workspace:*",
+    "drizzle-orm": "^0.36.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261028.1",
+    "@types/node": "^22.19.17",
+    "drizzle-kit": "^0.30.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

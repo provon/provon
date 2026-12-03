@@ -1,0 +1,153 @@
+// Install Cursor CLI (`agent` / `cursor-agent`) and Cursor IDE hooks:
+// synchronous `preToolUse` guard decisions and/or `stop` / `sessionEnd` trace
+// capture. Guard and trace install independently.
+//
+// Cursor reads `hooks.json` from the user level (`~/.cursor/hooks.json`, shared
+// with the Cursor IDE) and the project level (`<project>/.cursor/hooks.json`):
+//
+//   {
+//     "version": 1,
+//     "hooks": {
+//       "stop":       [{ "command": "…", "timeout": 30 }],
+//       "sessionEnd": [{ "command": "…" }]
+//     }
+//   }
+//
+// Events are camelCase and each entry IS its handler (no `matcher`/`hooks[]`
+// wrapper — the same flat layout), so the shared merge helpers treat a handler
+// object as its own single hook (entryHooks) and install / uninstall / --append
+// all work through the common code path at the default `hooks` events map.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  DEFAULT_EVENTS_PATH,
+  buildGuardCommand,
+  buildTraceCommand,
+  componentReplacePredicate,
+  ensureGitignore,
+  guardHookConfigEnv,
+  isComponentCommand,
+  mergeHookEvents,
+  readHookEvents,
+  readJsonObject,
+  traceHookConfigEnv,
+  uninstallHooksFromFile,
+  writeJsonAndTouch,
+  type HookComponent,
+  type HookConfigOptions,
+  type HookEntry,
+  type UninstallResult,
+} from './merge.js';
+
+export interface CursorInstallOptions extends HookConfigOptions {
+  /** Project-level install dir; omit for the user-level ~/.cursor/hooks.json. */
+  projectDir?: string;
+}
+
+export interface CursorInstallResult {
+  target: 'cursor';
+  hooksPath: string;
+  scope: 'global' | 'project';
+  /** Human guidance the caller surfaces. */
+  notices: string[];
+}
+
+/** Cursor's user data dir (`~/.cursor`). */
+function cursorHome(): string {
+  return path.join(os.homedir(), '.cursor');
+}
+
+/** The hooks file we write: user `~/.cursor/hooks.json`, project `<dir>/.cursor/hooks.json`. */
+export function cursorHooksPath(projectDir?: string): string {
+  return projectDir
+    ? path.join(projectDir, '.cursor', 'hooks.json')
+    : path.join(cursorHome(), 'hooks.json');
+}
+
+/**
+ * Whether either Cursor runtime's footprint exists. Always checks the global
+ * locations, never a project-level hooks directory. Command detection for
+ * `cursor-agent` / `agent` is added by the install-hooks caller.
+ */
+export function cursorConfigPresent(): boolean {
+  try {
+    return (
+      fs.existsSync(path.join(cursorHome(), 'cli-config.json')) ||
+      fs.existsSync(path.join(cursorHome(), 'chats')) ||
+      fs.existsSync(path.join(cursorHome(), 'hooks.json'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function installCursorHooks(
+  opts: CursorInstallOptions,
+  component: HookComponent,
+): CursorInstallResult {
+  const hooksPath = cursorHooksPath(opts.projectDir);
+
+  const config = readJsonObject(hooksPath);
+  const existingHooks = readHookEvents(config, DEFAULT_EVENTS_PATH);
+  const env =
+    component === 'guard' ? guardHookConfigEnv(opts) : traceHookConfigEnv(existingHooks, opts);
+
+  const additions: Record<string, HookEntry[]> =
+    component === 'guard'
+      ? {
+          // Flat handler entries — each entry IS its single hook (no matcher/hooks wrapper).
+          preToolUse: [
+            {
+              command: buildGuardCommand(env, 'cursor', 'preToolUse'),
+              timeout: 10,
+            } as unknown as HookEntry,
+          ],
+        }
+      : {
+          stop: [
+            {
+              type: 'command',
+              command: buildTraceCommand(env, 'cursor', 'stop'),
+              timeout: 30,
+            } as unknown as HookEntry,
+          ],
+          sessionEnd: [
+            {
+              type: 'command',
+              command: buildTraceCommand(env, 'cursor', 'sessionEnd'),
+              timeout: 30,
+            } as unknown as HookEntry,
+          ],
+        };
+
+  config.hooks = mergeHookEvents(existingHooks, additions, componentReplacePredicate(component));
+  config.version = config.version ?? 1;
+  writeJsonAndTouch(hooksPath, config);
+
+  if (opts.projectDir) ensureGitignore(opts.projectDir, '.cursor');
+
+  return {
+    target: 'cursor',
+    hooksPath,
+    scope: opts.projectDir ? 'project' : 'global',
+    notices: [],
+  };
+}
+
+/** Remove Provon hooks of one component from Cursor's hooks.json. */
+export function uninstallCursorHooks(
+  opts: { projectDir?: string },
+  component: HookComponent,
+): UninstallResult {
+  const hooksPath = cursorHooksPath(opts.projectDir);
+  const { existed, removed } = uninstallHooksFromFile(hooksPath, isComponentCommand(component));
+  return {
+    target: 'cursor',
+    path: hooksPath,
+    scope: opts.projectDir ? 'project' : 'global',
+    existed,
+    removed,
+  };
+}

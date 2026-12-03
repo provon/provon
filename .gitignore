@@ -1,0 +1,124 @@
+# macOS
+.DS_Store
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+!.dev.vars.*.example
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# TypeScript / build outputs
+*.tsbuildinfo
+dist/
+build/
+bundle/
+coverage/
+.cache/
+.generated/
+.vite
+target/
+
+# Generated side-by-side build artifacts in package src directories
+packages/*/src/**/*.js
+packages/*/src/**/*.js.map
+packages/*/src/**/*.d.ts
+packages/*/src/**/*.d.ts.map
+!packages/app/src/app.d.ts
+
+# Test artifacts
+.vitest/
+playwright-report/
+test-results/
+
+# Offline evaluation outputs (scripts/evaluations/*)
+artifacts/
+
+# SvelteKit
+.svelte-kit/
+
+# Cloudflare / Wrangler
+.wrangler/
+wrangler.toml
+wrangler.*.toml
+!wrangler.*.example.toml
+!services/cloudflare/wrangler.integration-driver.toml
+!services/cloudflare/wrangler.integration-telemetry.toml
+!services/cloudflare/workbench/wrangler.toml
+
+# Local app data
+.provon/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# JUnit / generated reports
+report.xml
+junit.xml
+
+# Release working area: plan records, rendered demo configs, dry-run bundles and
+# transient context stages. Graph, locks, templates and scripts under scripts/release
+# remain committed; this directory carries only generated outputs.
+/release/
+
+# Temporary files
+.tmp/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+*.egg
+.venv/
+venv/
+ENV/
+env/
+.venv.bak/
+venv.bak/
+.env.bak/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+.hypothesis/
+.cython_debug/
+.python-version
+poetry.lock
+uv.lock
+Pipfile.lock
+.pdm.toml
+.pdm-python
+.pdm-build/
+dmypy.json
+.dmypy.json
+
+/release/
+resources.local.json
+
+secrets.*.json
+!secrets.example.json

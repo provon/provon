@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "product": "provon"
+  },
+  "naming": {
+    "profile": "demo"
+  },
+  "resources": [
+    {
+      "id": "d1:meta",
+      "kind": "d1",
+      "baseName": "provon-meta"
+    },
+    {
+      "id": "d1:metering",
+      "kind": "d1",
+      "baseName": "provon-metering"
+    },
+    {
+      "id": "r2:blobs",
+      "kind": "r2",
+      "baseName": "provon-blobs"
+    },
+    {
+      "id": "r2:telemetry-catalog",
+      "kind": "r2",
+      "baseName": "provon-telemetry"
+    },
+    {
+      "id": "queue:ingest",
+      "kind": "queue",
+      "baseName": "provon-ingest"
+    },
+    {
+      "id": "queue:telemetry-summary",
+      "kind": "queue",
+      "baseName": "provon-telemetry-summary"
+    },
+    {
+      "id": "queue:gateway-telemetry",
+      "kind": "queue",
+      "baseName": "provon-gateway-telemetry"
+    },
+    {
+      "id": "queue:ingest-dlq",
+      "kind": "queue",
+      "baseName": "provon-ingest-dlq"
+    },
+    {
+      "id": "queue:summary-dlq",
+      "kind": "queue",
+      "baseName": "provon-telemetry-summary-dlq"
+    },
+    {
+      "id": "queue:gateway-telemetry-dlq",
+      "kind": "queue",
+      "baseName": "provon-gateway-telemetry-dlq"
+    },
+    {
+      "id": "queue:diagnostics",
+      "kind": "queue",
+      "baseName": "provon-diagnostics"
+    },
+    {
+      "id": "kv:gateway-cache",
+      "kind": "kv",
+      "baseName": "provon-demo-gateway-cache"
+    }
+  ],
+  "components": [
+    {
+      "id": "api",
+      "kind": "worker",
+      "baseName": "provon-api",
+      "configTemplate": "services/cloudflare/wrangler.api.example.toml",
+      "dependsOn": [
+        "component:gateway",
+        "component:mcp",
+        "component:telemetry-warehouse",
+        "component:diagnostics",
+        "dbInit:meta",
+        "dbInit:metering"
+      ],
+      "validation": {
+        "gzipKiB": 625,
+        "forbiddenInputs": [
+          "packages/api/src/diagnostics/services.ts",
+          "packages/api/dist/diagnostics/services.js",
+          "packages/api/src/diagnostics/model-signal-reviewer.ts",
+          "packages/api/dist/diagnostics/model-signal-reviewer.js",
+          "services/cloudflare/src/diagnostics/composition.ts",
+          "services/cloudflare/src/diagnostics/queue-handler.ts",
+          "services/cloudflare/src/diagnostics/coordinator.ts",
+          "packages/api/src/gateway/runtime-assembly.ts",
+          "packages/api/src/gateway/runtime-adapters.ts",
+          "packages/api/src/gateway/proxy/routes.ts",
+          "packages/api/src/gateway/invoker.ts",
+          "packages/api/src/gateway/plugins.ts",
+          "packages/api/src/gateway/resolvers.ts",
+          "services/cloudflare/src/gateway/state/usage-state.ts",
+          "services/cloudflare/src/gateway/state/target-state.ts",
+          "services/cloudflare/src/gateway/state/model-credit-state.ts",
+          "src/gateway/state/usage-state.ts",
+          "src/gateway/state/target-state.ts",
+          "src/gateway/state/model-credit-state.ts",
+          "packages/api/src/mcp/proxy/routes.ts",
+          "services/cloudflare/src/platform/mcp/connection-pool.ts",
+          "services/cloudflare/src/platform/mcp/tool-gateway.ts",
+          "services/cloudflare/src/platform/mcp/openapi-executor.ts",
+          "services/cloudflare/src/platform/mcp/runtime-state.ts",
+          "services/cloudflare/src/mcp/state/runtime-state-do.ts",
+          "services/cloudflare/src/mcp/runtime-service.ts"
+        ],
+        "forbiddenInputPatterns": ["packages/gateway/src/providers/*/adapter.ts"]
+      }
+    },
+    {
+      "id": "gateway",
+      "kind": "worker",
+      "baseName": "provon-gateway",
+      "configTemplate": "services/cloudflare/wrangler.gateway.example.toml",
+      "dependsOn": ["resource:r2:blobs", "dbInit:meta"],
+      "validation": {
+        "gzipKiB": 200
+      }
+    },
+    {
+      "id": "mcp",
+      "kind": "worker",
+      "baseName": "provon-mcp",
+      "configTemplate": "services/cloudflare/wrangler.mcp.example.toml",
+      "dependsOn": ["component:telemetry-warehouse", "dbInit:meta"],
+      "validation": {
+        "gzipKiB": 310
+      }
+    },
+    {
+      "id": "otel",
+      "kind": "worker",
+      "baseName": "provon-otel",
+      "configTemplate": "services/cloudflare/wrangler.otel.example.toml",
+      "dependsOn": ["component:telemetry-warehouse", "resource:r2:blobs", "dbInit:meta"],
+      "validation": {
+        "gzipKiB": 175
+      }
+    },
+    {
+      "id": "telemetry-pipeline",
+      "kind": "worker",
+      "baseName": "provon-telemetry-pipeline",
+      "configTemplate": "services/cloudflare/wrangler.telemetry-pipeline.example.toml",
+      "queueRoles": {
+        "ingest": "queue:ingest",
+        "gateway-telemetry": "queue:gateway-telemetry",
+        "telemetry-summary": "queue:telemetry-summary"
+      },
+      "dependsOn": [
+        "component:telemetry-warehouse",
+        "component:diagnostics",
+        "resource:r2:blobs",
+        "dbInit:meta",
+        "dbInit:metering"
+      ],
+      "validation": {
+        "gzipKiB": 365
+      }
+    },
+    {
+      "id": "diagnostics",
+      "kind": "worker",
+      "baseName": "provon-diagnostics",
+      "configTemplate": "services/cloudflare/wrangler.diagnostics.example.toml",
+      "dependsOn": [
+        "component:gateway",
+        "component:telemetry-warehouse",
+        "resource:r2:blobs",
+        "dbInit:meta",
+        "dbInit:metering"
+      ],
+      "validation": {
+        "gzipKiB": 380
+      }
+    },
+    {
+      "id": "maintenance",
+      "kind": "worker",
+      "baseName": "provon-maintenance",
+      "configTemplate": "services/cloudflare/wrangler.maintenance.example.toml",
+      "dependsOn": [
+        "component:telemetry-warehouse",
+        "resource:r2:blobs",
+        "dbInit:meta",
+        "dbInit:metering"
+      ],
+      "validation": {
+        "gzipKiB": 310
+      }
+    },
+    {
+      "id": "telemetry-warehouse",
+      "kind": "container-backing-warehouse",
+      "baseName": "provon-telemetry-warehouse",
+      "configTemplate": "services/cloudflare/wrangler.telemetry-warehouse.example.toml",
+      "dependsOn": ["component:container-executor"]
+    },
+    {
+      "id": "container-executor",
+      "kind": "container",
+      "baseName": "provon-telemetry-warehouse-executor",
+      "source": {
+        "kind": "self",
+        "dockerfile": "services/cloudflare/Dockerfile.telemetry-warehouse",
+        "contextDir": "services/cloudflare",
+        "managedBy": "scripts/release/container-assets.ts"
+      }
+    },
+    {
+      "id": "pages",
+      "kind": "pages",
+      "baseName": "provon-app",
+      "configTemplate": "services/cloudflare/workbench/wrangler.toml",
+      "dependsOn": ["component:api"]
+    }
+  ]
+}

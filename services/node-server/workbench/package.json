@@ -1,0 +1,9 @@
+{
+  "name": "@provon/node-workbench",
+  "description": "Workbench host for the Node server entrypoint.",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@provon/api": "workspace:*"
+  }
+}

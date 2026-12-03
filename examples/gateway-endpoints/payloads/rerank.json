@@ -1,0 +1,10 @@
+{
+  "model": "replace-with-your-rerank-model",
+  "query": "Which document explains what Provon records for a Gateway request?",
+  "documents": [
+    "Gateway traces capture request latency, provider attempts, token usage, and policy decisions.",
+    "Workspace settings let teams configure provider keys, routing, and guardrails.",
+    "Unrelated deployment notes describe how to run a local server."
+  ],
+  "top_n": 2
+}

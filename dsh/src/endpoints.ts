@@ -1,0 +1,31 @@
+const DEFAULT_API_ORIGIN = 'https://api.provon.dev';
+const DEFAULT_OTEL_ORIGIN = 'https://otel.provon.dev/v1';
+
+/** Strip trailing slashes and a trailing `/v1` so every endpoint derives from one origin. */
+export function normalizeApiOrigin(input: string | undefined): string {
+  const value = (input ?? '').trim();
+  if (!value) return DEFAULT_API_ORIGIN;
+  const withoutTrailing = value.replace(/\/+$/, '');
+  const withoutVersion = withoutTrailing.replace(/\/v1$/, '');
+  return withoutVersion || DEFAULT_API_ORIGIN;
+}
+
+/** OTLP/HTTP trace endpoint origin for an API origin. */
+export function otelOrigin(apiOrigin: string): string {
+  if (apiOrigin === DEFAULT_API_ORIGIN) return DEFAULT_OTEL_ORIGIN;
+  return `${apiOrigin}/v1`;
+}
+
+export function guardEndpoint(apiOrigin: string): string {
+  return `${apiOrigin}/v1/guardrails/evaluate`;
+}
+
+export function projectsEndpoint(apiOrigin: string): string {
+  return `${apiOrigin}/v1/projects`;
+}
+
+/** Workbench trace link; `project` may be a project id or slug. */
+export function traceLink(workbenchUrl: string, project: string, traceId: string): string {
+  const base = workbenchUrl.replace(/\/+$/, '');
+  return `${base}/projects/${encodeURIComponent(project)}/traces/${encodeURIComponent(traceId)}`;
+}

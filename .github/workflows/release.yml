@@ -1,0 +1,205 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-image:
+    name: Build and push multi-arch image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/node-server/Dockerfile
+          target: runtime
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/provon/provon:${{ steps.version.outputs.VERSION }}
+            ghcr.io/provon/provon:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+  build-tarball:
+    name: Build native tarball (${{ matrix.os }}/${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            os: linux
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            os: linux
+            arch: arm64
+          - runner: macos-13
+            os: darwin
+            arch: amd64
+          - runner: macos-latest
+            os: darwin
+            arch: arm64
+          - runner: windows-latest
+            os: windows
+            arch: amd64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build release tarball
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsx scripts/release/package-release.ts --version ${{ steps.version.outputs.VERSION }} --out-dir dist/release
+
+      - name: Upload tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: provon-tarball-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/release/provon-${{ steps.version.outputs.VERSION }}-${{ matrix.os }}-${{ matrix.arch }}.*
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-image, build-tarball]
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist/release-artifacts
+          merge-multiple: true
+
+      - name: Include installer scripts
+        run: |
+          cp install/install.sh dist/release-artifacts/install.sh
+          cp install/install.ps1 dist/release-artifacts/install.ps1
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Assemble release notes
+        id: notes
+        run: |
+          VERSION=${{ steps.version.outputs.VERSION }}
+          NOTES_FILE=$(mktemp)
+          {
+            echo "## Quick Install"
+            echo
+            echo '### macOS / Linux'
+            echo
+            echo '```bash'
+            echo 'curl -fsSL https://provon.dev/install.sh | sh'
+            echo '```'
+            echo
+            echo '### Windows'
+            echo
+            echo '```powershell'
+            echo 'irm https://provon.dev/install.ps1 | iex'
+            echo '```'
+            echo
+            echo "## Docker Image"
+            echo
+            echo '```bash'
+            echo "docker pull ghcr.io/provon/provon:${VERSION}"
+            echo '```'
+            echo
+            echo "Multi-platform: \`linux/amd64\`, \`linux/arm64\`."
+            echo
+            echo "## Native Tarballs"
+            echo
+            echo '```bash'
+            echo "curl -fsSL https://provon.dev/install.sh | sh -s -- --version ${VERSION}"
+            echo '```'
+            echo
+            echo "Available for \`linux/amd64\`, \`linux/arm64\`, \`darwin/amd64\`, \`darwin/arm64\`, \`windows/amd64\`."
+            echo
+            echo "## Upgrade Notes"
+            echo
+            echo "Before upgrading a self-hosted deployment, review [docs/self-hosting/upgrading.md](../docs/self-hosting/upgrading.md) for the compatibility matrix and required migration steps."
+            echo
+            UPGRADE_FILE="docs/upgrades/v${VERSION}.md"
+            if [ -f "$UPGRADE_FILE" ]; then
+              echo "### Version-specific upgrade notes"
+              echo
+              cat "$UPGRADE_FILE"
+            fi
+          } > "$NOTES_FILE"
+          echo "file=$NOTES_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Provon ${{ steps.version.outputs.VERSION }}
+          body_path: ${{ steps.notes.outputs.file }}
+          generate_release_notes: true
+          files: dist/release-artifacts/*
+
+      - name: Trigger provon.dev deploy
+        env:
+          TOKEN: ${{ secrets.PROVON_DEV_DEPLOY_TOKEN }}
+        run: |
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/provon/provon.dev/dispatches \
+            -d '{"event_type":"provon-released"}'

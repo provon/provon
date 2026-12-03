@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+PROVON_PREFIX="$(cd "$(dirname "$0")/.." && pwd)"
+NODE_BIN="${PROVON_NODE_BIN:-$(command -v node || true)}"
+if [ -z "$NODE_BIN" ] || [ "$("$NODE_BIN" --version 2>/dev/null | sed 's/^v//' | cut -d. -f1)" -lt 22 ]; then
+  if [ -x "${PROVON_PREFIX}/node/bin/node" ]; then
+    NODE_BIN="${PROVON_PREFIX}/node/bin/node"
+  fi
+fi
+if [ -z "$NODE_BIN" ] || [ ! -x "$NODE_BIN" ]; then
+  echo "Provon requires Node.js 22 or newer." >&2
+  echo "Install Node or let the installer download it by re-running install.sh." >&2
+  exit 1
+fi
+exec "$NODE_BIN" "${PROVON_PREFIX}/node-server/dist/bin.js" "$@"

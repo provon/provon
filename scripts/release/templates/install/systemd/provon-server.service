@@ -1,0 +1,16 @@
+[Unit]
+Description=Provon server
+After=network.target
+
+[Service]
+Type=simple
+User={{PROVON_USER}}
+Group={{PROVON_GROUP}}
+EnvironmentFile="{{PROVON_PREFIX}}/env"
+ExecStart="{{PROVON_PREFIX}}/bin/provon-server"
+ExecStop=/bin/kill -SIGTERM $MAINPID
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

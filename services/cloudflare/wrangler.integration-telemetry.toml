@@ -1,0 +1,8 @@
+# Worker name is injected from the telemetry-warehouse config it replaces.
+main = "src/telemetry-warehouse/test-state-entry.ts"
+compatibility_date = "2026-08-08"
+compatibility_flags = ["nodejs_compat"]
+
+[[r2_buckets]]
+binding = "PROVON_TEST_TELEMETRY_STATE"
+bucket_name = "provon-integration-telemetry-state"

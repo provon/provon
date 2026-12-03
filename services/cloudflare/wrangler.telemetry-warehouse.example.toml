@@ -1,0 +1,47 @@
+name = "provon-demo-telemetry-warehouse"
+main = "src/telemetry-warehouse/entry.ts"
+compatibility_date = "2026-08-07"
+compatibility_flags = [ "nodejs_compat" ]
+minify = true
+upload_source_maps = true
+workers_dev = false
+
+[vars]
+PROVON_BASIN_CATALOG_URI = ""
+PROVON_BASIN_CATALOG_WAREHOUSE = ""
+PROVON_R2_OBJECT_REGION = "auto"
+PROVON_R2_OBJECT_ENDPOINT = ""
+PROVON_TELEMETRY_WAREHOUSE_APPEND_COALESCE_MS = "250"
+PROVON_TELEMETRY_WAREHOUSE_APPEND_COALESCE_MAX_ROWS = "4000"
+PROVON_TELEMETRY_WAREHOUSE_APPEND_COALESCE_MAX_BYTES = "8388608"
+PROVON_TELEMETRY_WAREHOUSE_CACHE_MAX_TABLES = "256"
+
+[[containers]]
+name = "provon-demo-telemetry-warehouse-executor"
+class_name = "TelemetryWarehouseExecutorContainer"
+image = "./Dockerfile.telemetry-warehouse"
+max_instances = 100
+instance_type = "lite"
+
+[[durable_objects.bindings]]
+name = "PROVON_TELEMETRY_WAREHOUSE_EXECUTOR_CONTAINER"
+class_name = "TelemetryWarehouseExecutorContainer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = [ "TelemetryWarehouseExecutorContainer" ]
+
+[observability]
+enabled = false
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = false
+persist = true
+head_sampling_rate = 1

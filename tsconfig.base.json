@@ -1,0 +1,81 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
+    "paths": {
+      "@provon/cli": ["cli/src/index.ts"],
+      "@provon/cli/*": ["cli/src/*"],
+      "@provon/auth/*": ["packages/auth/src/*"],
+      "@provon/meta-store": ["packages/meta-store/src/db/meta-db.ts"],
+      "@provon/meta-store/*": ["packages/meta-store/src/*"],
+      "@provon/metering-store": ["packages/metering-store/src/db/metering-db.ts"],
+      "@provon/metering-store/*": ["packages/metering-store/src/*"],
+      "@provon/telemetry-store/*": ["packages/telemetry-store/src/*"],
+      "@provon/api/gateway": ["packages/api/src/gateway/index.ts"],
+      "@provon/api/*": ["packages/api/src/*"],
+      "@provon/app/workbench-build/*": ["packages/app/workspace-build/*"],
+      "@provon/app/workbench/*": ["packages/app/src/workspace/*"],
+      "@provon/node-server": ["services/node-server/src/index.ts"],
+      "@provon/node-server/*": ["services/node-server/src/*"],
+      "@provon/telemetry-schema": ["packages/telemetry-schema/src/index.ts"],
+      "@provon/telemetry-schema/*": ["packages/telemetry-schema/src/*"],
+      "@provon/tenancy/*": ["packages/tenancy/src/*"],
+      "@provon/observability/*": ["packages/observability/src/*"],
+      "@provon/diagnostics/*": ["packages/diagnostics/src/*"],
+      "@provon/gateway/*": ["packages/gateway/src/*"],
+      "@provon/mcp/*": ["packages/mcp/src/*"],
+      "@provon/playground/*": ["packages/playground/src/*"],
+      "@provon/model-pricing/*": ["packages/model-pricing/src/*"],
+      "@provon/guardrails/preview": ["packages/guardrails/src/preview.ts"],
+      "@provon/guardrails/profile": ["packages/guardrails/src/profile.ts"],
+      "@provon/guardrails/tool-checks": ["packages/guardrails/src/tool-checks.ts"],
+      "@provon/guardrails/catalog": ["packages/guardrails/src/catalog.ts"],
+      "@provon/guardrails/config": ["packages/guardrails/src/config.ts"],
+      "@provon/guardrails/decision": ["packages/guardrails/src/decision.ts"],
+      "@provon/guardrails/dry-run": ["packages/guardrails/src/dry-run.ts"],
+      "@provon/guardrails/input": ["packages/guardrails/src/input.ts"],
+      "@provon/guardrails/model-call": ["packages/guardrails/src/model-call.ts"],
+      "@provon/guardrails/output-review": ["packages/guardrails/src/output-review.ts"],
+      "@provon/guardrails/output-scanner": ["packages/guardrails/src/output-scanner.ts"],
+      "@provon/guardrails/rules/semantic/enforcement": [
+        "packages/guardrails/src/rules/semantic/enforcement.ts"
+      ],
+      "@provon/guardrails/sensitive/config": ["packages/guardrails/src/sensitive/config.ts"],
+      "@provon/guardrails/sensitive/pseudonym": ["packages/guardrails/src/sensitive/pseudonym.ts"],
+      "@provon/guardrails/sensitive/redaction-mode": [
+        "packages/guardrails/src/sensitive/redaction-mode.ts"
+      ],
+      "@provon/guardrails/sensitive/redaction-tokens": [
+        "packages/guardrails/src/sensitive/redaction-tokens.ts"
+      ],
+      "@provon/guardrails/rules/system-prompt-leak/system-prompt": [
+        "packages/guardrails/src/rules/system-prompt-leak/system-prompt.ts"
+      ],
+      "@provon/guardrails/telemetry": ["packages/guardrails/src/telemetry.ts"],
+      "@provon/guardrails/types": ["packages/guardrails/src/types.ts"],
+      "@provon/guardrails/validation": ["packages/guardrails/src/validation.ts"],
+      "@provon/guardrails/verdict-cache": ["packages/guardrails/src/verdict-cache.ts"]
+    },
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "exactOptionalPropertyTypes": false,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "composite": true,
+    "incremental": true,
+    "verbatimModuleSyntax": false
+  },
+  "exclude": ["**/node_modules", "**/dist", "**/build", "**/.svelte-kit", "**/coverage"]
+}

@@ -1,0 +1,89 @@
+{
+  "name": "@provon/node-server",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Node.js server entrypoint for self-hosted deployments.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "corepack pnpm build:runtime && corepack pnpm build:workbench",
+    "build:runtime": "tsc -b && chmod +x dist/bin.js",
+    "build:workbench": "cd workbench && vite build",
+    "dev:workbench": "cd workbench && vite",
+    "typecheck": "corepack pnpm typecheck:runtime && corepack pnpm typecheck:workbench",
+    "typecheck:runtime": "tsc -b --pretty false",
+    "typecheck:workbench": "tsx ../../packages/app/workbench-build/prepare-host.ts node ./workbench && svelte-check --tsconfig ./workbench/.generated/tsconfig/node.json",
+    "test": "corepack pnpm build && vitest run",
+    "clean": "rm -rf dist workbench/.generated workbench/.svelte-kit workbench/.vite workbench/build",
+    "start": "node dist/bin.js"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "1.5.3-r.1",
+    "@hono/node-server": "^1.13.2",
+    "@libsql/client": "^0.15.15",
+    "@libsql/core": "^0.15.15",
+    "@libsql/hrana-client": "^0.7.0",
+    "@libsql/isomorphic-fetch": "^0.3.1",
+    "@libsql/isomorphic-ws": "^0.1.5",
+    "@modelcontextprotocol/client": "2.3.1",
+    "@neon-rs/load": "^0.0.4",
+    "@opentelemetry/api": "^1.9.1",
+    "@provon/api": "workspace:*",
+    "@provon/app": "workspace:*",
+    "@provon/auth": "workspace:*",
+    "@provon/diagnostics": "workspace:*",
+    "@provon/gateway": "workspace:*",
+    "@provon/mcp": "workspace:*",
+    "@provon/meta-store": "workspace:*",
+    "@provon/metering-store": "workspace:*",
+    "@provon/observability": "workspace:*",
+    "@provon/telemetry-store": "workspace:*",
+    "@provon/tenancy": "workspace:*",
+    "drizzle-orm": "^0.36.4",
+    "libsql": "^0.5.29",
+    "ws": "^8.20.1"
+  },
+  "optionalDependencies": {
+    "@libsql/darwin-arm64": "0.5.29",
+    "@libsql/darwin-x64": "0.5.29",
+    "@libsql/linux-arm-gnueabihf": "0.5.29",
+    "@libsql/linux-arm-musleabihf": "0.5.29",
+    "@libsql/linux-arm64-gnu": "0.5.29",
+    "@libsql/linux-arm64-musl": "0.5.29",
+    "@libsql/linux-x64-gnu": "0.5.29",
+    "@libsql/linux-x64-musl": "0.5.29",
+    "@libsql/win32-x64-msvc": "0.5.29"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261028.1",
+    "@modelcontextprotocol/server": "2.3.1",
+    "@sveltejs/adapter-node": "^5.5.4",
+    "@sveltejs/kit": "^2.59.1",
+    "@types/node": "^22.19.17",
+    "@types/ws": "^8.18.1",
+    "svelte": "^5.57.3",
+    "svelte-check": "^4.4.8",
+    "tsx": "^4.19.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.10",
+    "vitest": "^4.1.5"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "provon-node-server": "./dist/bin.js",
+    "provon-rebuild-usage": "./dist/maintenance/rebuild-usage-aggregates-bin.js"
+  }
+}

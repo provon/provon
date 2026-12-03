@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.tooling.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "outDir": "dist/declarations",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["workbench-build/**/*.ts", "src/workbench/hosts.ts"],
+  "exclude": ["**/*.test.ts", "**/*.spec.ts"]
+}

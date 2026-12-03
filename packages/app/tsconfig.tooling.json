@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["workbench-build/**/*.ts", "src/workbench/surfaces.ts"],
+  "exclude": ["build", ".generated", ".svelte-kit", ".vite", "node_modules"]
+}

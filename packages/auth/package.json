@@ -1,0 +1,37 @@
+{
+  "name": "@provon/auth",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Authentication and authorization domain: caller identity, account/API-key/OAuth/email-token identity minting, credentials, OAuth grants, auth email tokens, membership roles, permissions, and workspace access projections.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run --passWithNoTests",
+    "test:workers": "vitest run --config vitest.workers.config.ts",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "uuid": "^14.0.3"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.16.7",
+    "@cloudflare/workers-types": "^4.20260521.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

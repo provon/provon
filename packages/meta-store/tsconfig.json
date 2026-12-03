@@ -1,0 +1,44 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "types": ["node"],
+    "tsBuildInfoFile": "./dist/.tsbuildinfo"
+  },
+  "include": ["src/**/*"],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.spec.ts",
+    "src/**/__tests__/**",
+    "src/**/__fixtures__/**",
+    "src/**/__mocks__/**",
+    "dist"
+  ],
+  "references": [
+    {
+      "path": "../auth"
+    },
+    {
+      "path": "../diagnostics"
+    },
+    {
+      "path": "../gateway"
+    },
+    {
+      "path": "../mcp"
+    },
+    {
+      "path": "../model-pricing"
+    },
+    {
+      "path": "../observability"
+    },
+    {
+      "path": "../playground"
+    },
+    {
+      "path": "../tenancy"
+    }
+  ]
+}

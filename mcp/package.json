@@ -1,0 +1,58 @@
+{
+  "name": "@provon/mcp-server",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Read-only Provon traces and Findings for coding agents over MCP.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "provon-mcp": "./dist/bin.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "provon",
+    "agents",
+    "traces",
+    "findings"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/provon/provon",
+    "directory": "mcp"
+  },
+  "homepage": "https://provon.dev",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -b && chmod +x dist/bin.js",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.3.1"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.3.1",
+    "@types/node": "^22.19.17",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

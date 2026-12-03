@@ -1,0 +1,21 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const source = readFileSync(resolve(__dirname, 'AppSidebar.svelte'), 'utf8');
+
+describe('AppSidebar navigation', () => {
+  it('renders one flat menu without section labels', () => {
+    expect(source).toContain('{#each navigation as item (item.id)}');
+    expect(source).not.toContain('Sidebar.GroupLabel');
+  });
+});
+
+describe('AppSidebar account menu', () => {
+  it('places the account menu in the sidebar footer', () => {
+    expect(source).toContain('<Sidebar.Footer>');
+    expect(source).toContain('<AccountMenu');
+    expect(source).toContain('variant="sidebar"');
+    expect(source).not.toContain('NavigationLayoutSwitch');
+  });
+});

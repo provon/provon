@@ -1,0 +1,8 @@
+node_modules
+dist
+build
+coverage
+.svelte-kit
+.wrangler
+.provon
+pnpm-lock.yaml

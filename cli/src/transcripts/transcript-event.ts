@@ -1,0 +1,198 @@
+import type { JsonValue } from '@provon/telemetry-schema/json';
+import { sanitizeTranscriptText, type TranscriptSanitizationOptions } from './sanitization.js';
+import type {
+  AgentTranscriptEvent,
+  AgentTranscriptEventKind,
+  AgentTranscriptRole,
+  AgentTranscriptTokenUsage,
+} from './transcript.js';
+
+export interface TranscriptEventContext {
+  filePath?: string;
+  sanitization?: TranscriptSanitizationOptions;
+}
+
+export interface TranscriptEventInput {
+  id: string;
+  parentId: string | null;
+  kind: AgentTranscriptEventKind;
+  role: AgentTranscriptRole | null;
+  timestampMs: number | null;
+  text: string | null;
+  toolName?: string | null;
+  toolCallId?: string | null;
+  toolArguments?: JsonValue | null;
+  toolResult?: JsonValue | null;
+  status?: 'ok' | 'error' | 'unset';
+  cwd: string | null;
+  model: string | null;
+  requestId: string | null;
+  version: string | null;
+  attributes: Record<string, JsonValue>;
+  usage: AgentTranscriptTokenUsage;
+  lineNumber: number;
+  context: TranscriptEventContext;
+}
+
+export function buildTranscriptEvent(input: TranscriptEventInput): AgentTranscriptEvent {
+  return {
+    id: input.id,
+    parentId: input.parentId,
+    kind: input.kind,
+    role: input.role,
+    timestampMs: input.timestampMs,
+    text: input.text ? sanitizeTranscriptText(input.text, input.context.sanitization) : null,
+    toolName: input.toolName ?? null,
+    toolCallId: input.toolCallId ?? null,
+    toolArguments: input.toolArguments ?? null,
+    toolResult: input.toolResult ?? null,
+    status: input.status ?? 'unset',
+    model: input.model,
+    requestId: input.requestId,
+    cwd: input.cwd,
+    version: input.version,
+    location: {
+      ...(input.context.filePath ? { path: input.context.filePath } : {}),
+      line: input.lineNumber,
+    },
+    attributes: input.attributes,
+    usage: input.usage,
+  };
+}
+
+export function normalizeTranscriptEvents(
+  events: readonly AgentTranscriptEvent[],
+  defaults: { cwd?: string | null; version?: string | null } = {},
+): {
+  events: AgentTranscriptEvent[];
+  startedAtMs: number;
+  endedAtMs: number;
+} {
+  const normalizedEvents = events.map((event) => ({
+    ...event,
+    cwd: event.cwd ?? defaults.cwd ?? null,
+    version: event.version ?? defaults.version ?? null,
+  }));
+  const eventTimes = normalizedEvents
+    .map((event) => event.timestampMs)
+    .filter((value): value is number => typeof value === 'number');
+  const startedAtMs = eventTimes.length > 0 ? Math.min(...eventTimes) : 0;
+
+  return {
+    events: normalizedEvents,
+    startedAtMs,
+    endedAtMs: eventTimes.length > 0 ? Math.max(...eventTimes) : startedAtMs,
+  };
+}
+
+export function timestampMsFromValue(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    if (value > 1_000_000_000_000) return Math.floor(value);
+    if (value > 1_000_000_000) return Math.floor(value * 1000);
+    return Math.max(0, Math.floor(value));
+  }
+  if (typeof value !== 'string' || value.length === 0) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function roleFromValue(value: string | null): AgentTranscriptRole | null {
+  if (value === 'system' || value === 'user' || value === 'assistant' || value === 'tool') {
+    return value;
+  }
+  return null;
+}
+
+export function objectField(
+  record: Record<string, unknown> | null,
+  key: string,
+): Record<string, unknown> | null {
+  const value = record?.[key];
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+export function objectFieldOrEmpty(
+  record: Record<string, unknown> | null,
+  key: string,
+): Record<string, unknown> {
+  return objectField(record, key) ?? {};
+}
+
+export function stringField(record: Record<string, unknown> | null, key: string): string | null {
+  const value = record?.[key];
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+export function booleanField(record: Record<string, unknown> | null, key: string): boolean | null {
+  const value = record?.[key];
+  return typeof value === 'boolean' ? value : null;
+}
+
+export function integerField(record: Record<string, unknown>, key: string): number | null {
+  const value = record[key];
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return value;
+  if (typeof value === 'string' && /^-?\d+$/.test(value)) {
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+export function firstIntegerField(
+  record: Record<string, unknown>,
+  keys: readonly string[],
+): number | null {
+  for (const key of keys) {
+    const value = integerField(record, key);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+export function assignString(
+  target: Record<string, JsonValue>,
+  key: string,
+  value: string | null,
+): void {
+  if (value) target[key] = value;
+}
+
+export function assignUserAttributes(
+  target: Record<string, JsonValue>,
+  record: Record<string, unknown>,
+): void {
+  assignString(target, 'user.id', firstStringField(record, ['user.id', 'userId', 'user_id']));
+  assignString(
+    target,
+    'user.email',
+    firstStringField(record, ['user.email', 'userEmail', 'email']),
+  );
+  assignString(
+    target,
+    'user.full_name',
+    firstStringField(record, ['user.full_name', 'userFullName', 'fullName']),
+  );
+  assignString(target, 'user.name', firstStringField(record, ['user.name', 'userName', 'name']));
+  assignString(target, 'user.hash', firstStringField(record, ['user.hash', 'userHash']));
+  const roles = record['user.roles'] ?? record.userRoles ?? record.roles;
+  if (Array.isArray(roles) && roles.every((role) => typeof role === 'string')) {
+    target['user.roles'] = roles;
+  }
+}
+
+export function mergeAttributes(
+  target: Record<string, JsonValue>,
+  source: Record<string, JsonValue>,
+): void {
+  for (const [key, value] of Object.entries(source)) target[key] = value;
+}
+
+function firstStringField(record: Record<string, unknown>, keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return null;
+}

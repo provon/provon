@@ -1,0 +1,134 @@
+# Provon Documentation
+
+> Provon is the Security Gateway for Agents. Route model calls through the AI Gateway, inspect
+> agent traces, and turn supported failures into reviewable Findings.
+>
+> Connect through the AI Gateway or agent hooks, review each Finding against its cited evidence,
+> hand repair work to your issue tracker, and verify the change against new traces. The Gateway
+> guards the model-call boundary; hooks guard local tool execution before a tool runs. Advanced
+> OTLP and transcript ingest remain available for passive evidence.
+
+## Get Started
+
+- [Documentation home](./README.md): Task-first map from a request or a failure to repair and verification.
+- [What Provon does](./get-started/index.md): Capture, inspect, diagnose, repair, and verify; capability boundaries and expected outputs.
+- [Install Provon](./get-started/install.md): Managed, self-hosted installer, and source development.
+- [Workbench onboarding](./get-started/workbench-onboarding.md): Built-in Workspace, Connect, and Discover flow.
+- [Quickstart](./get-started/quickstart.md): Capture evidence and review the first Finding.
+- [Core concepts](./get-started/core-concepts.md): Traces, Findings, Gateway, and Models.
+- [Choose an integration](./get-started/choose-integration.md): Gateway or agent hooks.
+- [Repair loop](./get-started/repair-loop.md): Move from trace evidence to repair and verification.
+- [Troubleshooting](./get-started/troubleshooting.md): Common setup and workflow failures.
+
+## Tracing
+
+- [Tracing overview](./tracing/index.md): Evidence preserved per agent run, trace boundaries, and diagnosis-ready context.
+- [Tracing quickstart](./tracing/quickstart.md): Send, inspect, export, and diagnose one trace.
+- [OpenTelemetry for agent traces](./tracing/opentelemetry.md): SDK, Collector, and OTLP/HTTP configuration for agent trace evidence.
+- [Agent transcripts](./tracing/agent-transcripts.md): Sync Claude Code, Codex, Pi, and generic JSON/JSONL sessions into normalized spans.
+- [Claude Code](./tracing/claude-code.md): Native Claude Code trace export.
+- [Codex](./tracing/codex.md): Native Codex trace export.
+- [DeepSeek Harness plugin](./tracing/deepseek-harness.md): Native cordis bundle for turn traces, tool guard decisions, and observe/protect modes.
+- [Trace model](./tracing/trace-model.md): Boundaries, identity, spans, and causality.
+- [Diagnosis-ready tracing](./tracing/best-practices.md): Evidence quality guidance.
+- [Multi-agent tracing](./tracing/multi-agent.md): Participants, handoffs, and distributed context.
+- [Explore traces](./tracing/explore.md): Workbench investigation workflow.
+- [Production tracing](./tracing/production.md): Sampling, batching, privacy, and retention.
+- [Telemetry ingestion boundaries](./tracing/telemetry-architecture.md): Gateway, OTLP, and CLI intake boundaries; accepted signals, readiness, and retention controls.
+
+## Findings
+
+- [Findings](./findings/index.md): Supported problems distilled from conversation evidence; Rules, Leads, Findings, occurrences, and review resolution.
+- [Findings quickstart](./findings/quickstart.md): First trace-to-published-Finding flow.
+- [Diagnostic rules](./findings/rules.md): Built-in Rules, thresholds, signal overrides, and review.
+- [Repair handoff](./findings/repair-handoff.md): Issue-tracker work items and resolution sync.
+- [Findings troubleshooting](./findings/troubleshooting.md): No findings, false positives, and work-item errors.
+
+## AI Gateway
+
+- [Gateway overview](./ai-gateway/index.md): Boundary, objects, request lifecycle, and task map.
+- [Gateway quickstart](./ai-gateway/quickstart.md): Connect a provider and verify a trace.
+- [SDK integrations](./ai-gateway/integrations.md): OpenAI-compatible clients and frameworks.
+- [Gateway migration](./ai-gateway/migration.md): Compatibility, canary rollout, and rollback.
+- [Model providers](./ai-gateway/providers.md): BYOK provider keys, operator-managed read-only catalog entries, and custom public endpoints.
+- [Decision models](./ai-gateway/decisions.md): Typed decision requests through the System One API for SubQ, Liquid AI, Fastino, and Typesafe.
+- [Routing](./ai-gateway/routing.md): Model Policies, Auto Router, retries, and fallback.
+- [Usage limits](./ai-gateway/limits.md): Rate limits and token or cost budgets, with the 429 rejection contract.
+- [Gateway tracing](./ai-gateway/tracing.md): Trace Capture and model-attempt semantics.
+- [Production Gateway](./ai-gateway/production.md): Security, rollout, and rollback.
+- [Gateway troubleshooting](./ai-gateway/troubleshooting.md): Request-path failure isolation.
+- [Realtime Gateway](./ai-gateway/realtime.md): WebSocket and realtime inference endpoints.
+
+## Guardrails
+
+- [Guardrails overview](./guardrails/index.md): Insertion points, modes and actions, layered evaluation, rule families, and boundaries.
+- [Rule catalog](./guardrails/rules.md): The sixteen built-in rules with plugin ids, directions, actions, configuration shape, and validation.
+- [Sensitive data](./guardrails/sensitive-data.md): PII and secret detectors, redaction modes, pseudonymization, client unmasking, and streaming behavior.
+- [Prompt injection and prompt safety](./guardrails/prompt-safety.md): Layered prompt injection defense, harmful-content checking, banned terms, and system prompt leakage.
+- [Tool governance](./guardrails/tool-governance.md): Tool denylists, duplicate calls and error loops, argument validation, and untrusted tool results.
+- [Semantic and output rules](./guardrails/semantic-and-output.md): Natural-language policies, structured output contracts, and context budgets.
+- [Testing and observability](./guardrails/testing-and-observability.md): Dry run and preview, trace evidence, the 409 block contract, rewrite signals, and rollout layering.
+
+## MCP Gateway
+
+- [MCP Gateway](./mcp/index.md): Built-in hosted tools versus federation tools; management routes versus the tool gateway; Node versus hosted-edge boundaries.
+- [MCP Quickstart](./mcp/quickstart.md): Register a server, publish a tool, grant a principal, connect a client.
+- [MCP Architecture](./mcp/architecture.md): Request lifecycles and the Node versus hosted-edge capability matrix.
+- [MCP Discovery](./mcp/discovery.md): How a client learns server identity, capabilities, and tools; per-target connections and publish-state gating.
+- [MCP Security](./mcp/security.md): Principal authorization, policy priority, sealed credentials, guardrails, rate limits, audit.
+- [MCP security best practices](./mcp/security-best-practices.md): Separation of keys, default-deny authorization, sealed credentials, reviewed tools, and audit.
+- [MCP OpenAPI import](./mcp/openapi.md): Onboard a REST service as federated MCP tools.
+- [MCP Troubleshooting](./mcp/troubleshooting.md): Isolate management routes, tool gateway, and upstream failures.
+
+## Self-Hosting
+
+- [Self-hosting overview](./self-hosting/index.md): Runtime choice and production gate.
+- [Architecture](./self-hosting/architecture.md): Logical planes, storage, networks, and failures.
+- [Node](./self-hosting/node.md): Docker and source deployment.
+- [Cloudflare](./self-hosting/cloudflare.md): Split Worker deployment.
+- [Configuration](./self-hosting/configuration.md): Runtime settings and bindings.
+- [Security](./self-hosting/security.md): Trust, credentials, privacy, and release checks.
+- [Operations](./self-hosting/operations.md): Health, backup, upgrades, capacity, and incidents.
+- [Upgrading](./self-hosting/upgrading.md): Self-hosted upgrade guide, compatibility policy, and matrix.
+
+## CLI
+
+- [CLI overview](./cli/index.md): Installation, command groups, and output contract.
+- [CLI authentication](./cli/authentication.md): Profiles, credentials, projects, and origins.
+- [Workspace CLI](./cli/workspace.md): Organizations, projects, members, and invitations.
+- [API keys CLI](./cli/api-keys.md): Project API keys and usage policies.
+- [Tracing CLI](./cli/traces.md): Query, inspect, summarize, and export traces.
+- [Sync CLI](./cli/sync.md): Upload persisted transcripts as traces.
+- [CLI diagnosis](./cli/diagnose.md): Diagnose local evidence without persistence.
+- [Findings CLI](./cli/findings.md): Review, hand off, and manage Findings.
+- [Gateway CLI](./cli/gateway.md): Provider keys, routing, guardrails, and observability.
+- [Connectors CLI](./cli/connectors.md): Project connector integrations.
+- [Ingest CLI](./cli/ingest.md): Unified agent-session ingest (live hooks and sync).
+- [Setup CLI](./cli/install-hooks.md): Interactive or per-path setup for the Gateway, guard hooks, and trace hooks.
+- [MCP CLI](./cli/mcp.md): Manage the MCP Gateway and its credentials from a terminal.
+
+## Hooks
+
+- [Agent hooks](./tracing/agent-hooks.md): PreToolUse guard decisions plus PostToolUse/Stop trace capture for Claude Code, Codex, and Cursor.
+- [Guardrail Evaluation API](./api/guardrail-evaluation.md): `POST /v1/guardrails/evaluate` synchronous decisions used by installed hooks.
+
+## API Reference
+
+- [API overview](./api/index.md): Routes, base URLs, capabilities, and conventions.
+- [Authentication](./api/authentication.md): Project API keys with capabilities and browser sessions; which credentials Provon recognizes.
+- [Gateway API](./api/gateway.md): Inference, discovery, streaming, and errors.
+- [OTLP/HTTP API](./api/otlp.md): Telemetry ingest and retry semantics.
+- [Trace Read API](./api/traces.md): Traces, spans, conversations, users, and attachments.
+- [Telemetry Read API](./api/telemetry.md): Logs and metrics.
+- [Tracing attributes](./api/tracing-attributes.md): Normalized OTel and GenAI evidence fields.
+- [Findings API](./api/findings.md): Rules, Runs, Findings, backfills, and handoff.
+- [Model Pricing API](./api/model-pricing.md): Price matching, tiers, and overrides.
+- [Dashboards API](./api/dashboards.md): Dashboard definitions and streaming queries.
+- [Workspace API](./api/workspace.md): Organizations, projects, API keys, Gateway settings, and integrations.
+- [Playground API](./api/playground.md): Comparison canvases where Agents are columns and Executions are immutable runs; model calls route through the Gateway.
+- [MCP API](./api/mcp.md): Project-scoped MCP management routes and the streamable-HTTP tool gateway.
+
+## Repository
+
+- [Project README](../README.md): Product overview and local setup.
+- [Contributing](../CONTRIBUTING.md): Development setup and validation commands.

@@ -1,0 +1,78 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "provon-worker-runtime-test",
+  "main": "src/platform/runtime-test-entry.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "PROVON_META_DB",
+      "database_name": "provon-meta-test",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "../../packages/meta-store/drizzle",
+    },
+    {
+      "binding": "PROVON_METERING_DB",
+      "database_name": "provon-metering-test",
+      "database_id": "00000000-0000-0000-0000-000000000002",
+      "migrations_dir": "../../packages/metering-store/drizzle",
+    },
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "PROVON_GATEWAY_CACHE",
+      "id": "00000000000000000000000000000001",
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "PROVON_BLOB_BUCKET",
+      "bucket_name": "provon-test-blobs",
+    },
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "PROVON_DIAGNOSTICS_QUEUE",
+        "queue": "provon-test-analysis-queue",
+      },
+      {
+        "binding": "PROVON_TEST_QUEUE",
+        "queue": "provon-test-queue",
+      },
+    ],
+    "consumers": [
+      {
+        "queue": "provon-test-queue",
+        "max_batch_size": 10,
+        "max_batch_timeout": 1,
+      },
+    ],
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PROVON_DIAGNOSTICS_COORDINATOR",
+        "class_name": "DiagnosticsCoordinatorDurableObject",
+      },
+      {
+        "name": "PROVON_GATEWAY_USAGE_STATE",
+        "class_name": "GatewayUsageStateDurableObject",
+      },
+      {
+        "name": "PROVON_MCP_RUNTIME_STATE",
+        "class_name": "McpRuntimeStateDurableObject",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "GatewayUsageStateDurableObject",
+        "McpRuntimeStateDurableObject",
+        "DiagnosticsCoordinatorDurableObject",
+      ],
+    },
+  ],
+}

@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-node:
+    name: Node (lint + build + typecheck + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint
+
+      - name: diagnostics detector capability matrix (adapter x detector reachability)
+        run: pnpm check:detector-capability-matrix
+
+      - run: pnpm build
+
+      - run: pnpm typecheck
+
+      - name: node-server related tests
+        run: pnpm test:node-server
+
+      - run: pnpm test
+
+      - name: release graph, configuration and provenance closure
+        run: pnpm release:test
+
+      - name: offline Worker bundle budget and input boundary guard
+        run: pnpm size:worker:offline
+
+      # The Workbench source must build both as the Node Host and as the
+      # independently deployed Cloudflare Pages Host.
+      - name: workspace — Cloudflare Pages build
+        run: pnpm build:pages
+
+  ci-workers:
+    name: Cloudflare Workers (preflight + runtime + local integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build
+
+      - name: Cloudflare local test chain
+        run: pnpm test:cf
+
+  ci-rust:
+    name: Rust (telemetry warehouse executor tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/cloudflare/containers/telemetry-warehouse-executor
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            services/cloudflare/containers/telemetry-warehouse-executor/target
+          key: ${{ runner.os }}-cargo-telemetry-warehouse-${{ hashFiles('services/cloudflare/containers/telemetry-warehouse-executor/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-telemetry-warehouse-
+
+      - name: Rust tests
+        run: cargo +stable test --locked

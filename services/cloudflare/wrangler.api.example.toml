@@ -1,0 +1,94 @@
+name = "provon-demo-api"
+main = "src/api/entry.ts"
+compatibility_date = "2026-08-07"
+compatibility_flags = [ "nodejs_compat" ]
+minify = true
+upload_source_maps = true
+
+[vars]
+PROVON_VERSION = "0.1.0"
+PROVON_AUTH_ORIGIN = ""
+PROVON_AUTH_TRUST_HOST = "true"
+PROVON_AUTH_COOKIE_DOMAIN = ""
+PROVON_WORKBENCH_ORIGINS = ""
+PROVON_APP_URL = ""
+PROVON_EMAIL_FROM = "noreply@provon.dev"
+PROVON_TELEMETRY_BACKEND = "cloudflare-basin-sql"
+PROVON_TELEMETRY_QUERY_SOURCE = "summaries"
+PROVON_TELEMETRY_PAYLOAD_RETENTION = "all"
+PROVON_BASIN_SQL_ACCOUNT_ID = "replace-with-account-id"
+PROVON_BASIN_SQL_BUCKET = "provon-demo-telemetry"
+PROVON_BASIN_SQL_NAMESPACE = "provon-demo"
+
+[[services]]
+binding = "PROVON_TELEMETRY_WAREHOUSE_EXECUTOR"
+service = "provon-demo-telemetry-warehouse"
+
+[[services]]
+binding = "PROVON_GATEWAY_RUNTIME"
+service = "provon-demo-gateway"
+entrypoint = "GatewayRuntimeEntrypoint"
+
+[[services]]
+binding = "PROVON_MCP"
+service = "provon-demo-mcp"
+entrypoint = "McpRuntimeEntrypoint"
+
+[placement]
+mode = "smart"
+
+[[send_email]]
+name = "PROVON_SEND_EMAIL"
+allowed_sender_addresses = [ "noreply@provon.dev" ]
+
+[[ratelimits]]
+name = "PROVON_AUTH_IDENTITY_RATE_LIMITER"
+namespace_id = "873101"
+
+[ratelimits.simple]
+limit = 6
+period = 60
+
+[[ratelimits]]
+name = "PROVON_AUTH_CLIENT_RATE_LIMITER"
+namespace_id = "873102"
+
+[ratelimits.simple]
+limit = 60
+period = 60
+
+[[d1_databases]]
+binding = "PROVON_META_DB"
+database_name = "provon-demo-meta"
+database_id = "replace-with-demo-provon_meta_db-id"
+migrations_dir = "../../packages/meta-store/drizzle"
+
+[[d1_databases]]
+binding = "PROVON_METERING_DB"
+database_name = "provon-demo-metering"
+database_id = "replace-with-demo-provon_metering_db-id"
+migrations_dir = "../../packages/metering-store/drizzle"
+
+[[r2_buckets]]
+binding = "PROVON_BLOB_BUCKET"
+bucket_name = "provon-demo-blobs"
+
+[[durable_objects.bindings]]
+name = "PROVON_DIAGNOSTICS_COORDINATOR"
+class_name = "DiagnosticsCoordinatorDurableObject"
+script_name = "provon-demo-diagnostics"
+
+[observability]
+enabled = true
+head_sampling_rate = 0.1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 0.1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+persist = true
+head_sampling_rate = 0.1

@@ -1,0 +1,114 @@
+name = "provon-demo-telemetry-pipeline"
+main = "src/telemetry-pipeline/entry.ts"
+compatibility_date = "2026-08-07"
+compatibility_flags = [ "nodejs_compat" ]
+minify = true
+upload_source_maps = true
+
+[vars]
+PROVON_TELEMETRY_QUEUE_NAMES = '{"ingest":"provon-demo-ingest","gateway-telemetry":"provon-demo-gateway-telemetry","telemetry-summary":"provon-demo-telemetry-summary"}'
+PROVON_VERSION = "0.1.0"
+PROVON_OTLP_MAX_BYTES = "10485760"
+PROVON_OTLP_MAX_BATCH_BYTES = "16777216"
+PROVON_OTLP_MAX_JOB_BYTES = "16777216"
+PROVON_OTLP_WORKER_BATCH_SIZE = "100"
+PROVON_OTLP_FLUSH_MAX_ROWS = "2000"
+# The warehouse executor accepts JSON append bodies up to Axum's default 2 MiB
+# limit. Keep each flush well below that ceiling; the 8 MiB worker default
+# would be rejected with 413 for large agent traces.
+PROVON_OTLP_FLUSH_MAX_BYTES = "1048576"
+PROVON_OTLP_MAX_PENDING_JOBS = "10000"
+PROVON_TELEMETRY_BACKEND = "cloudflare-basin-sql"
+PROVON_TELEMETRY_QUERY_SOURCE = "summaries"
+PROVON_TELEMETRY_PAYLOAD_RETENTION = "all"
+PROVON_BASIN_SQL_ACCOUNT_ID = "replace-with-account-id"
+PROVON_BASIN_SQL_BUCKET = "provon-demo-telemetry"
+PROVON_BASIN_SQL_NAMESPACE = "provon-demo"
+
+[[services]]
+binding = "PROVON_TELEMETRY_WAREHOUSE_EXECUTOR"
+service = "provon-demo-telemetry-warehouse"
+
+[[d1_databases]]
+binding = "PROVON_META_DB"
+database_name = "provon-demo-meta"
+database_id = "replace-with-demo-provon_meta_db-id"
+migrations_dir = "../../packages/meta-store/drizzle"
+
+[[d1_databases]]
+binding = "PROVON_METERING_DB"
+database_name = "provon-demo-metering"
+database_id = "replace-with-demo-provon_metering_db-id"
+migrations_dir = "../../packages/metering-store/drizzle"
+
+[[r2_buckets]]
+binding = "PROVON_BLOB_BUCKET"
+bucket_name = "provon-demo-blobs"
+
+[[queues.producers]]
+binding = "PROVON_INGEST_QUEUE"
+queue = "provon-demo-ingest"
+
+[[queues.producers]]
+binding = "PROVON_TELEMETRY_SUMMARY_QUEUE"
+queue = "provon-demo-telemetry-summary"
+
+[[queues.producers]]
+binding = "PROVON_INGEST_DLQ"
+queue = "provon-demo-ingest-dlq"
+
+[[queues.producers]]
+binding = "PROVON_TELEMETRY_SUMMARY_DLQ"
+queue = "provon-demo-telemetry-summary-dlq"
+
+# Optional producer binding: when the queue exists, terminal gateway telemetry
+# failures are delivered here; otherwise the R2 exhaustion manifest sink keeps
+# a replayable record. No consumer block is declared in this template.
+[[queues.producers]]
+binding = "PROVON_GATEWAY_TELEMETRY_DLQ"
+queue = "provon-demo-gateway-telemetry-dlq"
+
+# Interactive trace visibility is a demo objective: a message that cannot fill
+# the batch must not wait long. Larger batches still form immediately under load.
+[[queues.consumers]]
+queue = "provon-demo-ingest"
+max_batch_size = 100
+max_batch_timeout = 1
+# Warehouse appends are independent per job; extra in-flight invocations keep a
+# slow or retrying batch from starving later ingest messages.
+max_concurrency = 5
+max_retries = 10
+
+[[queues.consumers]]
+queue = "provon-demo-gateway-telemetry"
+max_batch_size = 100
+max_batch_timeout = 5
+max_concurrency = 5
+max_retries = 10
+
+[[queues.consumers]]
+queue = "provon-demo-telemetry-summary"
+max_batch_size = 100
+max_batch_timeout = 1
+max_concurrency = 5
+max_retries = 10
+
+[[durable_objects.bindings]]
+name = "PROVON_DIAGNOSTICS_COORDINATOR"
+class_name = "DiagnosticsCoordinatorDurableObject"
+script_name = "provon-demo-diagnostics"
+
+[observability]
+enabled = false
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = false
+persist = true
+head_sampling_rate = 1

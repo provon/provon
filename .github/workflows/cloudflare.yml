@@ -1,0 +1,36 @@
+name: Cloudflare release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cloudflare-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Write this repository's deployment coordinates
+        env:
+          RESOURCE_JSON: ${{ secrets.CLOUDFLARE_RESOURCES_JSON }}
+        run: node -e "if(!process.env.RESOURCE_JSON)throw new Error('deployment coordinates missing');JSON.parse(process.env.RESOURCE_JSON);require('node:fs').writeFileSync('resources.local.json',process.env.RESOURCE_JSON)"
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm release:test
+      - run: pnpm release:build
+      - run: pnpm test
+      - run: pnpm release:check
+      - name: Publish fixed Workers and Pages artifacts
+        run: pnpm release:publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

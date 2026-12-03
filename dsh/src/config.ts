@@ -1,0 +1,108 @@
+import os from 'node:os';
+import path from 'node:path';
+import Schema from '@deepseek-ai/schemastery';
+import { normalizeApiOrigin } from './endpoints.js';
+
+export type ProtectionMode = 'observe' | 'protect';
+export type TraceContent = 'full' | 'summary';
+export type GuardFailMode = 'open' | 'closed';
+
+/**
+ * Plugin configuration. Every deployment-varying value is a field so it can be
+ * changed in the profile patch or from the generated plugin settings page
+ * without editing code.
+ */
+export interface Config {
+  /** Provon API origin, e.g. `https://api.provon.dev` or a self-hosted origin. */
+  apiOrigin: string;
+  /** Project API key. Prefer `apiKeyEnv` so the key stays out of the patch file. */
+  apiKey?: string;
+  /** Environment variable read when `apiKey` is absent. */
+  apiKeyEnv: string;
+  /** Project id override; otherwise discovered from the API key. */
+  projectId?: string;
+  /** Observe records decisions without blocking; protect enforces deny decisions. */
+  mode: ProtectionMode;
+  guardEnabled: boolean;
+  traceEnabled: boolean;
+  /** `summary` omits message text and tool arguments/results from spans. */
+  traceContent: TraceContent;
+  /** Behavior when the decision API cannot be reached in protect mode. */
+  guardFailMode: GuardFailMode;
+  guardTimeoutMs: number;
+  flushIntervalMs: number;
+  /** Offline trace queue directory; defaults to `$DSH_HOME/provon/spool`. */
+  spoolDir?: string;
+  /** Workbench origin used for session links; defaults to `apiOrigin`. */
+  workbenchUrl?: string;
+}
+
+export const Config: Schema<Config> = Schema.object({
+  apiOrigin: Schema.string()
+    .description('Provon API origin, for example https://api.provon.dev.')
+    .default('https://api.provon.dev'),
+  apiKey: Schema.string()
+    .role('secret')
+    .description('Project API key. Prefer apiKeyEnv so the key stays out of the profile patch.'),
+  apiKeyEnv: Schema.string()
+    .description('Environment variable read when apiKey is empty.')
+    .default('PROVON_API_KEY'),
+  projectId: Schema.string().description('Optional project override; discovered from the API key.'),
+  mode: Schema.union(['observe', 'protect'] as const)
+    .description('observe records decisions without blocking; protect enforces denials.')
+    .default('observe'),
+  guardEnabled: Schema.boolean().default(true),
+  traceEnabled: Schema.boolean().default(true),
+  traceContent: Schema.union(['full', 'summary'] as const)
+    .description('full includes message text and tool input/output; summary omits content.')
+    .default('full'),
+  guardFailMode: Schema.union(['open', 'closed'] as const)
+    .description('Behavior when the decision API is unreachable in protect mode.')
+    .default('open'),
+  guardTimeoutMs: Schema.number().min(500).max(30_000).step(1).default(3_000),
+  flushIntervalMs: Schema.number().min(250).max(60_000).step(1).default(2_000),
+  spoolDir: Schema.string().description('Offline trace queue; defaults to $DSH_HOME/provon/spool.'),
+  workbenchUrl: Schema.string().description('Workbench origin for session links.'),
+});
+
+/** Config with environment fallbacks and derived paths applied. */
+export interface ResolvedConfig extends Omit<
+  Config,
+  'apiKey' | 'projectId' | 'spoolDir' | 'workbenchUrl'
+> {
+  apiKey?: string;
+  projectId?: string;
+  spoolDir: string;
+  workbenchUrl: string;
+}
+
+export function resolveConfig(
+  config: Config,
+  env: Record<string, string | undefined> = process.env,
+): ResolvedConfig {
+  const apiKey = firstNonEmpty(config.apiKey, env[config.apiKeyEnv || 'PROVON_API_KEY']);
+  const apiOrigin = normalizeApiOrigin(config.apiOrigin);
+  return {
+    ...config,
+    apiOrigin,
+    apiKey,
+    projectId: config.projectId?.trim() || undefined,
+    mode: config.mode === 'protect' ? 'protect' : 'observe',
+    traceContent: config.traceContent === 'summary' ? 'summary' : 'full',
+    guardFailMode: config.guardFailMode === 'closed' ? 'closed' : 'open',
+    spoolDir: config.spoolDir?.trim() || path.join(dshHome(env), 'provon', 'spool'),
+    workbenchUrl: config.workbenchUrl?.trim() || apiOrigin,
+  };
+}
+
+function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return undefined;
+}
+
+function dshHome(env: Record<string, string | undefined>): string {
+  return env.DSH_HOME?.trim() || path.join(os.homedir(), '.dsh');
+}

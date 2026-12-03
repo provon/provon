@@ -1,0 +1,4 @@
+{
+  "model": "replace-with-your-embedding-model",
+  "input": ["Provon Gateway request evidence", "OpenTelemetry trace search"]
+}

@@ -1,0 +1,62 @@
+name = "provon-demo-gateway"
+main = "src/gateway/entry.ts"
+compatibility_date = "2026-08-07"
+compatibility_flags = [ "nodejs_compat" ]
+minify = true
+# Function/class `.name` preservation costs ~17 KiB gzip on this Worker because
+# the gateway bundles the provider catalogs and the guardrail engine; nothing in
+# the runtime reads a function or class name, so keep the size budget instead.
+keep_names = false
+upload_source_maps = true
+
+[vars]
+PROVON_VERSION = "0.1.0"
+
+[[d1_databases]]
+binding = "PROVON_META_DB"
+database_name = "provon-demo-meta"
+database_id = "replace-with-demo-provon_meta_db-id"
+migrations_dir = "../../packages/meta-store/drizzle"
+
+[[kv_namespaces]]
+binding = "PROVON_GATEWAY_CACHE"
+id = "replace-with-demo-kv-id"
+
+[[r2_buckets]]
+binding = "PROVON_BLOB_BUCKET"
+bucket_name = "provon-demo-blobs"
+
+[[queues.producers]]
+binding = "PROVON_GATEWAY_TELEMETRY_QUEUE"
+queue = "provon-demo-gateway-telemetry"
+
+[[durable_objects.bindings]]
+name = "PROVON_GATEWAY_USAGE_STATE"
+class_name = "GatewayUsageStateDurableObject"
+
+[[durable_objects.bindings]]
+name = "PROVON_GATEWAY_TARGET_STATE"
+class_name = "GatewayTargetStateDurableObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = [ "GatewayUsageStateDurableObject" ]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = [ "GatewayTargetStateDurableObject" ]
+
+[observability]
+enabled = false
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = false
+persist = true
+head_sampling_rate = 1

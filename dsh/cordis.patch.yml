@@ -1,0 +1,6 @@
+# The Provon bundle layer. `dsh plugin --profile <name> add @provon/dsh`
+# appends this bundle to the profile; configure the row in
+# Settings -> Plugins -> Provon after installation.
+- insert:
+    - id: provon
+      name: '@provon/dsh'

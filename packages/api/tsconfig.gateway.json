@@ -1,0 +1,33 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./dist/.gateway.tsbuildinfo"
+  },
+  "files": [
+    "src/gateway/index.ts",
+    "src/gateway/proxy/routes.ts",
+    "src/gateway/proxy/request.ts",
+    "src/gateway/proxy/dependencies.ts",
+    "src/gateway/proxy/attempt-execution.ts",
+    "src/gateway/plugins/request-body.ts",
+    "src/gateway/plugins/parsed-request.ts",
+    "src/gateway/plugins/http-body.ts",
+    "src/gateway/plugins/routing.ts",
+    "src/http/hono/responses.ts"
+  ],
+  "include": [],
+  "references": [
+    {
+      "path": "../auth"
+    },
+    {
+      "path": "../gateway"
+    },
+    {
+      "path": "../model-pricing"
+    },
+    {
+      "path": "../guardrails"
+    }
+  ]
+}

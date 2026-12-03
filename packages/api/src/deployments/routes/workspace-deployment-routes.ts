@@ -1,0 +1,39 @@
+import { Hono } from 'hono';
+import { createDashboardRoutes } from '../../dashboards/routes.js';
+import { createGatewayManagementRoutes } from '../../gateway/management/routes.js';
+import { createModelPricingRoutes } from '../../model-pricing/routes.js';
+import { createTelemetryRoutes } from '../../observability/telemetry/routes.js';
+import { createTraceRoutes } from '../../observability/traces/routes.js';
+import { createDiagnosticsRoutes } from '../../diagnostics/routes.js';
+import { createWorkspaceRoutes } from './workspace.js';
+import { createPlaygroundRoutes } from '../../playground/routes.js';
+import { createMcpManagementRoutes } from '../../mcp/management/routes.js';
+import type { ApiRouteModules } from '../route-modules.js';
+
+/**
+ * The route modules every Workspace-facing deployment shares.
+ *
+ * "Workspace" here is the tenancy domain — organizations, projects, accounts,
+ * API keys — not the browser client, which is the workbench in
+ * `packages/app`. These files build route groups rather than deployments,
+ * which is why they live in `routes/` and not `deployments/`.
+ */
+export function createWorkspaceDeploymentRoutes(routes: ApiRouteModules): Hono {
+  const app = new Hono();
+
+  if (routes.traces) app.route('/', createTraceRoutes(routes.traces));
+  if (routes.modelPricing) app.route('/', createModelPricingRoutes(routes.modelPricing));
+  if (routes.dashboards) app.route('/', createDashboardRoutes(routes.dashboards));
+  if (routes.telemetry) app.route('/', createTelemetryRoutes(routes.telemetry));
+  if (routes.workspace) app.route('/', createWorkspaceRoutes(routes.workspace));
+  if (routes.diagnostics) app.route('/', createDiagnosticsRoutes(routes.diagnostics));
+  if (routes.gatewayManagement) {
+    app.route('/', createGatewayManagementRoutes(routes.gatewayManagement));
+  }
+  if (routes.playground) app.route('/', createPlaygroundRoutes(routes.playground));
+  if (routes.mcpManagement) {
+    app.route('/', createMcpManagementRoutes(routes.mcpManagement));
+  }
+
+  return app;
+}

@@ -1,0 +1,2 @@
+- **DO NOT** modify any files in `ui` directory without explicitly asking the user first.
+- **PRIORITIZE** avoiding changes to this UI component library whenever possible.

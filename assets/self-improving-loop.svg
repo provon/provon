@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="280" viewBox="0 0 960 280" fill="none">
+  <title>Provon self-improving agent loop</title>
+  <desc>The Provon AI Gateway captures Traces, turns them into Findings, and hands off repairs for the next agent version. New runs verify the improvement.</desc>
+  <defs>
+    <linearGradient id="gateway-gradient" x1="2" y1="2" x2="16" y2="16" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#34D399" />
+      <stop offset=".48" stop-color="#10B981" />
+      <stop offset="1" stop-color="#047857" />
+    </linearGradient>
+    <radialGradient id="gateway-highlight" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(7.75 8.45) rotate(45) scale(2.35)">
+      <stop stop-color="#ECFDF5" />
+      <stop offset=".56" stop-color="#A7F3D0" />
+      <stop offset="1" stop-color="#34D399" />
+    </radialGradient>
+    <linearGradient id="icon-gradient" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A7F3D0" />
+      <stop offset=".35" stop-color="#34D399" />
+      <stop offset=".65" stop-color="#10B981" />
+      <stop offset="1" stop-color="#047857" />
+    </linearGradient>
+    <linearGradient id="icon-tint" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A7F3D0" stop-opacity=".26" />
+      <stop offset="1" stop-color="#10B981" stop-opacity=".06" />
+    </linearGradient>
+    <linearGradient id="brand-gradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6EE7B7" />
+      <stop offset=".48" stop-color="#34D399" />
+      <stop offset="1" stop-color="#10B981" />
+    </linearGradient>
+    <linearGradient id="provon-panel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#202623" />
+      <stop offset="1" stop-color="#18181B" />
+    </linearGradient>
+  </defs>
+  <rect x=".5" y=".5" width="959" height="279" rx="8" fill="#fff" stroke="#E4E4E7" />
+  <g stroke="#A1A1AA" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M182 116H226M220 111L226 116L220 121" />
+    <path d="M734 116H778M772 111L778 116L772 121" />
+  </g>
+  <rect x="38" y="56" width="144" height="120" rx="8" fill="#fff" stroke="#D4D4D8" />
+  <rect x="86" y="76" width="48" height="48" rx="8" fill="#F4F4F5" />
+  <g transform="translate(98 88)" stroke="#52525B" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 8V4H8" />
+    <rect x="4" y="8" width="16" height="12" rx="2" />
+    <path d="M2 14h2M20 14h2M9 13v2M15 13v2" />
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+    <text x="110" y="154" text-anchor="middle" fill="#27272A" font-size="14" font-weight="600">Agent</text>
+    <rect x="226" y="36" width="508" height="160" rx="8" fill="url(#provon-panel)" />
+    <text x="250" y="64" fill="url(#brand-gradient)" font-size="16" font-weight="700">Provon</text>
+    <rect x="250" y="84" width="96" height="88" rx="6" fill="#27272A" />
+    <svg x="284" y="100" width="28" height="28" viewBox="0 0 18 18" fill="none">
+      <path d="M13.821 2.63299L8.06297 8.39099H8.00197V8.45199L7.89197 8.56299L8.00197 8.67299V9.25799L7.84497 9.41699L13.824 15.313L14.651 14.474L9.67697 9.56899H16.045V8.39099H9.72897L14.654 3.46599L13.821 2.63299Z" fill="url(#gateway-gradient)" />
+      <path d="M17.466 8.98C17.466 8.1952 16.8298 7.559 16.045 7.559C15.2602 7.559 14.624 8.1952 14.624 8.98C14.624 9.7648 15.2602 10.401 16.045 10.401C16.8298 10.401 17.466 9.7648 17.466 8.98Z" fill="url(#gateway-gradient)" />
+      <path d="M8.279 11.419C9.631 11.427 10.733 10.338 10.742 8.98602C10.75 7.63402 9.661 6.53202 8.309 6.52302C7.205 6.51602 6.233 7.24902 5.936 8.31302H4.186C3.806 7.57702 2.901 7.28902 2.164 7.66902C1.428 8.04902 1.14 8.95402 1.52 9.69102C1.9 10.427 2.805 10.715 3.542 10.335C3.818 10.192 4.043 9.96702 4.186 9.69102H5.98C6.287 10.707 7.217 11.407 8.279 11.419Z" fill="url(#gateway-gradient)" />
+      <path d="M9.70894 8.98C9.70894 8.1952 9.07274 7.559 8.28794 7.559C7.50315 7.559 6.86694 8.1952 6.86694 8.98C6.86694 9.7648 7.50315 10.401 8.28794 10.401C9.07274 10.401 9.70894 9.7648 9.70894 8.98Z" fill="url(#gateway-highlight)" />
+      <path d="M15.659 14.894C15.659 14.1092 15.0228 13.473 14.238 13.473C13.4532 13.473 12.817 14.1092 12.817 14.894C12.817 15.6788 13.4532 16.315 14.238 16.315C15.0228 16.315 15.659 15.6788 15.659 14.894Z" fill="url(#gateway-gradient)" />
+      <path d="M15.659 3.04897C15.659 2.26417 15.0228 1.62797 14.238 1.62797C13.4532 1.62797 12.817 2.26417 12.817 3.04897C12.817 3.83377 13.4532 4.46997 14.238 4.46997C15.0228 4.46997 15.659 3.83377 15.659 3.04897Z" fill="url(#gateway-gradient)" />
+    </svg>
+    <text x="298" y="154" text-anchor="middle" fill="#E4E4E7" font-size="12.5" font-weight="500">AI Gateway</text>
+    <rect x="366" y="84" width="92" height="88" rx="6" fill="#27272A" />
+    <g transform="translate(398 100) scale(1.1666666667)" stroke="url(#icon-gradient)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+    </g>
+    <text x="412" y="154" text-anchor="middle" fill="#E4E4E7" font-size="12.5" font-weight="500">Traces</text>
+    <rect x="478" y="84" width="92" height="88" rx="6" fill="#27272A" />
+    <g transform="translate(510 100) scale(1.1666666667)" stroke="url(#icon-gradient)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" fill="url(#icon-tint)" />
+      <path d="M20 2v4M22 4h-4" stroke="#A7F3D0" />
+      <circle cx="4" cy="20" r="2" fill="#34D399" stroke="#10B981" />
+    </g>
+    <text x="524" y="154" text-anchor="middle" fill="#E4E4E7" font-size="12.5" font-weight="500">Findings</text>
+    <rect x="590" y="84" width="120" height="88" rx="6" fill="#27272A" />
+    <g transform="translate(636 100) scale(1.1666666667)" stroke="url(#icon-gradient)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" fill="url(#icon-tint)" />
+      <path d="m21.854 2.147-10.94 10.939" stroke="#A7F3D0" />
+    </g>
+    <text x="650" y="154" text-anchor="middle" fill="#E4E4E7" font-size="12.5" font-weight="500">Repair handoff</text>
+    <g stroke="#A1A1AA" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M350 128H362M358 124L362 128L358 132" />
+      <path d="M462 128H474M470 124L474 128L470 132" />
+      <path d="M574 128H586M582 124L586 128L582 132" />
+    </g>
+    <rect x="778" y="56" width="144" height="120" rx="8" fill="#fff" stroke="#D4D4D8" />
+    <rect x="826" y="76" width="48" height="48" rx="8" fill="#ECFDF5" />
+    <g transform="translate(838 88)" stroke="#047857" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 8V5H7" />
+      <rect x="2" y="8" width="17" height="13" rx="2" />
+      <path d="M7 13v2M14 13v2M0 14h2M19 14h2M21 1v4M19 3h4" />
+    </g>
+    <text x="850" y="154" text-anchor="middle" fill="#27272A" font-size="14" font-weight="600">Next version</text>
+    <path d="M850 184V216C850 225 843 232 834 232H126C117 232 110 225 110 216V184M105 191L110 184L115 191" stroke="#059669" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="440" y="216" width="80" height="32" rx="6" fill="#ECFDF5" />
+    <text x="480" y="237" text-anchor="middle" fill="#047857" font-size="12" font-weight="600">Verify</text>
+  </g>
+</svg>

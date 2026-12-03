@@ -1,0 +1,199 @@
+import type { ApiRouteModules } from '../deployments/route-modules.js';
+import { ENABLED_OTLP_SIGNALS } from '@provon/observability/ingest/queue';
+import { WorkspaceSessionUserResolver } from '../workspace/session-user-resolver.js';
+import type { CreateApiHostAssemblyOptions } from './options.js';
+import type { ApiHostResources } from './resources.js';
+import { FindingsDashboardQueryService } from '../dashboards/findings-query-service.js';
+import { ViewRoutingDashboardQueryService } from '../dashboards/view-routing-query-service.js';
+
+export function createApiHostRouteModules(
+  opts: CreateApiHostAssemblyOptions,
+  resources: ApiHostResources,
+): ApiRouteModules {
+  const {
+    observabilityAssembly,
+    observability,
+    gatewayManagement,
+    gatewayRuntime,
+    analysisStores,
+    diagnosticRuleService,
+    projectActivationStore,
+    platformServices,
+    cookieSessionAuthResolver,
+    routeAuthResolver,
+    operationPolicy,
+    workspaceLifecycleHooks,
+    dashboardStore,
+  } = resources;
+
+  const gatewayManagementRoutes: NonNullable<ApiRouteModules['gatewayManagement']> = {
+    authResolver: routeAuthResolver,
+    ...(gatewayManagement.gatewayProjectRuntimeResolver
+      ? { projectRuntimeResolver: gatewayManagement.gatewayProjectRuntimeResolver }
+      : {}),
+    ...(gatewayManagement.gatewayCapabilityMatrixResolver
+      ? { capabilityMatrixResolver: gatewayManagement.gatewayCapabilityMatrixResolver }
+      : {}),
+    ...(gatewayManagement.gatewayProviderKeyManager
+      ? { providerKeyManager: gatewayManagement.gatewayProviderKeyManager }
+      : {}),
+    ...(opts.gatewayBaseUrlPolicy ? { baseUrlPolicy: opts.gatewayBaseUrlPolicy } : {}),
+    ...(opts.gatewayProviderRegistry ? { providerRegistry: opts.gatewayProviderRegistry } : {}),
+    ...(opts.gatewayConnectionTester ? { testConnection: opts.gatewayConnectionTester } : {}),
+  };
+  const gatewayProxyRoutes: ApiRouteModules['gatewayProxy'] = gatewayRuntime
+    ? {
+        ...gatewayRuntime.routes,
+        authResolver: routeAuthResolver,
+        ...(observabilityAssembly.traceSummaryMaterializationQueue
+          ? {
+              traceSummaryMaterializationQueue:
+                observabilityAssembly.traceSummaryMaterializationQueue,
+            }
+          : {}),
+        ...(projectActivationStore ? { projectActivationStore } : {}),
+      }
+    : undefined;
+
+  const spansDashboardQueryService = observability.dashboardQueryService;
+  const findingsStore = analysisStores.findingStore;
+  const dashboardQueryService = findingsStore
+    ? new ViewRoutingDashboardQueryService({
+        spans: spansDashboardQueryService,
+        findings: new FindingsDashboardQueryService(findingsStore),
+      })
+    : spansDashboardQueryService;
+
+  return {
+    ...(gatewayManagement.gatewayToolCheckSettingsStore
+      ? {
+          agentHooks: {
+            authResolver: routeAuthResolver,
+            settings: gatewayManagement.gatewayToolCheckSettingsStore,
+            ...(resources.modelInvoker ? { modelClient: resources.modelInvoker } : {}),
+          },
+        }
+      : {}),
+    traces: {
+      authResolver: routeAuthResolver,
+      traceStore: observability.traceStore,
+      summaryQueryService: observability.summaryQueryService,
+      ...(opts.blobStore ? { blobStore: opts.blobStore } : {}),
+    },
+    modelPricing: {
+      authResolver: routeAuthResolver,
+      ...(gatewayManagement.modelPricingStore
+        ? { store: gatewayManagement.modelPricingStore }
+        : {}),
+    },
+    dashboards: {
+      authResolver: routeAuthResolver,
+      store: dashboardStore,
+      queryService: dashboardQueryService,
+    },
+    telemetry: {
+      authResolver: routeAuthResolver,
+      logStore: observability.logStore,
+      metricStore: observability.metricStore,
+    },
+    gatewayManagement: gatewayManagementRoutes,
+    ...(gatewayProxyRoutes ? { gatewayProxy: gatewayProxyRoutes } : {}),
+    ...(analysisStores.actorWorkspaceStore && analysisStores.systemWorkspaceCatalog
+      ? {
+          workspace: {
+            authResolver: routeAuthResolver,
+            store: analysisStores.actorWorkspaceStore,
+            catalog: analysisStores.systemWorkspaceCatalog,
+            operationPolicy,
+            workspaceLifecycleHooks,
+            ...(platformServices && cookieSessionAuthResolver
+              ? {
+                  sessionServices: {
+                    sessionUserResolver: new WorkspaceSessionUserResolver(
+                      cookieSessionAuthResolver,
+                    ),
+                    workspace: platformServices.workspace,
+                    accountSettings: platformServices.accountSettings,
+                    organizationManagement: platformServices.organizationManagement,
+                    projectApiKeys: platformServices.projectApiKeys,
+                    projectConnectors: platformServices.projectConnectors,
+                    projectSettings: platformServices.projectSettings,
+                    connectorAuthorization: platformServices.connectorAuthorization,
+                    github: platformServices.github,
+                    auth: platformServices.auth,
+                    ...(platformServices.authRateLimiter
+                      ? { authRateLimiter: platformServices.authRateLimiter }
+                      : {}),
+                    gateway: platformServices.gateway,
+                    guardrailModelClient: resources.modelInvoker,
+                    connectorStateSecret: platformServices.connectorStateSecret,
+                    env: opts.env ?? {},
+                  },
+                }
+              : {}),
+            ...(opts.workspaceOrganizationManagement !== undefined
+              ? { organizationManagement: opts.workspaceOrganizationManagement }
+              : {}),
+          },
+        }
+      : {}),
+    ...(analysisStores.findingStore && analysisStores.findingWorkItemStore
+      ? {
+          diagnostics: {
+            authResolver: routeAuthResolver,
+            findingStore: analysisStores.findingStore,
+            findingWorkItemStore: analysisStores.findingWorkItemStore,
+            ...(diagnosticRuleService ? { ruleService: diagnosticRuleService } : {}),
+            ...(analysisStores.findingHandoffService
+              ? { findingHandoffService: analysisStores.findingHandoffService }
+              : {}),
+            ...(analysisStores.findingWorkItemSyncService
+              ? { findingWorkItemSyncService: analysisStores.findingWorkItemSyncService }
+              : {}),
+          },
+        }
+      : {}),
+    ...(analysisStores.playgroundStore &&
+    (gatewayRuntime || opts.gatewayExecutionClient) &&
+    opts.mcpToolGateway
+      ? {
+          playground: {
+            authResolver: routeAuthResolver,
+            executionClient: opts.gatewayExecutionClient ?? gatewayRuntime!.executionClient,
+            playgroundStore: analysisStores.playgroundStore,
+            mcpToolGateway: opts.mcpToolGateway,
+          },
+        }
+      : {}),
+    ...(opts.includeOtlp !== false && opts.blobStore && observabilityAssembly.ingestQueue
+      ? {
+          otlp: {
+            authResolver: routeAuthResolver,
+            maxBodyBytes: opts.config.otlp.maxBodyBytes,
+            blobStore: opts.blobStore,
+            ingestQueue: observabilityAssembly.ingestQueue,
+            enabledSignals: ENABLED_OTLP_SIGNALS,
+            ...(opts.otlpProtobufDecoders
+              ? { otlpProtobufDecoders: opts.otlpProtobufDecoders }
+              : {}),
+          },
+        }
+      : {}),
+    ...(resources.mcpManagementService
+      ? {
+          mcpManagement: {
+            authResolver: routeAuthResolver,
+            service: resources.mcpManagementService,
+          },
+        }
+      : {}),
+    ...(opts.includeMcpProxy !== false && opts.mcpToolGateway
+      ? {
+          mcpProxy: {
+            authResolver: routeAuthResolver,
+            toolGateway: opts.mcpToolGateway,
+          },
+        }
+      : {}),
+  };
+}

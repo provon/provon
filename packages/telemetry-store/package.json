@@ -1,0 +1,40 @@
+{
+  "name": "@provon/telemetry-store",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Telemetry SQL contracts and DuckDB-backed store implementations.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js"
+    },
+    "./duckdb/migrations/0001_init_telemetry.sql": "./duckdb/migrations/0001_init_telemetry.sql"
+  },
+  "files": [
+    "dist",
+    "duckdb",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@provon/observability": "workspace:*",
+    "@provon/telemetry-schema": "workspace:*",
+    "drizzle-orm": "^0.36.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261028.1",
+    "esbuild": "^0.28.0",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "@provon/playground",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Project-scoped model comparison canvas domain model.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run --passWithNoTests",
+    "test:workers": "vitest run --config vitest.workers.config.ts",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.16.7",
+    "@cloudflare/workers-types": "^4.20260521.1",
+    "@types/node": "^22.19.17",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  },
+  "dependencies": {
+    "uuid": "^14.0.3"
+  }
+}

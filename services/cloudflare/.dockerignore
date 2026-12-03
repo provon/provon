@@ -1,0 +1,17 @@
+# The telemetry warehouse image needs only its Rust sources and lockfile.
+**
+!Dockerfile.telemetry-warehouse
+!containers/
+!containers/telemetry-warehouse-executor/
+!containers/telemetry-warehouse-executor/Cargo.toml
+!containers/telemetry-warehouse-executor/Cargo.lock
+!containers/telemetry-warehouse-executor/src/
+!containers/telemetry-warehouse-executor/src/**
+
+# Explicit exclusions also apply when Wrangler passes the Dockerfile on stdin.
+**/target
+**/node_modules
+**/.git
+**/.svelte-kit
+workbench
+containers/telemetry-warehouse-executor/writing_references_tmp

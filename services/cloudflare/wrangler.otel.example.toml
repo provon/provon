@@ -1,0 +1,55 @@
+name = "provon-demo-otel"
+main = "src/otel/entry.ts"
+compatibility_date = "2026-08-07"
+compatibility_flags = [ "nodejs_compat" ]
+minify = true
+upload_source_maps = true
+
+[vars]
+PROVON_VERSION = "0.1.0"
+PROVON_OTLP_MAX_BYTES = "10485760"
+PROVON_OTLP_FLUSH_MAX_ROWS = "2000"
+PROVON_OTLP_MAX_PENDING_JOBS = "10000"
+PROVON_TELEMETRY_BACKEND = "cloudflare-basin-sql"
+PROVON_TELEMETRY_QUERY_SOURCE = "summaries"
+PROVON_TELEMETRY_PAYLOAD_RETENTION = "all"
+PROVON_BASIN_SQL_ACCOUNT_ID = "replace-with-account-id"
+PROVON_BASIN_SQL_BUCKET = "provon-demo-telemetry"
+PROVON_BASIN_SQL_NAMESPACE = "provon-demo"
+
+[[services]]
+binding = "PROVON_TELEMETRY_WAREHOUSE_EXECUTOR"
+service = "provon-demo-telemetry-warehouse"
+
+[[r2_buckets]]
+binding = "PROVON_BLOB_BUCKET"
+bucket_name = "provon-demo-blobs"
+
+[[d1_databases]]
+binding = "PROVON_META_DB"
+database_name = "provon-demo-meta"
+database_id = "replace-with-demo-provon_meta_db-id"
+migrations_dir = "../../packages/meta-store/drizzle"
+
+[[queues.producers]]
+binding = "PROVON_INGEST_QUEUE"
+queue = "provon-demo-ingest"
+
+[[queues.producers]]
+binding = "PROVON_TELEMETRY_SUMMARY_QUEUE"
+queue = "provon-demo-telemetry-summary"
+
+[observability]
+enabled = false
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = false
+persist = true
+head_sampling_rate = 1

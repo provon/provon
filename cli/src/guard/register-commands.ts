@@ -1,0 +1,33 @@
+// Guard runtime registration.
+//
+//   provon guard evaluate — runtime PreToolUse decision entry (internal)
+//
+// User-facing guard installation lives under `provon setup guard`; this command
+// remains the synchronous entry point invoked by installed hooks.
+
+import { Command } from 'commander';
+import { type CliRuntime } from '../cli-runtime.js';
+import { configureCommandIo } from '../command-action.js';
+import { dispatchGuard } from '../agent-hooks/runtime/guard.js';
+
+export function registerGuardCommands(program: Command, runtime: CliRuntime): void {
+  const guard = new Command('guard').description(
+    'Evaluate agent tool calls against project guardrail policy.',
+  );
+
+  const evaluate = new Command('evaluate')
+    .description(
+      'Runtime PreToolUse decision entry invoked by installed guard hooks. Not intended for manual use.',
+    )
+    .argument('[source]', 'hook source (claude, codex, cursor, opencode, dsh, pi)')
+    .argument('[hook]', 'hook event name');
+  configureCommandIo(evaluate, runtime);
+
+  evaluate.action(async () => {
+    await dispatchGuard(process.argv.slice(4));
+  });
+
+  guard.addCommand(evaluate);
+  configureCommandIo(guard, runtime);
+  program.addCommand(guard);
+}

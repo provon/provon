@@ -1,0 +1,28 @@
+#!/usr/bin/env sh
+
+# Add common macOS/Linux Node.js installation paths to PATH to solve GUI client path issues
+for dir in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
+  if [ -d "$dir" ]; then
+    export PATH="$dir:$PATH"
+  fi
+done
+
+# Support NVM environment
+if [ -s "$HOME/.nvm/nvm.sh" ]; then
+  export NVM_DIR="$HOME/.nvm"
+  . "$NVM_DIR/nvm.sh"
+fi
+
+# Support FNM environment
+if [ -d "$HOME/.fnm" ]; then
+  export PATH="$HOME/.fnm:$PATH"
+  eval "$(fnm env)"
+fi
+
+# Support Volta environment
+if [ -d "$HOME/.volta" ]; then
+  export VOLTA_HOME="$HOME/.volta"
+  export PATH="$VOLTA_HOME/bin:$PATH"
+fi
+
+lint-staged

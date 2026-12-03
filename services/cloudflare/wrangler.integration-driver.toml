@@ -1,0 +1,5 @@
+# Service bindings are injected by scripts/cloudflare/integration.ts from Worker configs.
+name = "provon-integration-driver"
+main = "src/platform/integration-driver-entry.ts"
+compatibility_date = "2026-08-08"
+compatibility_flags = ["nodejs_compat"]

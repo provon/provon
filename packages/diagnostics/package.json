@@ -1,0 +1,150 @@
+{
+  "name": "@provon/diagnostics",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Rule-based diagnosis and findings from telemetry evidence.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./rules/runs": {
+      "types": "./dist/rules/runs.d.ts",
+      "import": "./dist/rules/runs.js"
+    },
+    "./rules/backfills": {
+      "types": "./dist/rules/backfills.d.ts",
+      "import": "./dist/rules/backfills.js"
+    },
+    "./conversation-diagnosis": {
+      "types": "./dist/diagnosis/index.d.ts",
+      "import": "./dist/diagnosis/index.js"
+    },
+    "./conversation-diagnosis/cache": {
+      "types": "./dist/diagnosis/review-cache.d.ts",
+      "import": "./dist/diagnosis/review-cache.js"
+    },
+    "./conversation-diagnosis/telemetry": {
+      "types": "./dist/diagnosis/telemetry.d.ts",
+      "import": "./dist/diagnosis/telemetry.js"
+    },
+    "./conversation-diagnosis/audit": {
+      "types": "./dist/diagnosis/review-audit.d.ts",
+      "import": "./dist/diagnosis/review-audit.js"
+    },
+    "./lexicon": {
+      "types": "./dist/lexicon/index.d.ts",
+      "import": "./dist/lexicon/index.js"
+    },
+    "./detectors/catalog": {
+      "types": "./dist/detectors/catalog.d.ts",
+      "import": "./dist/detectors/catalog.js"
+    },
+    "./detectors/types": {
+      "types": "./dist/detectors/types.d.ts",
+      "import": "./dist/detectors/types.js"
+    },
+    "./rules/store": {
+      "types": "./dist/rules/store.d.ts",
+      "import": "./dist/rules/store.js"
+    },
+    "./rules/definitions": {
+      "types": "./dist/rules/definitions.d.ts",
+      "import": "./dist/rules/definitions.js"
+    },
+    "./rules/execution": {
+      "types": "./dist/rules/execution.d.ts",
+      "import": "./dist/rules/execution.js"
+    },
+    "./findings/finding": {
+      "types": "./dist/findings/finding.d.ts",
+      "import": "./dist/findings/finding.js"
+    },
+    "./findings/occurrences": {
+      "types": "./dist/findings/occurrences.d.ts",
+      "import": "./dist/findings/occurrences.js"
+    },
+    "./findings/ranking": {
+      "types": "./dist/findings/ranking.d.ts",
+      "import": "./dist/findings/ranking.js"
+    },
+    "./findings/stats": {
+      "types": "./dist/findings/stats.d.ts",
+      "import": "./dist/findings/stats.js"
+    },
+    "./findings/store": {
+      "types": "./dist/findings/store.d.ts",
+      "import": "./dist/findings/store.js"
+    },
+    "./findings/types": {
+      "types": "./dist/findings/types.d.ts",
+      "import": "./dist/findings/types.js"
+    },
+    "./signals/types": {
+      "types": "./dist/signals/types.d.ts",
+      "import": "./dist/signals/types.js"
+    },
+    "./review/coverage": {
+      "types": "./dist/review/coverage.d.ts",
+      "import": "./dist/review/coverage.js"
+    },
+    "./review/review-request": {
+      "types": "./dist/review/review-request.d.ts",
+      "import": "./dist/review/review-request.js"
+    },
+    "./review/review-response": {
+      "types": "./dist/review/review-response.d.ts",
+      "import": "./dist/review/review-response.js"
+    },
+    "./review/schema": {
+      "types": "./dist/review/schema.d.ts",
+      "import": "./dist/review/schema.js"
+    },
+    "./taxonomy/catalog": {
+      "types": "./dist/taxonomy/catalog.d.ts",
+      "import": "./dist/taxonomy/catalog.js"
+    },
+    "./taxonomy/finding-types": {
+      "types": "./dist/taxonomy/finding-types.d.ts",
+      "import": "./dist/taxonomy/finding-types.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js"
+    },
+    "./work-items": {
+      "types": "./dist/work-items/index.d.ts",
+      "import": "./dist/work-items/index.js"
+    },
+    "./identities": {
+      "types": "./dist/identities/index.d.ts",
+      "import": "./dist/identities/index.js"
+    }
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "corepack pnpm clean && tsc -b",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run",
+    "test:workers": "vitest run --config vitest.workers.config.ts",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@provon/observability": "workspace:*",
+    "fnv1a-64": "^0.1.2",
+    "uuid": "^14.0.3"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.16.7",
+    "@cloudflare/workers-types": "^4.20260521.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

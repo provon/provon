@@ -1,0 +1,10 @@
+{
+  "name": "@provon/cloudflare-workbench",
+  "description": "Workbench host for the Cloudflare Worker entrypoint.",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@provon/api": "workspace:*",
+    "@provon/app": "workspace:*"
+  }
+}

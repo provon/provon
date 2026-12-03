@@ -1,0 +1,111 @@
+{
+  "name": "@provon/guardrails",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Guardrail policies, content checks, redaction, and decisions.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./preview": {
+      "types": "./dist/preview.d.ts",
+      "import": "./dist/preview.js"
+    },
+    "./profile": {
+      "types": "./dist/profile.d.ts",
+      "import": "./dist/profile.js"
+    },
+    "./tool-checks": {
+      "types": "./dist/tool-checks.d.ts",
+      "import": "./dist/tool-checks.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
+    },
+    "./decision": {
+      "types": "./dist/decision.d.ts",
+      "import": "./dist/decision.js"
+    },
+    "./dry-run": {
+      "types": "./dist/dry-run.d.ts",
+      "import": "./dist/dry-run.js"
+    },
+    "./evaluation-order": {
+      "types": "./dist/evaluation-order.d.ts",
+      "import": "./dist/evaluation-order.js"
+    },
+    "./model-call": {
+      "types": "./dist/model-call.d.ts",
+      "import": "./dist/model-call.js"
+    },
+    "./output-scanner": {
+      "types": "./dist/output-scanner.d.ts",
+      "import": "./dist/output-scanner.js"
+    },
+    "./sensitive/config": {
+      "types": "./dist/sensitive/config.d.ts",
+      "import": "./dist/sensitive/config.js"
+    },
+    "./sensitive/pseudonym": {
+      "types": "./dist/sensitive/pseudonym.d.ts",
+      "import": "./dist/sensitive/pseudonym.js"
+    },
+    "./sensitive/redaction-mode": {
+      "types": "./dist/sensitive/redaction-mode.d.ts",
+      "import": "./dist/sensitive/redaction-mode.js"
+    },
+    "./sensitive/redaction-tokens": {
+      "types": "./dist/sensitive/redaction-tokens.d.ts",
+      "import": "./dist/sensitive/redaction-tokens.js"
+    },
+    "./rules/system-prompt-leak/system-prompt": {
+      "types": "./dist/rules/system-prompt-leak/system-prompt.d.ts",
+      "import": "./dist/rules/system-prompt-leak/system-prompt.js"
+    },
+    "./telemetry": {
+      "types": "./dist/telemetry.d.ts",
+      "import": "./dist/telemetry.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js"
+    },
+    "./validation": {
+      "types": "./dist/validation.d.ts",
+      "import": "./dist/validation.js"
+    },
+    "./verdict-cache": {
+      "types": "./dist/verdict-cache.d.ts",
+      "import": "./dist/verdict-cache.js"
+    },
+    "./input": {
+      "types": "./dist/input.d.ts",
+      "import": "./dist/input.js"
+    },
+    "./output-review": {
+      "types": "./dist/output-review.d.ts",
+      "import": "./dist/output-review.js"
+    },
+    "./rules/semantic/enforcement": {
+      "types": "./dist/rules/semantic/enforcement.d.ts",
+      "import": "./dist/rules/semantic/enforcement.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@provon/telemetry-schema": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  }
+}

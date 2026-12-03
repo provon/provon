@@ -1,0 +1,49 @@
+{
+  "name": "@provon/metering-store",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Append-only neutral usage fact persistence for libSQL/SQLite and D1.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/db/metering-db.js",
+  "types": "./dist/db/metering-db.d.ts",
+  "exports": {
+    "./drizzle/*": "./drizzle/*",
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist",
+    "drizzle",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run",
+    "test:workers": "vitest run --config vitest.workers.config.ts",
+    "clean": "rm -rf dist",
+    "db:generate": "pnpm run build && drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:check": "drizzle-kit check"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15",
+    "drizzle-orm": "^0.36.4",
+    "fnv1a-64": "^0.1.2"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.16.7",
+    "@cloudflare/workers-types": "5.20261028.1",
+    "@types/node": "^22.19.17",
+    "drizzle-kit": "^0.30.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

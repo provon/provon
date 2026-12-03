@@ -1,0 +1,457 @@
+@import 'tailwindcss/index.css';
+@import 'tw-animate-css';
+@import 'shadcn-svelte/tailwind.css';
+
+@source '..';
+@source '../../workbench';
+
+@custom-variant dark (&:is(.dark *));
+@config '../../../tailwind.config.js';
+
+/*
+  Design language: warm neutral, ink-first product UI.
+
+  Derived from the reference feature pages: a #f9f9f9 canvas, white or #f3f3f3
+  surfaces, ink #0d0d0d foreground, #5d5d5d secondary copy, #8f8f8f metadata,
+  alpha hairlines instead of solid gray borders, pill controls, generously
+  rounded cards, and tightly tracked 500-weight headings. Floating menus frost
+  the page at 90% surface + 8px blur behind a half-pixel ring, so context stays
+  visible without the panel dissolving into the canvas.
+
+  Color is reserved for meaning: charts, status badges, focus rings and
+  selection carry the accent palette (blue, teal, olive, amber, violet) while
+  ordinary surfaces stay neutral. Hairlines use black/white alpha so they sit
+  correctly on both the canvas and raised cards.
+*/
+:root {
+  --ink-950: #0d0d0d;
+  --ink-700: #5d5d5d;
+  --ink-500: #8f8f8f;
+  --ink-300: #c7c7c7;
+  --ink-200: #e3e3e3;
+  --ink-100: #f3f3f3;
+  --ink-50: #f9f9f9;
+
+  --page-background: var(--ink-50);
+  --white: #ffffff;
+  --notch: 24px;
+  --hair: 1px;
+  /* Z-index layering scale:
+     overlay < dropdown < modal < popover < shell overlay < toast < progress. */
+  --z-overlay: 40;
+  --z-dropdown: 50;
+  --z-modal: 60;
+  --z-popover: 70;
+  --z-shell-overlay: 80;
+  --z-toast: 90;
+  --z-progress: 100;
+
+  --background: #f9f9f9;
+  --foreground: #0d0d0d;
+  --card: #ffffff;
+  --card-foreground: #0d0d0d;
+  --popover: #ffffff;
+  --popover-foreground: #0d0d0d;
+  --primary: #0d0d0d;
+  --primary-foreground: #ffffff;
+  --secondary: #f3f3f3;
+  --secondary-foreground: #0d0d0d;
+  --muted: #f3f3f3;
+  --muted-foreground: #5d5d5d;
+  /* Accent is the "row is under the pointer or selected" wash: 5% ink over
+     white, the same step as a highlighted menu row. Filled controls that need
+     a stronger press state use a foreground alpha instead of a darker accent. */
+  --accent: #f3f3f3;
+  --accent-foreground: #0d0d0d;
+  --destructive: #ba2623;
+  --destructive-foreground: #ffffff;
+  --warning: #b9480d;
+  --warning-foreground: #ffffff;
+  --warning-muted: #fff6d9;
+  --warning-muted-foreground: #8a4c05;
+  --success: #008635;
+  --success-foreground: #ffffff;
+  --success-muted: #d9f4e4;
+  --success-muted-foreground: #00692a;
+  --destructive-muted: #ffd9d9;
+  --destructive-muted-foreground: #911e1b;
+  --info: #0169cc;
+  --info-foreground: #ffffff;
+  --info-muted: #e5f3ff;
+  --info-muted-foreground: #004f99;
+  /* Syntax highlight subsystem */
+  --syntax-keyword: #1f4e9e;
+  --syntax-number: #a3540a;
+  --syntax-string: #16794a;
+  --syntax-function: #6d4bc4;
+  --syntax-property: #0a6c7f;
+  --syntax-constant: #a1451a;
+  /* Border hierarchy: every hairline is ink alpha so it composites correctly
+     over the canvas, raised cards and the sidebar. Subtle marks nested
+     dividers, border marks containers, strong marks interactive edges. */
+  --border-subtle: rgb(0 0 0 / 5%);
+  --border: rgb(0 0 0 / 10%);
+  --border-strong: rgb(0 0 0 / 15%);
+  --input: rgb(0 0 0 / 15%);
+  --ring: #0169cc;
+  /* Floating layers carry one half-pixel hairline inside the shadow so their
+     edge stays crisp without a second, heavier border. The offset shadow is
+     short and slightly negative-spread: panels lift off the canvas without a
+     grey halo. */
+  --overlay-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 8px 16px -4px rgb(0 0 0 / 0.12);
+  --chart-1: #2e83d3;
+  --chart-2: #07889e;
+  --chart-3: #4f7937;
+  --chart-4: #c76b12;
+  --chart-5: #6d4bc4;
+  /* Radius hierarchy: pill controls, 24px dialogs, 16px overlay/media surfaces,
+     12px cards, inputs and menu rows, 8–10px nav rows and nested panels. */
+  --radius: 0.75rem;
+  --sidebar: #f3f3f3;
+  --sidebar-foreground: #0d0d0d;
+  --sidebar-primary: #0d0d0d;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8e8e8;
+  --sidebar-accent-foreground: #0d0d0d;
+  --sidebar-border: var(--border-subtle);
+  --sidebar-ring: var(--ring);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+  background: var(--page-background);
+}
+
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--page-background);
+  color: var(--foreground);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+code,
+.mono {
+  @apply font-mono tabular-nums;
+}
+
+code {
+  @apply text-body text-foreground;
+}
+
+::selection {
+  background: #539af859;
+  color: #0d0d0d;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}
+
+.dark {
+  --page-background: #0d0d0d;
+  --background: #0d0d0d;
+  --foreground: #f3f3f3;
+  --card: #171717;
+  --card-foreground: #f3f3f3;
+  --popover: #1e1e1e;
+  --popover-foreground: #f3f3f3;
+  --primary: #f3f3f3;
+  --primary-foreground: #0d0d0d;
+  --secondary: #1f1f1f;
+  --secondary-foreground: #f3f3f3;
+  --muted: #1f1f1f;
+  --muted-foreground: #a3a3a3;
+  /* 10% white over the elevated surface; the dark counterpart of the 5% ink
+     wash so highlighted rows stay visible in both themes. */
+  --accent: #303030;
+  --accent-foreground: #f3f3f3;
+  --destructive: #e0655a;
+  --destructive-foreground: #0d0d0d;
+  --warning: #e0a35a;
+  --warning-foreground: #0d0d0d;
+  --warning-muted: #2b1e0e;
+  --warning-muted-foreground: #f0c48e;
+  --success: #4fd39b;
+  --success-foreground: #0d0d0d;
+  --success-muted: #10251b;
+  --success-muted-foreground: #8fe0b8;
+  --destructive-muted: #331a17;
+  --destructive-muted-foreground: #e79a92;
+  --info: #8ab8f0;
+  --info-foreground: #0d0d0d;
+  --info-muted: #122536;
+  --info-muted-foreground: #a8ccf5;
+  --syntax-keyword: #8fb4f5;
+  --syntax-number: #e0a35a;
+  --syntax-string: #7fd3a8;
+  --syntax-function: #c0a8f5;
+  --syntax-property: #7cc7d6;
+  --syntax-constant: #e5a97e;
+  --border-subtle: rgb(255 255 255 / 6%);
+  --border: rgb(255 255 255 / 12%);
+  --border-strong: rgb(255 255 255 / 20%);
+  --input: rgb(255 255 255 / 20%);
+  --ring: #63a8f8;
+  --overlay-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 8px 16px -4px rgb(0 0 0 / 0.5);
+  --chart-1: #63a8f8;
+  --chart-2: #3fb8c9;
+  --chart-3: #8fb86a;
+  --chart-4: #e0a35a;
+  --chart-5: #b79bf5;
+  --sidebar: #171717;
+  --sidebar-foreground: #f3f3f3;
+  --sidebar-primary: #f3f3f3;
+  --sidebar-primary-foreground: #0d0d0d;
+  --sidebar-accent: #262626;
+  --sidebar-accent-foreground: #f3f3f3;
+  --sidebar-border: var(--border-subtle);
+  --sidebar-ring: #63a8f8;
+}
+
+.dark body {
+  color: var(--foreground);
+}
+
+.dark code {
+  color: var(--foreground);
+}
+
+.dark ::selection {
+  background: #539af859;
+  color: #f3f3f3;
+}
+
+@theme inline {
+  --font-sans:
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  --font-heading:
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  --font-mono:
+    ui-monospace, 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono',
+    'Courier New', monospace;
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 0.875rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.125rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  /* Minimum comfortable input font size: 16px keeps iOS Safari from auto-zooming
+     form fields on focus. Use for text-entry controls on touch/mobile layouts. */
+  --text-control: 1rem;
+  --text-control--line-height: 1.5rem;
+  --text-subhead: 0.9375rem;
+  --text-subhead--line-height: 1.375rem;
+  --text-title: 1.0625rem;
+  --text-title--line-height: 1.5rem;
+  --text-title-lg: 1.25rem;
+  --text-title-lg--line-height: 1.625rem;
+  --text-heading: 1.75rem;
+  --text-heading--line-height: 1.2;
+  --text-panel-title: 1.5rem;
+  --text-panel-title--line-height: 1.25;
+  --text-section-title: clamp(2rem, 4vw, 2.75rem);
+  --text-section-title--line-height: 1.1;
+  --text-display: clamp(2.5rem, 5vw, 3.5rem);
+  --text-display--line-height: 1.05;
+  --text-metric: clamp(1.5rem, 3vw, 2.125rem);
+  --text-metric--line-height: 1;
+  --leading-display: 1.05;
+  --leading-title: 1.1;
+  --leading-panel-title: 1.15;
+  --leading-panel: 1.35;
+  --leading-body: 1.45;
+  --leading-copy: 1.55;
+  --leading-code: 1.6;
+  --tracking-label: 0.08em;
+  --tracking-data: 0.04em;
+  --tracking-tight-title: -0.02em;
+  --tracking-wide: 0.12em;
+  --tracking-wider: 0.16em;
+  /* Overlay content widths — use via w-(--width-popover). Keeps all
+     popovers / hovercards / dropdown panels dimensionally consistent. */
+  --width-popover: 20rem;
+  --width-popover-md: 28.75rem;
+  --width-popover-lg: 32.5rem;
+  /* Max width for truncated entity names in toolbars / breadcrumbs. */
+  --width-truncate: 16rem;
+  /* Flat-by-default elevation: hairlines carry structure, shadows only lift
+     floating layers. */
+  --shadow-2xs: 0 0 0 1px rgb(0 0 0 / 0.02);
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.03);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.04), 0 0 0 1px rgb(0 0 0 / 0.02);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.06), 0 0 0 1px rgb(0 0 0 / 0.04);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.04);
+  --shadow-xl: 0 24px 64px rgb(0 0 0 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.04);
+  --shadow-2xl: 0 32px 80px rgb(0 0 0 / 0.12);
+  --shadow-overlay: var(--overlay-shadow);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-muted: var(--success-muted);
+  --color-success-muted-foreground: var(--success-muted-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-muted: var(--warning-muted);
+  --color-warning-muted-foreground: var(--warning-muted-foreground);
+  --color-destructive-muted: var(--destructive-muted);
+  --color-destructive-muted-foreground: var(--destructive-muted-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-muted: var(--info-muted);
+  --color-info-muted-foreground: var(--info-muted-foreground);
+  --color-syntax-keyword: var(--syntax-keyword);
+  --color-syntax-number: var(--syntax-number);
+  --color-syntax-string: var(--syntax-string);
+  --color-syntax-function: var(--syntax-function);
+  --color-syntax-property: var(--syntax-property);
+  --color-syntax-constant: var(--syntax-constant);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/40;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background text-foreground text-sm leading-normal;
+    cursor: default;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    @apply font-sans;
+  }
+
+  a[href],
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='link']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  input:not(:disabled):is(
+      :not([type]),
+      [type='email'],
+      [type='number'],
+      [type='password'],
+      [type='search'],
+      [type='tel'],
+      [type='text'],
+      [type='url']
+    ),
+  textarea:not(:disabled),
+  [contenteditable]:not([contenteditable='false']),
+  .select-text {
+    cursor: text;
+  }
+}
+
+/*
+  Language-level invariants. These live outside layers so pages cannot drift:
+  every action control is a pill, and every heading is a medium-weight, tightly
+  tracked mark rather than a bold label.
+*/
+[data-slot='button']:not(.rounded-none):not([data-shape='row']) {
+  border-radius: 9999px;
+}
+
+[data-slot='dialog-content'],
+[data-slot='alert-dialog-content'] {
+  border-radius: 1.5rem;
+}
+
+[data-slot='dropdown-menu-content'],
+[data-slot='select-content'],
+[data-slot='popover-content'],
+[data-slot='hover-card-content'] {
+  border-radius: 1rem;
+}
+
+/* Menus frost what sits beneath them: a 90% surface plus an 8px blur keeps the
+   page legible through the panel instead of replacing it with a flat sheet.
+   Content-heavy layers (dialogs, sheets) stay opaque. */
+[data-slot='dropdown-menu-content'],
+[data-slot='dropdown-menu-sub-content'],
+[data-slot='select-content'],
+[data-slot='popover-content'],
+[data-slot='hover-card-content'] {
+  background-color: color-mix(in oklab, var(--popover) 90%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}

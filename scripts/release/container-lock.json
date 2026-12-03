@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "product": "provon",
+  "profile": "demo",
+  "executorName": "provon-demo-telemetry-warehouse-executor",
+  "source": {
+    "kind": "self",
+    "dockerfile": "services/cloudflare/Dockerfile.telemetry-warehouse",
+    "contextDir": "services/cloudflare",
+    "dockerCopies": [
+      "containers/telemetry-warehouse-executor/Cargo.toml",
+      "containers/telemetry-warehouse-executor/Cargo.lock",
+      "containers/telemetry-warehouse-executor/src"
+    ],
+    "files": 17,
+    "contentHash": "7d2f9b25d273e2dacc1df1f1dbf4a4369b8ad1faf826e949883709516116beca",
+    "revision": "e92523a6f8dc7fede9e7e948eb9cf0552ef2fe10",
+    "dirty": true,
+    "recordedAt": "2026-11-30T15:58:04.014Z"
+  },
+  "image": {
+    "reference": "registry.cloudflare.com/97137c246b85a7cb5d35e53f7f657cf0/provon-demo-telemetry-warehouse-executor",
+    "digest": "sha256:f49932d4e510e88301c2316cf242c8bb002be65fe67f82f96ffe8c8db8d046e8"
+  }
+}

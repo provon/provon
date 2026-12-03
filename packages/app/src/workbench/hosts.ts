@@ -1,0 +1,80 @@
+export const workbenchHosts = {
+  node: {
+    productModules: [
+      'workbench-shell',
+      'authentication',
+      'onboarding',
+      'findings',
+      'observability',
+      'dashboard',
+      'providers',
+      'routing',
+      'guardrails',
+      'api-keys',
+      'mcp',
+      'settings',
+      'playground',
+    ],
+    capabilities: {
+      authentication: true,
+      accountSettings: true,
+      organizationSettings: true,
+      mcp: true,
+    },
+    slots: workbenchSlots({
+      gatewayProvider: 'providers',
+    }),
+  },
+  worker: {
+    productModules: [
+      'workbench-shell',
+      'authentication',
+      'onboarding',
+      'findings',
+      'observability',
+      'dashboard',
+      'providers',
+      'routing',
+      'guardrails',
+      'api-keys',
+      'mcp',
+      'settings',
+      'playground',
+    ],
+    capabilities: {
+      authentication: true,
+      accountSettings: true,
+      organizationSettings: true,
+      mcp: true,
+    },
+    slots: workbenchSlots({
+      gatewayProvider: 'providers',
+    }),
+  },
+} as const;
+
+export type WorkbenchHostName = keyof typeof workbenchHosts;
+export type WorkbenchProductModuleName =
+  (typeof workbenchHosts)[WorkbenchHostName]['productModules'][number];
+
+export function workbenchHost(hostName: string) {
+  return workbenchHosts[resolveWorkbenchHostName(hostName)];
+}
+
+export function resolveWorkbenchHostName(hostName: string): WorkbenchHostName {
+  if (isWorkbenchHostName(hostName)) return hostName;
+  const supportedHosts = Object.keys(workbenchHosts).join(', ');
+  throw new Error(
+    `Unsupported Workbench host: ${hostName || '(missing)'}. Expected one of: ${supportedHosts}.`,
+  );
+}
+
+export function isWorkbenchHostName(hostName: string): hostName is WorkbenchHostName {
+  return Object.hasOwn(workbenchHosts, hostName);
+}
+
+function workbenchSlots(modules: { gatewayProvider: 'providers' }) {
+  return {
+    gatewayProvider: `src/workbench/product-modules/${modules.gatewayProvider}/provider-behavior.ts`,
+  };
+}
