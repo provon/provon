@@ -94,25 +94,24 @@ describe('createDuckDBExecutor', () => {
 
   it('runs reads concurrently rather than one at a time', async () => {
     const executor = await testExecutor({ readConnections: 4 });
-    await executor.execute({ sql: 'CREATE TABLE spans (id BIGINT, bucket VARCHAR)', params: [] });
-    await executor.execute({
-      sql: `INSERT INTO spans SELECT i, 'b' || (i % 1000) FROM range(400000) t(i)`,
-      params: [],
-    });
-    const heavy = {
-      sql: 'SELECT bucket, count(*) AS c FROM spans GROUP BY bucket ORDER BY c DESC LIMIT 5',
-      params: [],
-    };
 
-    const serialStart = performance.now();
-    for (let i = 0; i < 4; i += 1) await executor.execute(heavy);
-    const serialMs = performance.now() - serialStart;
+    // Four heavy reads in parallel are not faster in wall-clock terms: DuckDB
+    // already parallelises a single query across the machine's cores, so on a
+    // small CI runner they merely contend and total time stays flat. The
+    // guarantee worth pinning down is head-of-line freedom — a short read
+    // started while a long one is running completes first instead of queueing
+    // behind it, which cannot happen if reads are serialized on one connection.
+    const heavyDoneAt = executor
+      .execute({
+        sql: 'SELECT i % 1000 AS bucket, count(*) AS c FROM range(5000000) t(i) GROUP BY bucket',
+        params: [],
+      })
+      .then(() => performance.now());
+    const light = await executor.execute<{ n: number }>({ sql: 'SELECT 42 AS n', params: [] });
+    const lightDoneAt = performance.now();
 
-    const parallelStart = performance.now();
-    await Promise.all([0, 1, 2, 3].map(() => executor.execute(heavy)));
-    const parallelMs = performance.now() - parallelStart;
-
-    expect(parallelMs).toBeLessThan(serialMs);
+    expect(Number(light.rows[0]?.n)).toBe(42);
+    expect(lightDoneAt).toBeLessThan(await heavyDoneAt);
   });
 
   it('routes a CTE-prefixed write to the write connection', async () => {
