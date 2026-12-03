@@ -95,7 +95,8 @@
     "release:container:check": "tsx scripts/release/container-assets.ts check",
     "release:container:status": "tsx scripts/release/container-assets.ts status",
     "release:container:build": "tsx scripts/release/container-assets.ts build",
-    "release:container:pin": "tsx scripts/release/container-assets.ts pin"
+    "release:container:pin": "tsx scripts/release/container-assets.ts pin",
+    "release:npm": "tsx scripts/release/publish-npm-packages.ts"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.9",

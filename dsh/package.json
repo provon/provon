@@ -1,8 +1,8 @@
 {
   "name": "@provon/dsh",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "private": false,
-  "description": "Provon runtime for DeepSeek Harness: session evidence and real-time tool guardrails.",
+  "description": "Provon cordis bundle for DeepSeek Harness: pre-execution tool-call guardrails and in-process session traces.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -20,7 +20,7 @@
   ],
   "keywords": [
     "deepseek-harness",
-    "dsh",
+    "dsh-plugin",
     "cordis",
     "provon",
     "guardrails",
@@ -43,10 +43,11 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.19.0",
-    "@provon/observability": "workspace:*",
-    "@provon/telemetry-schema": "workspace:*"
+    "zod": "^4.2.1"
   },
   "devDependencies": {
+    "@provon/observability": "workspace:*",
+    "@provon/telemetry-schema": "workspace:*",
     "@types/node": "^22.19.17",
     "typescript": "^6.0.3",
     "vitest": "^4.1.5"
