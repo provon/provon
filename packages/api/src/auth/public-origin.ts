@@ -66,7 +66,20 @@ function withoutForwardedOriginHeaders(
   request: Request,
   publicHost: string | undefined,
 ): Request {
-  const sanitized = new Request(url, request);
+  // Passing the Request object itself as RequestInit relies on Web IDL brand
+  // checks and fails for host-wrapped requests (Node 26 / Hono). Copy the
+  // standard fields instead, preserving the method, headers, body and signal.
+  const init: RequestInit = {
+    method: request.method,
+    headers: new Headers(request.headers),
+    redirect: request.redirect,
+    signal: request.signal,
+  };
+  if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
+    init.body = request.body;
+    (init as RequestInit & { duplex: 'half' }).duplex = 'half';
+  }
+  const sanitized = new Request(url, init);
   sanitized.headers.delete(FORWARDED_HOST_HEADER);
   sanitized.headers.delete(FORWARDED_PORT_HEADER);
   sanitized.headers.delete(FORWARDED_PROTO_HEADER);

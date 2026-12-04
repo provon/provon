@@ -7,7 +7,11 @@ import type { McpPrincipalKind, McpAction } from '@provon/mcp/policies';
 import type { McpPublishState } from '@provon/mcp/tools';
 import { MCP_CREDENTIAL_AUTH_METHODS, type McpCredentialAuthMethod } from '@provon/mcp/credentials';
 import { requireMcpManage, requireMcpRead, mcpManagementUnavailableResponse } from '../access.js';
-import { McpFederationUnavailableError, OpenApiImportError } from './service.js';
+import {
+  McpFederationUnavailableError,
+  McpUpstreamTargetError,
+  OpenApiImportError,
+} from './service.js';
 import { isResponse } from '../../auth/request-authorization.js';
 import { badRequestResponse, notFoundResponse } from '../../http/hono/responses.js';
 import {
@@ -56,6 +60,12 @@ function enumValue<T extends string>(
 
 function booleanField(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
+}
+
+function upstreamTargetErrorResponse(error: unknown): Response | null {
+  return error instanceof McpUpstreamTargetError
+    ? badRequestResponse(error.message, 'MCP_INVALID_UPSTREAM')
+    : null;
 }
 
 /** Project the authenticated caller onto the credential audit actor (no secret). */
@@ -109,7 +119,13 @@ export function createMcpManagementRoutes(opts: McpManagementRoutesOptions): Hon
           : null,
       enabled: booleanField(body.enabled, true),
     };
-    return c.json({ server: await service.createServer(ctx.projectId, input) }, 201);
+    try {
+      return c.json({ server: await service.createServer(ctx.projectId, input) }, 201);
+    } catch (error) {
+      const response = upstreamTargetErrorResponse(error);
+      if (response) return response;
+      throw error;
+    }
   });
 
   app.patch('/v1/projects/:projectId/mcp/servers/:sid', async (c) => {
@@ -133,7 +149,14 @@ export function createMcpManagementRoutes(opts: McpManagementRoutesOptions): Hon
     }
     if ('enabled' in body) input.enabled = booleanField(body.enabled, true);
 
-    const server = await service.updateServer(ctx.projectId, c.req.param('sid'), input);
+    let server;
+    try {
+      server = await service.updateServer(ctx.projectId, c.req.param('sid'), input);
+    } catch (error) {
+      const response = upstreamTargetErrorResponse(error);
+      if (response) return response;
+      throw error;
+    }
     if (!server) return notFoundResponse('MCP server not found.', 'MCP_SERVER_NOT_FOUND');
     return c.json({ server });
   });
@@ -182,6 +205,8 @@ export function createMcpManagementRoutes(opts: McpManagementRoutesOptions): Hon
       return c.json(result);
     } catch (error) {
       if (error instanceof McpFederationUnavailableError) return mcpManagementUnavailableResponse();
+      const response = upstreamTargetErrorResponse(error);
+      if (response) return response;
       throw error;
     }
   });

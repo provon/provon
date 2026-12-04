@@ -648,6 +648,7 @@ function buildConversationSummaryReadQueryFromSpans(input: {
         sum(coalesce(reasoning_output_tokens, 0)) AS reasoning_output_tokens,
         sum(coalesce(cache_creation_input_tokens, 0)) AS cache_creation_input_tokens,
         sum(coalesce(cache_read_input_tokens, 0)) AS cache_read_input_tokens,
+        sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)) AS total_tokens,
         sum(coalesce(total_cost_usd, 0)) AS total_cost_usd,
         ${traceIoAnchorRollups()},
         min(ingested_at) AS first_ingested_at,

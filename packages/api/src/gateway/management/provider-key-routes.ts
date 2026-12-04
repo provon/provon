@@ -534,16 +534,17 @@ export function mountGatewayProviderKeyRoutes(
       if (orderedKeyIds.length === 0) {
         return jsonErrorResponse(400, 'ORDERED_KEY_IDS_REQUIRED', 'orderedKeyIds is required.');
       }
-      await Promise.all(
-        orderedKeyIds.map((keyId, index) =>
-          manager.updateKey({
-            organizationId: requestContext.organizationId,
-            projectId: requestContext.projectId,
-            keyId,
-            priority: index,
-          }),
-        ),
-      );
+      // Sequential on purpose: libSQL writes through one connection, and
+      // concurrent read-modify-write updates can observe a transiently missing
+      // row. Reordering a handful of keys does not need parallelism.
+      for (const [index, keyId] of orderedKeyIds.entries()) {
+        await manager.updateKey({
+          organizationId: requestContext.organizationId,
+          projectId: requestContext.projectId,
+          keyId,
+          priority: index,
+        });
+      }
       return c.json({ ok: true });
     };
   }

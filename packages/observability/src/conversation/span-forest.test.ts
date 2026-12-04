@@ -202,7 +202,7 @@ describe('buildConversationSpanForest (pure projection)', () => {
   });
 
   it('ignores spans belonging to traces absent from the row window', () => {
-    const rows = [summaryRow({ trace_id: 't-1', started_at: 10 })];
+    const rows = [summaryRow({ trace_id: 't-1', started_at: 10, span_count: 2 })];
     const orphan = plainSpan({ traceId: 't-other', spanId: 's-other', startMs: 30 });
 
     const forest = buildConversationSpanForest(rows, [orphan]);
@@ -216,8 +216,8 @@ describe('getConversationSpanForest (query orchestration)', () => {
   it('enumerates the conversation newest-first, hydrates the chronological window, and asserts no extra rows leak', async () => {
     const summaryQueryService = summaryQuery([
       [
-        summaryRow({ trace_id: 't-2', started_at: 20, conversation_id: 'conv-1' }),
-        summaryRow({ trace_id: 't-1', started_at: 10, conversation_id: 'conv-1' }),
+        summaryRow({ trace_id: 't-2', started_at: 20, span_count: 1, conversation_id: 'conv-1' }),
+        summaryRow({ trace_id: 't-1', started_at: 10, span_count: 1, conversation_id: 'conv-1' }),
       ],
     ]);
     const tracePayloadReader = spanReader({
@@ -258,6 +258,8 @@ describe('getConversationSpanForest (query orchestration)', () => {
     expect(forest.traceGroups.map((group) => group.traceId)).toEqual(['t-1', 't-2']);
     expect(forest.spanSummaries.map((summary) => summary.spanId)).toEqual(['s-1-root', 's-2-root']);
     expect(forest.totalSpanCount).toBe(2);
+    expect(forest.expectedSpanCount).toBe(2);
+    expect(forest.spansTruncated).toBe(false);
     expect(forest.hasMoreTraces).toBe(false);
   });
 
@@ -321,6 +323,8 @@ describe('getConversationSpanForest (query orchestration)', () => {
       traceGroups: [],
       spanSummaries: [],
       totalSpanCount: 0,
+      expectedSpanCount: 0,
+      spansTruncated: false,
       hasMoreTraces: false,
     });
   });
@@ -336,22 +340,45 @@ describe('getConversationSpanForest (query orchestration)', () => {
     });
     const signal = new AbortController().signal;
     const range = { startMs: 1, endMs: 1_000 };
+    const cursor = { startedAt: 10, traceId: 't-1' };
 
     await getConversationSpanForest(
       { summaryQueryService, tracePayloadReader },
       TEST_PROJECT_ID,
       'conv-1',
-      { range, signal },
+      { range, cursor, signal },
     );
 
     expect(summaryQueryService.listTraces).toHaveBeenCalledWith(
       TEST_PROJECT_ID,
-      expect.objectContaining({ range }),
+      expect.objectContaining({ range, cursor }),
     );
     expect(tracePayloadReader.listTraceSpansForTraceIds).toHaveBeenCalledWith(
       TEST_PROJECT_ID,
       ['t-1'],
       expect.objectContaining({ signal }),
     );
+  });
+
+  it('reports a span budget cut separately from the summary span count', async () => {
+    const summaryQueryService = summaryQuery([
+      [summaryRow({ trace_id: 't-1', started_at: 10, span_count: 3, conversation_id: 'conv-1' })],
+    ]);
+    const tracePayloadReader = spanReader({
+      spansByTraceId: new Map([
+        ['t-1', [chatSpan({ traceId: 't-1', spanId: 's-1', startMs: 10 })]],
+      ]),
+      truncated: true,
+    });
+
+    const forest = await getConversationSpanForest(
+      { summaryQueryService, tracePayloadReader },
+      TEST_PROJECT_ID,
+      'conv-1',
+    );
+
+    expect(forest.totalSpanCount).toBe(1);
+    expect(forest.expectedSpanCount).toBe(3);
+    expect(forest.spansTruncated).toBe(true);
   });
 });

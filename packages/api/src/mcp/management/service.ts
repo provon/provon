@@ -55,6 +55,18 @@ export class McpFederationUnavailableError extends Error {
 }
 
 /**
+ * The configured upstream target cannot be used: the URL is malformed, resolves
+ * to a private address, or the hostname cannot be resolved. Always a
+ * user-fixable input problem, so routes map it to 400.
+ */
+export class McpUpstreamTargetError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'McpUpstreamTargetError';
+  }
+}
+
+/**
  * The OpenAPI import source could not be used: the URL was not downloadable,
  * the text was not parseable, or no server name could be derived. Always a
  * user-fixable input problem, so routes map it to 400.
@@ -166,6 +178,20 @@ async function assertValidHttpTarget(
 ): Promise<void> {
   if (!baseUrl) throw new Error('HTTP transport requires a base URL');
   await assertAllowedMcpOutboundUrl(baseUrl, connectionPool?.outboundUrlPolicy);
+}
+
+async function assertUserValidHttpTarget(
+  baseUrl: string | null,
+  connectionPool: McpConnectionPool | undefined,
+): Promise<void> {
+  try {
+    await assertValidHttpTarget(baseUrl, connectionPool);
+  } catch (error) {
+    throw new McpUpstreamTargetError(
+      error instanceof Error ? error.message : 'MCP upstream URL is invalid',
+      { cause: error },
+    );
+  }
 }
 
 type ProbeClassification = 'ok' | 'network_error' | 'unauthorized' | 'forbidden' | 'unsupported';
@@ -402,7 +428,7 @@ export function createMcpManagementService(
 
     async createServer(projectId, input: CreateMcpServerInput) {
       const organizationId = await orgOf(projectId);
-      await assertValidHttpTarget(input.baseUrl, connectionPool);
+      await assertUserValidHttpTarget(input.baseUrl, connectionPool);
       const record = await stores.serverStore.createServer({
         organizationId,
         projectId,
@@ -418,7 +444,7 @@ export function createMcpManagementService(
     async updateServer(projectId, serverId, input: UpdateMcpServerInput) {
       const organizationId = await orgOf(projectId);
       if (input.baseUrl !== undefined) {
-        await assertValidHttpTarget(input.baseUrl, connectionPool);
+        await assertUserValidHttpTarget(input.baseUrl, connectionPool);
       }
       return withNotFoundAsNull(async () =>
         toDomainServer(
@@ -447,7 +473,16 @@ export function createMcpManagementService(
       const pool = requirePool();
       const organizationId = await orgOf(projectId);
       const record = await stores.serverStore.getServer({ organizationId, projectId, serverId });
-      await assertValidHttpTarget(record.baseUrl, connectionPool);
+      try {
+        await assertValidHttpTarget(record.baseUrl, connectionPool);
+      } catch (error) {
+        return {
+          ok: false,
+          connectionStatus: 'unreachable',
+          message: error instanceof Error ? error.message : 'upstream unreachable',
+          toolCount: null,
+        };
+      }
       const credential = await upstreamCredential(organizationId, projectId, serverId);
       const hadPrimary = credential !== null;
       try {
@@ -496,15 +531,13 @@ export function createMcpManagementService(
       try {
         await assertValidHttpTarget(record.baseUrl, connectionPool);
       } catch (error) {
-        if (error instanceof McpUpstreamHostnameResolutionError) {
-          return {
-            reachable: false,
-            classification: 'network_error',
-            message: error.message,
-            tools: [],
-          };
-        }
-        throw error;
+        return {
+          reachable: false,
+          classification:
+            error instanceof McpUpstreamHostnameResolutionError ? 'network_error' : 'unsupported',
+          message: error instanceof Error ? error.message : 'upstream unreachable',
+          tools: [],
+        };
       }
 
       // Read-only probe: never writes status, lastPingAt, or the catalog.
@@ -586,7 +619,7 @@ export function createMcpManagementService(
     async syncServerCatalog(projectId, serverId) {
       const organizationId = await orgOf(projectId);
       const record = await stores.serverStore.getServer({ organizationId, projectId, serverId });
-      await assertValidHttpTarget(record.baseUrl, connectionPool);
+      await assertUserValidHttpTarget(record.baseUrl, connectionPool);
       const credential = await upstreamCredential(organizationId, projectId, serverId);
       const discovered =
         record.sourceKind === 'openapi'

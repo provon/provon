@@ -62,7 +62,7 @@ describe('WorkspaceSessionUserResolver', () => {
     );
   });
 
-  it('ignores bearer credentials, which are project-scoped and never workspace sessions', async () => {
+  it('ignores bearer credentials when no bearer session resolver is configured', async () => {
     const authenticated: SessionUser = {
       id: 'user_1',
       email: 'first-run@example.com',
@@ -80,6 +80,31 @@ describe('WorkspaceSessionUserResolver', () => {
 
     await expect(resolver.resolve(request)).resolves.toBeUndefined();
     expect(resolveUser).not.toHaveBeenCalled();
+  });
+
+  it('resolves user-access bearer tokens to the workspace session identity', async () => {
+    const bearerUser: SessionUser = {
+      id: 'user_1',
+      email: 'cli@example.com',
+      name: 'CLI User',
+      image: null,
+      canCreateOrganizations: true,
+      organizations: [],
+    };
+    const cookieResolveUser = vi.fn(async () => undefined);
+    const bearerResolveUser = vi.fn(async () => bearerUser);
+    const resolver = new WorkspaceSessionUserResolver(
+      { resolveUser: cookieResolveUser },
+      { resolveUser: bearerResolveUser },
+    );
+
+    const request = new Request('https://api.provon.dev/v1/projects/project_1/api-keys', {
+      headers: { authorization: 'Bearer uat_provon_cli_token' },
+    });
+
+    await expect(resolver.resolve(request)).resolves.toBe(bearerUser);
+    expect(cookieResolveUser).not.toHaveBeenCalled();
+    expect(bearerResolveUser).toHaveBeenCalledOnce();
   });
 
   it('returns undefined when there is no authenticated browser session', async () => {

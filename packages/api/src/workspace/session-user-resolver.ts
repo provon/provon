@@ -14,20 +14,27 @@ export interface WorkspaceUserIdentityResolver {
 }
 
 /**
- * Resolves an incoming request into a workspace {@link SessionUser} using the
- * browser cookie session.
+ * Resolves an incoming request into a workspace {@link SessionUser}.
  *
- * The session provider already materializes the full workspace membership graph
- * per request (the AuthJS JWT callback reloads it from the metadata database),
- * so this resolver returns that snapshot directly instead of re-querying
- * account settings and organization/project lists on every workspace route.
+ * Cookie sessions come from the session provider, which already materializes
+ * the full workspace membership graph per request. User-access bearer tokens
+ * authorized through the CLI resolve to the same identity so workspace-scoped
+ * management routes work outside the browser; API-key bearers stay on the
+ * capability-checked project routes and resolve to undefined here.
  */
 export class WorkspaceSessionUserResolver implements SessionUserResolver {
-  constructor(private readonly authenticator: WorkspaceUserIdentityResolver) {}
+  constructor(
+    private readonly authenticator: WorkspaceUserIdentityResolver,
+    private readonly bearerAuthenticator?: WorkspaceUserIdentityResolver,
+  ) {}
 
   async resolve(request: Request): Promise<SessionUser | undefined> {
     try {
-      if (hasBearerAuthorization(request)) return undefined;
+      if (hasBearerAuthorization(request)) {
+        return this.bearerAuthenticator
+          ? await this.bearerAuthenticator.resolveUser(request)
+          : undefined;
+      }
       return await this.authenticator.resolveUser(request);
     } catch {
       return undefined;

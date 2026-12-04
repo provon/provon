@@ -13,7 +13,11 @@
  * conversation and in which order.
  */
 import type { OTelSpan } from '@provon/telemetry-schema';
-import type { TelemetrySummaryQueryService, TraceSummary } from '../trace-summary/query-service.js';
+import type {
+  TelemetrySummaryQueryService,
+  TraceListCursor,
+  TraceSummary,
+} from '../trace-summary/query-service.js';
 import type { TracePayloadReader } from '../trace/store.js';
 import { buildTraceSpanSummaries, type TraceSpanSummary } from '../trace/overview.js';
 import type { TraceRangeBounds } from '../trace-summary/query-service.js';
@@ -27,6 +31,8 @@ export interface ConversationSpanForestDependencies {
 export interface ConversationSpanForestOptions {
   /** Maximum number of traces to hydrate. */
   traceLimit?: number;
+  /** Continue with traces older than this keyset cursor. */
+  cursor?: TraceListCursor;
   range?: TraceRangeBounds;
   signal?: AbortSignal;
 }
@@ -47,7 +53,12 @@ export interface ConversationSpanForest {
   traceGroups: ConversationTraceSpanGroup[];
   /** Span summaries of every hydrated trace, grouped by trace in `traceGroups` order. */
   spanSummaries: TraceSpanSummary[];
+  /** Number of span summaries in this window (after the span budget). */
   totalSpanCount: number;
+  /** Span count recorded by the trace summaries for this trace window. */
+  expectedSpanCount: number;
+  /** True when the span budget cut the window short. */
+  spansTruncated: boolean;
   /** True when the conversation has more traces than `traceLimit`. */
   hasMoreTraces: boolean;
 }
@@ -56,11 +67,12 @@ const DEFAULT_TRACE_LIMIT = 50;
 const MAX_TRACE_LIMIT = 200;
 
 /**
- * Loads the span forest of a conversation: every span of its most recent
- * `traceLimit` traces, ordered oldest trace first and, within a trace, by start
- * time. Traces are enumerated newest-first (the keyset order the summary store
- * supports) and then reversed, so truncation drops the oldest turns rather than
- * the ones the user is most likely looking at.
+ * Loads the span forest of a conversation for a window of up to `traceLimit`
+ * traces, ordered oldest trace first and, within a trace, by start time. Traces
+ * are enumerated newest-first (the keyset order the summary store supports) and
+ * then reversed, so truncation drops the oldest turns rather than the ones the
+ * user is most likely looking at. A cursor continues with traces older than the
+ * previous window.
  */
 export async function getConversationSpanForest(
   stores: ConversationSpanForestDependencies,
@@ -71,6 +83,7 @@ export async function getConversationSpanForest(
   const traceLimit = clampInt(opts.traceLimit, DEFAULT_TRACE_LIMIT, MAX_TRACE_LIMIT);
   const traceRows = await stores.summaryQueryService.listTraces(projectId, {
     limit: traceLimit + 1,
+    ...(opts.cursor ? { cursor: opts.cursor } : {}),
     ...(opts.range ? { range: opts.range } : {}),
     filters: [conversationIdFilter(conversationId)],
   });
@@ -84,6 +97,8 @@ export async function getConversationSpanForest(
       traceGroups: [],
       spanSummaries: [],
       totalSpanCount: 0,
+      expectedSpanCount: 0,
+      spansTruncated: false,
       hasMoreTraces,
     };
   }
@@ -102,6 +117,8 @@ export async function getConversationSpanForest(
     traceGroups: forest.traceGroups,
     spanSummaries: forest.spanSummaries,
     totalSpanCount: forest.totalSpanCount,
+    expectedSpanCount: pageRows.reduce((total, row) => total + row.span_count, 0),
+    spansTruncated: hydrated.truncated,
     hasMoreTraces,
   };
 }

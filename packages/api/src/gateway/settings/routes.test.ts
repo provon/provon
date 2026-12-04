@@ -1,11 +1,48 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import type { AuthResolver } from '@provon/auth/resolver';
+import type { RequestContext } from '@provon/auth/request-context';
 import type { SessionUser } from '@provon/tenancy/session-user';
 import type { GatewaySettingsRecord } from '@provon/gateway/settings/schema';
 import { createGatewaySettingsRoutes } from './routes.js';
 import type { GatewaySettingsService } from './service.js';
 
 const PROJECT_PATH = '/v1/projects/project_1/gateway';
+
+function userContext(): RequestContext {
+  return {
+    organizationId: 'org_1',
+    projectId: 'project_1',
+    actor: {
+      type: 'user',
+      userId: 'user_1',
+      workspace: {
+        canCreateOrganizations: false,
+        organizations: [
+          {
+            id: 'org_1',
+            role: 'OWNER',
+            projects: [{ id: 'project_1', role: 'OWNER' }],
+          },
+        ],
+      },
+    },
+  };
+}
+
+function apiKeyContext(capabilities: readonly string[]): RequestContext {
+  return {
+    organizationId: 'org_1',
+    projectId: 'project_1',
+    actor: {
+      type: 'api_key',
+      apiKeyId: 'key_1',
+      apiKeyCapabilities: capabilities,
+      apiKeyScope: { type: 'project', orgId: 'org_1', projectId: 'project_1' },
+      accessState: 'active',
+    },
+  };
+}
 
 function record(): GatewaySettingsRecord {
   return {
@@ -20,30 +57,40 @@ function record(): GatewaySettingsRecord {
   };
 }
 
-function createApp(overrides: Partial<GatewaySettingsService> = {}): {
+function createApp(
+  overrides: Partial<GatewaySettingsService> = {},
+  context: RequestContext = userContext(),
+): {
   app: Hono;
   updateForUser: ReturnType<typeof vi.fn>;
+  saveSettingsForProject: ReturnType<typeof vi.fn>;
 } {
   const updateForUser = vi.fn(async () => record());
+  const saveSettingsForProject = vi.fn(async () => record());
   const service = {
     getForUser: async () => record(),
     updateForUser,
+    getSettingsForProject: async () => record(),
+    saveSettingsForProject,
     ...overrides,
   } as unknown as GatewaySettingsService;
   const app = new Hono();
   app.route(
     '/',
-    createGatewaySettingsRoutes({
-      sessionUserResolver: { resolve: async () => ({ id: 'user_1' }) as SessionUser },
-      gateway: service,
-    }),
+    createGatewaySettingsRoutes(
+      {
+        sessionUserResolver: { resolve: async () => ({ id: 'user_1' }) as SessionUser },
+        gateway: service,
+      },
+      { resolve: async () => context } as AuthResolver,
+    ),
   );
-  return { app, updateForUser };
+  return { app, updateForUser, saveSettingsForProject };
 }
 
 describe('gateway settings model policies', () => {
   it('previews an unsaved denylist without saving settings or executing a tool', async () => {
-    const { app, updateForUser } = createApp();
+    const { app, saveSettingsForProject } = createApp();
     const response = await app.request(`${PROJECT_PATH}/guardrails/dry-run`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -72,7 +119,7 @@ describe('gateway settings model policies', () => {
     expect(await response.json()).toMatchObject({
       preview: { outcome: 'blocked', matchesExpected: true },
     });
-    expect(updateForUser).not.toHaveBeenCalled();
+    expect(saveSettingsForProject).not.toHaveBeenCalled();
   });
   it.each([
     { target: 'tool_call', toolName: 'lookup', sample: '{invalid' },
@@ -89,7 +136,7 @@ describe('gateway settings model policies', () => {
     expect(response.status).toBe(400);
   });
   it('rejects an unknown rule at configuration write time', async () => {
-    const { app, updateForUser } = createApp();
+    const { app, saveSettingsForProject } = createApp();
     const response = await app.request(`${PROJECT_PATH}/guardrails`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -99,7 +146,7 @@ describe('gateway settings model policies', () => {
       }),
     });
     expect(response.status).toBe(400);
-    expect(updateForUser).not.toHaveBeenCalled();
+    expect(saveSettingsForProject).not.toHaveBeenCalled();
   });
   it('rejects a retired policy field on the settings write with a 400', async () => {
     const { app, updateForUser } = createApp();
@@ -234,7 +281,7 @@ describe('gateway settings model policies', () => {
 describe('gateway guardrail profile', () => {
   it('returns configured guardrail plugins as a profile', async () => {
     const { app } = createApp({
-      getForUser: async () => ({
+      getSettingsForProject: async () => ({
         ...record(),
         config: {
           providers: [],
@@ -280,7 +327,7 @@ describe('gateway guardrail profile', () => {
   });
 
   it('replaces the whole profile and drops guardrails absent from the document', async () => {
-    const { app, updateForUser } = createApp();
+    const { app, saveSettingsForProject } = createApp();
 
     const response = await app.request(`${PROJECT_PATH}/guardrails`, {
       method: 'PUT',
@@ -300,13 +347,13 @@ describe('gateway guardrail profile', () => {
     });
 
     expect(response.status).toBe(200);
-    const call = updateForUser.mock.calls[0] as unknown as [
-      unknown,
+    const call = saveSettingsForProject.mock.calls[0] as unknown as [
       string,
       { config: { plugins: unknown[]; guardrails: unknown } },
     ];
-    expect(call[2].config.guardrails).toEqual({ mode: 'audit' });
-    expect(call[2].config.plugins).toEqual([
+    expect(call[0]).toBe('project_1');
+    expect(call[1].config.guardrails).toEqual({ mode: 'audit' });
+    expect(call[1].config.plugins).toEqual([
       {
         id: 'provon.guard.pii',
         enabled: true,
@@ -316,7 +363,7 @@ describe('gateway guardrail profile', () => {
   });
 
   it('rejects a profile without mode and reports the failing path', async () => {
-    const { app, updateForUser } = createApp();
+    const { app, saveSettingsForProject } = createApp();
 
     const response = await app.request(`${PROJECT_PATH}/guardrails`, {
       method: 'PUT',
@@ -331,11 +378,11 @@ describe('gateway guardrail profile', () => {
         details: { path: 'mode' },
       },
     });
-    expect(updateForUser).not.toHaveBeenCalled();
+    expect(saveSettingsForProject).not.toHaveBeenCalled();
   });
 
   it('reports the failing rule path for invalid parameters', async () => {
-    const { app, updateForUser } = createApp();
+    const { app, saveSettingsForProject } = createApp();
 
     const response = await app.request(`${PROJECT_PATH}/guardrails`, {
       method: 'PUT',
@@ -360,6 +407,100 @@ describe('gateway guardrail profile', () => {
         details: { path: 'rules[0]' },
       },
     });
-    expect(updateForUser).not.toHaveBeenCalled();
+    expect(saveSettingsForProject).not.toHaveBeenCalled();
+  });
+
+  it('lets an API key with guardrails:evaluate read the profile', async () => {
+    const { app } = createApp(
+      {
+        getSettingsForProject: async () => ({
+          ...record(),
+          config: {
+            providers: [],
+            guardrails: { mode: 'audit' },
+            plugins: [
+              {
+                id: 'provon.guard.pii',
+                enabled: true,
+                config: { action: 'block', categories: ['email'] },
+              },
+            ],
+          },
+        }),
+      },
+      apiKeyContext(['guardrails:evaluate']),
+    );
+
+    const response = await app.request(`${PROJECT_PATH}/guardrails`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      schema: 'provon.guardrails/v1',
+      mode: 'audit',
+      rules: [{ rule: 'pii', enabled: true, action: 'block' }],
+    });
+  });
+
+  it('lets a gateway manager read the profile for read-modify-write', async () => {
+    const { app } = createApp(
+      {
+        getSettingsForProject: async () => ({
+          ...record(),
+          config: { providers: [], guardrails: { mode: 'enforce' }, plugins: [] },
+        }),
+      },
+      apiKeyContext(['gateway:manage']),
+    );
+
+    const response = await app.request(`${PROJECT_PATH}/guardrails`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ mode: 'enforce', rules: [] });
+  });
+
+  it('rejects an API key without guardrails:evaluate on profile reads', async () => {
+    const { app } = createApp({}, apiKeyContext(['telemetry:read']));
+
+    const response = await app.request(`${PROJECT_PATH}/guardrails`);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: {
+        code: 'FORBIDDEN',
+        message: 'API key missing capability: guardrails:evaluate or gateway:manage',
+      },
+    });
+  });
+
+  it('lets an API key with gateway:manage replace the profile', async () => {
+    const { app, saveSettingsForProject } = createApp({}, apiKeyContext(['gateway:manage']));
+
+    const response = await app.request(`${PROJECT_PATH}/guardrails`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'audit', rules: [] }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(saveSettingsForProject).toHaveBeenCalledWith(
+      'project_1',
+      expect.objectContaining({
+        enabled: true,
+        config: expect.objectContaining({ guardrails: { mode: 'audit' }, plugins: [] }),
+      }),
+    );
+  });
+
+  it('rejects an API key without gateway:manage on profile writes', async () => {
+    const { app, saveSettingsForProject } = createApp({}, apiKeyContext(['guardrails:evaluate']));
+
+    const response = await app.request(`${PROJECT_PATH}/guardrails`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'audit', rules: [] }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(saveSettingsForProject).not.toHaveBeenCalled();
   });
 });

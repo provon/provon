@@ -99,6 +99,65 @@ describe('trace list routes', () => {
     expect(getTraceStats.mock.calls[0]?.[1]).not.toHaveProperty('guardrail');
   });
 
+  it('pages a conversation span forest with an older-turn cursor and reports span truncation', async () => {
+    const rows = [
+      {
+        trace_id: 't-1',
+        started_at: 10,
+        root_span_name: 'turn-1',
+        span_count: 2,
+        conversation_id: 'conv-1',
+      },
+      {
+        trace_id: 't-0',
+        started_at: 5,
+        root_span_name: 'turn-0',
+        span_count: 1,
+        conversation_id: 'conv-1',
+      },
+    ] as TraceSummary[];
+    const listTraces = vi.fn(async () => rows);
+    const listTraceSpansForTraceIds = vi.fn(async () => ({ spans: [], truncated: true }));
+    const app = createTraceRoutes({
+      traceStore: { listTraceSpansForTraceIds } as unknown as TraceStore,
+      summaryQueryService: { listTraces } as unknown as TelemetrySummaryQueryService &
+        GuardrailQueryService,
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+    });
+
+    const response = await app.request(
+      `/v1/projects/${TEST_PROJECT_ID}/conversations/conv-1/spans?traceLimit=1&cursor=${encodeURIComponent('20\tt-2')}`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(listTraces).toHaveBeenCalledWith(
+      TEST_PROJECT_ID,
+      expect.objectContaining({
+        limit: 2,
+        cursor: { startedAt: 20, traceId: 't-2' },
+        filters: [
+          {
+            type: 'stringOptions',
+            column: 'conversationId',
+            operator: 'any of',
+            value: ['conv-1'],
+          },
+        ],
+      }),
+    );
+    expect(await response.json()).toMatchObject({
+      traceGroups: [{ traceId: 't-1', turnNumber: 1 }],
+      totalSpanCount: 0,
+      expectedSpanCount: 2,
+      spansTruncated: true,
+      hasMoreTraces: true,
+      nextCursor: '10\tt-1',
+    });
+  });
+
   it('queries rule aggregates using one project-scoped time window', async () => {
     const getGuardrailStats = vi.fn(async (_projectId, opts) => ({
       range: opts.range,

@@ -20,6 +20,7 @@ export function createApiHostRouteModules(
     projectActivationStore,
     platformServices,
     cookieSessionAuthResolver,
+    userAccessSessionResolver,
     routeAuthResolver,
     operationPolicy,
     workspaceLifecycleHooks,
@@ -111,6 +112,7 @@ export function createApiHostRouteModules(
                   sessionServices: {
                     sessionUserResolver: new WorkspaceSessionUserResolver(
                       cookieSessionAuthResolver,
+                      userAccessSessionResolver,
                     ),
                     workspace: platformServices.workspace,
                     accountSettings: platformServices.accountSettings,

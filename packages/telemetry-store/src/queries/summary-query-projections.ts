@@ -409,6 +409,7 @@ export function buildConversationSummaryReadQuery(
           sum(reasoning_output_tokens) AS reasoning_output_tokens,
           sum(cache_creation_input_tokens) AS cache_creation_input_tokens,
           sum(cache_read_input_tokens) AS cache_read_input_tokens,
+          sum(input_tokens + output_tokens) AS total_tokens,
           sum(total_cost_usd) AS total_cost_usd,
           ${traceIoAnchorRollups()},
           min(first_ingested_at) AS first_ingested_at,

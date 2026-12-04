@@ -123,6 +123,12 @@ export function createApiHostResources(opts: CreateApiHostAssemblyOptions) {
   const cookieSessionAuthResolver = platformServices
     ? new CookieSessionAuthResolver(platformServices.workspaceSessionProvider)
     : undefined;
+  const userAccessSessionResolver = platformServices
+    ? opts.adapters.createUserAccessSessionResolver?.({
+        metaDb: opts.metaDb,
+        metaSql: opts.metaSql,
+      })
+    : undefined;
   const routeAuthResolver = cookieSessionAuthResolver
     ? new AuthenticationRouter(
         configuredAuthResolver ? new BearerTokenAuthResolver(configuredAuthResolver) : undefined,
@@ -164,6 +170,7 @@ export function createApiHostResources(opts: CreateApiHostAssemblyOptions) {
     platformServicesOptions,
     platformServices,
     cookieSessionAuthResolver,
+    userAccessSessionResolver,
     routeAuthResolver,
     operationPolicy,
     workspaceLifecycleHooks,

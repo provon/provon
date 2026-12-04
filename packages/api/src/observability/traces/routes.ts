@@ -463,6 +463,8 @@ export function createTraceRoutes(opts: TraceRoutesOptions): Hono {
       const conversationId = routeParam(c, 'conversationId');
       if (!conversationId) return missingRouteParam(c, 'conversationId');
       const query = c.req.query();
+      const cursor = parseTraceListCursor(c, query['cursor']);
+      if (isResponse(cursor)) return cursor;
       const forest = await getConversationSpanForest(
         {
           summaryQueryService: opts.summaryQueryService,
@@ -472,10 +474,21 @@ export function createTraceRoutes(opts: TraceRoutesOptions): Hono {
         conversationId,
         {
           traceLimit: clampInt(query['traceLimit'], 50, 1, 200),
+          ...(cursor ? { cursor } : {}),
           signal: c.req.raw.signal,
         },
       );
-      return jsonWithResponseSizeLimit(forest, traceOverviewMaxResponseBytes);
+      const oldestTrace = forest.traceGroups[0];
+      return jsonWithResponseSizeLimit(
+        {
+          ...forest,
+          nextCursor:
+            forest.hasMoreTraces && oldestTrace
+              ? encodeListCursor(oldestTrace.startedAt, oldestTrace.traceId)
+              : null,
+        },
+        traceOverviewMaxResponseBytes,
+      );
     };
   }
 

@@ -450,6 +450,20 @@ describe('buildTraceSummaryReadQuery', () => {
     expect(compiled.params).toContain('user_1');
   });
 
+  it('pushes conversation numeric filters into the aggregated rollup', () => {
+    const compiled = compileSqlObject(
+      buildConversationSummaryReadQuery(source, {
+        filters: [
+          { type: 'number', column: 'duration_ms', operator: '>', value: 1_000 },
+          { type: 'number', column: 'total_tokens', operator: '>=', value: 100 },
+        ],
+      }),
+    );
+    const sql = compiled.sql.replace(/\s+/g, ' ');
+    expect(sql).toContain('sum(input_tokens + output_tokens) AS total_tokens');
+    expect(compiled.params).toEqual(expect.arrayContaining([1_000, 100]));
+  });
+
   it('mints conversation summaries from aggregate rows with coerced numerics and arrays', () => {
     const conversation = conversationSummaryFromProjectionRow({
       conversation_id: 'conv_1',

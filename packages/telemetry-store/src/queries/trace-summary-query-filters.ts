@@ -63,6 +63,16 @@ export const CONVERSATION_FILTER_COLUMN_SQL: FilterColumnSqlMap = {
   model: 'models',
   userId: 'user_ids',
   conversationId: 'conversation_id',
+  duration_ms: 'duration_ms',
+  total_cost_usd: 'total_cost_usd',
+  total_tokens: 'total_tokens',
+  input_tokens: 'input_tokens',
+  output_tokens: 'output_tokens',
+  trace_count: 'trace_count',
+  span_count: 'span_count',
+  error_span_count: 'error_span_count',
+  started_at: 'started_at',
+  finished_at: 'finished_at',
 };
 
 export const USER_FILTER_COLUMN_SQL: FilterColumnSqlMap = {

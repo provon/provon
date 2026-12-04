@@ -6,8 +6,12 @@ import {
 } from '@provon/gateway/usage/limits';
 import type { GatewayModelUsageHook } from '@provon/gateway/usage/types';
 import { DrizzleProjectApiKeyAuthResolver } from '@provon/meta-store/auth/project-api-key-auth-resolver';
-import { DrizzleUserAccessTokenResolver } from '@provon/meta-store/auth/user-access-token-resolver';
+import {
+  DrizzleUserAccessSessionUserResolver,
+  DrizzleUserAccessTokenResolver,
+} from '@provon/meta-store/auth/user-access-token-resolver';
 import { createUserDelegatedAccessStore } from '@provon/meta-store/auth/user-delegated-access-store';
+import type { SqlExecutor } from '@provon/meta-store/sql/executor';
 import { createDrizzleProjectApiKeyStore } from '@provon/meta-store/auth/project-api-key-store';
 import {
   createDrizzleGatewayCapabilityMatrixResolver,
@@ -69,6 +73,21 @@ export function createMetaStoreApiAssemblyAdapters(
   const gatewayUsageRuntimeState =
     options.gatewayUsageRuntimeState ?? new InMemoryGatewayUsageRuntimeStateStore();
   const scopes = new WeakMap<object, GatewayRuntimeCacheScope>();
+  const userAccessTokenResolvers = new WeakMap<object, DrizzleUserAccessTokenResolver>();
+  const userAccessTokenResolver = (
+    metaDb: MetaDb,
+    metaSql: SqlExecutor,
+  ): DrizzleUserAccessTokenResolver => {
+    let resolver = userAccessTokenResolvers.get(metaDb);
+    if (!resolver) {
+      resolver = new DrizzleUserAccessTokenResolver(
+        metaDb,
+        createUserDelegatedAccessStore({ db: metaSql }),
+      );
+      userAccessTokenResolvers.set(metaDb, resolver);
+    }
+    return resolver;
+  };
   const cacheScopeFor = (db: unknown): GatewayRuntimeCacheScope => {
     if (typeof db !== 'object' || db === null)
       throw new Error('Gateway metadata database must be an object');
@@ -88,12 +107,13 @@ export function createMetaStoreApiAssemblyAdapters(
     };
   return {
     createAuthResolver: ({ metaDb, metaSql }) => {
-      const userDelegatedAccessStore = createUserDelegatedAccessStore({ db: metaSql });
       return new RequestCredentialAuthResolver(
         new DrizzleProjectApiKeyAuthResolver(metaDb as MetaDb),
-        new DrizzleUserAccessTokenResolver(metaDb as MetaDb, userDelegatedAccessStore),
+        userAccessTokenResolver(metaDb as MetaDb, metaSql),
       );
     },
+    createUserAccessSessionResolver: ({ metaDb, metaSql }) =>
+      new DrizzleUserAccessSessionUserResolver(userAccessTokenResolver(metaDb as MetaDb, metaSql)),
     createPlatformStores: ({ metaDb, metaSql }) => {
       const gatewaySettingsStore = createDrizzleGatewaySettingsStore({
         db: metaDb as MetaDb,

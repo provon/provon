@@ -3,7 +3,7 @@ import type { AuthResolver } from '@provon/auth/resolver';
 import type { RequestContext } from '@provon/auth/request-context';
 import { describe, expect, it, vi } from 'vitest';
 import { createMcpManagementRoutes } from './management/routes.js';
-import { OpenApiImportError } from './management/service.js';
+import { McpUpstreamTargetError, OpenApiImportError } from './management/service.js';
 import type { McpManagementService } from './management-service.js';
 
 const TEST_ORGANIZATION_ID = 'orgtest';
@@ -225,6 +225,34 @@ describe('MCP management routes', () => {
     expect(res.status).toBe(200);
     expect(service.discoverServer).toHaveBeenCalledWith(TEST_PROJECT_ID, 'mcp_srv_1');
     expect(service.syncServerCatalog).not.toHaveBeenCalled();
+  });
+
+  it('maps an invalid upstream target to a 400 for create and sync', async () => {
+    const service = fakeService();
+    vi.mocked(service.createServer).mockRejectedValueOnce(
+      new McpUpstreamTargetError('MCP upstream host must use a public IP address'),
+    );
+    const app = createMcpManagementRoutes({ authResolver: auth, service });
+    const create = await app.request(`/v1/projects/${TEST_PROJECT_ID}/mcp/servers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        displayName: 'Private',
+        sourceKind: 'mcp',
+        baseUrl: 'http://127.0.0.1:9100',
+      }),
+    });
+    expect(create.status).toBe(400);
+    expect((await create.json()).error.code).toBe('MCP_INVALID_UPSTREAM');
+
+    vi.mocked(service.syncServerCatalog).mockRejectedValueOnce(
+      new McpUpstreamTargetError('Could not resolve the upstream hostname.'),
+    );
+    const sync = await app.request(`/v1/projects/${TEST_PROJECT_ID}/mcp/servers/mcp_srv_1/sync`, {
+      method: 'POST',
+    });
+    expect(sync.status).toBe(400);
+    expect((await sync.json()).error.code).toBe('MCP_INVALID_UPSTREAM');
   });
 
   it('rejects a policy create with no actions', async () => {

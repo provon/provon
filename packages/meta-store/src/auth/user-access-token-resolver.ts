@@ -1,5 +1,5 @@
 import type { AuthDb } from '../db/scopes.js';
-import type { OAuthGrantStore } from '@provon/auth/oauth/grant-store';
+import { extractBearerAccessToken, type OAuthGrantStore } from '@provon/auth/oauth/grant-store';
 import { sha256Base64Url } from '@provon/auth/crypto/material';
 import { ForbiddenError, UnauthorizedError } from '@provon/auth/resolver';
 import type { RequestContext } from '@provon/auth/request-context';
@@ -23,11 +23,15 @@ export class DrizzleUserAccessTokenResolver {
     private readonly now: () => number = () => Date.now(),
   ) {}
 
-  async resolveAccessToken(
+  /**
+   * Resolves a user access token to the same session identity a browser cookie
+   * carries. Native clients authorized through the CLI act as the user, so the
+   * workspace-scoped services can authorize them without a cookie.
+   */
+  async resolveSessionUser(
     accessToken: string | null | undefined,
-    requestedProjectId?: string,
     runBackgroundTask?: (task: Promise<void>) => void,
-  ): Promise<RequestContext> {
+  ): Promise<SessionUser> {
     if (!accessToken) throw new UnauthorizedError('missing user access token');
 
     const owner = await this.store.resolveAccessToken({
@@ -40,7 +44,7 @@ export class DrizzleUserAccessTokenResolver {
     const workspace = await loadWorkspaceSessionStateForUser(this.db, owner.userId);
     if (!workspace) throw new UnauthorizedError('user account is not available');
 
-    const user: SessionUser = {
+    return {
       id: owner.userId,
       email: owner.email,
       name: owner.name,
@@ -48,6 +52,14 @@ export class DrizzleUserAccessTokenResolver {
       canCreateOrganizations: true,
       organizations: workspace.organizations,
     };
+  }
+
+  async resolveAccessToken(
+    accessToken: string | null | undefined,
+    requestedProjectId?: string,
+    runBackgroundTask?: (task: Promise<void>) => void,
+  ): Promise<RequestContext> {
+    const user = await this.resolveSessionUser(accessToken, runBackgroundTask);
     const context = resolveSessionRequestContext(user, requestedProjectId);
     if (!context) {
       throw new ForbiddenError('project is not available for user access token');
@@ -77,5 +89,23 @@ export class DrizzleUserAccessTokenResolver {
       return;
     }
     void task;
+  }
+}
+
+/**
+ * Resolves a `Bearer uat_…` request into its workspace session user. API-key
+ * bearers return undefined so API keys keep the capability-checked routes.
+ */
+export class DrizzleUserAccessSessionUserResolver {
+  constructor(private readonly tokens: DrizzleUserAccessTokenResolver) {}
+
+  async resolveUser(request: Request): Promise<SessionUser | undefined> {
+    const token = extractBearerAccessToken(request.headers.get('authorization'));
+    if (!token) return undefined;
+    try {
+      return await this.tokens.resolveSessionUser(token);
+    } catch {
+      return undefined;
+    }
   }
 }
