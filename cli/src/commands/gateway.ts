@@ -6,7 +6,9 @@ import {
   type GatewayProviderEndpoint,
   type GatewayProviderFeature,
 } from '@provon/gateway/providers/types';
+import type { CliApiClient } from '../api-client.js';
 import { CliCommandInputError } from '../cli-errors.js';
+import { resolveSecretInput } from '../secret-input.js';
 import { type CliRuntime } from '../cli-runtime.js';
 import { configureCommandIo, runApiAction } from '../command-action.js';
 import { writeSuccess } from '../output.js';
@@ -16,7 +18,8 @@ interface ProviderKeyCreateOptions {
   driver?: string;
   custom?: boolean;
   displayName: string;
-  apiKey?: string;
+  upstreamApiKey?: string;
+  upstreamApiKeyStdin?: boolean;
   baseUrl?: string;
   endpointUrl?: string;
   responsesMode?: string;
@@ -28,7 +31,8 @@ interface ProviderKeyCreateOptions {
 
 interface ProviderKeyUpdateOptions {
   displayName?: string;
-  apiKey?: string;
+  upstreamApiKey?: string;
+  upstreamApiKeyStdin?: boolean;
   baseUrl?: string;
   enabled?: boolean;
   priority?: number;
@@ -39,7 +43,7 @@ interface ProviderConnectionTestOptions {
   provider: string;
   endpointUrl: string;
   model: string;
-  apiKey?: string;
+  upstreamApiKey?: string;
   authHeader?: string;
   noAuth?: boolean;
 }
@@ -54,6 +58,24 @@ interface ModelBindingOptions {
 
 interface JsonCommandOptions {
   file?: string;
+}
+
+const GUARDRAIL_TEST_ENDPOINTS = ['chat-completions', 'responses', 'messages'] as const;
+type GuardrailTestEndpoint = (typeof GUARDRAIL_TEST_ENDPOINTS)[number];
+type GuardrailTestDirection = 'input' | 'output';
+type GuardrailTestTarget = 'input' | 'output' | 'tool_call' | 'tool_result';
+type GuardrailTestExpected = 'allow' | 'block';
+
+interface GuardrailTestOptions {
+  direction: GuardrailTestDirection;
+  sample?: string;
+  sampleFile?: string;
+  target?: GuardrailTestTarget;
+  toolName?: string;
+  endpoint?: GuardrailTestEndpoint;
+  expected?: GuardrailTestExpected;
+  guardrails?: string;
+  guardrailsFile?: string;
 }
 
 export function registerGatewayCommands(program: Command, runtime: CliRuntime): void {
@@ -91,7 +113,7 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
         runtime,
         await client.listGatewayProviderKeys<unknown>({
           ...(options.provider ? { provider: options.provider } : {}),
-          ...(options.includeDisabled ? { includeDisabled: true } : {}),
+          includeDisabled: options.includeDisabled === true,
         }),
       );
     }),
@@ -108,7 +130,7 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
       writeSuccess(
         runtime,
         await client.getGatewayProviderKey<unknown>(keyId, {
-          ...(options.includeDisabled ? { includeDisabled: true } : {}),
+          includeDisabled: options.includeDisabled === true,
         }),
       );
     }),
@@ -121,7 +143,8 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
     .option('--custom', 'create a project-defined provider')
     .option('--driver <driver>', 'protocol driver for a custom provider', 'openai-compatible')
     .requiredOption('--display-name <name>', 'display name')
-    .option('--api-key <key>', 'upstream API key')
+    .option('--upstream-api-key <key>', 'upstream provider API key')
+    .option('--upstream-api-key-stdin', 'read the upstream provider API key from stdin')
     .option('--base-url <url>', 'custom base URL')
     .option('--endpoint-url <url>', 'exact Chat Completions endpoint URL')
     .option(
@@ -136,6 +159,7 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
   createProvider.action((options: ProviderKeyCreateOptions) =>
     runApiAction(runtime, createProvider, async (client) => {
       client.requireProjectId();
+      const upstreamApiKey = await optionalSecret(runtime, options);
       const body: Record<string, unknown> = {
         provider: options.provider,
         displayName: options.displayName,
@@ -184,7 +208,7 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
             };
         body.authScheme = { kind: 'bearer' };
       }
-      if (options.apiKey) body.apiKey = options.apiKey;
+      if (upstreamApiKey !== undefined) body.apiKey = upstreamApiKey;
       if (options.baseUrl && !options.custom) body.baseUrl = options.baseUrl;
       if (options.priority !== undefined) body.priority = options.priority;
       if (options.timeoutMs !== undefined) body.timeoutMs = options.timeoutMs;
@@ -198,7 +222,7 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
     .requiredOption('--provider <provider>', 'custom provider id')
     .requiredOption('--endpoint-url <url>', 'exact Chat Completions endpoint URL')
     .requiredOption('--model <model>', 'upstream model id')
-    .option('--api-key <key>', 'upstream API key')
+    .option('--upstream-api-key <key>', 'upstream provider API key')
     .option('--auth-header <name>', 'send the API key in this header')
     .option('--no-auth', 'do not send authentication');
   testProvider.action((options: ProviderConnectionTestOptions) =>
@@ -221,7 +245,7 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
             endpointUrls: { 'chat-completions': options.endpointUrl },
           },
           authScheme,
-          ...(options.apiKey ? { apiKey: options.apiKey } : {}),
+          ...(options.upstreamApiKey ? { apiKey: options.upstreamApiKey } : {}),
           model: options.model,
         }),
       );
@@ -233,7 +257,8 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
     .description('Update a provider key.')
     .argument('<key-id>', 'provider key id')
     .option('--display-name <name>', 'display name')
-    .option('--api-key <key>', 'rotate upstream API key')
+    .option('--upstream-api-key <key>', 'rotate upstream provider API key')
+    .option('--upstream-api-key-stdin', 'read the rotated upstream provider API key from stdin')
     .option('--base-url <url>', 'custom base URL')
     .option('--enabled', 'enable the key')
     .option('--disabled', 'disable the key')
@@ -243,9 +268,10 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
     (keyId: string, options: ProviderKeyUpdateOptions & { disabled?: boolean }) =>
       runApiAction(runtime, updateProvider, async (client) => {
         client.requireProjectId();
+        const upstreamApiKey = await optionalSecret(runtime, options);
         const body: Record<string, unknown> = {};
         if (options.displayName !== undefined) body.displayName = options.displayName;
-        if (options.apiKey !== undefined) body.apiKey = options.apiKey;
+        if (upstreamApiKey !== undefined) body.apiKey = upstreamApiKey;
         if (options.baseUrl !== undefined) body.baseUrl = options.baseUrl;
         if (options.enabled === true) body.enabled = true;
         if (options.disabled === true) body.enabled = false;
@@ -366,6 +392,37 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
     }),
   );
 
+  const modelPrices = gateway.command('model-prices').description('Inspect project model pricing.');
+  configureCommandIo(modelPrices, runtime);
+
+  const listModelPrices = modelPrices
+    .command('list')
+    .description('List the resolved pricing catalog for the project.');
+  listModelPrices.action(() =>
+    runApiAction(runtime, listModelPrices, async (client) => {
+      client.requireProjectId();
+      writeSuccess(runtime, await client.listModelPrices<unknown>());
+    }),
+  );
+
+  const matchModelPrice = modelPrices
+    .command('match')
+    .description('Match one model id against the resolved pricing catalog.')
+    .argument('<model>', 'model id without a provider prefix')
+    .option('--provider <provider>', 'provider id for provider-specific prices');
+  matchModelPrice.action((model: string, options: { provider?: string }) =>
+    runApiAction(runtime, matchModelPrice, async (client) => {
+      client.requireProjectId();
+      writeSuccess(
+        runtime,
+        await client.matchModelPrice<unknown>({
+          model,
+          ...(options.provider ? { providerId: options.provider } : {}),
+        }),
+      );
+    }),
+  );
+
   const settings = gateway.command('settings').description('Manage Gateway settings.');
   configureCommandIo(settings, runtime);
 
@@ -453,7 +510,7 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
   getGuardrails.action(() =>
     runApiAction(runtime, getGuardrails, async (client) => {
       client.requireProjectId();
-      writeSuccess(runtime, { guardrails: await client.getGatewayGuardrails<unknown>() });
+      writeSuccess(runtime, await readGuardrailProfile(client));
     }),
   );
 
@@ -464,8 +521,8 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
   setGuardrailsMode.action((mode: string) =>
     runApiAction(runtime, setGuardrailsMode, async (client) => {
       client.requireProjectId();
-      const profile = await client.getGatewayGuardrails<Record<string, unknown>>();
-      writeSuccess(runtime, await client.updateGatewayGuardrails<unknown>({ ...profile, mode }));
+      const profile = await readGuardrailProfile(client);
+      writeSuccess(runtime, await writeGuardrailProfile(client, { ...profile, mode }));
     }),
   );
 
@@ -478,7 +535,146 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
     runApiAction(runtime, updateGuardrails, async (client) => {
       client.requireProjectId();
       const body = await loadJsonInput(json, options.file, 'guardrails');
-      writeSuccess(runtime, await client.updateGatewayGuardrails<unknown>(body));
+      const profile = guardrailProfileDocument(body);
+      writeSuccess(runtime, await writeGuardrailProfile(client, profile));
+    }),
+  );
+
+  const rules = guardrails
+    .command('rules')
+    .description('Inspect and edit individual guardrail rules.');
+  configureCommandIo(rules, runtime);
+
+  const listRules = rules.command('list').description('List the configured guardrail rules.');
+  listRules.action(() =>
+    runApiAction(runtime, listRules, async (client) => {
+      client.requireProjectId();
+      const profile = await readGuardrailProfile(client);
+      writeSuccess(runtime, { mode: profile.mode, rules: profile.rules });
+    }),
+  );
+
+  const addRule = rules
+    .command('add')
+    .description('Add a guardrail rule to the current profile.')
+    .argument('<rule>', 'guardrail rule id, e.g. pii or injection')
+    .option('--action <action>', 'audit, block, or transform', 'audit')
+    .option('--params <json>', 'rule parameter JSON object', '{}')
+    .option('--disabled', 'add the rule disabled');
+  addRule.action((rule: string, options: { action: string; params: string; disabled?: boolean }) =>
+    runApiAction(runtime, addRule, async (client) => {
+      client.requireProjectId();
+      const profile = await readGuardrailProfile(client);
+      if (profile.rules.some((entry) => entry.rule === rule)) {
+        throw new CliCommandInputError(
+          'gateway.guardrail_rule_exists',
+          `Guardrail rule "${rule}" is already configured. Use "gateway guardrails rules enable ${rule}" or update its JSON profile.`,
+        );
+      }
+      const entry = {
+        rule,
+        enabled: options.disabled !== true,
+        action: parseGuardrailAction(options.action),
+        params: parseJsonObject(options.params, '--params'),
+      };
+      writeSuccess(
+        runtime,
+        await writeGuardrailProfile(client, {
+          ...profile,
+          rules: [...profile.rules, entry],
+        }),
+      );
+    }),
+  );
+
+  const removeRule = rules
+    .command('remove')
+    .description('Remove a guardrail rule from the current profile.')
+    .argument('<rule>', 'guardrail rule id');
+  removeRule.action((rule: string) =>
+    runApiAction(runtime, removeRule, async (client) => {
+      client.requireProjectId();
+      const profile = await readGuardrailProfile(client);
+      const remaining = profile.rules.filter((entry) => entry.rule !== rule);
+      if (remaining.length === profile.rules.length) {
+        throw new CliCommandInputError(
+          'gateway.guardrail_rule_not_found',
+          `Guardrail rule "${rule}" is not configured.`,
+        );
+      }
+      writeSuccess(runtime, await writeGuardrailProfile(client, { ...profile, rules: remaining }));
+    }),
+  );
+
+  for (const [name, enabled] of [
+    ['enable', true],
+    ['disable', false],
+  ] as const) {
+    const command = rules
+      .command(name)
+      .description(`${enabled ? 'Enable' : 'Disable'} a configured guardrail rule.`)
+      .argument('<rule>', 'guardrail rule id');
+    command.action((rule: string) =>
+      runApiAction(runtime, command, async (client) => {
+        client.requireProjectId();
+        const profile = await readGuardrailProfile(client);
+        if (!profile.rules.some((entry) => entry.rule === rule)) {
+          throw new CliCommandInputError(
+            'gateway.guardrail_rule_not_found',
+            `Guardrail rule "${rule}" is not configured.`,
+          );
+        }
+        const updated = profile.rules.map((entry) =>
+          entry.rule === rule ? { ...entry, enabled } : entry,
+        );
+        writeSuccess(runtime, await writeGuardrailProfile(client, { ...profile, rules: updated }));
+      }),
+    );
+  }
+
+  const testGuardrails = guardrails
+    .command('test')
+    .description('Test a sample against the saved or a candidate guardrail profile.')
+    .requiredOption('--direction <direction>', 'input or output', parseGuardrailDirection)
+    .option('--sample <text>', 'inline sample text')
+    .option('--sample-file <path>', 'read the sample from a file')
+    .option('--target <target>', 'input, output, tool_call, or tool_result', parseGuardrailTarget)
+    .option('--tool-name <name>', 'tool name for tool_call and tool_result')
+    .option(
+      '--endpoint <endpoint>',
+      'chat-completions, responses, or messages',
+      parseGuardrailEndpoint,
+    )
+    .option('--expected <result>', 'allow or block', parseGuardrailExpected)
+    .option('--guardrails <json>', 'candidate profile JSON to test instead of the saved profile')
+    .option('--guardrails-file <path>', 'read the candidate profile from a file');
+  testGuardrails.action((options: GuardrailTestOptions) =>
+    runApiAction(runtime, testGuardrails, async (client) => {
+      client.requireProjectId();
+      const target = options.target ?? options.direction;
+      if ((target === 'tool_call' || target === 'tool_result') && !options.toolName?.trim()) {
+        throw new CliCommandInputError(
+          'gateway.invalid_input',
+          '--tool-name is required when --target is tool_call or tool_result.',
+        );
+      }
+      const sample = await loadTextInput(options.sample, options.sampleFile, '--sample');
+      const guardrails =
+        options.guardrails !== undefined || options.guardrailsFile !== undefined
+          ? await loadJsonInput(options.guardrails, options.guardrailsFile, 'guardrails')
+          : undefined;
+      writeSuccess(
+        runtime,
+        await client.dryRunGatewayGuardrails<unknown>({
+          direction: options.direction,
+          target,
+          sample: sampleForGuardrailTarget(sample, target),
+          ...(options.toolName ? { toolName: options.toolName } : {}),
+          ...(options.endpoint ? { endpoint: options.endpoint } : {}),
+          ...(options.expected ? { expected: options.expected } : {}),
+          ...(guardrails ? { guardrails } : {}),
+        }),
+      );
     }),
   );
 
@@ -534,6 +730,22 @@ export function registerGatewayCommands(program: Command, runtime: CliRuntime): 
   program.addCommand(gateway);
 }
 
+async function optionalSecret(
+  runtime: CliRuntime,
+  options: { upstreamApiKey?: string; upstreamApiKeyStdin?: boolean },
+): Promise<string | undefined> {
+  if (options.upstreamApiKey === undefined && options.upstreamApiKeyStdin !== true) {
+    return undefined;
+  }
+  return resolveSecretInput({
+    inline: options.upstreamApiKey,
+    fromStdin: options.upstreamApiKeyStdin,
+    readStdin: runtime.readStdin,
+    label: '--upstream-api-key',
+    codePrefix: 'gateway',
+  });
+}
+
 function parseResponsesMode(
   value: string | undefined,
 ): 'disabled' | 'native' | 'bridge-chat-completions' {
@@ -555,9 +767,138 @@ function parseInteger(value: string): number {
   return parsed;
 }
 
+interface GuardrailRuleEntry {
+  rule: string;
+  enabled: boolean;
+  action: string;
+  params: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+interface GuardrailProfileDocument {
+  schema?: string;
+  mode: string;
+  parallelChecks?: boolean;
+  rules: GuardrailRuleEntry[];
+  [key: string]: unknown;
+}
+
+function guardrailProfileDocument(value: unknown): GuardrailProfileDocument {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CliCommandInputError(
+      'gateway.invalid_guardrail_profile',
+      'The guardrail profile must be a JSON object.',
+    );
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record['mode'] !== 'string' || !record['mode']) {
+    throw new CliCommandInputError(
+      'gateway.invalid_guardrail_profile',
+      'The guardrail profile must include a mode.',
+    );
+  }
+  if (!Array.isArray(record['rules'])) {
+    throw new CliCommandInputError(
+      'gateway.invalid_guardrail_profile',
+      'The guardrail profile must include a rules array.',
+    );
+  }
+  const rules = record['rules'].map((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new CliCommandInputError(
+        'gateway.invalid_guardrail_profile',
+        `rules[${index}] must be an object.`,
+      );
+    }
+    const rule = entry as Record<string, unknown>;
+    const ruleId = typeof rule['rule'] === 'string' ? rule['rule'].trim() : '';
+    if (!ruleId) {
+      throw new CliCommandInputError(
+        'gateway.invalid_guardrail_profile',
+        `rules[${index}].rule is required.`,
+      );
+    }
+    const params = rule['params'] ?? {};
+    if (!params || typeof params !== 'object' || Array.isArray(params)) {
+      throw new CliCommandInputError(
+        'gateway.invalid_guardrail_profile',
+        `rules[${index}].params must be a JSON object.`,
+      );
+    }
+    return {
+      ...rule,
+      rule: ruleId,
+      enabled: rule['enabled'] !== false,
+      action: typeof rule['action'] === 'string' ? rule['action'] : 'audit',
+      params: params as Record<string, unknown>,
+    };
+  });
+  return {
+    ...record,
+    mode: record['mode'] as string,
+    rules,
+  };
+}
+
+async function readGuardrailProfile(client: CliApiClient): Promise<GuardrailProfileDocument> {
+  return guardrailProfileDocument(await client.getGatewayGuardrails<unknown>());
+}
+
+async function writeGuardrailProfile(
+  client: CliApiClient,
+  profile: GuardrailProfileDocument,
+): Promise<GuardrailProfileDocument> {
+  await client.updateGatewayGuardrails<unknown>({
+    ...profile,
+    schema: profile.schema ?? 'provon.guardrails/v1',
+  });
+  return profile;
+}
+
 function parseGuardrailMode(value: string): string {
   if (value === 'off' || value === 'audit' || value === 'enforce') return value;
   throw new InvalidArgumentError('expected off, audit, or enforce');
+}
+
+function parseGuardrailAction(value: string): string {
+  if (value === 'audit' || value === 'block' || value === 'transform') return value;
+  throw new InvalidArgumentError('expected audit, block, or transform');
+}
+
+function parseJsonObject(value: string, label: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // fall through to the input error
+  }
+  throw new CliCommandInputError('gateway.invalid_json', `${label} must be a valid JSON object.`);
+}
+
+function parseGuardrailDirection(value: string): GuardrailTestDirection {
+  if (value === 'input' || value === 'output') return value;
+  throw new InvalidArgumentError('expected input or output');
+}
+
+function parseGuardrailTarget(value: string): GuardrailTestTarget {
+  if (value === 'input' || value === 'output' || value === 'tool_call' || value === 'tool_result') {
+    return value;
+  }
+  throw new InvalidArgumentError('expected input, output, tool_call, or tool_result');
+}
+
+function parseGuardrailEndpoint(value: string): GuardrailTestEndpoint {
+  if ((GUARDRAIL_TEST_ENDPOINTS as readonly string[]).includes(value)) {
+    return value as GuardrailTestEndpoint;
+  }
+  throw new InvalidArgumentError(`expected one of: ${GUARDRAIL_TEST_ENDPOINTS.join(', ')}`);
+}
+
+function parseGuardrailExpected(value: string): GuardrailTestExpected {
+  if (value === 'allow' || value === 'block') return value;
+  throw new InvalidArgumentError('expected allow or block');
 }
 
 function parseFeatures(value: string): GatewayProviderFeature[] {
@@ -573,6 +914,48 @@ function parseFeatures(value: string): GatewayProviderFeature[] {
     }
   }
   return features as GatewayProviderFeature[];
+}
+
+async function loadTextInput(
+  inline: string | undefined,
+  file: string | undefined,
+  label: string,
+): Promise<string> {
+  if (inline !== undefined && file !== undefined) {
+    throw new CliCommandInputError(
+      'gateway.conflicting_input',
+      `Provide either ${label} or the matching file option, not both.`,
+    );
+  }
+  const source = file ? await readFile(file, 'utf8') : inline;
+  if (source === undefined || source === '') {
+    throw new CliCommandInputError(
+      'gateway.missing_input',
+      `Provide ${label} or the matching file option.`,
+    );
+  }
+  return source;
+}
+
+function sampleForGuardrailTarget(sample: string, target: GuardrailTestTarget): unknown {
+  if (target === 'tool_call') {
+    try {
+      return JSON.parse(sample) as unknown;
+    } catch {
+      throw new CliCommandInputError(
+        'gateway.invalid_json',
+        '--sample must be valid JSON for tool_call.',
+      );
+    }
+  }
+  if (target === 'output' || target === 'tool_result') {
+    try {
+      return JSON.parse(sample) as unknown;
+    } catch {
+      return sample;
+    }
+  }
+  return { messages: [{ role: 'user', content: sample }] };
 }
 
 async function loadJsonInput(

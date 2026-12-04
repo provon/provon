@@ -32,8 +32,12 @@ export class TelemetryApiClient extends BaseApiClient {
     );
   }
 
-  listTraceSpans<T>(traceId: string): Promise<T> {
-    return this.requestJson<T>('GET', this.apiPath(`/traces/${encodeURIComponent(traceId)}/spans`));
+  listTraceSpans<T>(traceId: string, query?: Query): Promise<T> {
+    return this.requestJson<T>(
+      'GET',
+      this.apiPath(`/traces/${encodeURIComponent(traceId)}/spans`),
+      { query },
+    );
   }
 
   getTraceOverview<T>(traceId: string, query: Query): Promise<T> {

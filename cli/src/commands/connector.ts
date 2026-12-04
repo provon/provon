@@ -5,12 +5,14 @@ import { CliCommandInputError } from '../cli-errors.js';
 import { type CliRuntime } from '../cli-runtime.js';
 import { configureCommandIo, runApiAction } from '../command-action.js';
 import { writeSuccess } from '../output.js';
+import { resolveSecretInput } from '../secret-input.js';
 
 interface ConnectorUpdateOptions {
   enabled?: boolean;
   disabled?: boolean;
   configFile?: string;
   secret?: string;
+  secretStdin?: boolean;
 }
 
 export function registerConnectorCommands(program: Command, runtime: CliRuntime): void {
@@ -34,7 +36,8 @@ export function registerConnectorCommands(program: Command, runtime: CliRuntime)
     .option('--enabled', 'enable connector')
     .option('--disabled', 'disable connector')
     .option('--config-file <path>', 'path to JSON config file')
-    .option('--secret <secret>', 'connector secret or token');
+    .option('--secret <secret>', 'connector secret or token')
+    .option('--secret-stdin', 'read the connector secret from stdin');
   update.action((kind: ProjectConnectorKind, options: ConnectorUpdateOptions) =>
     runApiAction(runtime, update, async (client) => {
       client.requireProjectId();
@@ -44,7 +47,8 @@ export function registerConnectorCommands(program: Command, runtime: CliRuntime)
           'Use either --enabled or --disabled, not both.',
         );
       }
-      const hasConfigOrSecret = Boolean(options.configFile) || options.secret !== undefined;
+      const hasSecretInput = options.secret !== undefined || options.secretStdin === true;
+      const hasConfigOrSecret = Boolean(options.configFile) || hasSecretInput;
       const hasStateChange = options.enabled === true || options.disabled === true;
       if (!hasConfigOrSecret && !hasStateChange) {
         throw new CliCommandInputError(
@@ -59,11 +63,20 @@ export function registerConnectorCommands(program: Command, runtime: CliRuntime)
         );
         return;
       }
+      const secret = hasSecretInput
+        ? await resolveSecretInput({
+            inline: options.secret,
+            fromStdin: options.secretStdin,
+            readStdin: runtime.readStdin,
+            label: '--secret',
+            codePrefix: 'connectors',
+          })
+        : undefined;
       const config = options.configFile ? await readJsonObject(options.configFile) : undefined;
       const body: Record<string, unknown> = {};
       if (hasStateChange) body.enabled = options.enabled === true;
       if (config) body.config = config;
-      if (options.secret !== undefined) body.secret = options.secret;
+      if (secret !== undefined) body.secret = secret;
       writeSuccess(runtime, await client.updateProjectConnector<unknown>(kind, body));
     }),
   );

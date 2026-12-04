@@ -11,6 +11,19 @@ describe('provon CLI', () => {
     expect(code).toBe(2);
   });
 
+  it('renders argument errors with the same JSON failure envelope', async () => {
+    const chunks: string[] = [];
+    const code = await runCli(['traces', 'get'], {
+      stdout: () => undefined,
+      stderr: (s) => chunks.push(s),
+    });
+    expect(code).toBe(2);
+    expect(JSON.parse(chunks.join(''))).toMatchObject({
+      ok: false,
+      error: { code: 'cli.invalid_arguments' },
+    });
+  });
+
   it('does not advertise a dev command', async () => {
     const chunks: string[] = [];
     const code = await runCli(['--help'], {
@@ -104,6 +117,16 @@ describe('provon CLI', () => {
     });
     expect(code).toBe(6);
     expect(chunks.join('')).toContain('setup.choice_required');
+  });
+
+  it('rejects unknown setup selections passed as an argument', async () => {
+    const chunks: string[] = [];
+    const code = await runCli(['setup', 'hooks'], {
+      stdout: () => undefined,
+      stderr: (s) => chunks.push(s),
+    });
+    expect(code).toBe(6);
+    expect(chunks.join('')).toContain('setup.invalid_selection');
   });
 
   it('shows help instead of silently succeeding when called without arguments', async () => {

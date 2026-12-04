@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { optionalString } from '../parsing.js';
-import { profileName, readAuthProfile, updateAuthProfile } from '../auth-store.js';
+import { readAuthProfile, updateAuthProfile } from '../auth-store.js';
 import { CliCommandInputError } from '../cli-errors.js';
 import { type CliRuntime, type GlobalOptions } from '../cli-runtime.js';
 import { configureCommandIo, runApiAction, runCommandAction } from '../command-action.js';
@@ -33,7 +33,12 @@ export function registerProjectCommands(program: Command, runtime: CliRuntime): 
         );
       }
       const global = use.optsWithGlobals<GlobalOptions>();
-      const name = profileName({ profile: global.profile, env: runtime.env });
+      const auth = await readAuthProfile({
+        store: runtime.authStore,
+        env: runtime.env,
+        profile: global.profile,
+      });
+      const name = auth.profileName;
       const saved = await updateAuthProfile({
         store: runtime.authStore,
         env: runtime.env,
@@ -52,12 +57,12 @@ export function registerProjectCommands(program: Command, runtime: CliRuntime): 
   current.action(() =>
     runCommandAction(runtime, async () => {
       const global = current.optsWithGlobals<GlobalOptions>();
-      const name = profileName({ profile: global.profile, env: runtime.env });
       const auth = await readAuthProfile({
         store: runtime.authStore,
         env: runtime.env,
-        profile: name,
+        profile: global.profile,
       });
+      const name = auth.profileName;
       const projectId =
         optionalString(global.project) ??
         optionalString(runtime.env['PROVON_PROJECT_ID']) ??

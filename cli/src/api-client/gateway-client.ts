@@ -13,6 +13,14 @@ export class GatewayApiClient extends BaseApiClient {
     return this.requestJson<T>('GET', this.apiPath('/gateway/model-selection'), { query });
   }
 
+  listModelPrices<T>(): Promise<T> {
+    return this.requestJson<T>('GET', this.apiPath('/model-prices'));
+  }
+
+  matchModelPrice<T>(query: Query): Promise<T> {
+    return this.requestJson<T>('GET', this.apiPath('/model-price-matches'), { query });
+  }
+
   listGatewayProviderKeys<T>(query: Query): Promise<T> {
     return this.requestJson<T>('GET', this.apiPath('/gateway/provider-keys'), { query });
   }
@@ -111,6 +119,10 @@ export class GatewayApiClient extends BaseApiClient {
 
   updateGatewayGuardrails<T>(body: Record<string, unknown>): Promise<T> {
     return this.requestJson<T>('PUT', this.apiPath('/gateway/guardrails'), { json: body });
+  }
+
+  dryRunGatewayGuardrails<T>(body: Record<string, unknown>): Promise<T> {
+    return this.requestJson<T>('POST', this.apiPath('/gateway/guardrails/dry-run'), { json: body });
   }
 
   updateGatewayObservability<T>(body: Record<string, unknown>): Promise<T> {

@@ -27,17 +27,19 @@ export class CliHandledError extends Error {
 export class CliCommandInputError extends Error {
   readonly code: string;
   readonly exitCode: number;
+  readonly retryable: boolean;
   readonly details: Record<string, unknown>;
 
   constructor(
     code: string,
     message: string,
-    opts: { exitCode?: number; details?: Record<string, unknown> } = {},
+    opts: { exitCode?: number; retryable?: boolean; details?: Record<string, unknown> } = {},
   ) {
     super(message);
     this.name = 'CliCommandInputError';
     this.code = code;
     this.exitCode = opts.exitCode ?? 6;
+    this.retryable = opts.retryable ?? false;
     this.details = opts.details ?? {};
   }
 }

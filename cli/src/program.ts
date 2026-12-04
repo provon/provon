@@ -1,10 +1,12 @@
 import { Command } from 'commander';
 import type { CliRuntime } from './cli-runtime.js';
+import { configureCommandIo } from './command-action.js';
 import { registerApiKeyCommands } from './commands/api-key.js';
 import { registerAuthCommands } from './commands/auth.js';
 import { registerConfigCommands } from './commands/config.js';
 import { registerConnectorCommands } from './commands/connector.js';
 import { registerDiagnoseCommands } from './commands/diagnose.js';
+import { registerDoctorCommand } from './commands/doctor.js';
 import { registerFindingCommands } from './commands/finding.js';
 import { registerGatewayCommands } from './commands/gateway.js';
 import { registerGuardCommands } from './guard/register-commands.js';
@@ -50,6 +52,7 @@ export function createCliProgram(options: CliProgramOptions): Command {
   registerConfigCommands(program, runtime);
   registerConnectorCommands(program, runtime);
   registerDiagnoseCommands(program, runtime);
+  registerDoctorCommand(program, runtime);
   registerFindingCommands(program, runtime);
   registerGatewayCommands(program, runtime);
   registerGuardCommands(program, runtime);
@@ -60,5 +63,17 @@ export function createCliProgram(options: CliProgramOptions): Command {
   registerTraceCommands(program, runtime);
   registerWorkspaceCommands(program, runtime);
 
+  // Commands declared without their own `configureCommandIo` would otherwise
+  // write help and usage errors straight to process streams; apply the runtime
+  // IO (and suppressed plain-text errors) across the whole tree.
+  configureCommandTree(program, runtime);
+
   return program;
+}
+
+function configureCommandTree(command: Command, runtime: CliRuntime): void {
+  configureCommandIo(command, runtime);
+  for (const child of command.commands) {
+    configureCommandTree(child, runtime);
+  }
 }

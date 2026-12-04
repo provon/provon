@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { Command, InvalidArgumentError } from 'commander';
 import type {
-  CreateMcpAccessPolicyInput,
   CreateMcpServerCredentialInput,
   CreateMcpServerInput,
   ImportOpenApiInput,
@@ -10,10 +9,13 @@ import type {
   SyncMcpCatalogResult,
   UpdateMcpServerInput,
 } from '@provon/api/mcp';
+import type { McpGatewaySettings } from '@provon/mcp/gateway-settings';
 import type { McpAccessPolicy, McpAction, McpEffect, McpPrincipal } from '@provon/mcp/policies';
 import type { McpServerRecord } from '@provon/mcp/servers';
 import type { McpPublishState, McpToolRecord } from '@provon/mcp/tools';
+import type { CreateMcpPolicyPayload } from '../api-client/mcp-client.js';
 import { CliCommandInputError } from '../cli-errors.js';
+import { resolveSecretInput } from '../secret-input.js';
 import type { CliRuntime } from '../cli-runtime.js';
 import { configureCommandIo, runApiAction } from '../command-action.js';
 import { writeSuccess } from '../output.js';
@@ -53,7 +55,8 @@ interface ServerUpdateOptions {
 
 interface CredentialAddOptions {
   label: string;
-  secret: string;
+  secret?: string;
+  secretStdin?: boolean;
   authMethod?: string;
   enabled?: boolean;
   disabled?: boolean;
@@ -175,6 +178,34 @@ export function registerMcpCommands(program: Command, runtime: CliRuntime): void
     }),
   );
 
+  // --- Gateway master switch ------------------------------------------------
+  const settings = mcp.command('settings').description('Manage the project MCP tool gateway.');
+
+  const getSettings = settings.command('get').description('Show the MCP tool gateway state.');
+  getSettings.action(() =>
+    runApiAction(runtime, getSettings, async (client) => {
+      client.requireProjectId();
+      const result = await client.mcp.getMcpSettings();
+      emit(result, () => humanMcpSettings(result.settings));
+    }),
+  );
+
+  for (const [name, method] of [
+    ['pause', 'pauseMcpGateway'],
+    ['resume', 'resumeMcpGateway'],
+  ] as const) {
+    const command = settings
+      .command(name)
+      .description(`${name === 'pause' ? 'Pause' : 'Resume'} the MCP tool gateway.`);
+    command.action(() =>
+      runApiAction(runtime, command, async (client) => {
+        client.requireProjectId();
+        const result = await client.mcp[method]();
+        emit(result, () => humanMcpSettings(result.settings));
+      }),
+    );
+  }
+
   // --- Credentials ---------------------------------------------------------
   const credentials = servers
     .command('credentials')
@@ -195,7 +226,8 @@ export function registerMcpCommands(program: Command, runtime: CliRuntime): void
     .command('add <server-id>')
     .description('Attach an upstream credential to a server (starts as a backup).')
     .requiredOption('--label <label>', 'credential label')
-    .requiredOption('--secret <secret>', 'credential secret value')
+    .option('--secret <secret>', 'credential secret value')
+    .option('--secret-stdin', 'read the credential secret from stdin')
     .option(
       '--auth-method <method>',
       'outbound header: authorization_bearer (default) | x_api_key',
@@ -215,7 +247,13 @@ export function registerMcpCommands(program: Command, runtime: CliRuntime): void
       }
       const input: CreateMcpServerCredentialInput = {
         label: options.label,
-        secret: options.secret,
+        secret: await resolveSecretInput({
+          inline: options.secret,
+          fromStdin: options.secretStdin,
+          readStdin: runtime.readStdin,
+          label: '--secret',
+          codePrefix: 'mcp',
+        }),
         authMethod,
         enabled: options.disabled !== true,
       };
@@ -393,10 +431,11 @@ export function registerMcpCommands(program: Command, runtime: CliRuntime): void
             'Provide at least one --action (read, invoke).',
           );
         }
-        const input: CreateMcpAccessPolicyInput = {
+        const input: CreateMcpPolicyPayload = {
           effect,
           priority: Number.isInteger(options.priority) ? options.priority : 100,
-          principal: { kind: principalKind, ref: options.principalRef } satisfies McpPrincipal,
+          principalKind,
+          principalRef: options.principalRef,
           serverIds: options.server && options.server.length > 0 ? options.server : null,
           toolNames: options.tool && options.tool.length > 0 ? options.tool : null,
           actions,
@@ -516,6 +555,10 @@ function humanDiscoveryClassification(classification: string): string {
     default:
       return classification;
   }
+}
+
+function humanMcpSettings(settings: McpGatewaySettings): string {
+  return `MCP tool gateway: ${settings.enabled ? 'enabled' : 'paused'}.`;
 }
 
 function humanServers(rows: McpServerRecord[]): string {

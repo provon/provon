@@ -7,6 +7,8 @@ credential.
 ## Prerequisites
 
 - Authenticated CLI (see [Authentication](./authentication.md)).
+- Reads work with a project API key or a browser session. Writes require a **browser session**
+  (`provon auth login`); project API keys receive `auth.session_required`.
 - Sufficient permission for the operation: reads generally require `workspace:read`; writes
   require the matching organization or project permission held by the current session.
 

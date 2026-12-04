@@ -21,6 +21,33 @@ const testAuthStore: AuthStore = {
   remove: async () => undefined,
 };
 
+/** A logged-in browser credential: authenticates the CLI but cannot be baked into agent configs. */
+function userAccessAuthStore(projectId = 'project_1'): AuthStore {
+  const config = {
+    version: 3 as const,
+    activeProfile: 'default',
+    profiles: {
+      default: {
+        apiUrl: 'https://api.provon.dev',
+        projectId,
+        credential: {
+          type: 'user_access' as const,
+          accessToken: 'uat_provon_test_token',
+          accessTokenExpiresAt: Date.now() + 3_600_000,
+          refreshToken: 'urt_provon_test_token',
+          refreshTokenExpiresAt: Date.now() + 86_400_000,
+        },
+      },
+    },
+  };
+  return {
+    configPath: () => '/tmp/provon-test-config.json',
+    read: async () => config,
+    write: async () => '/tmp/provon-test-config.json',
+    remove: async () => undefined,
+  };
+}
+
 const SECRET_KEY = 'sk_provon_testkey0123456789abcdefghijklmn';
 
 function jsonOutput<T extends Record<string, unknown>>(chunks: string[]): T {
@@ -323,16 +350,13 @@ describe('provon setup gateway command', () => {
         ),
       );
 
-    const code = await runCli(
-      ['--api-key', 'sk_cli', '--project', 'project_1', 'setup', 'gateway', '--dry-run'],
-      {
-        env: { HOME: home, SHELL: '/bin/zsh' },
-        authStore: testAuthStore,
-        fetch: stubFetch(requests),
-        stdout: (chunk) => chunks.push(chunk),
-        stderr: () => undefined,
-      },
-    );
+    const code = await runCli(['--project', 'project_1', 'setup', 'gateway', '--dry-run'], {
+      env: { HOME: home, SHELL: '/bin/zsh' },
+      authStore: userAccessAuthStore(),
+      fetch: stubFetch(requests),
+      stdout: (chunk) => chunks.push(chunk),
+      stderr: () => undefined,
+    });
 
     expect(code).toBe(0);
     expect(requests).toHaveLength(0);
@@ -358,16 +382,13 @@ describe('provon setup gateway command', () => {
     await writeFile(settingsPath, JSON.stringify({ theme: 'dark' }));
     const requests: Request[] = [];
     const chunks: string[] = [];
-    const code = await runCli(
-      ['--api-key', 'sk_cli', '--project', 'project_1', 'setup', 'gateway'],
-      {
-        env: { HOME: home, SHELL: '/bin/zsh' },
-        authStore: testAuthStore,
-        fetch: stubFetch(requests),
-        stdout: (chunk) => chunks.push(chunk),
-        stderr: () => undefined,
-      },
-    );
+    const code = await runCli(['--project', 'project_1', 'setup', 'gateway'], {
+      env: { HOME: home, SHELL: '/bin/zsh' },
+      authStore: userAccessAuthStore(),
+      fetch: stubFetch(requests),
+      stdout: (chunk) => chunks.push(chunk),
+      stderr: () => undefined,
+    });
 
     expect(code).toBe(0);
     expect(requests).toHaveLength(1);
@@ -395,9 +416,9 @@ describe('provon setup gateway command', () => {
   it('reuses the stored key on re-run instead of minting another', async () => {
     const requests: Request[] = [];
     const runOnce = () =>
-      runCli(['--api-key', 'sk_cli', '--project', 'project_1', 'setup', 'gateway'], {
+      runCli(['--project', 'project_1', 'setup', 'gateway'], {
         env: { HOME: home, SHELL: '/bin/zsh' },
-        authStore: testAuthStore,
+        authStore: userAccessAuthStore(),
         fetch: stubFetch(requests),
         stdout: () => undefined,
         stderr: () => undefined,
@@ -406,6 +427,32 @@ describe('provon setup gateway command', () => {
     expect(await runOnce()).toBe(0);
     expect(await runOnce()).toBe(0);
     expect(requests).toHaveLength(1);
+  });
+
+  it('reuses an explicitly provided project API key instead of minting one', async () => {
+    const requests: Request[] = [];
+    const chunks: string[] = [];
+    const code = await runCli(
+      ['--api-key', 'sk_cli', '--project', 'project_1', 'setup', 'gateway'],
+      {
+        env: { HOME: home, SHELL: '/bin/zsh' },
+        authStore: testAuthStore,
+        fetch: stubFetch(requests),
+        stdout: (chunk) => chunks.push(chunk),
+        stderr: () => undefined,
+      },
+    );
+
+    expect(code).toBe(0);
+    expect(requests).toHaveLength(0);
+    const output = jsonOutput<{
+      data: { apiKeySource: string; applied: { path: string; action: string }[] };
+    }>(chunks);
+    expect(output.data.apiKeySource).toBe('provided');
+    expect(chunks.join('')).not.toContain('sk_cli');
+    expect(await readFile(join(home, '.zshrc'), 'utf8')).toContain(
+      "export PROVON_API_KEY='sk_cli'",
+    );
   });
 
   it('configures only the explicitly named agent even when it is not installed', async () => {

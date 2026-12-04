@@ -16,6 +16,9 @@ export function configureCommandIo(command: Command, runtime: CliRuntime): void 
   command.configureOutput({
     writeOut: runtime.stdout,
     writeErr: runtime.stderr,
+    // Usage errors are rendered as the same JSON failure envelope as command
+    // failures; Commander must not print its plain-text `error: …` line.
+    outputError: () => {},
   });
 }
 
@@ -102,7 +105,7 @@ function renderCliError(error: unknown): {
     return {
       code: error.code,
       message: error.message,
-      retryable: false,
+      retryable: error.retryable,
       details: error.details,
       exitCode: error.exitCode,
     };

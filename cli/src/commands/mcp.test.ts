@@ -353,7 +353,8 @@ describe('provon mcp commands', () => {
     await expect(requests[0]!.json()).resolves.toEqual({
       effect: 'allow',
       priority: 50,
-      principal: { kind: 'user', ref: 'usr_1' },
+      principalKind: 'user',
+      principalRef: 'usr_1',
       serverIds: ['mcp_srv_1'],
       toolNames: null,
       actions: ['read', 'invoke'],
@@ -383,7 +384,8 @@ describe('provon mcp commands', () => {
     await expect(requests[0]!.json()).resolves.toEqual({
       effect: 'deny',
       priority: 100,
-      principal: { kind: 'api_key', ref: 'key_1' },
+      principalKind: 'api_key',
+      principalRef: 'key_1',
       serverIds: null,
       toolNames: ['delete_pets'],
       actions: ['invoke'],
@@ -413,6 +415,60 @@ describe('provon mcp commands', () => {
     );
     expect(code).toBe(0);
     expect(pathOf(requests[0]!)).toBe('/v1/projects/project_1/mcp/policies/mcp_pol_1');
+  });
+
+  // --- gateway master switch ------------------------------------------------
+  it('reads the MCP gateway settings', async () => {
+    const { code, requests, chunks } = await runMcp(['mcp', 'settings', 'get'], () =>
+      Response.json({ settings: { projectId: 'project_1', enabled: true } }),
+    );
+    expect(code).toBe(0);
+    expect(pathOf(requests[0]!)).toBe('/v1/projects/project_1/mcp/settings');
+    expect(jsonOutput(chunks)).toMatchObject({ data: { settings: { enabled: true } } });
+  });
+
+  it('pauses and resumes the MCP gateway', async () => {
+    const paused = await runMcp(['mcp', 'settings', 'pause'], () =>
+      Response.json({ settings: { projectId: 'project_1', enabled: false } }),
+    );
+    expect(paused.code).toBe(0);
+    expect(pathOf(paused.requests[0]!)).toBe('/v1/projects/project_1/mcp/pause');
+
+    const resumed = await runMcp(['mcp', 'settings', 'resume'], () =>
+      Response.json({ settings: { projectId: 'project_1', enabled: true } }),
+    );
+    expect(resumed.code).toBe(0);
+    expect(pathOf(resumed.requests[0]!)).toBe('/v1/projects/project_1/mcp/resume');
+  });
+
+  it('reads a credential secret from stdin', async () => {
+    const requests: Request[] = [];
+    const chunks: string[] = [];
+    const code = await runCli(
+      [
+        ...BASE,
+        'mcp',
+        'servers',
+        'credentials',
+        'add',
+        'mcp_srv_1',
+        '--label',
+        'rotated',
+        '--secret-stdin',
+      ],
+      {
+        env: {},
+        authStore: testAuthStore,
+        fetch: recordRequests(requests, () =>
+          Response.json({ credential: { id: 'mcp_cred_1', label: 'rotated' } }),
+        ),
+        readStdin: async () => new TextEncoder().encode('stdin-secret\n'),
+        stdout: (chunk) => chunks.push(chunk),
+        stderr: () => undefined,
+      },
+    );
+    expect(code).toBe(0);
+    await expect(requests[0]!.json()).resolves.toMatchObject({ secret: 'stdin-secret' });
   });
 
   // --- human output ---------------------------------------------------------

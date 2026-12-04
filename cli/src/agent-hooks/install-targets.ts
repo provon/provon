@@ -15,6 +15,26 @@ export type TargetName = 'claude' | 'codex' | 'opencode' | 'dsh' | 'cursor' | 'p
 
 export const ALL_TARGETS: TargetName[] = ['claude', 'codex', 'opencode', 'dsh', 'cursor', 'pi'];
 
+/**
+ * Hook agent ids deliberately follow the Gateway setup vocabulary
+ * (`claude-code`, `deepseek-harness`, …) and add Cursor, which has no Gateway
+ * adapter but does support hook installation.
+ */
+export const HOOK_AGENT_TARGETS: Record<string, TargetName> = {
+  'claude-code': 'claude',
+  codex: 'codex',
+  cursor: 'cursor',
+  opencode: 'opencode',
+  'deepseek-harness': 'dsh',
+  pi: 'pi',
+};
+
+export const HOOK_AGENT_IDS = Object.keys(HOOK_AGENT_TARGETS);
+
+export function hookAgentId(target: TargetName): string {
+  return HOOK_AGENT_IDS.find((id) => HOOK_AGENT_TARGETS[id] === target) ?? target;
+}
+
 function commandAvailable(name: string): boolean {
   try {
     execSync(`command -v ${name}`, { stdio: 'ignore' });

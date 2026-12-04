@@ -86,6 +86,9 @@ The response reports `scannedFiles`, `changedFiles`, `uploadedFiles`, and `failu
 same command: `changedFiles` should drop to zero and `failures` should be empty. Confirm traces
 in the Workbench **Traces** view or with `provon traces list`.
 
+`--once` returns exit code `7` with an `ingest.sync.upload_failed` failure envelope when any file
+fails to upload, so CI can react without parsing per-file details.
+
 ## Troubleshooting
 
 | Symptom                               | Likely cause                          | Fix                                                                                        |

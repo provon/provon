@@ -1,5 +1,6 @@
 import { Command } from 'commander';
-import { configureCommandIo, runApiAction } from '../command-action.js';
+import { createApiClient } from '../api-client-factory.js';
+import { configureCommandIo, runCommandAction } from '../command-action.js';
 import type { CliRuntime } from '../cli-runtime.js';
 import { CliCommandInputError } from '../cli-errors.js';
 import { writeSuccess } from '../output.js';
@@ -53,9 +54,11 @@ export function createGatewaySetupCommand(runtime: CliRuntime): Command {
     .option('--key-name <name>', 'name for a newly provisioned project API key')
     .option('--shell-rc <path>', 'override the shell rc file that receives environment exports');
 
-  setup.action(async (options: GatewaySetupOptions) => {
-    await runGatewaySetup(runtime, setup, options);
-  });
+  setup.action((options: GatewaySetupOptions) =>
+    runCommandAction(runtime, async () => {
+      await runGatewaySetup(runtime, setup, options);
+    }),
+  );
   configureCommandIo(setup, runtime);
   return setup;
 }
@@ -76,100 +79,105 @@ export async function runGatewaySetup(
   command: Command,
   options: GatewaySetupOptions,
 ): Promise<GatewaySetupResult | undefined> {
-  let result: GatewaySetupResult | undefined;
-  await runApiAction(runtime, command, async (client) => {
-    const home = resolveHome(runtime.env);
-    const gatewayBaseUrl = resolveGatewayBaseUrl({
-      apiUrl: client.resolvedApiUrl,
-      env: runtime.env,
-      override: options.gatewayUrl,
-    });
-    const ctx: SetupContext = {
-      apiKey: '',
-      home,
-      env: runtime.env,
-      gatewayBaseUrl,
-      anthropicBaseUrl: anthropicBaseUrlFor(gatewayBaseUrl),
-      defaultModel: DEFAULT_GATEWAY_MODEL,
-    };
+  const client = await createApiClient(runtime, command);
+  const home = resolveHome(runtime.env);
+  const gatewayBaseUrl = resolveGatewayBaseUrl({
+    apiUrl: client.resolvedApiUrl,
+    env: runtime.env,
+    override: options.gatewayUrl,
+  });
+  const ctx: SetupContext = {
+    apiKey: '',
+    home,
+    env: runtime.env,
+    gatewayBaseUrl,
+    anthropicBaseUrl: anthropicBaseUrlFor(gatewayBaseUrl),
+    defaultModel: DEFAULT_GATEWAY_MODEL,
+  };
 
-    const { agents, detection } = await selectAgents({
-      requestedIds: options.agent ?? [],
-      includeUndetected: options.all,
-      ctx,
-    });
-    if (agents.length === 0) {
+  const { agents, detection } = await selectAgents({
+    requestedIds: options.agent ?? [],
+    includeUndetected: options.all,
+    ctx,
+  });
+  if (agents.length === 0) {
+    throw new CliCommandInputError(
+      'gateway_setup.no_agents',
+      'No supported agents detected. Install one first, or pass --agent <id> (or --all) to configure a not-yet-installed agent.',
+    );
+  }
+
+  const shellRcPath = options.shellRc ?? detectShellRc(home, runtime.env);
+  const reusedKey = await recoverStoredKey({ shellRcPath, agents, ctx });
+  // A project API key already resolved for this invocation is a valid Gateway
+  // credential too; reuse it instead of requiring a session that can mint one.
+  const providedKey = client.resolvedProjectApiKey;
+  let apiKey = reusedKey ?? providedKey;
+  let apiKeySource: 'reused' | 'provided' | 'created' | 'placeholder' = reusedKey
+    ? 'reused'
+    : providedKey
+      ? 'provided'
+      : 'created';
+  let provisionedKey: { id: string; maskedSecretKey?: string } | undefined;
+  if (!apiKey && options.dryRun) {
+    // A preview must have no side effects: show a placeholder instead of minting.
+    apiKey = SETUP_KEY_PLACEHOLDER;
+    apiKeySource = 'placeholder';
+  } else if (!apiKey) {
+    client.requireProjectId();
+    const created = await client.projectApiKeys.createProjectApiKey<{
+      id: string;
+      secretKey: string;
+      maskedSecretKey?: string;
+    }>({ name: options.keyName ?? 'gateway-setup' });
+    if (!created.secretKey) {
       throw new CliCommandInputError(
-        'gateway_setup.no_agents',
-        'No supported agents detected. Install one first, or pass --agent <id> (or --all) to configure a not-yet-installed agent.',
+        'gateway_setup.key_without_secret',
+        'The API key creation response did not include a secret key.',
       );
     }
+    apiKey = created.secretKey;
+    provisionedKey = { id: created.id, maskedSecretKey: created.maskedSecretKey };
+  }
 
-    const shellRcPath = options.shellRc ?? detectShellRc(home, runtime.env);
-    const reusedKey = await recoverStoredKey({ shellRcPath, agents, ctx });
-    let apiKey = reusedKey;
-    let apiKeySource: 'reused' | 'created' | 'placeholder' = reusedKey ? 'reused' : 'created';
-    let provisionedKey: { id: string; maskedSecretKey?: string } | undefined;
-    if (!apiKey && options.dryRun) {
-      // A preview must have no side effects: show a placeholder instead of minting.
-      apiKey = SETUP_KEY_PLACEHOLDER;
-      apiKeySource = 'placeholder';
-    } else if (!apiKey) {
-      client.requireProjectId();
-      const created = await client.projectApiKeys.createProjectApiKey<{
-        id: string;
-        secretKey: string;
-        maskedSecretKey?: string;
-      }>({ name: options.keyName ?? 'gateway-setup' });
-      if (!created.secretKey) {
-        throw new CliCommandInputError(
-          'gateway_setup.key_without_secret',
-          'The API key creation response did not include a secret key.',
-        );
-      }
-      apiKey = created.secretKey;
-      provisionedKey = { id: created.id, maskedSecretKey: created.maskedSecretKey };
-    }
+  const setupCtx: SetupContext = { ...ctx, apiKey };
+  const { plan, rawChanges } = await buildSetupPlan(agents, setupCtx, options.shellRc);
 
-    const setupCtx: SetupContext = { ...ctx, apiKey };
-    const { plan, rawChanges } = await buildSetupPlan(agents, setupCtx, options.shellRc);
+  const failed = plan.changes.filter((change) => change.status === 'error');
+  if (failed.length > 0) {
+    throw new CliCommandInputError(
+      'gateway_setup.config_parse_failed',
+      `Cannot rewrite ${failed.map((change) => change.path).join(', ')}: ${failed
+        .map((change) => change.error)
+        .join('; ')}`,
+    );
+  }
 
-    const failed = plan.changes.filter((change) => change.status === 'error');
-    if (failed.length > 0) {
-      throw new CliCommandInputError(
-        'gateway_setup.config_parse_failed',
-        `Cannot rewrite ${failed.map((change) => change.path).join(', ')}: ${failed
-          .map((change) => change.error)
-          .join('; ')}`,
-      );
-    }
+  const result: GatewaySetupResult = {
+    ...(client.resolvedProjectId ? { projectId: client.resolvedProjectId } : {}),
+    apiKey,
+    apiUrl: client.resolvedApiUrl,
+  };
 
-    result = {
-      ...(client.resolvedProjectId ? { projectId: client.resolvedProjectId } : {}),
-      apiKey,
-      apiUrl: client.resolvedApiUrl,
-    };
-
-    if (options.dryRun) {
-      writeSuccess(runtime, {
-        dryRun: true,
-        detection,
-        apiKeySource,
-        ...(provisionedKey ? { provisionedKey } : {}),
-        ...plan,
-      });
-      return;
-    }
-
-    const applied = await applySetupPlan(rawChanges, { backup: options.backup });
+  if (options.dryRun) {
     writeSuccess(runtime, {
-      dryRun: false,
+      dryRun: true,
       detection,
       apiKeySource,
       ...(provisionedKey ? { provisionedKey } : {}),
-      applied,
       ...plan,
     });
+    return;
+  }
+
+  const applied = await applySetupPlan(rawChanges, { backup: options.backup });
+  writeSuccess(runtime, {
+    dryRun: false,
+    detection,
+    apiKeySource,
+    ...(provisionedKey ? { provisionedKey } : {}),
+    applied,
+    ...plan,
   });
   return result;
 }

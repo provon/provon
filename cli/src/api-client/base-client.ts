@@ -54,6 +54,15 @@ export class BaseApiClient {
     return this.projectId;
   }
 
+  get resolvedCredentialType(): CliApiClientOptions['credentialType'] {
+    return this.opts.credentialType;
+  }
+
+  /** The raw project API key, only when that is the resolved credential type. */
+  get resolvedProjectApiKey(): string | undefined {
+    return this.opts.credentialType === 'project_api_key' ? this.accessToken : undefined;
+  }
+
   requireProjectId(): string {
     if (this.projectId) return this.projectId;
     throw new CliConfigError(
@@ -142,11 +151,15 @@ export async function parseJsonResponse<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const error = errorRecord(body);
+    const sessionRequired =
+      error.code === 'UNAUTHORIZED' && error.message === 'workspace session required';
     throw new CliApiError(
-      error.message ?? response.statusText ?? `Request failed with status ${response.status}`,
+      sessionRequired
+        ? 'This command requires a browser session. Run "provon auth login" and retry; project API keys cannot access it.'
+        : (error.message ?? response.statusText ?? `Request failed with status ${response.status}`),
       {
         status: response.status,
-        code: error.code,
+        code: sessionRequired ? 'auth.session_required' : error.code,
         body,
       },
     );

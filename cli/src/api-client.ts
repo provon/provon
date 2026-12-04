@@ -196,6 +196,14 @@ export class CliApiClient extends BaseApiClient {
     return this.gateway.getGatewayModelSelectionManifest<T>(query);
   }
 
+  listModelPrices<T>(): Promise<T> {
+    return this.gateway.listModelPrices<T>();
+  }
+
+  matchModelPrice<T>(query: Query): Promise<T> {
+    return this.gateway.matchModelPrice<T>(query);
+  }
+
   listGatewayProviderKeys<T>(query: Query): Promise<T> {
     return this.gateway.listGatewayProviderKeys<T>(query);
   }
@@ -267,6 +275,10 @@ export class CliApiClient extends BaseApiClient {
     return this.gateway.updateGatewayGuardrails<T>(body);
   }
 
+  dryRunGatewayGuardrails<T>(body: Record<string, unknown>): Promise<T> {
+    return this.gateway.dryRunGatewayGuardrails<T>(body);
+  }
+
   updateGatewayObservability<T>(body: Record<string, unknown>): Promise<T> {
     return this.gateway.updateGatewayObservability<T>(body);
   }
@@ -305,8 +317,8 @@ export class CliApiClient extends BaseApiClient {
     return this.telemetry.getSpan<T>(traceId, spanId);
   }
 
-  listTraceSpans<T>(traceId: string): Promise<T> {
-    return this.telemetry.listTraceSpans<T>(traceId);
+  listTraceSpans<T>(traceId: string, query?: Query): Promise<T> {
+    return this.telemetry.listTraceSpans<T>(traceId, query);
   }
 
   getTraceOverview<T>(traceId: string, query: Query): Promise<T> {

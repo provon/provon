@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { moveSetupCursor, orderedSetupChoices, toggleSetupChoice } from './register-commands.js';
+import {
+  moveSetupCursor,
+  orderedSetupChoices,
+  parseSetupSelection,
+  toggleSetupChoice,
+} from './register-commands.js';
 
 describe('provon setup multi-select state', () => {
   it('moves the cursor with wrap-around in both directions', () => {
@@ -22,5 +27,19 @@ describe('provon setup multi-select state', () => {
     selected = toggleSetupChoice(selected, 'ingest');
     selected = toggleSetupChoice(selected, 'gateway');
     expect(orderedSetupChoices(selected)).toEqual(['gateway', 'ingest']);
+  });
+
+  it('accepts numeric, name, comma and space selection forms', () => {
+    expect(parseSetupSelection('1,3')).toEqual(['gateway', 'ingest']);
+    expect(parseSetupSelection('gateway,ingest')).toEqual(['gateway', 'ingest']);
+    expect(parseSetupSelection('guard ingest')).toEqual(['guard', 'ingest']);
+    expect(parseSetupSelection('2 1')).toEqual(['gateway', 'guard']);
+    expect(parseSetupSelection('3,2,1,1')).toEqual(['gateway', 'guard', 'ingest']);
+  });
+
+  it('rejects unknown selections', () => {
+    expect(parseSetupSelection('4')).toBeNull();
+    expect(parseSetupSelection('hooks')).toBeNull();
+    expect(parseSetupSelection('  ')).toBeNull();
   });
 });

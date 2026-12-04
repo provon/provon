@@ -7,8 +7,10 @@ import {
 } from '@provon/diagnostics/work-items';
 import {
   FINDING_DISMISSAL_REASONS,
+  FINDING_RESOLUTION_STATUSES,
   FINDING_REVIEW_STATUSES,
   type FindingDismissalReason,
+  type FindingResolutionStatus,
   type FindingReviewStatus,
 } from '@provon/diagnostics/types';
 import { CliCommandInputError } from '../cli-errors.js';
@@ -30,9 +32,17 @@ interface FindingListResponse {
 
 interface FindingListOptions {
   reviewStatus?: FindingReviewStatus;
+  resolutionStatus?: FindingResolutionStatus;
+  severity?: string;
+  stage?: string;
+  tracker?: string;
+  queue?: string;
+  search?: string;
   minScore?: number;
+  minConfidence?: number;
   lastSeenAfter?: number;
   lastSeenBefore?: number;
+  cursor?: string;
   limit?: number;
 }
 
@@ -61,7 +71,22 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
       'review status: unreviewed, confirmed, or dismissed',
       parseReviewStatus,
     )
+    .option(
+      '--resolution-status <status>',
+      `manual resolution status: ${FINDING_RESOLUTION_STATUSES.join(', ')}`,
+      parseResolutionStatus,
+    )
+    .option('--severity <list>', 'comma-separated severity filter, e.g. critical,high')
+    .option('--stage <list>', 'comma-separated stage filter')
+    .option('--tracker <list>', 'comma-separated tracker filter')
+    .option('--queue <queue>', 'finding queue filter')
+    .option('--search <text>', 'search title, summary, and evidence text')
     .option('--min-score <score>', 'minimum diagnostic score from 0 to 1', parseDiagnosticScore)
+    .option(
+      '--min-confidence <confidence>',
+      'minimum Finding confidence from 0 to 1',
+      parseDiagnosticScore,
+    )
     .option(
       '--last-seen-after <timestamp>',
       'minimum last-seen Unix timestamp in milliseconds',
@@ -72,15 +97,24 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
       'exclusive maximum last-seen Unix timestamp in milliseconds',
       parseTimestamp,
     )
+    .option('--cursor <cursor>', 'pagination cursor from a previous response')
     .option('--limit <n>', 'maximum findings to return, from 1 to 500', parseListLimit);
   listCommand.action((options: FindingListOptions) =>
     runApiAction(runtime, listCommand, async (client) => {
       client.requireProjectId();
       const result = await client.listFindings<FindingListResponse>({
         reviewStatus: options.reviewStatus,
+        resolutionStatus: options.resolutionStatus,
+        severity: options.severity,
+        stage: options.stage,
+        tracker: options.tracker,
+        queue: options.queue,
+        search: options.search,
         minDiagnosticScore: options.minScore,
+        minConfidence: options.minConfidence,
         lastSeenAfter: options.lastSeenAfter,
         lastSeenBefore: options.lastSeenBefore,
+        cursor: options.cursor,
         limit: options.limit,
       });
       writeSuccess(runtime, result);

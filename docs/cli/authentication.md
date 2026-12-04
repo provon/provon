@@ -35,6 +35,27 @@ provon auth logout
 `auth status` reports `authenticated`, the resolved API URL, active project id, credential type
 (`user_access` or `project_api_key`), and the profile source.
 
+Manage multiple profiles:
+
+```bash
+provon auth profiles
+provon auth use <name>
+```
+
+Creating a profile makes it active; commands without `--profile` / `PROVON_PROFILE` use the
+stored active profile. A browser-login credential can manage workspace-scoped resources
+(API keys, connectors, Gateway settings), but it cannot be baked into hooks — use a project
+API key for `provon setup guard` / `provon setup ingest`.
+
+## Credential Scope
+
+Project API keys are the automation credential for traces, Findings, Gateway provider keys,
+guardrail profiles, model pricing, MCP servers, and hook installation. They cannot access
+workspace-session routes: `api-keys`, `connectors`, `gateway settings`, `gateway routing`,
+`gateway observability`, and workspace mutations return `auth.session_required` even when the key
+has the matching capability. Run `provon auth login` for those commands, or use
+`provon doctor` to check the active credential and API reachability.
+
 ## Project API Key
 
 Use an API key for service automation and CI:
@@ -60,7 +81,7 @@ capability list receives the default set:
 | --------------------- | --------------------------------------------------------------- |
 | `telemetry:ingest`    | OTLP uploads from `ingest sync` and live hooks                  |
 | `telemetry:read`      | `traces list`, `get`, `overview`, `stats`, conversations, users |
-| `diagnostics:read`    | `findings list/get/events`, `findings rules list/get`           |
+| `diagnostics:read`    | `findings list/get`, `findings rules list/get`                  |
 | `gateway:invoke`      | Proxied Gateway requests                                        |
 | `guardrails:evaluate` | PreToolUse tool-call decisions from agent hooks                 |
 | `model-pricing:read`  | Model pricing lookups used by Gateway responses                 |
@@ -109,9 +130,9 @@ The profile file lives at `~/.config/provon/config.json` (override with `XDG_CON
 `provon auth login` again.
 
 > [!NOTE]
-> `provon setup` reads credentials from the `--project` / `--api-key` flags or the active profile
-> only; it does not read `PROVON_API_KEY` / `PROVON_PROJECT_ID` from the environment. Run
-> `provon auth token set` first when using a key outside an interactive shell.
+> `provon setup` reads credentials from the `--project` / `--api-key` flags, `PROVON_PROJECT_ID` /
+> `PROVON_API_KEY`, or the active profile. Hook installation needs a project API key; a browser
+> login alone is rejected with `setup.hooks.missing_project_api_key`.
 
 ## Configure Origins
 

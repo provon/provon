@@ -2,7 +2,6 @@ import { Command } from 'commander';
 import {
   DEFAULT_API_URL,
   defaultOtelUrlForApiUrl,
-  profileName,
   readAuthProfile,
   updateAuthProfile,
   type AuthProfile,
@@ -53,15 +52,12 @@ export function registerConfigCommands(program: Command, runtime: CliRuntime): v
   get.action((key: string | undefined, options: ConfigOptions) =>
     runCommandAction(runtime, async () => {
       const global = get.optsWithGlobals<GlobalOptions>();
-      const name = profileName({
-        profile: options.profile ?? global.profile,
-        env: runtime.env,
-      });
       const authProfile = await readAuthProfile({
         store: runtime.authStore,
         env: runtime.env,
-        profile: name,
+        profile: options.profile ?? global.profile,
       });
+      const name = authProfile.profileName;
       if (key !== undefined) {
         const setting = parseConfigSetting(key);
         writeSuccess(runtime, {
@@ -92,10 +88,12 @@ export function registerConfigCommands(program: Command, runtime: CliRuntime): v
       const setting = parseConfigSetting(key);
       const update = CONFIG_SETTINGS[setting].update(value);
       const global = set.optsWithGlobals<GlobalOptions>();
-      const name = profileName({
-        profile: options.profile ?? global.profile,
+      const existing = await readAuthProfile({
+        store: runtime.authStore,
         env: runtime.env,
+        profile: options.profile ?? global.profile,
       });
+      const name = existing.profileName;
       const result = await updateAuthProfile({
         store: runtime.authStore,
         env: runtime.env,

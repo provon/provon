@@ -55,6 +55,7 @@ provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"
 | Manage AI Gateway providers, routing, and guardrails | `gateway`        | [Gateway](./gateway.md)                               |
 | Manage connector integrations                        | `connectors`     | [Connectors](./connectors.md)                         |
 | Govern MCP servers, tools, credentials, and policies | `mcp`            | [MCP](./mcp.md)                                       |
+| Check authentication, API reachability, and hooks    | `doctor`         | [Troubleshooting](#troubleshooting)                   |
 
 ## Global Options
 
@@ -74,6 +75,12 @@ nextActions }`; failure envelopes are `{ ok: false, error: { code, message, retr
 details } }` printed on stderr. Use the exit status and `ok` field as the automation signal;
 do not parse human-readable messages as a stable API.
 
+## Environment Check
+
+`provon doctor` checks API reachability, the resolved credential type, whether the selected project
+is visible, and which guard/trace hooks are installed. It exits non-zero with
+`doctor.api_unreachable` when the API origin cannot be reached.
+
 ## Build From The Repository
 
 The CLI requires Node.js 22 or later:
@@ -90,10 +97,11 @@ During repository development, replace `provon` in the examples with `node cli/d
 
 Common error codes and fixes:
 
-| Error code                | Meaning                                  | Fix                                                                 |
-| ------------------------- | ---------------------------------------- | ------------------------------------------------------------------- |
-| `auth.missing_credential` | No credential resolved                   | Run `provon auth login` or `provon auth token set`                  |
-| `auth.session_expired`    | Browser session refresh failed           | Run `provon auth login` again                                       |
-| `MISSING_PROJECT_ID`      | No active project for the command        | `provon project use <id>` or pass `--project <id>`                  |
-| `TARGET_CONFLICT`         | Hooks already report another project     | Re-run with `--append`, or uninstall the existing target            |
-| `HTTP_401` / `HTTP_403`   | Credential missing a required capability | Issue a key with the capability listed in [API keys](./api-keys.md) |
+| Error code                | Meaning                                  | Fix                                                                   |
+| ------------------------- | ---------------------------------------- | --------------------------------------------------------------------- |
+| `auth.missing_credential` | No credential resolved                   | Run `provon auth login` or `provon auth token set`                    |
+| `auth.session_expired`    | Browser session refresh failed           | Run `provon auth login` again                                         |
+| `auth.session_required`   | Command requires a browser session       | Run `provon auth login`; project API keys cannot manage this resource |
+| `MISSING_PROJECT_ID`      | No active project for the command        | `provon project use <id>` or pass `--project <id>`                    |
+| `TARGET_CONFLICT`         | Hooks already report another project     | Re-run with `--append`, or uninstall the existing target              |
+| `HTTP_401` / `HTTP_403`   | Credential missing a required capability | Issue a key with the capability listed in [API keys](./api-keys.md)   |

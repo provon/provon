@@ -1,5 +1,4 @@
 import type {
-  CreateMcpAccessPolicyInput,
   CreateMcpServerCredentialInput,
   CreateMcpServerInput,
   ImportOpenApiInput,
@@ -9,10 +8,27 @@ import type {
   SyncMcpCatalogResult,
   UpdateMcpServerInput,
 } from '@provon/api/mcp';
-import type { McpAccessPolicy } from '@provon/mcp/policies';
+import type { McpGatewaySettings } from '@provon/mcp/gateway-settings';
+import type { McpAccessPolicy, McpAction, McpEffect, McpPrincipal } from '@provon/mcp/policies';
 import type { McpServerRecord } from '@provon/mcp/servers';
 import type { McpPublishState, McpToolRecord } from '@provon/mcp/tools';
 import { BaseApiClient } from './base-client.js';
+
+/**
+ * HTTP payload for `POST /mcp/policies`. The management route accepts flat
+ * principal fields, while the service layer takes a nested `principal` object;
+ * keeping this near-the-wire type here prevents the CLI from sending the
+ * service DTO by accident.
+ */
+export interface CreateMcpPolicyPayload {
+  effect: McpEffect;
+  priority: number;
+  principalKind: McpPrincipal['kind'];
+  principalRef: string;
+  serverIds: string[] | null;
+  toolNames: string[] | null;
+  actions: McpAction[];
+}
 
 /**
  * Project-scoped MCP gateway management client.
@@ -185,11 +201,25 @@ export class McpApiClient extends BaseApiClient {
     return this.requestJson('GET', this.apiPath('/mcp/policies'));
   }
 
-  async createMcpPolicy(input: CreateMcpAccessPolicyInput): Promise<{ policy: McpAccessPolicy }> {
+  async createMcpPolicy(input: CreateMcpPolicyPayload): Promise<{ policy: McpAccessPolicy }> {
     return this.requestJson('POST', this.apiPath('/mcp/policies'), { json: input });
   }
 
   async deleteMcpPolicy(policyId: string): Promise<void> {
     await this.requestJson('DELETE', this.apiPath(`/mcp/policies/${encodeURIComponent(policyId)}`));
+  }
+
+  // --- Gateway master switch ------------------------------------------------
+
+  async getMcpSettings(): Promise<{ settings: McpGatewaySettings }> {
+    return this.requestJson('GET', this.apiPath('/mcp/settings'));
+  }
+
+  async pauseMcpGateway(): Promise<{ settings: McpGatewaySettings }> {
+    return this.requestJson('POST', this.apiPath('/mcp/pause'));
+  }
+
+  async resumeMcpGateway(): Promise<{ settings: McpGatewaySettings }> {
+    return this.requestJson('POST', this.apiPath('/mcp/resume'));
   }
 }

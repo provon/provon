@@ -83,7 +83,24 @@ export function registerIngestCommands(program: Command, runtime: CliRuntime): v
       };
 
       if (options.once === true) {
-        writeSuccess(runtime, await runSyncOnce(syncInput));
+        const result = await runSyncOnce(syncInput);
+        if (result.failures.length > 0) {
+          throw new CliCommandInputError(
+            'ingest.sync.upload_failed',
+            `${result.failures.length} file(s) failed to sync: ${result.failures[0]!.message}`,
+            {
+              exitCode: 7,
+              retryable: true,
+              details: {
+                failures: result.failures,
+                scannedFiles: result.scannedFiles,
+                changedFiles: result.changedFiles,
+                uploadedFiles: result.uploadedFiles,
+              },
+            },
+          );
+        }
+        writeSuccess(runtime, result);
         return;
       }
 
@@ -94,11 +111,16 @@ export function registerIngestCommands(program: Command, runtime: CliRuntime): v
           settleMs: options.settleMs ?? 1_000,
           signal,
           onResult: (result) => {
-            if (
-              result.changedFiles > 0 ||
-              result.failures.length > 0 ||
-              result.scannedFiles === 0
-            ) {
+            if (result.failures.length > 0) {
+              writeFailure(runtime, {
+                code: 'ingest.sync.upload_failed',
+                message: `${result.failures.length} file(s) failed to sync: ${result.failures[0]!.message}`,
+                retryable: true,
+                details: { failures: result.failures },
+              });
+              return;
+            }
+            if (result.changedFiles > 0 || result.scannedFiles === 0) {
               writeSuccess(runtime, { ...result, watching: true });
             }
           },

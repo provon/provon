@@ -292,6 +292,103 @@ describe('provon auth commands', () => {
     }
   });
 
+  it('uses the stored active profile and switches it with auth use', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'provon-cli-profiles-'));
+    const env = { PROVON_CONFIG_FILE: join(tempDir, 'config.json') };
+    try {
+      const setProfile = async (profile: string, apiKey: string, projectId: string) => {
+        expect(
+          await runCli(
+            [
+              'auth',
+              'token',
+              'set',
+              '--profile',
+              profile,
+              '--api-key',
+              apiKey,
+              '--project',
+              projectId,
+            ],
+            { env, stdout: () => undefined, stderr: () => undefined },
+          ),
+        ).toBe(0);
+      };
+
+      await setProfile('work', 'sk_work_key', 'project_work');
+      await setProfile('other', 'sk_other_key', 'project_other');
+
+      const requests: Request[] = [];
+      const listTraces = () =>
+        runCli(['traces', 'list'], {
+          env,
+          fetch: recordRequests(requests, () =>
+            Response.json({ traces: [], pagination: { limit: 20, nextCursor: null } }),
+          ),
+          stdout: () => undefined,
+          stderr: () => undefined,
+        });
+
+      // Creating the second profile made it active; a command without --profile
+      // must use that stored active profile instead of falling back to "default".
+      requests.length = 0;
+      expect(await listTraces()).toBe(0);
+      expect(requests[0]?.headers.get('authorization')).toBe('Bearer sk_other_key');
+      expect(new URL(requests[0]!.url).pathname).toBe('/v1/projects/project_other/traces');
+
+      const useChunks: string[] = [];
+      expect(
+        await runCli(['auth', 'use', 'work'], {
+          env,
+          stdout: (s) => useChunks.push(s),
+          stderr: () => undefined,
+        }),
+      ).toBe(0);
+      expect(jsonOutput<{ data: { activeProfile: string } }>(useChunks).data.activeProfile).toBe(
+        'work',
+      );
+
+      requests.length = 0;
+      expect(await listTraces()).toBe(0);
+      expect(requests[0]?.headers.get('authorization')).toBe('Bearer sk_work_key');
+
+      const profilesChunks: string[] = [];
+      expect(
+        await runCli(['auth', 'profiles'], {
+          env,
+          stdout: (s) => profilesChunks.push(s),
+          stderr: () => undefined,
+        }),
+      ).toBe(0);
+      expect(
+        jsonOutput<{
+          data: { activeProfile: string; profiles: { name: string; active: boolean }[] };
+        }>(profilesChunks).data,
+      ).toMatchObject({
+        activeProfile: 'work',
+        profiles: [
+          { name: 'other', active: false },
+          { name: 'work', active: true },
+        ],
+      });
+
+      const errorChunks: string[] = [];
+      expect(
+        await runCli(['auth', 'use', 'missing'], {
+          env,
+          stdout: () => undefined,
+          stderr: (s) => errorChunks.push(s),
+        }),
+      ).toBe(6);
+      expect(jsonOutput(errorChunks)).toMatchObject({
+        ok: false,
+        error: { code: 'auth.unknown_profile' },
+      });
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('returns a structured auth error when credentials are missing', async () => {
     const chunks: string[] = [];
     const code = await runCli(['traces', 'list'], {

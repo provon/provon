@@ -28,6 +28,9 @@ provon mcp
   servers test <server-id>
   servers discover <server-id>
   servers sync <server-id>
+  settings get
+  settings pause
+  settings resume
   servers credentials list <server-id>
   servers credentials add <server-id> [flags]
   servers credentials test <server-id> <credential-id>
@@ -73,6 +76,20 @@ provon mcp servers sync mcp_srv_xxx      # persist the upstream tool catalog
 ```
 
 `discover` previews what `sync` would register; `sync` rebuilds the persisted tool catalog.
+`test` returns a structured `{ ok, connectionStatus, message }` result for unreachable upstreams;
+`create`, `update`, and `sync` reject an invalid/private/unresolvable upstream with
+`MCP_INVALID_UPSTREAM` (400) instead of a 500.
+
+## Gateway Master Switch
+
+```bash
+provon mcp settings get
+provon mcp settings pause
+provon mcp settings resume
+```
+
+The master switch pauses the whole project MCP tool gateway, including hosted tools. Per-server and
+per-credential state is preserved and restored on resume.
 
 ## Credentials
 
@@ -91,8 +108,14 @@ provon mcp servers credentials resume mcp_srv_xxx mcp_cred_yyy
 provon mcp servers credentials delete mcp_srv_xxx mcp_cred_yyy
 ```
 
-`add` flags: `--label` (required), `--secret` (required), `--auth-method`
-(`authorization_bearer`, default; or `x_api_key`), `--enabled` / `--disabled`.
+`add` flags: `--label` (required), `--secret` or `--secret-stdin` (exactly one),
+`--auth-method` (`authorization_bearer`, default; or `x_api_key`), `--enabled` / `--disabled`.
+Prefer stdin in scripts:
+
+```bash
+printf '%s' "$UPSTREAM_TOKEN" | provon mcp servers credentials add mcp_srv_xxx \
+  --label acme-robot --secret-stdin
+```
 
 Behavior:
 

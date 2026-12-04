@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { formatCliError, getCliExitCode } from './cli-errors.js';
 import { readCliVersion } from './package-version.js';
 import { createCliProgram } from './program.js';
+import { writeFailure } from './output.js';
 import { fileAuthStore, type AuthStore } from './auth-store.js';
 
 /**
@@ -42,6 +43,15 @@ export async function runCli(argv: readonly string[], opts: RunCliOptions = {}):
   } catch (err) {
     const exitCode = getCliExitCode(err);
     if (exitCode !== undefined) {
+      if (exitCode === 2) {
+        writeFailure(
+          { stdout, stderr },
+          {
+            code: 'cli.invalid_arguments',
+            message: (err instanceof Error ? err.message : String(err)).replace(/^error:\s*/, ''),
+          },
+        );
+      }
       return exitCode;
     }
 

@@ -11,6 +11,11 @@ interface TraceListResponse {
   pagination?: Record<string, unknown>;
 }
 
+interface TraceSpansResponse {
+  spans?: Array<Record<string, unknown>>;
+  pagination?: { nextCursor?: string | null };
+}
+
 interface TraceOverviewResponse {
   summary?: Record<string, unknown> | null;
   spanSummaries?: Array<Record<string, unknown>>;
@@ -79,7 +84,7 @@ export function registerTraceCommands(program: Command, runtime: CliRuntime): vo
     .argument('<trace-id>', 'trace id');
   getCommand.action((traceId: string) =>
     runApiAction(runtime, getCommand, async (client) => {
-      const spans = await client.listTraceSpans<unknown[]>(traceId);
+      const spans = await fetchAllTraceSpans(client, traceId);
       writeSuccess(runtime, { traceId, spans });
     }),
   );
@@ -129,7 +134,7 @@ export function registerTraceCommands(program: Command, runtime: CliRuntime): vo
     .option('--no-git-context', 'skip local git context capture');
   exportCommand.action((traceId: string, options: Record<string, unknown>) =>
     runApiAction(runtime, exportCommand, async (client) => {
-      const spans = await client.listTraceSpans<Array<Record<string, unknown>>>(traceId);
+      const spans = await fetchAllTraceSpans(client, traceId);
       const overview = await fetchCompleteTraceOverview(
         client,
         traceId,
@@ -248,6 +253,28 @@ export function registerTraceCommands(program: Command, runtime: CliRuntime): vo
   );
 
   program.addCommand(traces);
+}
+
+async function fetchAllTraceSpans(
+  client: {
+    listTraceSpans<T>(traceId: string, query?: Record<string, unknown>): Promise<T>;
+  },
+  traceId: string,
+): Promise<Array<Record<string, unknown>>> {
+  const spans: Array<Record<string, unknown>> = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await client.listTraceSpans<TraceSpansResponse>(traceId, {
+      limit: 500,
+      ...(cursor ? { cursor } : {}),
+    });
+    spans.push(...(page.spans ?? []));
+    const next =
+      typeof page.pagination?.nextCursor === 'string' ? page.pagination.nextCursor : null;
+    if (!next) break;
+    cursor = next;
+  }
+  return spans;
 }
 
 async function fetchCompleteTraceOverview(

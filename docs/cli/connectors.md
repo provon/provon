@@ -6,8 +6,10 @@ search, and issue creation run through the Workbench or `provon findings handoff
 
 ## Prerequisites
 
-- Selected project and authenticated credential with write access to project connectors.
-- For tracker connectors: a token supplied as `--secret` and the account/default-target config.
+- Selected project and a **browser session** (`provon auth login`). Connector routes are
+  workspace-session scoped; project API keys are rejected with `auth.session_required`.
+- For tracker connectors: a token supplied as `--secret` or `--secret-stdin`, and the
+  account/default-target config.
 
 ## Supported Kinds
 
@@ -50,8 +52,14 @@ Update options:
 | ---------------------- | --------------------------------------------------------- |
 | `--config-file <path>` | JSON object of non-secret config fields for the kind      |
 | `--secret <value>`     | Connector token; omitted fields keep their previous value |
+| `--secret-stdin`       | Read the connector token from stdin instead of argv       |
 | `--enabled`            | Mark connector enabled                                    |
 | `--disabled`           | Mark connector disabled                                   |
+
+```bash
+printf '%s' "$GITHUB_TOKEN" | provon connectors update github \
+  --enabled --config-file ./github-config.json --secret-stdin
+```
 
 Rules:
 

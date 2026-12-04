@@ -75,9 +75,13 @@ export const fileAuthStore: AuthStore = {
 export function profileName(input: {
   profile?: string;
   env: Record<string, string | undefined>;
+  activeProfile?: string;
 }): string {
   return (
-    optionalString(input.profile) ?? optionalString(input.env['PROVON_PROFILE']) ?? DEFAULT_PROFILE
+    optionalString(input.profile) ??
+    optionalString(input.env['PROVON_PROFILE']) ??
+    optionalString(input.activeProfile) ??
+    DEFAULT_PROFILE
   );
 }
 
@@ -86,12 +90,57 @@ export async function readAuthProfile(input: {
   env: Record<string, string | undefined>;
   profile?: string;
 }): Promise<{ profileName: string; profile: AuthProfile | null; config: AuthConfig | null }> {
-  const name = profileName(input);
   const config = await input.store.read(input.env);
+  const name = profileName({
+    profile: input.profile,
+    env: input.env,
+    activeProfile: config?.activeProfile,
+  });
   return {
     profileName: name,
     profile: config?.profiles[name] ?? null,
     config,
+  };
+}
+
+export interface AuthProfileSummary {
+  name: string;
+  active: boolean;
+  apiUrl: string;
+  projectId: string | null;
+  credentialType: AuthCredential['type'] | null;
+}
+
+export async function listAuthProfiles(input: {
+  store: AuthStore;
+  env: Record<string, string | undefined>;
+}): Promise<{ activeProfile: string; profiles: AuthProfileSummary[] }> {
+  const config = await input.store.read(input.env);
+  const activeProfile = config?.activeProfile ?? DEFAULT_PROFILE;
+  const profiles = Object.entries(config?.profiles ?? {})
+    .map(([name, profile]) => ({
+      name,
+      active: name === activeProfile,
+      apiUrl: profile.apiUrl,
+      projectId: profile.projectId ?? null,
+      credentialType: profile.credential?.type ?? null,
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  return { activeProfile, profiles };
+}
+
+export async function setActiveProfile(input: {
+  store: AuthStore;
+  env: Record<string, string | undefined>;
+  profileName: string;
+}): Promise<{ configPath: string; profile: AuthProfile } | null> {
+  const config = await input.store.read(input.env);
+  const profile = config?.profiles[input.profileName];
+  if (!config || !profile) return null;
+  config.activeProfile = input.profileName;
+  return {
+    configPath: await input.store.write(input.env, config),
+    profile,
   };
 }
 

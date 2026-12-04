@@ -15,10 +15,11 @@ import { Command, InvalidArgumentError } from 'commander';
 import { optionalString } from '../parsing.js';
 import {
   DEFAULT_API_URL,
+  listAuthProfiles,
   maskApiKey,
-  profileName,
   readAuthProfile,
   removeAuthProfile,
+  setActiveProfile,
   updateAuthProfile,
   type UserAccessCredential,
 } from '../auth-store.js';
@@ -53,15 +54,12 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
   login.action((options: AuthCommandOptions) =>
     runCommandAction(runtime, async () => {
       const global = login.optsWithGlobals<GlobalOptions>();
-      const name = profileName({
-        profile: options.profile ?? global.profile,
-        env: runtime.env,
-      });
       const existing = await readAuthProfile({
         store: runtime.authStore,
         env: runtime.env,
-        profile: name,
+        profile: options.profile ?? global.profile,
       });
+      const name = existing.profileName;
       const apiUrl =
         optionalString(runtime.env['PROVON_API_URL']) ??
         existing.profile?.apiUrl ??
@@ -132,10 +130,12 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
   tokenSet.action((options: AuthCommandOptions) =>
     runCommandAction(runtime, async () => {
       const global = tokenSet.optsWithGlobals<GlobalOptions>();
-      const name = profileName({
-        profile: options.profile ?? global.profile,
+      const existing = await readAuthProfile({
+        store: runtime.authStore,
         env: runtime.env,
+        profile: options.profile ?? global.profile,
       });
+      const name = existing.profileName;
       const apiKey =
         optionalString(options.apiKey) ??
         optionalString(global.apiKey) ??
@@ -149,8 +149,7 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
       }
       const apiUrl =
         optionalString(runtime.env['PROVON_API_URL']) ??
-        (await readAuthProfile({ store: runtime.authStore, env: runtime.env, profile: name }))
-          .profile?.apiUrl ??
+        existing.profile?.apiUrl ??
         DEFAULT_API_URL;
       const projectId =
         optionalString(options.project) ??
@@ -184,15 +183,12 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
   status.action((options: AuthCommandOptions) =>
     runCommandAction(runtime, async () => {
       const global = status.optsWithGlobals<GlobalOptions>();
-      const name = profileName({
-        profile: options.profile ?? global.profile,
-        env: runtime.env,
-      });
       const authProfile = await readAuthProfile({
         store: runtime.authStore,
         env: runtime.env,
-        profile: name,
+        profile: options.profile ?? global.profile,
       });
+      const name = authProfile.profileName;
       const apiKeyOverride =
         optionalString(global.apiKey) ?? optionalString(runtime.env['PROVON_API_KEY']);
       const credential = apiKeyOverride
@@ -247,15 +243,12 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
   logout.action((options: AuthCommandOptions) =>
     runCommandAction(runtime, async () => {
       const global = logout.optsWithGlobals<GlobalOptions>();
-      const name = profileName({
-        profile: options.profile ?? global.profile,
-        env: runtime.env,
-      });
       const existing = await readAuthProfile({
         store: runtime.authStore,
         env: runtime.env,
-        profile: name,
+        profile: options.profile ?? global.profile,
       });
+      const name = existing.profileName;
       const remoteRevoked =
         existing.profile?.credential?.type === 'user_access'
           ? await revokeUserAccessCredential(
@@ -274,6 +267,47 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
         removed: result.removed,
         remoteRevoked,
         configPath: result.configPath,
+      });
+    }),
+  );
+
+  const profiles = auth.command('profiles').description('List local authentication profiles.');
+  profiles.action(() =>
+    runCommandAction(runtime, async () => {
+      const result = await listAuthProfiles({
+        store: runtime.authStore,
+        env: runtime.env,
+      });
+      writeSuccess(runtime, {
+        configPath: runtime.authStore.configPath(runtime.env),
+        ...result,
+      });
+    }),
+  );
+
+  const useProfile = auth
+    .command('use')
+    .description('Set the active local authentication profile.')
+    .argument('<name>', 'profile name');
+  useProfile.action((name: string) =>
+    runCommandAction(runtime, async () => {
+      const result = await setActiveProfile({
+        store: runtime.authStore,
+        env: runtime.env,
+        profileName: name,
+      });
+      if (!result) {
+        throw new CliCommandInputError(
+          'auth.unknown_profile',
+          `Profile "${name}" does not exist. Create it with "provon auth token set --profile ${name} ...".`,
+        );
+      }
+      writeSuccess(runtime, {
+        profile: name,
+        activeProfile: name,
+        configPath: result.configPath,
+        apiUrl: result.profile.apiUrl,
+        projectId: result.profile.projectId ?? null,
       });
     }),
   );

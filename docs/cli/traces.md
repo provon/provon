@@ -69,8 +69,9 @@ provon traces overview <trace-id> \
   --cursor "<nextSpanCursor>"
 ```
 
-`traces get` returns complete normalized spans and is not paginated. Use `overview` first for
-large traces when only identity, timing, status, usage, cost, and previews are needed.
+`traces get` returns complete normalized spans and is not paginated; the CLI follows the server's
+span cursor automatically. Use `overview` first for large traces when only identity, timing,
+status, usage, cost, and previews are needed.
 
 Fetch a single span:
 

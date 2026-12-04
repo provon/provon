@@ -263,16 +263,53 @@ describe('provon trace commands', () => {
       env: {},
       authStore: testAuthStore,
       fetch: recordRequests(requests, () =>
-        Response.json([{ trace_id: 'trace_cli_1', span_id: 'span_cli_1' }]),
+        Response.json({
+          spans: [{ trace_id: 'trace_cli_1', span_id: 'span_cli_1' }],
+          pagination: { limit: 500, nextCursor: null },
+        }),
       ),
       stdout: (s) => chunks.push(s),
       stderr: () => undefined,
     });
 
     expect(code).toBe(0);
-    expect(requests[0]?.url).toBe('https://api.provon.dev/v1/traces/trace_cli_1/spans');
+    expect(requests[0]?.url).toBe('https://api.provon.dev/v1/traces/trace_cli_1/spans?limit=500');
     expect(jsonOutput<{ data: { spans: unknown } }>(chunks).data.spans).toEqual([
       { trace_id: 'trace_cli_1', span_id: 'span_cli_1' },
+    ]);
+  });
+
+  it('follows span pagination so traces get returns the complete trace', async () => {
+    const requests: Request[] = [];
+    const chunks: string[] = [];
+    const code = await runCli(['--api-key', 'sk_cli', 'traces', 'get', 'trace_cli_1'], {
+      env: {},
+      authStore: testAuthStore,
+      fetch: recordRequests(requests, (request) => {
+        const cursor = new URL(request.url).searchParams.get('cursor');
+        if (!cursor) {
+          return Response.json({
+            spans: [{ trace_id: 'trace_cli_1', span_id: 'span_cli_1' }],
+            pagination: { limit: 500, nextCursor: 'cursor_2' },
+          });
+        }
+        return Response.json({
+          spans: [{ trace_id: 'trace_cli_1', span_id: 'span_cli_2' }],
+          pagination: { limit: 500, nextCursor: null },
+        });
+      }),
+      stdout: (s) => chunks.push(s),
+      stderr: () => undefined,
+    });
+
+    expect(code).toBe(0);
+    expect(requests.map((request) => new URL(request.url).searchParams.get('cursor'))).toEqual([
+      null,
+      'cursor_2',
+    ]);
+    expect(jsonOutput<{ data: { spans: unknown } }>(chunks).data.spans).toEqual([
+      { trace_id: 'trace_cli_1', span_id: 'span_cli_1' },
+      { trace_id: 'trace_cli_1', span_id: 'span_cli_2' },
     ]);
   });
 
@@ -332,8 +369,11 @@ describe('provon trace commands', () => {
           env: {},
           authStore: testAuthStore,
           fetch: recordRequests(requests, (request) => {
-            if (request.url.endsWith('/v1/traces/trace_cli_1/spans')) {
-              return Response.json([{ trace_id: 'trace_cli_1', span_id: 'span_cli_1' }]);
+            if (request.url.endsWith('/v1/traces/trace_cli_1/spans?limit=500')) {
+              return Response.json({
+                spans: [{ trace_id: 'trace_cli_1', span_id: 'span_cli_1' }],
+                pagination: { limit: 500, nextCursor: null },
+              });
             }
             return Response.json({
               summary: { traceId: 'trace_cli_1', spanCount: 1 },
@@ -349,7 +389,7 @@ describe('provon trace commands', () => {
 
       expect(code).toBe(0);
       expect(requests.map((request) => request.url)).toEqual([
-        'https://api.provon.dev/v1/traces/trace_cli_1/spans',
+        'https://api.provon.dev/v1/traces/trace_cli_1/spans?limit=500',
         'https://api.provon.dev/v1/traces/trace_cli_1?limit=500',
       ]);
       const manifest = JSON.parse(await readFile(join(tempDir, 'manifest.json'), 'utf8')) as {

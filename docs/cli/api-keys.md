@@ -6,9 +6,10 @@ commands require a project-scoped credential: select one with `provon project us
 
 ## Prerequisites
 
-- Authenticated CLI (see [Authentication](./authentication.md)).
+- A **browser session** (`provon auth login`) — project API keys are not accepted by these routes
+  and return `auth.session_required`.
 - The active project id.
-- A credential with `workspace:read` to list keys; key management requires the project's
+- The session needs `workspace:read` to list keys; key management requires the project's
   `project:apiKeys:write` permission.
 
 ## List API Keys

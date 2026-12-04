@@ -17,13 +17,25 @@ provon findings list
 provon findings list --review-status unreviewed --min-score 0.7 --limit 50
 ```
 
-| Option                     | Meaning                                                       |
-| -------------------------- | ------------------------------------------------------------- |
-| `--review-status <status>` | `unreviewed`, `confirmed`, `dismissed`                        |
-| `--min-score <score>`      | Minimum diagnostic score, `0` to `1`                          |
-| `--last-seen-after <ms>`   | Minimum `lastSeenAt` Unix timestamp in milliseconds           |
-| `--last-seen-before <ms>`  | Exclusive maximum `lastSeenAt` Unix timestamp in milliseconds |
-| `--limit <n>`              | Maximum findings, `1` to `500`                                |
+| Option                         | Meaning                                                       |
+| ------------------------------ | ------------------------------------------------------------- |
+| `--review-status <status>`     | `unreviewed`, `confirmed`, `dismissed`                        |
+| `--resolution-status <status>` | `resolved` or `unresolved` manual resolution state            |
+| `--severity <list>`            | Comma-separated severities, e.g. `critical,high`              |
+| `--stage <list>`               | Comma-separated finding stages                                |
+| `--tracker <list>`             | Comma-separated tracker filters, e.g. `github,linear`         |
+| `--queue <queue>`              | `active`, `resolved`, or `ignored`                            |
+| `--search <text>`              | Search title, summary, and evidence text                      |
+| `--min-score <score>`          | Minimum diagnostic score, `0` to `1`                          |
+| `--min-confidence <score>`     | Minimum Finding confidence, `0` to `1`                        |
+| `--last-seen-after <ms>`       | Minimum `lastSeenAt` Unix timestamp in milliseconds           |
+| `--last-seen-before <ms>`      | Exclusive maximum `lastSeenAt` Unix timestamp in milliseconds |
+| `--cursor <cursor>`            | Continue from `pagination.nextCursor` of a previous response  |
+| `--limit <n>`                  | Maximum findings, `1` to `500`                                |
+
+Filter values are validated by the API; unknown severity/stage/tracker values return
+`INVALID_FILTER`. When a response includes `pagination.nextCursor`, pass it back with `--cursor` to
+page through the result set.
 
 ## Inspect Evidence
 

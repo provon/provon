@@ -804,4 +804,51 @@ describe('provon ingest sync commands', () => {
       await rm(tempDir, { recursive: true, force: true });
     }
   });
+
+  it('fails the command when every transcript upload is rejected', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'provon-cli-sync-fail-'));
+    try {
+      const sourceDir = join(tempDir, 'projects', 'repo');
+      await mkdir(sourceDir, { recursive: true });
+      await writeFile(
+        join(sourceDir, 'session-1.jsonl'),
+        `${JSON.stringify({
+          type: 'user',
+          uuid: 'user-1',
+          sessionId: 'session-1',
+          cwd: '/repo',
+          timestamp: '2026-07-25T00:00:00.000Z',
+          message: { role: 'user', content: 'Investigate failing tests' },
+        })}\n`,
+      );
+
+      const chunks: string[] = [];
+      const code = await runCli(
+        ['--api-key', 'sk_cli', '--project', 'project_1', 'ingest', 'sync', sourceDir, '--once'],
+        {
+          env: { PROVON_SYNC_STATE_DIR: join(tempDir, 'state') },
+          fetch: recordRequests([], () =>
+            Response.json(
+              { error: { code: 'UNAUTHORIZED', message: 'invalid key' } },
+              { status: 401 },
+            ),
+          ),
+          stdout: () => undefined,
+          stderr: (chunk) => chunks.push(chunk),
+        },
+      );
+
+      expect(code).toBe(7);
+      expect(jsonOutput(chunks)).toMatchObject({
+        ok: false,
+        error: {
+          code: 'ingest.sync.upload_failed',
+          retryable: true,
+          details: { uploadedFiles: 0 },
+        },
+      });
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
 });

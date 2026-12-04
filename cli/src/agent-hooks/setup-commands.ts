@@ -10,6 +10,8 @@ import { writeSuccess } from '../output.js';
 import { collectString } from '../parsing.js';
 import {
   ALL_TARGETS,
+  HOOK_AGENT_IDS,
+  HOOK_AGENT_TARGETS,
   installHookTarget,
   targetDetected,
   targetUndetectedReason,
@@ -24,16 +26,7 @@ import { resolveReportingConfig } from './reporting-config.js';
  * (`claude-code`, `deepseek-harness`, …) and add Cursor, which has no Gateway
  * adapter but does support hook installation.
  */
-const HOOK_TARGET_BY_AGENT_ID: Record<string, TargetName> = {
-  'claude-code': 'claude',
-  codex: 'codex',
-  cursor: 'cursor',
-  opencode: 'opencode',
-  'deepseek-harness': 'dsh',
-  pi: 'pi',
-};
-
-export const HOOK_AGENT_IDS = Object.keys(HOOK_TARGET_BY_AGENT_ID);
+export { HOOK_AGENT_IDS } from './install-targets.js';
 
 /** Credentials resolved by an earlier interactive Gateway setup, reused for hooks. */
 export interface HookSetupCredentials {
@@ -90,7 +83,7 @@ function resolveHookTargets(options: HookSetupOptions): {
   if (ids.length === 0) return { targets: [...ALL_TARGETS], explicit: false };
   const targets: TargetName[] = [];
   for (const id of ids) {
-    const target = HOOK_TARGET_BY_AGENT_ID[id];
+    const target = HOOK_AGENT_TARGETS[id];
     if (!target) {
       throw new CliCommandInputError(
         'setup.hooks.unknown_agent',
@@ -152,6 +145,13 @@ export async function runHookSetup(
     throw new CliCommandInputError(
       'MISSING_PROJECT_ID',
       'Missing project. Run `provon auth login` or pass global --project <id>.',
+    );
+  }
+  if (!resolved.apiKey) {
+    throw new CliCommandInputError(
+      'setup.hooks.missing_project_api_key',
+      'Guard and trace hooks need a project API key. Run `provon auth token set --api-key <key> --project <id>` or `provon setup gateway` first; a browser login alone cannot be baked into hooks.',
+      { details: { projectId: resolved.projectId } },
     );
   }
 
