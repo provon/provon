@@ -14,7 +14,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/baggage"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -24,8 +24,9 @@ import (
 )
 
 const (
-	defaultOTLPEndpoint = "http://127.0.0.1:3000"
-	serviceName         = "provon-agent-observability-go"
+	defaultOTLPEndpoint   = "http://127.0.0.1:3000"
+	serviceName           = "agent-observability-go"
+	defaultConversationID = "conv-agent-observability-go"
 )
 
 type chatRequest struct {
@@ -37,10 +38,15 @@ type chatResponse struct {
 }
 
 func main() {
+	apiKey := strings.TrimSpace(os.Getenv("PROVON_API_KEY"))
+	if apiKey == "" {
+		log.Fatal("PROVON_API_KEY is required (project key with telemetry:ingest)")
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	shutdown, err := initTracing(ctx)
+	shutdown, err := initTracing(ctx, apiKey)
 	if err != nil {
 		log.Fatalf("init tracing: %v", err)
 	}
@@ -81,14 +87,16 @@ func main() {
 	}
 }
 
-func initTracing(ctx context.Context) (func(context.Context) error, error) {
+func initTracing(ctx context.Context, apiKey string) (func(context.Context) error, error) {
 	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" {
 		if err := os.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", defaultOTLPEndpoint); err != nil {
 			return nil, err
 		}
 	}
 
-	exporter, err := otlptracehttp.New(ctx)
+	exporter, err := otlptracehttp.New(ctx, otlptracehttp.WithHeaders(map[string]string{
+		"Authorization": "Bearer " + apiKey,
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -102,10 +110,7 @@ func initTracing(ctx context.Context) (func(context.Context) error, error) {
 	)
 
 	otel.SetTracerProvider(provider)
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{},
-		propagation.Baggage{},
-	))
+	otel.SetTextMapPropagator(propagation.TraceContext{})
 
 	return provider.Shutdown, nil
 }
@@ -127,94 +132,71 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
-	ctx, provonAttrs := contextWithProvonBaggage(ctx, r)
+	conversationID := strings.TrimSpace(r.Header.Get("x-otel-gen-ai-conversation-id"))
+	if conversationID == "" {
+		conversationID = defaultConversationID
+	}
 
+	ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 	tracer := otel.Tracer(serviceName)
-	spanAttrs := append([]attribute.KeyValue{
-		attribute.String("agent.name", "refund-support-agent"),
-		attribute.String("agent.input", input),
-		attribute.String("http.request.method", r.Method),
-		attribute.String("url.path", r.URL.Path),
-	}, provonAttrs...)
 	ctx, span := tracer.Start(ctx, "agent.chat",
 		trace.WithSpanKind(trace.SpanKindServer),
-		trace.WithAttributes(spanAttrs...),
+		trace.WithAttributes(
+			attribute.String("gen_ai.operation.name", "invoke_agent"),
+			attribute.String("gen_ai.agent.name", "refund-support-agent"),
+			attribute.String("gen_ai.conversation.id", conversationID),
+			attribute.String("gen_ai.input.messages", mustJSON([]map[string]string{
+				{"role": "user", "content": input},
+			})),
+		),
 	)
 	defer span.End()
 
-	kbAnswer := lookupKnowledgeBase(ctx, tracer, input, provonAttrs)
+	callID := fmt.Sprintf("call-%d", time.Now().UnixNano())
+	kbAnswer := lookupKnowledgeBase(ctx, tracer, input, conversationID, callID)
 	output := fmt.Sprintf("I checked the knowledge base and found: %s", kbAnswer)
-	span.SetAttributes(attribute.String("agent.output", output))
+	span.SetAttributes(attribute.String("gen_ai.output.messages", mustJSON([]map[string]string{
+		{"role": "assistant", "content": output},
+	})))
+	span.SetStatus(codes.Ok, "")
 
 	writeJSON(w, chatResponse{Output: output})
 }
 
-func contextWithProvonBaggage(ctx context.Context, r *http.Request) (context.Context, []attribute.KeyValue) {
-	bag := baggage.FromContext(ctx)
-	taskID := firstNonEmpty(
-		baggageMemberValue(bag, "provon.task_id"),
-		r.Header.Get("x-provon-task-id"),
-		os.Getenv("PROVON_TASK_ID"),
-	)
-	taskRunID := firstNonEmpty(
-		baggageMemberValue(bag, "provon.task_run_id"),
-		r.Header.Get("x-provon-task-run-id"),
-		os.Getenv("PROVON_TASK_RUN_ID"),
-	)
-
-	attrs := make([]attribute.KeyValue, 0, 2)
-	attrs = appendProvonAttribute(attrs, "provon.task_id", taskID)
-	attrs = appendProvonAttribute(attrs, "provon.task_run_id", taskRunID)
-
-	var changed bool
-	bag, changed = setProvonBaggage(bag, "provon.task_id", taskID, changed)
-	bag, changed = setProvonBaggage(bag, "provon.task_run_id", taskRunID, changed)
-	if !changed {
-		return ctx, attrs
-	}
-
-	return baggage.ContextWithBaggage(ctx, bag), attrs
-}
-
-func appendProvonAttribute(attrs []attribute.KeyValue, key string, value string) []attribute.KeyValue {
-	if value == "" {
-		return attrs
-	}
-	return append(attrs, attribute.String(key, value))
-}
-
-func setProvonBaggage(bag baggage.Baggage, key string, value string, changed bool) (baggage.Baggage, bool) {
-	if value == "" {
-		return bag, changed
-	}
-	member, err := baggage.NewMember(key, value)
-	if err != nil {
-		return bag, changed
-	}
-	bag, err = bag.SetMember(member)
-	if err != nil {
-		return bag, changed
-	}
-	return bag, true
-}
-
-func baggageMemberValue(bag baggage.Baggage, key string) string {
-	return bag.Member(key).Value()
-}
-
-func lookupKnowledgeBase(ctx context.Context, tracer trace.Tracer, input string, provonAttrs []attribute.KeyValue) string {
-	spanAttrs := append([]attribute.KeyValue{
-		attribute.String("tool.name", "kb_lookup"),
-		attribute.String("kb.query", input),
-	}, provonAttrs...)
-	_, span := tracer.Start(ctx, "tool.kb_lookup",
-		trace.WithAttributes(spanAttrs...),
+func lookupKnowledgeBase(
+	ctx context.Context,
+	tracer trace.Tracer,
+	input string,
+	conversationID string,
+	callID string,
+) string {
+	ctx, span := tracer.Start(ctx, "tool.kb_lookup",
+		trace.WithSpanKind(trace.SpanKindInternal),
+		trace.WithAttributes(
+			attribute.String("gen_ai.operation.name", "execute_tool"),
+			attribute.String("gen_ai.tool.name", "kb_lookup"),
+			attribute.String("gen_ai.tool.call.id", callID),
+			attribute.String("gen_ai.tool.call.arguments", mustJSON(map[string]string{"query": input})),
+			attribute.String("gen_ai.conversation.id", conversationID),
+		),
 	)
 	defer span.End()
 
 	time.Sleep(40 * time.Millisecond)
-	return "refunds are available within 30 days when the order has not shipped"
+	reply := "refunds are available within 30 days when the order has not shipped"
+	span.SetAttributes(attribute.String("gen_ai.tool.call.result", mustJSON(map[string]any{
+		"reply": reply,
+		"hit":   true,
+	})))
+	return reply
+}
+
+func mustJSON(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "{}"
+	}
+	return string(encoded)
 }
 
 func writeJSON(w http.ResponseWriter, value any) {
@@ -222,15 +204,6 @@ func writeJSON(w http.ResponseWriter, value any) {
 	if err := json.NewEncoder(w).Encode(value); err != nil {
 		http.Error(w, "failed to encode response", http.StatusInternalServerError)
 	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
 }
 
 func portAddr() string {

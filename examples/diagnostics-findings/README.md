@@ -1,12 +1,12 @@
 # Diagnostics Findings
 
-Shell example that produces Provon findings from agent traces.
+Shell example that produces Provon findings from an agent trace.
 
 This example demonstrates the full evidence loop:
 
-1. Emit an OpenTelemetry trace tagged with `conversation.id`.
+1. Emit an OpenTelemetry trace tagged with `gen_ai.conversation.id`.
 2. Let Provon ingest and project the conversation evidence.
-3. Trigger an on-demand diagnostic rule run for the conversation.
+3. Queue an on-demand diagnostic run for the conversation.
 4. Poll the findings endpoint until the finding appears (or timeout).
 
 The trace intentionally contains a tool-result contradiction: the agent's final
@@ -15,16 +15,27 @@ answer claims there are 5 tickets, but the database query returned 0 results.
 ## Prerequisites
 
 - Provon is running locally on `http://127.0.0.1:3000`.
-- You have a project API key with `diagnostics:read`, `diagnostics:write`, and
-  `telemetry:ingest` capabilities. The demo seed creates
-  `sk_provon_DemoWorkspace20260903aa` for the demo project.
-- Diagnostic rules are enabled for the project. The demo seed enables the
-  built-in rules.
-- `curl` and `jq` are installed.
+- A project API key with `telemetry:ingest`, `diagnostics:read`, and
+  `diagnostics:write`.
+- At least one diagnostic Rule enabled for the project.
+- `curl`, `jq`, and `openssl` are installed.
 
 ## Configure
 
-From this directory:
+Authenticate, select the project, and create a key with the capabilities this
+example needs:
+
+```sh
+provon auth login
+provon workspace projects list
+provon project use your-project-id
+
+provon api-keys create \
+  --name "diagnostics example" \
+  --capabilities telemetry:ingest,telemetry:read,diagnostics:read,diagnostics:write
+```
+
+Copy the printed secret into `PROVON_API_KEY`. Do not commit real API keys.
 
 ```sh
 export PROVON_API_BASE=http://127.0.0.1:3000
@@ -33,24 +44,12 @@ export PROVON_PROJECT_ID=your-project-id
 export PROVON_API_KEY=your-project-api-key
 ```
 
-`PROVON_API_BASE` and `OTEL_EXPORTER_OTLP_ENDPOINT` are optional. The script
-defaults to:
+Enable at least one Rule under **Findings → Rules** in the Workbench. Automatic
+diagnosis stays on while any Rule is enabled; this script queues a run explicitly
+so it does not wait for the inactivity window.
 
-```text
-http://127.0.0.1:3000
-```
-
-For the demo-seeded server you can usually use:
-
-```sh
-export PROVON_API_KEY=sk_provon_DemoWorkspace20260903aa
-# Then look up the seeded project id:
-curl -sS -H "authorization: Bearer $PROVON_API_KEY" \
-  http://127.0.0.1:3000/v1/projects | jq '.[0].id'
-```
-
-Do not commit real API keys. Payload templates under `payloads/` intentionally
-contain no credentials.
+`PROVON_API_BASE` and `OTEL_EXPORTER_OTLP_ENDPOINT` default to
+`http://127.0.0.1:3000`.
 
 ## Run
 
@@ -58,29 +57,33 @@ contain no credentials.
 ./scripts/produce-findings.sh
 ```
 
-The script prints each step and either lists the produced finding(s) or
-explains that nothing was found before the poll timeout.
+The script prints each step and either lists the produced finding(s) or explains
+that nothing was found before the poll timeout. A completed run does not always
+produce a Finding; healthy conversations and candidates below the configured
+threshold are intentionally excluded.
 
 ## What This Demonstrates
 
-- How to tag OTLP spans so Provon groups them into conversations.
-- How to emit GenAI tool-use spans with `input`/`output` attributes.
-- How to trigger an on-demand diagnostic run through the Provon API.
-- How to poll for newly produced findings.
+- How to tag OTLP spans with `gen_ai.conversation.id` so Provon groups them into
+  one conversation.
+- How to emit an `execute_tool` span with `gen_ai.tool.name`,
+  `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result`.
+- How to queue an on-demand diagnostic run through
+  `POST /v1/projects/:projectId/diagnostics/analysis-runs`.
+- How to poll the findings endpoint and match a finding by conversation id.
 
 ## Inspect Evidence
 
 After running the script, open Provon Workspace and inspect:
 
 - Traces for the emitted conversation.
-- Diagnostics findings for the tool-result contradiction.
+- Findings for the tool-result contradiction.
 
-## Verify
+## Troubleshooting
 
-```sh
-sh -n scripts/produce-findings.sh
-test -f README.md
-test -f scripts/produce-findings.sh
-test -f payloads/trace.json
-test -f payloads/rule-run.json
-```
+| Symptom                       | Fix                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `401` or `403`                | Check `PROVON_API_KEY`; the key needs `telemetry:ingest` and `diagnostics:write`.          |
+| `404` on the analysis run     | Check `PROVON_PROJECT_ID`; project ids are UUIDs, not project names.                       |
+| Trace missing                 | Check the OTLP endpoint and API key; ingest requires a Bearer key with `telemetry:ingest`. |
+| No finding before the timeout | Enable a Rule, raise `PROVON_POLL_MAX_ATTEMPTS`, or inspect the run status in Workspace.   |

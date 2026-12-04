@@ -1,16 +1,16 @@
 from __future__ import annotations
 
+import json
 import os
+import uuid
 from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI, Request
 from pydantic import BaseModel
 
-from opentelemetry import baggage, propagate, trace
-from opentelemetry.baggage.propagation import W3CBaggagePropagator
+from opentelemetry import propagate, trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.propagators.composite import CompositePropagator
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -20,6 +20,11 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 DEFAULT_OTLP_ENDPOINT = "http://127.0.0.1:3000"
 SERVICE_NAME = os.getenv("OTEL_SERVICE_NAME", "agent-observability-python")
 OTLP_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", DEFAULT_OTLP_ENDPOINT)
+DEFAULT_CONVERSATION_ID = "conv-agent-observability-python"
+API_KEY = os.getenv("PROVON_API_KEY")
+
+if not API_KEY:
+    raise SystemExit("PROVON_API_KEY is required (project key with telemetry:ingest).")
 
 REPLIES = {
     "I need the refund policy for order #1234": "Order #1234 is eligible for a refund review.",
@@ -43,15 +48,16 @@ def _traces_url(endpoint: str) -> str:
 provider = TracerProvider(resource=Resource.create({"service.name": SERVICE_NAME}))
 provider.add_span_processor(
     BatchSpanProcessor(
-        OTLPSpanExporter(endpoint=_traces_url(OTLP_ENDPOINT)),
+        OTLPSpanExporter(
+            endpoint=_traces_url(OTLP_ENDPOINT),
+            headers={"Authorization": f"Bearer {API_KEY}"},
+        ),
         schedule_delay_millis=50,
         max_export_batch_size=32,
     )
 )
 trace.set_tracer_provider(provider)
-propagate.set_global_textmap(
-    CompositePropagator([TraceContextTextMapPropagator(), W3CBaggagePropagator()])
-)
+propagate.set_global_textmap(TraceContextTextMapPropagator())
 tracer = trace.get_tracer(SERVICE_NAME)
 
 
@@ -78,36 +84,48 @@ async def chat(
     request: Request,
 ) -> ChatResponse:
     parent_context = propagate.extract(dict(request.headers))
-    task_id = baggage.get_baggage("provon.task_id", parent_context)
-    task_run_id = baggage.get_baggage("provon.task_run_id", parent_context)
+    conversation_id = request.headers.get(
+        "x-otel-gen-ai-conversation-id", DEFAULT_CONVERSATION_ID
+    )
 
     with tracer.start_as_current_span(
         "agent.chat",
         context=parent_context,
         kind=SpanKind.SERVER,
+        attributes={
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": "kb-support-agent",
+            "gen_ai.conversation.id": conversation_id,
+            "gen_ai.input.messages": json.dumps(
+                [{"role": "user", "content": payload.input}]
+            ),
+        },
     ) as root_span:
-        if task_id:
-            root_span.set_attribute("provon.task_id", task_id)
-        if task_run_id:
-            root_span.set_attribute("provon.task_run_id", task_run_id)
-
-        root_span.set_attribute("agent.input.length", len(payload.input))
-
         try:
+            call_id = uuid.uuid4().hex
             with tracer.start_as_current_span(
                 "tool.kb_lookup",
                 kind=SpanKind.INTERNAL,
-                attributes={"tool.name": "kb_lookup"},
+                attributes={
+                    "gen_ai.operation.name": "execute_tool",
+                    "gen_ai.tool.name": "kb_lookup",
+                    "gen_ai.tool.call.id": call_id,
+                    "gen_ai.tool.call.arguments": json.dumps(
+                        {"query": payload.input}
+                    ),
+                    "gen_ai.conversation.id": conversation_id,
+                },
             ) as tool_span:
                 output, found = _lookup_knowledge(payload.input)
-                tool_span.set_attribute("kb.query.length", len(payload.input))
-                tool_span.set_attribute("kb.hit", found)
-                if task_id:
-                    tool_span.set_attribute("provon.task_id", task_id)
-                if task_run_id:
-                    tool_span.set_attribute("provon.task_run_id", task_run_id)
+                tool_span.set_attribute(
+                    "gen_ai.tool.call.result",
+                    json.dumps({"reply": output, "hit": found}),
+                )
 
-            root_span.set_attribute("agent.output.length", len(output))
+            root_span.set_attribute(
+                "gen_ai.output.messages",
+                json.dumps([{"role": "assistant", "content": output}]),
+            )
             root_span.set_status(Status(StatusCode.OK))
             return ChatResponse(output=output)
         except Exception as exc:

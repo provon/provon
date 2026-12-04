@@ -1,44 +1,52 @@
 # Provon Examples
 
-The examples in this directory are not agent framework tutorials. They show how
-existing agents connect to Provon for a production evidence loop across Gateway,
-OTLP traces, Workflow evaluation, and Guardrails.
+These examples are not agent framework tutorials. They show how an existing
+agent connects to Provon and what evidence Provon records at each boundary.
 
-Use these examples to verify integration boundaries:
+## Before You Run
 
-- Gateway examples show how agent traffic can route through Provon for provider
-  policy, cost policy, and request evidence.
-- OTLP observability examples show how existing agents emit traces that appear
-  in Provon Workspace Traces.
-- Workflow and Guardrails examples show how trace evidence can feed review,
-  findings, and automated checks.
+- Provon is running locally on `http://127.0.0.1:3000` (`pnpm dev:once`, the
+  installer, or your own deployment).
+- You have a project API key. The default key includes telemetry ingest and read,
+  Gateway invoke, and guardrail evaluation. Examples that need additional
+  capabilities explain how to obtain them.
+- Gateway examples also need provider keys and models configured in the project.
 
-## Observability Examples
+Do not commit real API keys. Payload templates under each example contain no
+credentials.
 
-- [agent-observability-ts](./agent-observability-ts/) - TypeScript Hono agent
-  that exports an `agent.chat` root span and a `tool.kb_lookup` child span to
-  Provon over OTLP/HTTP.
-- [agent-observability-python](./agent-observability-python/) - Python agent
-  that exports an `agent.chat` root span and a `tool.kb_lookup` child span to
-  Provon over OTLP/HTTP.
-- [agent-observability-go](./agent-observability-go/) - Go agent that exports
-  an `agent.chat` root span and a `tool.kb_lookup` child span to Provon over
-  OTLP/HTTP.
+## Guard Model Calls
 
-## Gateway Examples
+- [gateway-endpoints](./gateway-endpoints/) sends chat, responses, embedding,
+  rerank, and image-generation requests through the Gateway so routing, usage,
+  and policy evidence appears in Workspace.
+- [guardrails-cost-policies](./guardrails-cost-policies/) applies a guardrail
+  profile, sends a request containing PII and a fake secret, and shows the
+  expected `409` block evidence and where to configure usage limits.
 
-- [gateway-endpoints](./gateway-endpoints/) - Minimal curl examples for routing
-  chat, responses, embeddings, rerank, and image generation requests through the
-  Provon Gateway.
+## Emit Trace Evidence
 
-## Diagnostics Examples
+These examples add evidence only; they do not intercept calls or tool execution.
 
-- [diagnostics-findings](./diagnostics-findings/) - Shell example that emits an
-  OpenTelemetry trace with a `conversation.id`, triggers an on-demand diagnostic
-  rule run, and polls for produced findings.
+- [agent-observability-ts](./agent-observability-ts/) — TypeScript Hono agent.
+- [agent-observability-python](./agent-observability-python/) — Python FastAPI
+  agent.
+- [agent-observability-go](./agent-observability-go/) — Go HTTP agent.
 
-## Guardrails and Cost Examples
+All three emit the same normalized attributes: one `invoke_agent` root span with
+the user goal and final answer, one `execute_tool` child span with arguments and
+result, and `gen_ai.conversation.id` on both spans. Use `PROVON_API_KEY` with
+`telemetry:ingest`; traces are exported to `POST /v1/traces`.
 
-- [guardrails-cost-policies](./guardrails-cost-policies/) - Sends a deliberately
-  risky Gateway request to exercise configured usage policies, guardrails, and
-  cost policies.
+## Diagnose A Run
+
+- [diagnostics-findings](./diagnostics-findings/) emits a conversation with a
+  contradictory tool result, queues an on-demand diagnostic run, and polls for
+  the produced Finding. This is the end-to-end example for the evidence loop.
+
+## Related Boundaries
+
+Tool execution is guarded before a tool runs by agent hooks
+([`provon setup guard`](../docs/tracing/agent-hooks.md)) or the DeepSeek Harness
+plugin ([`@provon/dsh`](../docs/tracing/deepseek-harness.md)). OTLP examples add
+evidence around those boundaries but cannot block a tool call.

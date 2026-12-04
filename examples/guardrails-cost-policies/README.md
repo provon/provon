@@ -1,88 +1,98 @@
-# Guardrails and Cost Policies
+# Guardrails And Cost Policies
 
 This example sends a deliberately risky OpenAI-compatible chat request through
-the Provon Gateway. Use it to exercise request preflight, token and cost
-budgets, message and history limits, and guardrails for PII, secret-like text,
-and repeated tool-loop behavior.
+the Provon Gateway. With the included guardrail profile applied, the request is
+blocked before it reaches the provider. It also shows where to configure usage
+limits for token and cost budgets.
 
-The example does not create usage policies or guardrail policies. Configure
-those in Provon Workspace first, then run the script to produce a request that
-can be audited, allowed, or blocked by the policies you configured.
+All sensitive values in the payload are fake and use reserved example domains.
 
 ## What This Demonstrates
 
 - Request preflight on the Gateway hot path before model execution.
-- Token and estimated cost checks before a long context reaches the provider.
-- Message count, history length, and repeated text checks for agent loops.
-- Detection or audit of PII-like text and fake secret-like strings.
-- Evidence capture for blocked or audited requests in Workspace.
+- PII and secret detection applied to the request messages.
+- A blocked request with Gateway policy evidence in Workspace.
+- Where to add request, token, and cost limits for a project API key.
 
 ## Prerequisites
 
-1. Start Provon with the Gateway enabled.
-2. In Provon Workspace, configure a usage policy and guardrail policy for the
-   project or route you want to test.
-3. Make sure your policy can observe the risks represented in
-   `payloads/risky-chat.json`, such as long context, repeated tool-loop text,
-   PII-like content, and fake secret-like strings.
-4. If your Gateway requires authentication, export `PROVON_API_KEY`.
+- Provon is running with the Gateway enabled.
+- A project API key with `gateway:invoke` for sending the request.
+- A credential with `gateway:manage` for applying the guardrail profile. A
+  browser session from `provon auth login` also works.
+- `curl` and `jq` are installed.
+- `PROVON_CHAT_MODEL` (or `PROVON_MODEL`) points at an enabled chat model.
 
-The script defaults to:
+## 1. Apply The Guardrail Profile
 
-```sh
-http://127.0.0.1:3000/gateway/v1/chat/completions
-```
+The included `guardrails.json` enables PII and secret blocking in Enforce mode.
 
-Override the Gateway base URL when needed:
+> `provon gateway guardrails update` replaces the whole profile. Export the
+> current profile first if you need to restore it.
 
 ```sh
-export PROVON_GATEWAY_BASE_URL=http://127.0.0.1:3000/gateway/v1
+export PROVON_PROJECT_ID=your-project-id
+
+provon auth login
+provon project use "$PROVON_PROJECT_ID"
+provon gateway guardrails get > /tmp/provon-guardrails-backup.json
+
+./scripts/apply-profile.sh
 ```
 
-If your Gateway route expects a different model name, edit the `model` field in
-`payloads/risky-chat.json` before sending the request.
+The script prints the saved profile. It should show `mode: enforce` with `pii`
+and `secret_leak` rules.
 
-## Run
-
-From this directory:
+## 2. Send The Risky Request
 
 ```sh
-PROVON_API_KEY=provon_example_key_123 \
-scripts/send-risky-chat.sh
+export PROVON_API_KEY=your-project-api-key
+export PROVON_CHAT_MODEL=your-configured-chat-model
+
+./scripts/send-risky-chat.sh
 ```
 
-Or without authentication, if your local Gateway allows it:
+In Enforce mode the Gateway returns `HTTP 409` with
+`PROVON_GATEWAY_GUARD_TRIGGERED`, and the request does not reach the provider.
+
+To inspect the match without blocking, switch to Audit first:
 
 ```sh
-scripts/send-risky-chat.sh
+provon gateway guardrails set-mode audit
+./scripts/send-risky-chat.sh
 ```
 
-Use a different payload file:
+In Audit mode the request proceeds to the model and the match is recorded in
+Workspace Guardrails.
 
-```sh
-PROVON_PAYLOAD_FILE=payloads/risky-chat.json \
-scripts/send-risky-chat.sh
-```
+## 3. Inspect Evidence
 
-The script prints the HTTP response headers and body. A successful request may
-return a model response, while a blocked request should return the Gateway
-policy response configured in your workspace.
-
-## Inspect Evidence
-
-After running the script, open Provon Workspace and inspect:
+Open Provon Workspace and inspect:
 
 - Gateway requests for request status, route, model, and usage metadata.
 - Traces for the request timeline and policy decision context.
-- Guardrails for block, audit, and evidence details.
+- Guardrails for the block or audit evidence.
 
-The payload uses only fake/example sensitive values. Do not place real secrets,
-customer data, or production credentials in example payloads.
+## Cost And Token Limits
 
-## Verify
+Usage limits are configured per project or per API key, not by a guardrail rule.
+In the Workbench:
 
-```sh
-sh -n scripts/send-risky-chat.sh
-test -f payloads/risky-chat.json
-test -f README.md
-```
+1. Open **API keys** and expand the project key used by the workload.
+2. Under **Limits**, select **Add limit**.
+3. Choose a metric (`requests`, `tokens`, or `cost`), a mode (`rate_limit` or
+   `budget`), a positive limit, and a window.
+
+A rejected request returns `429` with `rate_limit_exceeded` or
+`gateway_budget_exceeded`. This example does not create limits for you because a
+lifetime budget would change the key you use for other requests.
+
+## Troubleshooting
+
+| Symptom                           | Fix                                                                                 |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| `401` or `403` when sending       | Check `PROVON_API_KEY`; it needs `gateway:invoke`.                                  |
+| `403` when applying the profile   | Authenticate with a browser session or a key that has `gateway:manage`.             |
+| `200` in Enforce mode             | Confirm the profile was applied and the payload still contains the PII from step 2. |
+| `409` but no finding in Workspace | Refresh Guardrails and Traces; evidence is written per request.                     |
+| `model is required`               | Export `PROVON_CHAT_MODEL` or `PROVON_MODEL`.                                       |

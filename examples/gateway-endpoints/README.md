@@ -1,76 +1,65 @@
 # Gateway Endpoints
 
-Minimal curl examples for sending different OpenAI-compatible request shapes
-through the Provon Gateway.
+Minimal OpenAI-compatible requests routed through the Provon Gateway.
 
-Use this when you already have an agent, application, or script that can call
-OpenAI-compatible APIs. Provon sits on the Gateway path so those requests can
-produce routing, provider policy, and cost evidence in Workspace.
+Use these examples when you already have an agent or script that calls an
+OpenAI-compatible API. Provon sits on the Gateway path so the request produces
+routing, provider, token, cost, and policy evidence in Workspace.
 
 This is not an agent framework example and does not run a Provon eval.
 
 ## Prerequisites
 
 - Provon is running locally on `http://127.0.0.1:3000`.
-- You have a project API key that is allowed to call the Gateway.
+- You have a project API key with `gateway:invoke` (included in the default key).
 - The project has provider keys and endpoint-specific models configured in
   Provon. A chat model does not necessarily support embeddings, rerank, or
   image generation.
+- `curl` and `jq` are installed.
 
 ## Configure
 
-From this directory:
+```sh
+export PROVON_API_KEY=your-project-api-key
+export PROVON_CHAT_MODEL=your-configured-chat-model
+```
+
+Prefer endpoint-specific model variables when your project uses different
+providers or models per endpoint. Each one falls back to `PROVON_MODEL`:
+
+```sh
+export PROVON_CHAT_MODEL=your-chat-model
+export PROVON_RESPONSES_MODEL=your-responses-model
+export PROVON_EMBEDDING_MODEL=your-embedding-model
+export PROVON_RERANK_MODEL=your-rerank-model
+export PROVON_IMAGE_MODEL=your-image-model
+```
+
+`PROVON_GATEWAY_BASE_URL` defaults to `http://127.0.0.1:3000/gateway/v1`. Set it
+when Provon runs elsewhere:
 
 ```sh
 export PROVON_GATEWAY_BASE_URL=http://127.0.0.1:3000/gateway/v1
-export PROVON_API_KEY=replace-with-your-project-api-key
-export PROVON_MODEL=replace-with-your-configured-model
 ```
 
-`PROVON_GATEWAY_BASE_URL` is optional. The script defaults to:
+Do not commit real API keys. Payload templates under `payloads/` contain no
+credentials; the script injects the selected model at send time.
 
-```text
-http://127.0.0.1:3000/gateway/v1
-```
-
-`PROVON_MODEL` is a fallback for all scripts. Prefer endpoint-specific model
-variables when your project uses different providers or models per endpoint:
+## Send A Request
 
 ```sh
-export PROVON_CHAT_MODEL=replace-with-your-chat-model
-export PROVON_RESPONSES_MODEL=replace-with-your-responses-model
-export PROVON_EMBEDDING_MODEL=replace-with-your-embedding-model
-export PROVON_RERANK_MODEL=replace-with-your-rerank-model
-export PROVON_IMAGE_MODEL=replace-with-your-image-model
+./scripts/send.sh chat-completion
 ```
 
-Do not commit real API keys. Payload templates under `payloads/` intentionally
-contain no credentials.
+| Endpoint              | Argument           | Payload template                 | Model variable           |
+| --------------------- | ------------------ | -------------------------------- | ------------------------ |
+| `/chat/completions`   | `chat-completion`  | `payloads/chat-completion.json`  | `PROVON_CHAT_MODEL`      |
+| `/responses`          | `response`         | `payloads/response.json`         | `PROVON_RESPONSES_MODEL` |
+| `/embeddings`         | `embedding`        | `payloads/embedding.json`        | `PROVON_EMBEDDING_MODEL` |
+| `/rerank`             | `rerank`           | `payloads/rerank.json`           | `PROVON_RERANK_MODEL`    |
+| `/images/generations` | `image-generation` | `payloads/image-generation.json` | `PROVON_IMAGE_MODEL`     |
 
-## Endpoint Examples
-
-| Endpoint              | Script                             | Payload template                 | Model variable           |
-| --------------------- | ---------------------------------- | -------------------------------- | ------------------------ |
-| `/chat/completions`   | `scripts/send-chat-completion.sh`  | `payloads/chat-completion.json`  | `PROVON_CHAT_MODEL`      |
-| `/responses`          | `scripts/send-response.sh`         | `payloads/response.json`         | `PROVON_RESPONSES_MODEL` |
-| `/embeddings`         | `scripts/send-embedding.sh`        | `payloads/embedding.json`        | `PROVON_EMBEDDING_MODEL` |
-| `/rerank`             | `scripts/send-rerank.sh`           | `payloads/rerank.json`           | `PROVON_RERANK_MODEL`    |
-| `/images/generations` | `scripts/send-image-generation.sh` | `payloads/image-generation.json` | `PROVON_IMAGE_MODEL`     |
-
-Run the chat completions example:
-
-```sh
-./scripts/send-chat-completion.sh
-```
-
-Run another endpoint by setting the matching model variable:
-
-```sh
-PROVON_EMBEDDING_MODEL=replace-with-your-embedding-model \
-./scripts/send-embedding.sh
-```
-
-Each script sends:
+The script sends one request and prints the response body:
 
 ```text
 POST ${PROVON_GATEWAY_BASE_URL}/<endpoint>
@@ -78,55 +67,20 @@ Authorization: Bearer ${PROVON_API_KEY}
 content-type: application/json
 ```
 
-with an OpenAI-compatible JSON body for that endpoint.
-
-You can also issue the request directly:
-
-```sh
-curl -sS "${PROVON_GATEWAY_BASE_URL:-http://127.0.0.1:3000/gateway/v1}/chat/completions" \
-  -H "authorization: Bearer ${PROVON_API_KEY}" \
-  -H 'content-type: application/json' \
-  -d "{
-    \"model\": \"${PROVON_MODEL}\",
-    \"messages\": [
-      {
-        \"role\": \"system\",
-        \"content\": \"You are a concise assistant.\"
-      },
-      {
-        \"role\": \"user\",
-        \"content\": \"Explain what evidence Provon records for this gateway request.\"
-      }
-    ]
-  }"
-```
-
 ## Inspect Evidence
 
 After the request succeeds, open Provon Workspace and inspect Traces or Gateway
 views for the request. Depending on your configured provider and model routing,
-you should be able to review request evidence such as:
-
-- request latency
-- token usage and cost signals when returned by the provider
-- provider and model attempt details
-- routing and policy decisions applied by the Gateway
+you can review request latency, token usage and cost signals, provider and model
+attempt details, and routing or policy decisions applied by the Gateway.
 
 The exact fields depend on the configured provider, model, and Gateway policy.
 
-## Verify
+## Troubleshooting
 
-```sh
-sh -n scripts/send-chat-completion.sh
-sh -n scripts/send-response.sh
-sh -n scripts/send-embedding.sh
-sh -n scripts/send-rerank.sh
-sh -n scripts/send-image-generation.sh
-test -f README.md
-test -f scripts/send-chat-completion.sh
-test -f payloads/chat-completion.json
-test -f payloads/response.json
-test -f payloads/embedding.json
-test -f payloads/rerank.json
-test -f payloads/image-generation.json
-```
+| Symptom                     | Fix                                                             |
+| --------------------------- | --------------------------------------------------------------- |
+| `401` or `403`              | Check `PROVON_API_KEY` and that the key has `gateway:invoke`.   |
+| `model is required`         | Export the endpoint-specific model variable or `PROVON_MODEL`.  |
+| `jq is required`            | Install `jq`.                                                   |
+| Provider or model not found | Configure the provider key and model binding for that endpoint. |

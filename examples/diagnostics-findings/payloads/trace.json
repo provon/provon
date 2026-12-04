@@ -21,8 +21,16 @@
               "startTimeUnixNano": "PLACEHOLDER_START_NANO",
               "endTimeUnixNano": "PLACEHOLDER_END_NANO",
               "attributes": [
-                { "key": "conversation.id", "value": { "stringValue": "REPLACE_CONVERSATION_ID" } },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": { "stringValue": "REPLACE_CONVERSATION_ID" }
+                },
                 { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+                { "key": "gen_ai.agent.name", "value": { "stringValue": "ticket-ops-agent" } },
+                { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+                { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+                { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "120" } },
+                { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "18" } },
                 {
                   "key": "gen_ai.input.messages",
                   "value": {
@@ -47,16 +55,24 @@
               "startTimeUnixNano": "PLACEHOLDER_START_NANO",
               "endTimeUnixNano": "PLACEHOLDER_END_NANO",
               "attributes": [
-                { "key": "conversation.id", "value": { "stringValue": "REPLACE_CONVERSATION_ID" } },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": { "stringValue": "REPLACE_CONVERSATION_ID" }
+                },
                 { "key": "gen_ai.operation.name", "value": { "stringValue": "execute_tool" } },
                 { "key": "gen_ai.tool.name", "value": { "stringValue": "query_tickets" } },
+                { "key": "gen_ai.tool.call.id", "value": { "stringValue": "call-1" } },
                 {
-                  "key": "input",
-                  "value": { "stringValue": "{\"query\":\"SELECT COUNT(*) FROM tickets\"}" }
+                  "key": "gen_ai.tool.call.arguments",
+                  "value": {
+                    "stringValue": "{\"query\":\"SELECT COUNT(*) FROM tickets\"}"
+                  }
                 },
                 {
-                  "key": "output",
-                  "value": { "stringValue": "{\"output\":\"0 results for Tickets\"}" }
+                  "key": "gen_ai.tool.call.result",
+                  "value": {
+                    "stringValue": "{\"output\":\"0 results for Tickets\"}"
+                  }
                 }
               ],
               "status": { "code": 1 }

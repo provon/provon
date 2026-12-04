@@ -1,0 +1,8 @@
+{
+  "schema": "provon.guardrails/v1",
+  "mode": "enforce",
+  "rules": [
+    { "rule": "pii", "enabled": true, "action": "block", "params": {} },
+    { "rule": "secret_leak", "enabled": true, "action": "block", "params": {} }
+  ]
+}

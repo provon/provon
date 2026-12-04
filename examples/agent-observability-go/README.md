@@ -1,6 +1,7 @@
-# Agent Observability Go
+# agent-observability-go
 
-This example is a minimal Go HTTP service that emits OpenTelemetry traces for an agent request. It is intended to send real agent execution evidence into Provon so you can inspect the run in Workspace Traces.
+Minimal Go HTTP service that emits one agent run and one tool call to Provon
+using the normalized GenAI attributes Provon projects into conversations.
 
 The service exposes:
 
@@ -24,32 +25,34 @@ Response:
 
 Each request creates:
 
-- an agent root span named `agent.chat`
-- a child tool span named `tool.kb_lookup`
-- `service.name=provon-agent-observability-go`
-- `tool.name=kb_lookup` on the tool span
-- optional `provon.task_id` and `provon.task_run_id` attributes from W3C baggage,
-  with `x-provon-task-id` / `x-provon-task-run-id` headers and environment
-  variables as fallback
+- an `agent.chat` root span with `gen_ai.operation.name=invoke_agent`,
+  `gen_ai.agent.name`, `gen_ai.conversation.id`, and the user goal;
+- a `tool.kb_lookup` child span with `gen_ai.operation.name=execute_tool`, the
+  tool name, call id, arguments, and result;
+- the final answer in `gen_ai.output.messages` on the root span;
+- `service.name=agent-observability-go`.
+
+## Prerequisites
+
+- Provon is running locally on `http://127.0.0.1:3000`.
+- A project API key with `telemetry:ingest`. The default project key includes it.
+- Go 1.22 or newer.
 
 ## Run
 
-Start Provon locally so it can receive OTLP traces, then run:
-
 ```sh
+export PROVON_API_KEY=your-project-api-key
 go run .
 ```
 
-The example defaults `OTEL_EXPORTER_OTLP_ENDPOINT` to:
+The example defaults `OTEL_EXPORTER_OTLP_ENDPOINT` to
+`http://127.0.0.1:3000`; the exporter appends `/v1/traces`. Override the endpoint
+when needed:
 
 ```sh
-http://127.0.0.1:3000
-```
-
-The OpenTelemetry Go OTLP HTTP exporter sends traces to `/v1/traces` under that endpoint. Override the endpoint when needed:
-
-```sh
-OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:3000 go run .
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:3000 \
+PROVON_API_KEY=your-project-api-key \
+go run .
 ```
 
 Send a chat request:
@@ -57,19 +60,16 @@ Send a chat request:
 ```sh
 curl -s http://127.0.0.1:8080/chat \
   -H 'content-type: application/json' \
-  -H 'baggage: provon.task_id=demo-task,provon.task_run_id=demo-run-001' \
+  -H 'x-otel-gen-ai-conversation-id: conv-demo-1' \
   -d '{"input":"Can I get a refund?"}'
 ```
 
-The legacy `x-provon-task-id` and `x-provon-task-run-id` headers remain
-supported when a caller cannot send W3C baggage.
+Open Provon Workspace Traces and select `conv-demo-1`. The run appears as an
+agent step with a `kb_lookup` tool step.
 
-Open Provon Workspace Traces and look for service `provon-agent-observability-go`. The trace should show the agent root span with the knowledge-base lookup child span.
+## Troubleshooting
 
-## Verify
-
-```sh
-gofmt -w .
-go test ./...
-go vet ./...
-```
+| Symptom                      | Fix                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `PROVON_API_KEY is required` | Export a project API key with `telemetry:ingest`.                                           |
+| Trace never appears          | Check the exporter log; a `401`/`403` means the key is missing or lacks `telemetry:ingest`. |
