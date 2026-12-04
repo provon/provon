@@ -1,13 +1,10 @@
-import {
-  GUARDRAIL_MATCH_EVENT,
-  GUARDRAIL_PLUGIN_ID_ATTRIBUTE,
-} from '@provon/observability/guardrails/hits';
 import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
 import type { Logger, PreToolDecision, ToolExecution } from './dsh-types.js';
-import type { GuardEvaluation, ProvonClient } from './client.js';
+import type { GuardEvaluation, GuardRequest, ProvonClient } from './client.js';
 import { isAuthorizationError } from './client.js';
 import { boundReason, errorMessage } from './content.js';
 import type { ResolvedConfig } from './config.js';
+import { guardAttributes, guardEvents, type GuardDecisionRecord } from './guard-record.js';
 import { spanIdFor, traceIdFor } from './ids.js';
 import { makeSpan } from './otel.js';
 
@@ -24,9 +21,11 @@ export interface GuardHost {
   readonly logger: Logger;
   readonly client: ProvonClient | null;
   readonly canSend: boolean;
-  exportSpans(spans: readonly OTelSpan[]): void;
+  /** Attach the decision to the active turn; returns false when no turn trace exists. */
+  recordGuard(exec: ToolExecution, task: Promise<GuardDecisionRecord>): void;
   recordLastDecision(decision: LastGuardDecision): void;
-  resourceAttributes(): Record<string, AttributeValue>;
+  sessionCwd(sessionId?: string): string | undefined;
+  markInvalidKey(): void;
 }
 
 /**
@@ -34,6 +33,9 @@ export interface GuardHost {
  * blocks; protect awaits one decision and maps failures through the configured
  * fail mode. Authorization failures always deny in protect because they are
  * configuration errors, not transient outages.
+ *
+ * Decisions are always attached to the turn trace by the host; the host falls
+ * back to a standalone guard span only when no turn trace exists.
  */
 export class ToolGuard {
   constructor(private readonly host: GuardHost) {}
@@ -58,158 +60,153 @@ export class ToolGuard {
     }
 
     const startedAt = Date.now();
-    const request = {
+    const cwd = this.resolveCwd(exec);
+    const request: GuardRequest = {
       toolName: exec.name,
       arguments: exec.arguments,
       ...(exec.agent?.id ? { sessionId: exec.agent.id } : {}),
-      cwd: process.cwd(),
+      ...(exec.signal ? { signal: exec.signal } : {}),
+      cwd,
     };
 
-    if (config.mode === 'observe') {
-      void this.evaluateInBackground(exec, request, startedAt);
-      return next();
-    }
+    const task = this.evaluate(exec, request, startedAt, cwd);
+    this.host.recordGuard(exec, task);
+    if (config.mode === 'observe') return next();
 
-    try {
-      const evaluation = await client.evaluate(request);
-      this.record(exec, startedAt, evaluation);
-      if (evaluation.decision === 'deny') {
-        return deny(formatDenyReason(evaluation), 'PROVON_GUARD_DENIED');
-      }
-      return next();
-    } catch (error) {
-      this.recordFailure(exec, startedAt, error);
-      const mustDeny = isAuthorizationError(error) || config.guardFailMode === 'closed';
-      if (mustDeny) {
-        return deny(failureReason(error), 'PROVON_GUARD_UNREACHABLE');
+    const record = await task;
+    if (record.decision === 'deny') {
+      return deny(formatDenyReason(record), 'PROVON_GUARD_DENIED');
+    }
+    if (record.decision === 'error') {
+      if (record.authorization || config.guardFailMode === 'closed') {
+        return deny(failureReason(record), 'PROVON_GUARD_UNREACHABLE');
       }
       this.host.logger.warn(`Provon guard could not be reached; allowing ${exec.name}.`);
-      return next();
     }
+    return next();
   }
 
-  private async evaluateInBackground(
+  private async evaluate(
     exec: ToolExecution,
-    request: { toolName: string; arguments: unknown; sessionId?: string; cwd?: string },
+    request: GuardRequest,
     startedAt: number,
-  ): Promise<void> {
+    cwd: string,
+  ): Promise<GuardDecisionRecord> {
     const client = this.host.client;
-    if (!client) return;
+    if (!client) return failureRecord(new Error('Provon is not connected.'), startedAt, cwd);
     try {
       const evaluation = await client.evaluate(request);
-      this.record(exec, startedAt, evaluation);
+      const record = evaluationRecord(evaluation, startedAt, cwd);
+      this.host.recordLastDecision(lastDecision(exec, record));
+      return record;
     } catch (error) {
-      this.recordFailure(exec, startedAt, error);
+      if (isAuthorizationError(error)) this.host.markInvalidKey();
+      const record = failureRecord(error, startedAt, cwd);
+      this.host.recordLastDecision(lastDecision(exec, record));
+      return record;
     }
   }
 
-  private record(exec: ToolExecution, startedAt: number, evaluation: GuardEvaluation): void {
-    const endedAt = Date.now();
-    this.host.recordLastDecision({
-      at: endedAt,
-      tool: exec.name,
-      decision: evaluation.decision,
-      reason: evaluation.reason,
-      ...(evaluation.rule ? { rule: evaluation.rule.pluginId } : {}),
-    });
-    this.host.exportSpans([
-      buildGuardSpan({
-        exec,
-        startedAt,
-        endedAt,
-        evaluation,
-        resourceAttributes: this.host.resourceAttributes(),
-      }),
-    ]);
-  }
-
-  private recordFailure(exec: ToolExecution, startedAt: number, error: unknown): void {
-    const endedAt = Date.now();
-    this.host.recordLastDecision({
-      at: endedAt,
-      tool: exec.name,
-      decision: 'error',
-      reason: errorMessage(error),
-    });
-    this.host.exportSpans([
-      buildGuardSpan({
-        exec,
-        startedAt,
-        endedAt,
-        error,
-        resourceAttributes: this.host.resourceAttributes(),
-      }),
-    ]);
+  private resolveCwd(exec: ToolExecution): string {
+    return (
+      this.host.sessionCwd(exec.agent?.id) ?? exec.agent?.session?.header?.cwd ?? process.cwd()
+    );
   }
 }
 
-function buildGuardSpan(input: {
+/** Fallback evidence when the session has no active turn trace. */
+export function buildGuardFallbackSpan(input: {
   exec: ToolExecution;
-  startedAt: number;
-  endedAt: number;
-  evaluation?: GuardEvaluation;
-  error?: unknown;
+  record: GuardDecisionRecord;
   resourceAttributes: Record<string, AttributeValue>;
+  agent?: { id: string; name: string };
+  conversationId?: string;
 }): OTelSpan {
-  const sessionId = input.exec.agent?.id;
-  const evaluation = input.evaluation;
-  const failed = Boolean(input.error);
-  const denied = evaluation?.decision === 'deny';
+  const conversationId = input.conversationId ?? input.exec.agent?.id;
   const attributes: Record<string, AttributeValue> = {
     'provon.source': 'dsh-plugin',
     'provon.hook': 'PreToolUse',
     'provon.tool.name': input.exec.name,
-    'provon.guard.decision': evaluation?.decision ?? 'error',
-    'provon.cwd': process.cwd(),
+    'provon.cwd': input.record.cwd,
+    ...guardAttributes(input.record),
   };
-  if (sessionId) attributes['gen_ai.conversation.id'] = sessionId;
-  if (evaluation) {
-    attributes['provon.guard.mode'] = evaluation.mode;
-    attributes['provon.guard.matched'] = evaluation.matched;
-    attributes['provon.guard.would_block'] = evaluation.wouldBlock;
-    if (evaluation.rule) {
-      attributes['provon.guard.rule'] = evaluation.rule.pluginId;
-      attributes['provon.guard.action'] = evaluation.rule.action;
-    }
-    if (evaluation.reason) attributes['provon.guard.reason'] = evaluation.reason;
+  if (conversationId) attributes['gen_ai.conversation.id'] = conversationId;
+  if (input.agent) {
+    attributes['gen_ai.agent.id'] = input.agent.id;
+    attributes['gen_ai.agent.name'] = input.agent.name;
   }
-  if (failed) attributes['provon.guard.failed'] = true;
 
   return makeSpan({
-    traceId: traceIdFor(['dsh-guard', sessionId ?? 'unknown', input.exec.callId]),
+    traceId: traceIdFor(['dsh-guard', conversationId ?? 'unknown', input.exec.callId]),
     spanId: spanIdFor(['dsh-guard', input.exec.callId]),
     name: 'provon.guard.tool_call',
     kind: 'INTERNAL',
-    startMs: input.startedAt,
-    endMs: input.endedAt,
-    status: denied || failed ? 'ERROR' : 'OK',
+    startMs: input.record.startedAt,
+    endMs: input.record.at,
+    status: input.record.decision === 'allow' ? 'OK' : 'ERROR',
     attributes,
-    conversationId: sessionId,
+    conversationId,
     resourceAttributes: input.resourceAttributes,
-    events:
-      evaluation?.matched === true && evaluation.rule
-        ? [
-            {
-              name: GUARDRAIL_MATCH_EVENT,
-              time_ms: input.endedAt,
-              attributes: {
-                [GUARDRAIL_PLUGIN_ID_ATTRIBUTE]: evaluation.rule.pluginId,
-                'provon.guard.action': evaluation.rule.action,
-              },
-            },
-          ]
-        : [],
+    events: guardEvents(input.record),
   });
 }
 
-function formatDenyReason(evaluation: GuardEvaluation): string {
-  const reason = boundReason(evaluation.reason);
-  const rule = evaluation.rule ? ` (rule: ${evaluation.rule.pluginId})` : '';
+function evaluationRecord(
+  evaluation: GuardEvaluation,
+  startedAt: number,
+  cwd: string,
+): GuardDecisionRecord {
+  return {
+    at: Date.now(),
+    startedAt,
+    decision: evaluation.decision,
+    mode: evaluation.mode,
+    matched: evaluation.matched,
+    wouldBlock: evaluation.wouldBlock,
+    rule: evaluation.rule
+      ? { pluginId: evaluation.rule.pluginId, action: evaluation.rule.action }
+      : null,
+    reason: evaluation.reason,
+    failed: false,
+    authorization: false,
+    cwd,
+  };
+}
+
+function failureRecord(error: unknown, startedAt: number, cwd: string): GuardDecisionRecord {
+  return {
+    at: Date.now(),
+    startedAt,
+    decision: 'error',
+    mode: null,
+    matched: false,
+    wouldBlock: false,
+    rule: null,
+    reason: errorMessage(error),
+    failed: true,
+    authorization: isAuthorizationError(error),
+    cwd,
+  };
+}
+
+function lastDecision(exec: ToolExecution, record: GuardDecisionRecord): LastGuardDecision {
+  return {
+    at: record.at,
+    tool: exec.name,
+    decision: record.decision,
+    reason: record.reason,
+    ...(record.rule ? { rule: record.rule.pluginId } : {}),
+  };
+}
+
+function formatDenyReason(record: GuardDecisionRecord): string {
+  const reason = record.reason?.trim() || 'the project guardrail policy denied this call';
+  const rule = record.rule ? ` (rule: ${record.rule.pluginId})` : '';
   return boundReason(`Blocked by Provon: ${reason}${rule}`);
 }
 
-function failureReason(error: unknown): string {
-  if (isAuthorizationError(error)) {
+function failureReason(record: GuardDecisionRecord): string {
+  if (record.authorization) {
     return 'Provon rejected the project API key. Set a default project key in Settings → Plugins → Provon.';
   }
   return 'Provon guard could not be reached; this tool call was blocked by the configured fail-closed policy.';

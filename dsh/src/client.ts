@@ -17,6 +17,8 @@ export interface GuardRequest {
   arguments: unknown;
   sessionId?: string;
   cwd?: string;
+  /** Caller cancellation; aborts the decision with the tool call. */
+  signal?: AbortSignal;
 }
 
 export interface ProjectProbe {
@@ -102,7 +104,9 @@ export class ProvonClient {
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         ...(input.cwd ? { cwd: input.cwd } : {}),
       }),
-      signal: AbortSignal.timeout(this.options.guardTimeoutMs),
+      signal: input.signal
+        ? AbortSignal.any([input.signal, AbortSignal.timeout(this.options.guardTimeoutMs)])
+        : AbortSignal.timeout(this.options.guardTimeoutMs),
     });
 
     if (!response.ok) {

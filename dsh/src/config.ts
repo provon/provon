@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import Schema from '@deepseek-ai/schemastery';
-import { normalizeApiOrigin } from './endpoints.js';
+import { normalizeApiOrigin, resolveOtelOrigin } from './endpoints.js';
 
 export type ProtectionMode = 'observe' | 'protect';
 export type TraceContent = 'full' | 'summary';
@@ -15,6 +15,8 @@ export type GuardFailMode = 'open' | 'closed';
 export interface Config {
   /** Provon API origin, e.g. `https://api.provon.dev` or a self-hosted origin. */
   apiOrigin: string;
+  /** OTLP/HTTP trace origin; defaults to a value derived from `apiOrigin`. */
+  otelOrigin?: string;
   /** Project API key. Prefer `apiKeyEnv` so the key stays out of the patch file. */
   apiKey?: string;
   /** Environment variable read when `apiKey` is absent. */
@@ -41,6 +43,9 @@ export const Config: Schema<Config> = Schema.object({
   apiOrigin: Schema.string()
     .description('Provon API origin, for example https://api.provon.dev.')
     .default('https://api.provon.dev'),
+  otelOrigin: Schema.string().description(
+    'OTLP/HTTP trace origin; defaults to the API origin, or https://otel.provon.dev/v1 for the hosted API.',
+  ),
   apiKey: Schema.string()
     .role('secret')
     .description('Project API key. Prefer apiKeyEnv so the key stays out of the profile patch.'),
@@ -68,9 +73,10 @@ export const Config: Schema<Config> = Schema.object({
 /** Config with environment fallbacks and derived paths applied. */
 export interface ResolvedConfig extends Omit<
   Config,
-  'apiKey' | 'projectId' | 'spoolDir' | 'workbenchUrl'
+  'apiKey' | 'otelOrigin' | 'projectId' | 'spoolDir' | 'workbenchUrl'
 > {
   apiKey?: string;
+  otelOrigin: string;
   projectId?: string;
   spoolDir: string;
   workbenchUrl: string;
@@ -85,6 +91,7 @@ export function resolveConfig(
   return {
     ...config,
     apiOrigin,
+    otelOrigin: resolveOtelOrigin(config.otelOrigin, apiOrigin),
     apiKey,
     projectId: config.projectId?.trim() || undefined,
     mode: config.mode === 'protect' ? 'protect' : 'observe',

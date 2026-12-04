@@ -24,7 +24,11 @@ export interface ToolExecution {
   readonly callId: string;
   readonly name: string;
   readonly arguments: unknown;
-  readonly agent?: { readonly id: string };
+  readonly signal?: AbortSignal;
+  readonly agent?: {
+    readonly id: string;
+    readonly session?: { readonly header?: { readonly cwd?: string } };
+  };
 }
 
 export interface ToolErrorInfo {
@@ -41,7 +45,13 @@ export type PreToolDecision =
 
 export interface Session {
   readonly id: string;
-  readonly header?: { readonly cwd?: string };
+  readonly header?: {
+    readonly cwd?: string;
+    /** Set only on subagent sessions; names the session that created this one. */
+    readonly parentSession?: string;
+    readonly origin?: 'subagent';
+    readonly delegationDepth?: number;
+  };
 }
 
 /** One committed session event; `data` is the event-type-specific payload. */
@@ -74,6 +84,15 @@ export interface SettingsRuntime {
   configure(presentation: { auto?: boolean }): Disposer;
 }
 
+/** Routing metadata the pi-ai adapter exposes to header contributors. */
+export interface PiAiRequestHeaderContext {
+  readonly provider: string;
+  readonly model: string;
+  readonly baseURL: string;
+  readonly sessionId?: string;
+  readonly purpose?: string;
+}
+
 export interface HostEvents {
   'tools/pre-execute': (
     exec: ToolExecution,
@@ -81,6 +100,11 @@ export interface HostEvents {
   ) => Promise<PreToolDecision>;
   'session/event': (session: Session, event: SessionEvent) => void;
   'session/disposed': (session: Session) => void;
+  'llm-pi-ai/request-headers': (
+    request: PiAiRequestHeaderContext,
+    headers: Headers,
+    next: () => Headers,
+  ) => Headers;
 }
 
 export interface Context {

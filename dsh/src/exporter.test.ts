@@ -44,4 +44,31 @@ describe('SpanExporter', () => {
     expect(attempts).toBe(2);
     expect(await readdir(directory)).toHaveLength(0);
   });
+
+  it('splits a large turn into bounded upload batches', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'provon-dsh-exporter-'));
+    directories.push(directory);
+    const batches: number[] = [];
+    const exporter = new SpanExporter(async (spans) => {
+      batches.push(spans.length);
+    }, new SpanSpool(directory));
+
+    exporter.push(
+      Array.from({ length: 150 }, (_, index) =>
+        makeSpan({
+          traceId: 'a'.repeat(32),
+          spanId: index.toString(16).padStart(16, '0'),
+          name: 'test',
+          startMs: 1,
+          endMs: 2,
+          attributes: {},
+          resourceAttributes: {},
+        }),
+      ),
+    );
+    await exporter.flush();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(batches).toEqual([64, 64, 22]);
+  });
 });

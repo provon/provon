@@ -9,11 +9,13 @@ const MAX_BATCH_SPANS = 64;
 export class SpanExporter {
   private pending: OTelSpan[] = [];
   private inFlight = false;
+  private draining = false;
 
   constructor(
     private readonly send: (spans: readonly OTelSpan[]) => Promise<void>,
     private readonly spool: SpanSpool,
     private readonly logger?: Logger,
+    private readonly onFailure?: (error: unknown) => void,
   ) {}
 
   push(spans: readonly OTelSpan[]): void {
@@ -27,20 +29,41 @@ export class SpanExporter {
     this.inFlight = true;
     const batch = this.pending.splice(0);
     try {
-      await this.send(batch);
-    } catch (error) {
-      this.logger?.warn(`Provon trace export failed; queued locally: ${errorMessage(error)}`);
-      await this.spool.write(batch);
+      for (let offset = 0; offset < batch.length; offset += MAX_BATCH_SPANS) {
+        const chunk = batch.slice(offset, offset + MAX_BATCH_SPANS);
+        try {
+          await this.deliver(chunk);
+        } catch (error) {
+          this.logger?.warn(`Provon trace export failed; queued locally: ${errorMessage(error)}`);
+          await this.spool.write(batch.slice(offset));
+          break;
+        }
+      }
     } finally {
       this.inFlight = false;
     }
   }
 
   async drainSpool(): Promise<void> {
-    await this.spool.drain(this.send);
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      await this.spool.drain((spans) => this.deliver(spans));
+    } finally {
+      this.draining = false;
+    }
   }
 
   get pendingCount(): number {
     return this.pending.length;
+  }
+
+  private async deliver(spans: readonly OTelSpan[]): Promise<void> {
+    try {
+      await this.send(spans);
+    } catch (error) {
+      this.onFailure?.(error);
+      throw error;
+    }
   }
 }

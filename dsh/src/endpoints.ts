@@ -16,6 +16,13 @@ export function otelOrigin(apiOrigin: string): string {
   return `${apiOrigin}/v1`;
 }
 
+/** Resolve an explicit OTLP origin, falling back to the API-origin derivation. */
+export function resolveOtelOrigin(explicit: string | undefined, apiOrigin: string): string {
+  const value = (explicit ?? '').trim().replace(/\/+$/, '');
+  if (!value) return otelOrigin(apiOrigin);
+  return /\/v1$/.test(value) ? value : `${value}/v1`;
+}
+
 export function guardEndpoint(apiOrigin: string): string {
   return `${apiOrigin}/v1/guardrails/evaluate`;
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -59,5 +59,20 @@ describe('SpanSpool', () => {
     });
 
     expect(await readdir(directory)).toHaveLength(1);
+  });
+
+  it('drops a corrupt file instead of blocking the rest of the queue', async () => {
+    const directory = await tempDirectory();
+    await writeFile(path.join(directory, '000-broken.json'), '{"truncated":', 'utf8');
+    await writeFile(path.join(directory, '001-good.json'), JSON.stringify([span()]), 'utf8');
+    const spool = new SpanSpool(directory);
+
+    let delivered = 0;
+    await spool.drain(async () => {
+      delivered += 1;
+    });
+
+    expect(delivered).toBe(1);
+    expect(await readdir(directory)).toHaveLength(0);
   });
 });

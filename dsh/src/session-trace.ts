@@ -1,9 +1,12 @@
-import type { AttributeValue, OTelSpan, SpanStatusCode } from '@provon/telemetry-schema';
+import type { AttributeValue, OTelSpan, SpanEvent, SpanStatusCode } from '@provon/telemetry-schema';
 import type { SessionEvent } from './dsh-types.js';
 import {
   argumentsText,
   asRecord,
+  errorMessage,
+  exitCodeFromText,
   numberField,
+  reasoningFromContent,
   recordField,
   stringField,
   textFromContent,
@@ -11,17 +14,39 @@ import {
   truncateJson,
   usageAttributes,
 } from './content.js';
+import {
+  applyGuardDecision,
+  guardAttributes,
+  guardEvents,
+  type GuardDecisionRecord,
+} from './guard-record.js';
 import { spanIdFor, traceIdFor } from './ids.js';
 import { makeSpan } from './otel.js';
 
 type TraceContent = 'full' | 'summary';
 
+export interface SubagentCatalogEntry {
+  id: string;
+  name?: string;
+  label?: string;
+}
+
 export interface SessionTraceOptions {
   sessionId: string;
+  /** Conversation the run belongs to; subagent sessions reuse the parent session id. */
+  conversationId?: string;
   content: TraceContent;
   resourceAttributes(): Record<string, AttributeValue>;
   sink(spans: readonly OTelSpan[]): void;
   onTrace?(traceId: string): void;
+  onError?(error: unknown): void;
+  /** Participant identity for every span in this session. */
+  agent?(): { id: string; name: string };
+  /** Current working directory of the session. */
+  cwd?(): string | undefined;
+  /** Declare how the run closes; subagent roots leave this unset. */
+  completionContract?: boolean;
+  onSubagentCatalog?(child: SubagentCatalogEntry): void;
 }
 
 interface StepState {
@@ -35,17 +60,51 @@ interface PendingTool {
   arguments: string;
   startMs: number;
   step: number;
+  cwd?: string;
+}
+
+interface GuardTask {
+  toolName: string;
+  task: Promise<GuardDecisionRecord>;
+  record?: GuardDecisionRecord;
+}
+
+interface ApprovalRecord {
+  reason?: string;
+  outcome?: string;
+}
+
+interface JobRecord {
+  id: string;
+  kind?: string;
+  status?: string;
+  detail?: string;
+  exitCode?: number;
+}
+
+interface TurnPosture {
+  permission?: string;
+  sandbox?: string;
+  approval?: string;
 }
 
 class TurnTrace {
   readonly steps = new Map<number, StepState>();
   readonly tools = new Map<string, PendingTool>();
+  readonly guards = new Map<string, GuardTask>();
+  readonly approvals = new Map<string, ApprovalRecord>();
+  readonly jobs = new Map<string, JobRecord>();
   readonly spans: OTelSpan[] = [];
   readonly traceId: string;
   readonly rootSpanId: string;
+  readonly userMessages: string[] = [];
+  cwd?: string;
+  posture: TurnPosture = {};
   model?: string;
   provider?: string;
-  readonly userMessages: string[] = [];
+  maxTokens?: number;
+  gatewayUsagePending = false;
+  finishing = false;
 
   constructor(
     readonly number: number,
@@ -74,16 +133,24 @@ class TurnTrace {
 /**
  * Projects one session's committed events into per-turn OTel traces: one root
  * `invoke_agent` span, a `chat` span per model settlement, and one
- * `execute_tool` span per completed call. Spans leave at turn end so a partial
- * turn never appears as a healthy run.
+ * `execute_tool` span per completed call. Guard decisions, approvals and
+ * background jobs are attached to the tool span they govern, so a conversation
+ * keeps exactly one root per turn.
  */
 export class SessionTrace {
   private readonly turns = new Map<number, TurnTrace>();
+  private readonly pendingEmits = new Set<Promise<void>>();
+  private readonly callByApprovalId = new Map<string, string>();
+  private readonly callByJobId = new Map<string, string>();
   private currentTurn: number | undefined;
+  private posture: TurnPosture = {};
+  private systemInstruction: string | undefined;
+  private disposed = false;
 
   constructor(private readonly options: SessionTraceOptions) {}
 
   handle(event: SessionEvent): void {
+    if (this.disposed) return;
     switch (event.type) {
       case 'turn/start': {
         const turn = numberField(event.data, 'turn') ?? 0;
@@ -100,6 +167,9 @@ export class SessionTrace {
       case 'request/header':
         this.requestHeader(event);
         break;
+      case 'system/message':
+        this.systemMessage(event);
+        break;
       case 'user/message':
         this.userMessage(event);
         break;
@@ -115,17 +185,69 @@ export class SessionTrace {
       case 'tool/result':
         this.toolResult(event);
         break;
+      case 'permission/preset':
+        this.setPosture('permission', stringField(event.data, 'preset'));
+        break;
+      case 'sandbox/mode':
+        this.setPosture('sandbox', stringField(event.data, 'mode'));
+        break;
+      case 'approval/policy':
+        this.setPosture('approval', stringField(event.data, 'policy'));
+        break;
+      case 'approval/asked':
+        this.approvalAsked(event);
+        break;
+      case 'approval/decided':
+        this.approvalDecided(event);
+        break;
+      case 'job/registered':
+        this.jobRegistered(event);
+        break;
+      case 'job/settled':
+        this.jobSettled(event);
+        break;
+      case 'working-directory/change':
+        this.workingDirectory(event);
+        break;
+      case 'subagent/catalog':
+        this.subagentCatalog(event);
+        break;
       default:
         break;
     }
   }
 
+  /** Record a guard evaluation that belongs to the active turn. */
+  recordGuard(callId: string, toolName: string, task: Promise<GuardDecisionRecord>): boolean {
+    if (this.disposed || this.currentTurn === undefined) return false;
+    const turn = this.turns.get(this.currentTurn);
+    if (!turn) return false;
+    turn.guards.set(callId, { toolName, task });
+    return true;
+  }
+
+  /** A model request through the Provon Gateway records usage on the Gateway trace. */
+  noteGatewayModelCall(): void {
+    if (this.currentTurn === undefined) return;
+    const turn = this.turns.get(this.currentTurn);
+    if (turn) turn.gatewayUsagePending = true;
+  }
+
   /** Close any open turns as interrupted when the session leaves the registry. */
-  dispose(now: number): void {
-    for (const turn of [...this.turns.values()]) {
-      this.emitTurn(turn, now, { kind: 'interrupted' });
-    }
+  async dispose(now: number): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    await Promise.allSettled([...this.pendingEmits]);
+    const turns = [...this.turns.values()];
     this.turns.clear();
+    this.currentTurn = undefined;
+    await Promise.all(
+      turns.map((turn) =>
+        this.emitTurn(turn, now, { kind: 'interrupted' }).catch((error) =>
+          this.options.onError?.(error),
+        ),
+      ),
+    );
   }
 
   private turnFor(turnNumber: number | undefined, time: number): TurnTrace {
@@ -133,6 +255,8 @@ export class SessionTrace {
     const existing = this.turns.get(number);
     if (existing) return existing;
     const created = new TurnTrace(number, time, this.options.sessionId);
+    created.cwd = this.options.cwd?.();
+    created.posture = { ...this.posture };
     this.turns.set(number, created);
     return created;
   }
@@ -153,16 +277,29 @@ export class SessionTrace {
     const config = recordField(recordField(event.data, 'header'), 'config');
     const provider = stringField(config, 'provider');
     const model = stringField(config, 'model');
+    const maxTokens = numberField(config, 'maxTokens');
     if (provider) turn.provider = provider;
     if (model) turn.model = model;
+    if (maxTokens !== undefined) turn.maxTokens = maxTokens;
+  }
+
+  private systemMessage(event: SessionEvent): void {
+    const message = recordField(event.data, 'message');
+    const text = textFromContent(message?.content);
+    if (text) this.systemInstruction = truncate(text);
   }
 
   private userMessage(event: SessionEvent): void {
+    const data = asRecord(event.data);
+    if (!data) return;
+    // dsh also emits synthetic user-role context (AGENTS.md, skill catalogs,
+    // runtime notices). Only the human prompt defines the run's goal.
+    if (stringField(asRecord(data.source), 'kind') !== 'user') return;
+    if (data.role !== undefined && data.role !== 'user') return;
     if (this.currentTurn === undefined) return;
     const turn = this.turns.get(this.currentTurn);
     if (!turn) return;
-    const text = textFromContent(asRecord(event.data)?.content);
-    turn.rememberUserText(text);
+    turn.rememberUserText(textFromContent(data.content));
   }
 
   private assistantMessage(event: SessionEvent): void {
@@ -174,27 +311,31 @@ export class SessionTrace {
       spanIdFor(['dsh', this.options.sessionId, String(turn.number), 'chat', String(stepNumber)]);
     step.chatSpanId = spanId;
 
+    const data = asRecord(event.data);
     const message = recordField(event.data, 'message');
     const output = textFromContent(message?.content);
-    const interrupted = asRecord(event.data)?.interrupted === true;
+    const reasoning = reasoningFromContent(message?.content);
+    const interrupted = data?.interrupted === true;
+    const gatewayUsage = turn.gatewayUsagePending;
+    turn.gatewayUsagePending = false;
     const attributes: Record<string, AttributeValue> = {
+      ...this.baseAttributes(),
       'gen_ai.operation.name': 'chat',
-      'gen_ai.conversation.id': this.options.sessionId,
       'provon.dsh.turn': turn.number,
       'provon.dsh.step': stepNumber,
-      ...usageAttributes(asRecord(event.data)?.usage),
+      ...(gatewayUsage ? { 'provon.usage.external': 'gateway' } : usageAttributes(data?.usage)),
     };
     if (turn.provider) attributes['gen_ai.provider.name'] = turn.provider;
     if (turn.model) {
       attributes['gen_ai.request.model'] = turn.model;
       attributes['gen_ai.response.model'] = turn.model;
     }
+    if (turn.cwd) attributes['provon.cwd'] = turn.cwd;
     if (this.options.content === 'full') {
-      const input = turn.userMessages.join('\n');
-      if (input) attributes['gen_ai.input.messages'] = [{ role: 'user', content: truncate(input) }];
       if (output) {
         attributes['gen_ai.output.messages'] = [{ role: 'assistant', content: truncate(output) }];
       }
+      if (reasoning) attributes['provon.dsh.reasoning'] = truncate(reasoning);
     } else {
       attributes['provon.content.redacted'] = true;
     }
@@ -211,7 +352,7 @@ export class SessionTrace {
         endMs: event.time,
         status: interrupted ? 'ERROR' : 'OK',
         attributes,
-        conversationId: this.options.sessionId,
+        conversationId: this.conversationId(),
         resourceAttributes: this.options.resourceAttributes(),
       }),
     );
@@ -221,16 +362,20 @@ export class SessionTrace {
     const turn = this.turnFor(this.turnNumber(event), event.time);
     const stepNumber = numberField(event.data, 'step') ?? 0;
     const step = turn.ensureStep(stepNumber, event.time);
+    const gatewayUsage = turn.gatewayUsagePending;
+    turn.gatewayUsagePending = false;
     const attributes: Record<string, AttributeValue> = {
+      ...this.baseAttributes(),
       'gen_ai.operation.name': 'chat',
-      'gen_ai.conversation.id': this.options.sessionId,
       'provon.dsh.turn': turn.number,
       'provon.dsh.step': stepNumber,
       'provon.dsh.attempt.failed': true,
       'error.type': 'attempt_failed',
+      ...(gatewayUsage ? { 'provon.usage.external': 'gateway' } : {}),
     };
     if (turn.provider) attributes['gen_ai.provider.name'] = turn.provider;
     if (turn.model) attributes['gen_ai.request.model'] = turn.model;
+    if (turn.cwd) attributes['provon.cwd'] = turn.cwd;
 
     turn.spans.push(
       makeSpan({
@@ -249,7 +394,7 @@ export class SessionTrace {
         endMs: event.time,
         status: 'ERROR',
         attributes,
-        conversationId: this.options.sessionId,
+        conversationId: this.conversationId(),
         resourceAttributes: this.options.resourceAttributes(),
       }),
     );
@@ -265,6 +410,7 @@ export class SessionTrace {
       arguments: argumentsText(rawArguments),
       startMs: event.time,
       step: numberField(event.data, 'step') ?? 0,
+      cwd: turn.cwd,
     });
   }
 
@@ -280,26 +426,37 @@ export class SessionTrace {
     const step = turn.steps.get(stepNumber);
     const resultText = textFromContent(message?.content);
     const failure = recordField(event.data, 'error');
-    const isError = message?.isError === true || Boolean(failure);
+    let exitCode: number | undefined;
+    if (!(message?.isError === true || failure) && pending?.name.toLowerCase() === 'bash') {
+      exitCode = exitCodeFromText(resultText);
+    }
+    const isError =
+      message?.isError === true || Boolean(failure) || (exitCode !== undefined && exitCode !== 0);
 
     const attributes: Record<string, AttributeValue> = {
+      ...this.baseAttributes(),
       'gen_ai.operation.name': 'execute_tool',
-      'gen_ai.conversation.id': this.options.sessionId,
       'gen_ai.tool.name': pending?.name ?? 'unknown',
       'gen_ai.tool.call.id': callId,
       'provon.dsh.turn': turn.number,
       'provon.dsh.step': stepNumber,
     };
+    if (pending?.cwd ?? turn.cwd) attributes['provon.cwd'] = (pending?.cwd ?? turn.cwd)!;
     if (this.options.content === 'full') {
       attributes['gen_ai.tool.call.arguments'] = truncateJson(pending?.arguments ?? '');
       attributes['gen_ai.tool.call.result'] = truncate(resultText);
     } else {
       attributes['provon.content.redacted'] = true;
     }
+    if (exitCode !== undefined) attributes['provon.tool.exit_code'] = exitCode;
     if (isError) {
-      attributes['error.type'] = stringField(failure, 'code') ?? 'tool_error';
-      const reason = stringField(failure, 'reason') ?? resultText;
-      if (reason) attributes['error.message'] = truncate(reason);
+      attributes['error.type'] =
+        stringField(failure, 'code') ??
+        (exitCode !== undefined && exitCode !== 0 ? 'tool_exit_code' : 'tool_error');
+      if (this.options.content === 'full') {
+        const reason = stringField(failure, 'reason') ?? resultText;
+        if (reason) attributes['error.message'] = truncate(reason);
+      }
     }
 
     turn.spans.push(
@@ -313,7 +470,7 @@ export class SessionTrace {
         endMs: event.time,
         status: isError ? 'ERROR' : 'OK',
         attributes,
-        conversationId: this.options.sessionId,
+        conversationId: this.conversationId(),
         resourceAttributes: this.options.resourceAttributes(),
       }),
     );
@@ -321,17 +478,21 @@ export class SessionTrace {
   }
 
   private finishTurn(event: SessionEvent): void {
-    const turn = this.turns.get(this.turnNumber(event));
-    if (!turn) return;
+    const number = this.turnNumber(event);
+    const turn = this.turns.get(number);
+    if (!turn || turn.finishing) return;
+    turn.finishing = true;
+    this.turns.delete(number);
+    if (this.currentTurn === number) this.currentTurn = undefined;
     const reason = recordField(event.data, 'reason');
-    this.emitTurn(turn, event.time, {
+    this.startEmit(turn, event.time, {
       kind: stringField(reason, 'kind') ?? 'completed',
       error: recordField(reason, 'error'),
       abortReason: recordField(reason, 'reason'),
     });
   }
 
-  private emitTurn(
+  private startEmit(
     turn: TurnTrace,
     endMs: number,
     reason: {
@@ -340,24 +501,166 @@ export class SessionTrace {
       abortReason?: Record<string, unknown>;
     },
   ): void {
+    const promise = this.emitTurn(turn, endMs, reason)
+      .catch((error) => this.options.onError?.(error))
+      .finally(() => {
+        this.pendingEmits.delete(promise);
+      });
+    this.pendingEmits.add(promise);
+  }
+
+  private async emitTurn(
+    turn: TurnTrace,
+    endMs: number,
+    reason: {
+      kind: string;
+      error?: Record<string, unknown>;
+      abortReason?: Record<string, unknown>;
+    },
+  ): Promise<void> {
+    await this.settleGuards(turn);
+    for (const pending of [...turn.tools.values()]) {
+      turn.spans.push(this.missingToolSpan(turn, pending, endMs));
+    }
+    turn.tools.clear();
+
+    const toolSpans = new Map<string, OTelSpan>();
+    for (const span of turn.spans) {
+      const callId = span.attributes['gen_ai.tool.call.id'];
+      if (typeof callId === 'string') toolSpans.set(callId, span);
+    }
+
+    const rootEvents: SpanEvent[] = [];
+    for (const [callId, guard] of turn.guards) {
+      const record = guard.record;
+      if (!record) continue;
+      const span = toolSpans.get(callId);
+      if (span) {
+        applyGuardDecision(span, record);
+        continue;
+      }
+      rootEvents.push({
+        name: 'provon.guard.decision',
+        time_ms: record.at,
+        attributes: { ...guardAttributes(record), 'provon.tool.name': guard.toolName },
+      });
+      rootEvents.push(...guardEvents(record));
+    }
+    for (const [callId, approval] of turn.approvals) {
+      const span = toolSpans.get(callId);
+      if (span) applyApproval(span, approval, this.options.content);
+    }
+    for (const [callId, job] of turn.jobs) {
+      const span = toolSpans.get(callId);
+      if (span) applyJob(span, job, this.options.content);
+    }
+
+    const root = this.rootSpan(turn, endMs, reason, rootEvents);
+    // A subagent catalog can arrive after its first spans; stamp the final
+    // participant identity on the whole trace so every span agrees.
+    const identity = this.baseAttributes();
+    for (const span of turn.spans) Object.assign(span.attributes, identity);
+    Object.assign(root.attributes, identity);
+    this.options.sink([root, ...turn.spans]);
+    this.options.onTrace?.(turn.traceId);
+  }
+
+  private async settleGuards(turn: TurnTrace): Promise<void> {
+    await Promise.all(
+      [...turn.guards.values()].map(async (guard) => {
+        try {
+          guard.record = await guard.task;
+        } catch (error) {
+          guard.record = {
+            at: Date.now(),
+            startedAt: 0,
+            decision: 'error',
+            mode: null,
+            matched: false,
+            wouldBlock: false,
+            rule: null,
+            reason: errorMessage(error),
+            failed: true,
+            authorization: false,
+            cwd: turn.cwd ?? '',
+          };
+        }
+      }),
+    );
+  }
+
+  private missingToolSpan(turn: TurnTrace, pending: PendingTool, endMs: number): OTelSpan {
+    const attributes: Record<string, AttributeValue> = {
+      ...this.baseAttributes(),
+      'gen_ai.operation.name': 'execute_tool',
+      'gen_ai.tool.name': pending.name,
+      'gen_ai.tool.call.id': pending.callId,
+      'provon.dsh.turn': turn.number,
+      'provon.dsh.step': pending.step,
+      'error.type': 'tool_result_missing',
+    };
+    if (pending.cwd ?? turn.cwd) attributes['provon.cwd'] = (pending.cwd ?? turn.cwd)!;
+    return makeSpan({
+      traceId: turn.traceId,
+      spanId: spanIdFor([
+        'dsh',
+        this.options.sessionId,
+        String(turn.number),
+        'tool',
+        pending.callId,
+      ]),
+      parentSpanId: turn.steps.get(pending.step)?.chatSpanId ?? turn.rootSpanId,
+      name: `execute_tool ${pending.name}`,
+      kind: 'CLIENT',
+      startMs: pending.startMs,
+      endMs,
+      status: 'ERROR',
+      attributes,
+      conversationId: this.conversationId(),
+      resourceAttributes: this.options.resourceAttributes(),
+    });
+  }
+
+  private rootSpan(
+    turn: TurnTrace,
+    endMs: number,
+    reason: {
+      kind: string;
+      error?: Record<string, unknown>;
+      abortReason?: Record<string, unknown>;
+    },
+    events: SpanEvent[],
+  ): OTelSpan {
     const status: SpanStatusCode =
       reason.kind === 'completed' || reason.kind === 'max-tokens' ? 'OK' : 'ERROR';
     const attributes: Record<string, AttributeValue> = {
+      ...this.baseAttributes(),
       'gen_ai.operation.name': 'invoke_agent',
-      'gen_ai.agent.id': 'deepseek-harness',
-      'gen_ai.agent.name': 'DeepSeek Harness',
-      'gen_ai.conversation.id': this.options.sessionId,
       'provon.dsh.turn': turn.number,
       'provon.dsh.turn.end_reason': reason.kind,
     };
+    if (this.options.completionContract !== false) {
+      attributes['provon.conversation.completion_contract'] = 'either';
+    }
     if (turn.provider) attributes['gen_ai.provider.name'] = turn.provider;
     if (turn.model) {
       attributes['gen_ai.request.model'] = turn.model;
       attributes['gen_ai.response.model'] = turn.model;
     }
+    if (turn.maxTokens !== undefined) attributes['gen_ai.request.max_tokens'] = turn.maxTokens;
+    if (turn.cwd) attributes['provon.cwd'] = turn.cwd;
+    if (turn.posture.permission) attributes['provon.permission.preset'] = turn.posture.permission;
+    if (turn.posture.sandbox) attributes['provon.sandbox.mode'] = turn.posture.sandbox;
+    if (turn.posture.approval) attributes['provon.approval.policy'] = turn.posture.approval;
+
     if (this.options.content === 'full') {
+      if (this.systemInstruction) {
+        attributes['gen_ai.system_instructions'] = truncate(this.systemInstruction);
+      }
       const input = turn.userMessages.join('\n');
-      if (input) attributes['gen_ai.input.messages'] = [{ role: 'user', content: truncate(input) }];
+      if (input) {
+        attributes['gen_ai.input.messages'] = [{ role: 'user', content: truncate(input) }];
+      }
     } else {
       attributes['provon.content.redacted'] = true;
     }
@@ -366,8 +669,10 @@ export class SessionTrace {
     }
     if (reason.kind === 'error') {
       attributes['error.type'] = stringField(reason.error, 'code') ?? 'error';
-      const message = stringField(reason.error, 'message');
-      if (message) attributes['error.message'] = truncate(message);
+      if (this.options.content === 'full') {
+        const message = stringField(reason.error, 'message');
+        if (message) attributes['error.message'] = truncate(message);
+      }
     }
     if (reason.kind === 'aborted') {
       attributes['error.type'] = 'aborted';
@@ -375,40 +680,9 @@ export class SessionTrace {
     }
     if (reason.kind === 'blocked') attributes['error.type'] = 'blocked';
     if (reason.kind === 'interrupted') attributes['error.type'] = 'interrupted';
+    if (reason.kind === 'forked') attributes['error.type'] = 'forked';
 
-    for (const pending of turn.tools.values()) {
-      turn.spans.push(
-        makeSpan({
-          traceId: turn.traceId,
-          spanId: spanIdFor([
-            'dsh',
-            this.options.sessionId,
-            String(turn.number),
-            'tool',
-            pending.callId,
-          ]),
-          parentSpanId: turn.steps.get(pending.step)?.chatSpanId ?? turn.rootSpanId,
-          name: `execute_tool ${pending.name}`,
-          kind: 'CLIENT',
-          startMs: pending.startMs,
-          endMs,
-          status: 'ERROR',
-          attributes: {
-            'gen_ai.operation.name': 'execute_tool',
-            'gen_ai.conversation.id': this.options.sessionId,
-            'gen_ai.tool.name': pending.name,
-            'provon.dsh.turn': turn.number,
-            'provon.dsh.step': pending.step,
-            'error.type': 'tool_result_missing',
-          },
-          conversationId: this.options.sessionId,
-          resourceAttributes: this.options.resourceAttributes(),
-        }),
-      );
-    }
-    turn.tools.clear();
-
-    const root = makeSpan({
+    return makeSpan({
       traceId: turn.traceId,
       spanId: turn.rootSpanId,
       name: 'deepseek-harness turn',
@@ -417,13 +691,144 @@ export class SessionTrace {
       endMs,
       status,
       attributes,
-      conversationId: this.options.sessionId,
+      conversationId: this.conversationId(),
       resourceAttributes: this.options.resourceAttributes(),
+      events,
     });
+  }
 
-    this.turns.delete(turn.number);
-    if (this.currentTurn === turn.number) this.currentTurn = undefined;
-    this.options.sink([root, ...turn.spans]);
-    this.options.onTrace?.(turn.traceId);
+  private setPosture(kind: keyof TurnPosture, value: string | undefined): void {
+    if (!value) return;
+    this.posture = { ...this.posture, [kind]: value };
+    if (this.currentTurn === undefined) return;
+    const turn = this.turns.get(this.currentTurn);
+    if (turn) turn.posture = { ...this.posture };
+  }
+
+  private workingDirectory(event: SessionEvent): void {
+    const cwd = stringField(event.data, 'cwd');
+    if (!cwd) return;
+    if (this.currentTurn === undefined) return;
+    const turn = this.turns.get(this.currentTurn);
+    if (turn) turn.cwd = cwd;
+  }
+
+  private subagentCatalog(event: SessionEvent): void {
+    const id = stringField(event.data, 'childId');
+    if (!id) return;
+    this.options.onSubagentCatalog?.({
+      id,
+      name: stringField(event.data, 'name'),
+      label: stringField(event.data, 'label'),
+    });
+  }
+
+  private approvalAsked(event: SessionEvent): void {
+    const id = stringField(event.data, 'id');
+    if (!id) return;
+    const callId = stringField(event.data, 'callId');
+    if (!callId) return;
+    this.callByApprovalId.set(id, callId);
+    if (this.currentTurn === undefined) return;
+    const turn = this.turns.get(this.currentTurn);
+    if (!turn) return;
+    const record = turn.approvals.get(callId) ?? {};
+    record.reason = stringField(event.data, 'reason');
+    turn.approvals.set(callId, record);
+  }
+
+  private approvalDecided(event: SessionEvent): void {
+    const id = stringField(event.data, 'id');
+    const outcome = stringField(event.data, 'outcome');
+    if (!id || !outcome) return;
+    const callId = this.callByApprovalId.get(id);
+    this.callByApprovalId.delete(id);
+    if (!callId || this.currentTurn === undefined) return;
+    const turn = this.turns.get(this.currentTurn);
+    if (!turn) return;
+    const record = turn.approvals.get(callId) ?? {};
+    record.outcome = outcome;
+    turn.approvals.set(callId, record);
+  }
+
+  private jobRegistered(event: SessionEvent): void {
+    const jobId = stringField(event.data, 'jobId');
+    const callId = stringField(recordField(event.data, 'toolCall'), 'callId');
+    if (!jobId || !callId) return;
+    this.callByJobId.set(jobId, callId);
+    if (this.currentTurn === undefined) return;
+    const turn = this.turns.get(this.currentTurn);
+    if (!turn) return;
+    const job = turn.jobs.get(callId) ?? { id: jobId };
+    job.kind = stringField(event.data, 'kind');
+    turn.jobs.set(callId, job);
+  }
+
+  private jobSettled(event: SessionEvent): void {
+    const jobId = stringField(event.data, 'jobId');
+    if (!jobId) return;
+    const callId =
+      this.callByJobId.get(jobId) ?? stringField(recordField(event.data, 'toolCall'), 'callId');
+    if (!callId) return;
+    this.callByJobId.delete(jobId);
+    if (this.currentTurn === undefined) return;
+    const turn = this.turns.get(this.currentTurn);
+    if (!turn) return;
+    const job = turn.jobs.get(callId) ?? { id: jobId };
+    job.status = stringField(event.data, 'status');
+    job.detail = stringField(event.data, 'detail');
+    const exitCode = job.detail ? exitCodeFromText(job.detail) : undefined;
+    if (exitCode !== undefined) job.exitCode = exitCode;
+    turn.jobs.set(callId, job);
+  }
+
+  private baseAttributes(): Record<string, AttributeValue> {
+    const agent = this.options.agent?.() ?? DEFAULT_AGENT;
+    return {
+      'gen_ai.conversation.id': this.conversationId(),
+      'gen_ai.agent.id': agent.id,
+      'gen_ai.agent.name': agent.name,
+    };
+  }
+
+  private conversationId(): string {
+    return this.options.conversationId ?? this.options.sessionId;
   }
 }
+
+function applyApproval(span: OTelSpan, approval: ApprovalRecord, content: TraceContent): void {
+  span.attributes['provon.approval.asked'] = true;
+  if (approval.outcome) span.attributes['provon.approval.outcome'] = approval.outcome;
+  if (content === 'full' && approval.reason) {
+    span.attributes['provon.approval.reason'] = truncate(approval.reason, 400);
+  }
+  if (
+    approval.outcome === 'rejected' ||
+    approval.outcome === 'cancelled' ||
+    approval.outcome === 'unavailable'
+  ) {
+    markToolError(span, 'approval_not_granted');
+  }
+}
+
+function applyJob(span: OTelSpan, job: JobRecord, content: TraceContent): void {
+  span.attributes['provon.job.id'] = job.id;
+  if (job.kind) span.attributes['provon.job.kind'] = job.kind;
+  if (job.status) span.attributes['provon.job.status'] = job.status;
+  if (job.exitCode !== undefined) span.attributes['provon.job.exit_code'] = job.exitCode;
+  if (content === 'full' && job.detail) {
+    span.attributes['provon.job.detail'] = truncate(job.detail, 400);
+  }
+  if (job.exitCode !== undefined && job.exitCode !== 0) {
+    markToolError(span, 'tool_exit_code');
+  } else if (job.status && job.status !== 'completed') {
+    markToolError(span, 'job_not_completed');
+  }
+}
+
+function markToolError(span: OTelSpan, type: string): void {
+  span.status = 'ERROR';
+  if (!span.attributes['error.type']) span.attributes['error.type'] = type;
+}
+
+const DEFAULT_AGENT = { id: 'deepseek-harness', name: 'DeepSeek Harness' };

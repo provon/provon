@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { guardEndpoint, normalizeApiOrigin, otelOrigin, traceLink } from './endpoints.js';
+import {
+  guardEndpoint,
+  normalizeApiOrigin,
+  otelOrigin,
+  resolveOtelOrigin,
+  traceLink,
+} from './endpoints.js';
 
 describe('endpoints', () => {
   it('normalizes origins', () => {
@@ -11,6 +17,18 @@ describe('endpoints', () => {
   it('derives the OTLP origin', () => {
     expect(otelOrigin('https://api.provon.dev')).toBe('https://otel.provon.dev/v1');
     expect(otelOrigin('http://127.0.0.1:3000')).toBe('http://127.0.0.1:3000/v1');
+  });
+
+  it('resolves an explicit OTLP origin', () => {
+    expect(resolveOtelOrigin(undefined, 'https://api.provon.dev')).toBe(
+      'https://otel.provon.dev/v1',
+    );
+    expect(resolveOtelOrigin('https://otel.example', 'https://api.provon.dev')).toBe(
+      'https://otel.example/v1',
+    );
+    expect(resolveOtelOrigin('https://otel.example/v1/', 'https://api.provon.dev')).toBe(
+      'https://otel.example/v1',
+    );
   });
 
   it('builds the guard endpoint', () => {

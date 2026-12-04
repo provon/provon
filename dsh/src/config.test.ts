@@ -21,6 +21,7 @@ describe('resolveConfig', () => {
   it('applies defaults and normalizes the API origin', () => {
     const resolved = resolveConfig(base, { DSH_HOME: '/tmp/dsh-test' });
     expect(resolved.apiOrigin).toBe('https://api.provon.dev');
+    expect(resolved.otelOrigin).toBe('https://otel.provon.dev/v1');
     expect(resolved.spoolDir).toBe('/tmp/dsh-test/provon/spool');
     expect(resolved.workbenchUrl).toBe('https://api.provon.dev');
     expect(resolved.mode).toBe('observe');
@@ -47,5 +48,12 @@ describe('resolveConfig', () => {
   it('keeps an explicit workbench URL', () => {
     const resolved = resolveConfig({ ...base, workbenchUrl: 'http://127.0.0.1:3000/' }, {});
     expect(resolved.workbenchUrl).toBe('http://127.0.0.1:3000/');
+  });
+
+  it('accepts a separate OTLP origin for split-domain deployments', () => {
+    const plain = resolveConfig({ ...base, otelOrigin: 'https://otel.example' }, {});
+    expect(plain.otelOrigin).toBe('https://otel.example/v1');
+    const versioned = resolveConfig({ ...base, otelOrigin: 'https://otel.example/v1/' }, {});
+    expect(versioned.otelOrigin).toBe('https://otel.example/v1');
   });
 });

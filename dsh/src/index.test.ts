@@ -38,5 +38,7 @@ describe('apply', () => {
     expect(() => apply(ctx, config)).not.toThrow();
     expect(listeners.has('tools/pre-execute')).toBe(true);
     expect(listeners.has('session/event')).toBe(true);
+    expect(listeners.has('session/disposed')).toBe(true);
+    expect(listeners.has('llm-pi-ai/request-headers')).toBe(true);
   });
 });

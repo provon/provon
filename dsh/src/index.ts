@@ -29,13 +29,12 @@ export function apply(ctx: Context, config: Config): void {
         }
       });
       ctx.on('session/disposed', (session) => {
-        try {
-          runtime.trace.dispose(session);
-        } catch (error) {
-          runtime.logger.warn(`Provon session disposal failed: ${errorMessage(error)}`);
-        }
+        void runtime.disposeSession(session);
       });
     }
+    ctx.on('llm-pi-ai/request-headers', (request, headers, next) =>
+      runtime.annotateModelRequest(request, headers, next),
+    );
 
     registerStatusCommand(ctx, runtime);
 

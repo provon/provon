@@ -26,18 +26,39 @@ export function recordField(value: unknown, key: string): Record<string, unknown
   return asRecord(asRecord(value)?.[key]);
 }
 
-/** Model-facing text from a message's content blocks. */
+/** Model-facing visible text from a message's content blocks. */
 export function textFromContent(content: unknown): string {
-  if (typeof content === 'string') return content;
+  return blocksText(content, 'text');
+}
+
+/** Private reasoning text, kept out of the visible assistant output. */
+export function reasoningFromContent(content: unknown): string {
+  return blocksText(content, 'reasoning');
+}
+
+function blocksText(content: unknown, kind: 'text' | 'reasoning'): string {
+  if (typeof content === 'string') return kind === 'text' ? content : '';
   if (!Array.isArray(content)) return '';
   const parts: string[] = [];
   for (const block of content) {
     const record = asRecord(block);
-    if (!record) continue;
-    if (record.type !== 'text' && record.type !== 'reasoning') continue;
+    if (!record || record.type !== kind) continue;
     if (typeof record.text === 'string' && record.text) parts.push(record.text);
   }
   return parts.join('\n');
+}
+
+const EXIT_CODE_MARKER = /exit code:\s*(\d+)/g;
+
+/**
+ * The bash tool's trailing `exit code: N` marker. Only bash results carry this
+ * convention, so callers must gate on the tool name before treating a result
+ * as failed.
+ */
+export function exitCodeFromText(text: string): number | undefined {
+  let code: number | undefined;
+  for (const match of text.matchAll(EXIT_CODE_MARKER)) code = Number(match[1]);
+  return code;
 }
 
 /** Tool arguments as one string; the model produced them as raw JSON. */

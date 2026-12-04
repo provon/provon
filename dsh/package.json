@@ -42,8 +42,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.19.0",
-    "zod": "^4.2.1"
+    "@deepseek-ai/schemastery": "^3.19.0"
   },
   "devDependencies": {
     "@provon/observability": "workspace:*",

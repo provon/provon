@@ -50,18 +50,27 @@ export class SpanSpool {
 
     for (const name of names) {
       const file = path.join(this.directory, name);
+      let spans: unknown;
       try {
-        const spans = JSON.parse(await readFile(file, 'utf8')) as unknown;
-        if (!Array.isArray(spans)) {
-          await safeUnlink(file);
-          continue;
-        }
-        await send(spans as OTelSpan[]);
+        spans = JSON.parse(await readFile(file, 'utf8'));
+      } catch (error) {
+        // A crash can leave a partial file behind; discard it or the whole
+        // queue would block on the same unreadable batch forever.
+        this.logger?.debug?.(`Provon dropped a corrupt spool file: ${errorMessage(error)}`);
         await safeUnlink(file);
+        continue;
+      }
+      if (!Array.isArray(spans)) {
+        await safeUnlink(file);
+        continue;
+      }
+      try {
+        await send(spans as OTelSpan[]);
       } catch (error) {
         this.logger?.debug?.(`Provon trace spool drain stopped: ${errorMessage(error)}`);
         return;
       }
+      await safeUnlink(file);
     }
   }
 

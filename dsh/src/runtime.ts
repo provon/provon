@@ -1,11 +1,18 @@
 import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
-import type { Context, Logger } from './dsh-types.js';
+import type {
+  Context,
+  Logger,
+  PiAiRequestHeaderContext,
+  Session,
+  ToolExecution,
+} from './dsh-types.js';
 import { resolveConfig, type Config, type ResolvedConfig } from './config.js';
-import { ProvonClient } from './client.js';
+import { ProvonClient, isAuthorizationError } from './client.js';
 import { errorMessage } from './content.js';
-import { otelOrigin, traceLink } from './endpoints.js';
+import { traceLink } from './endpoints.js';
 import { SpanExporter } from './exporter.js';
-import { ToolGuard, type LastGuardDecision } from './guard.js';
+import { ToolGuard, buildGuardFallbackSpan, type LastGuardDecision } from './guard.js';
+import type { GuardDecisionRecord } from './guard-record.js';
 import { SpanSpool } from './spool.js';
 import { TraceManager } from './trace-manager.js';
 
@@ -40,7 +47,7 @@ export class ProvonRuntime {
     this.client = this.config.apiKey
       ? new ProvonClient({
           apiOrigin: this.config.apiOrigin,
-          otelOrigin: otelOrigin(this.config.apiOrigin),
+          otelOrigin: this.config.otelOrigin,
           apiKey: this.config.apiKey,
           projectId: this.config.projectId,
           guardTimeoutMs: this.config.guardTimeoutMs,
@@ -49,9 +56,15 @@ export class ProvonRuntime {
     this.spool = this.client ? new SpanSpool(this.config.spoolDir, this.logger) : null;
     this.exporter =
       this.client && this.spool
-        ? new SpanExporter((spans) => this.client!.exportSpans(spans), this.spool, this.logger)
+        ? new SpanExporter(
+            (spans) => this.client!.exportSpans(spans),
+            this.spool,
+            this.logger,
+            (error) => {
+              if (isAuthorizationError(error)) this.markInvalidKey();
+            },
+          )
         : null;
-    this.guard = new ToolGuard(this);
     this.trace = new TraceManager({
       content: this.config.traceContent,
       resourceAttributes: () => this.resourceAttributes(),
@@ -60,7 +73,10 @@ export class ProvonRuntime {
         this.recordTrace(sessionId, traceId);
         void this.exporter?.flush();
       },
+      onError: (error) =>
+        this.logger.warn(`Provon session projection failed: ${errorMessage(error)}`),
     });
+    this.guard = new ToolGuard(this);
   }
 
   get canSend(): boolean {
@@ -89,11 +105,7 @@ export class ProvonRuntime {
       await this.exporter.drainSpool();
     } catch (error) {
       if (error instanceof Error && 'status' in error && error.status === 401) {
-        this.state.invalidKey = true;
-        this.state.lastProbeError = errorMessage(error);
-        this.logger.warn(
-          'Provon rejected the project API key. Set a default project key in Settings → Plugins → Provon.',
-        );
+        this.markInvalidKey();
         return;
       }
       if (error instanceof Error && 'status' in error && error.status === 403) {
@@ -122,6 +134,68 @@ export class ProvonRuntime {
     this.lastDecision = decision;
   }
 
+  sessionCwd(sessionId?: string): string | undefined {
+    return this.trace.cwdFor(sessionId);
+  }
+
+  /** Attach the decision to the turn trace; fall back to a standalone span only when none exists. */
+  recordGuard(exec: ToolExecution, task: Promise<GuardDecisionRecord>): void {
+    const sessionId = exec.agent?.id;
+    if (sessionId && this.trace.recordGuard(sessionId, exec.callId, exec.name, task)) return;
+
+    void Promise.resolve(task)
+      .then((record) => {
+        this.exportSpans([
+          buildGuardFallbackSpan({
+            exec,
+            record,
+            resourceAttributes: this.resourceAttributes(),
+            agent: this.trace.agentFor(sessionId),
+            conversationId: this.trace.conversationFor(sessionId),
+          }),
+        ]);
+      })
+      .catch((error) => {
+        this.logger.warn(`Provon guard evidence failed: ${errorMessage(error)}`);
+      });
+  }
+
+  /**
+   * Correlate model calls with the dsh session. Only requests that target the
+   * Provon Gateway receive the headers, so provider calls never leak a session
+   * identifier. Ordinary conversation requests are stamped; auxiliary calls
+   * (title generation, search) are left alone.
+   */
+  annotateModelRequest(
+    request: PiAiRequestHeaderContext,
+    headers: Headers,
+    next: () => Headers,
+  ): Headers {
+    const prepared = next();
+    if (!request.sessionId || request.purpose !== undefined) return prepared;
+    if (!isGatewayBaseUrl(request.baseURL)) return prepared;
+
+    const conversationId = this.trace.conversationFor(request.sessionId);
+    if (conversationId) prepared.set('x-otel-gen-ai-conversation-id', conversationId);
+    const agent = this.trace.agentFor(request.sessionId);
+    const agentId = asciiHeader(agent.id);
+    if (agentId) prepared.set('x-otel-gen-ai-agent-id', agentId);
+    const agentName = asciiHeader(agent.name);
+    if (agentName) prepared.set('x-otel-gen-ai-agent-name', agentName);
+    // The Gateway trace owns this model call's usage; do not count it twice.
+    this.trace.noteGatewayModelCall(request.sessionId);
+    return prepared;
+  }
+
+  markInvalidKey(): void {
+    if (this.state.invalidKey) return;
+    this.state.invalidKey = true;
+    this.state.lastProbeError = 'Provon rejected the project API key.';
+    this.logger.warn(
+      'Provon rejected the project API key. Set a default project key in Settings → Plugins → Provon.',
+    );
+  }
+
   resourceAttributes(): Record<string, AttributeValue> {
     const projectId = this.state.projectId ?? this.config.projectId;
     return {
@@ -135,7 +209,7 @@ export class ProvonRuntime {
     const traceId = sessionId ? this.lastTraceBySession.get(sessionId) : this.latestTraceId;
     if (!traceId) return undefined;
     const project = this.state.projectSlug ?? this.state.projectId ?? this.config.projectId;
-    if (!project) return this.config.workbenchUrl;
+    if (!project) return undefined;
     return traceLink(this.config.workbenchUrl, project, traceId);
   }
 
@@ -180,13 +254,32 @@ export class ProvonRuntime {
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
-    this.trace.disposeAll();
-    void this.exporter?.flush();
+    void this.finishDisposal();
+  }
+
+  async disposeSession(session: Session): Promise<void> {
+    try {
+      await this.trace.dispose(session);
+      await this.exporter?.flush();
+    } catch (error) {
+      this.logger.warn(`Provon session disposal failed: ${errorMessage(error)}`);
+    }
+  }
+
+  private async finishDisposal(): Promise<void> {
+    try {
+      await this.trace.disposeAll();
+      await this.exporter?.flush();
+      await this.exporter?.drainSpool();
+    } catch (error) {
+      this.logger.warn(`Provon shutdown flush failed: ${errorMessage(error)}`);
+    }
   }
 
   private startFlushTimer(): void {
     if (this.timer || !this.exporter) return;
     this.timer = setInterval(() => {
+      if (!this.canSend) return;
       void this.exporter?.flush();
       void this.exporter?.drainSpool();
     }, this.config.flushIntervalMs);
@@ -225,4 +318,17 @@ function ageLabel(ms: number): string {
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.round(minutes / 60);
   return `${hours}h ago`;
+}
+
+function isGatewayBaseUrl(value: string): boolean {
+  try {
+    return /(^|\/)gateway(\/|$)/.test(new URL(value).pathname);
+  } catch {
+    return false;
+  }
+}
+
+function asciiHeader(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed && /^[\x20-\x7E]+$/.test(trimmed) ? trimmed : undefined;
 }
