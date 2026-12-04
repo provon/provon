@@ -1,8 +1,8 @@
 {
   "name": "@provon/dsh",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": false,
-  "description": "Provon cordis bundle for DeepSeek Harness: pre-execution tool-call guardrails and in-process session traces.",
+  "description": "Provon security guardrails for DeepSeek Harness.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -42,7 +42,8 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.19.0"
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "zod": "^4.2.1"
   },
   "devDependencies": {
     "@provon/observability": "workspace:*",

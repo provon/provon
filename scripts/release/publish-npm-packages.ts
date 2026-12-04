@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Publish the cli and dsh entrypoints as self-contained npm packages.
+// Publish the cli, dsh and mcp entrypoints as self-contained npm packages.
 // Run from the repository root: pnpm release:npm [-- --dry-run]
 //
 // Workspace packages cannot be published as dependencies: they are not on the
@@ -47,6 +47,7 @@ interface EntryPoint {
 const packages = [
   { directory: 'cli', filter: '@provon/cli' },
   { directory: 'dsh', filter: '@provon/dsh' },
+  { directory: 'mcp', filter: '@provon/mcp-server' },
 ] as const;
 
 const dryRun = process.argv.includes('--dry-run');

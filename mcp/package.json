@@ -2,7 +2,7 @@
   "name": "@provon/mcp-server",
   "version": "0.0.1",
   "private": false,
-  "description": "Read-only Provon traces and Findings for coding agents over MCP.",
+  "description": "A standalone MCP server, read-only by default, that lets coding agents investigate one Provon project: traces, conversations, diagnostic Findings, and guardrail configuration.",
   "license": "MIT",
   "type": "module",
   "bin": {

@@ -531,11 +531,17 @@ export function createMcpManagementService(
       try {
         await assertValidHttpTarget(record.baseUrl, connectionPool);
       } catch (error) {
+        // A DNS failure is a reachability problem the discovery result can
+        // express. A policy rejection (private address, malformed URL) is an
+        // invalid target, not a discovery classification — surface it as a
+        // user-fixable target error so the route answers 400.
+        if (!(error instanceof McpUpstreamHostnameResolutionError)) {
+          throw new McpUpstreamTargetError(errorMessage(error), { cause: error });
+        }
         return {
           reachable: false,
-          classification:
-            error instanceof McpUpstreamHostnameResolutionError ? 'network_error' : 'unsupported',
-          message: error instanceof Error ? error.message : 'upstream unreachable',
+          classification: 'network_error',
+          message: error.message,
           tools: [],
         };
       }

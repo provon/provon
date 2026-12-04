@@ -192,6 +192,8 @@ export function createMcpManagementRoutes(opts: McpManagementRoutesOptions): Hon
       return c.json(result);
     } catch (error) {
       if (error instanceof McpFederationUnavailableError) return mcpManagementUnavailableResponse();
+      const response = upstreamTargetErrorResponse(error);
+      if (response) return response;
       throw error;
     }
   });
