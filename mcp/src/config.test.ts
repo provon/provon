@@ -13,7 +13,21 @@ describe('readProvonMcpConfig', () => {
       apiKey: 'sk_test',
       projectId: 'prj_123',
       timeoutMs: 30_000,
+      writesEnabled: false,
     });
+  });
+
+  it('enables write tools only with an explicit flag', () => {
+    expect(readProvonMcpConfig(baseEnv).writesEnabled).toBe(false);
+    expect(
+      readProvonMcpConfig({ ...baseEnv, PROVON_MCP_ENABLE_WRITES: 'true' }).writesEnabled,
+    ).toBe(true);
+    expect(readProvonMcpConfig({ ...baseEnv, PROVON_MCP_ENABLE_WRITES: '1' }).writesEnabled).toBe(
+      true,
+    );
+    expect(
+      readProvonMcpConfig({ ...baseEnv, PROVON_MCP_ENABLE_WRITES: 'false' }).writesEnabled,
+    ).toBe(false);
   });
 
   it('normalizes a trailing slash and a trailing /v1', () => {

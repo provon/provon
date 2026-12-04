@@ -35,8 +35,9 @@ decides which of that target's tools the caller may list or invoke.
 The project catalog is a registry of servers and tools, but it is project-scoped: Provon does not
 operate a public MCP marketplace. Registering a server makes it available to this project only.
 
-> Provon's own trace and Finding readers are not part of this gateway. They ship as a separate,
-> read-only MCP server for coding agents: [`@provon/mcp-server`](../../mcp/README.md).
+> Provon's own trace and Finding readers are not part of this gateway. They ship as a separate MCP
+> server for coding agents: [`@provon/mcp-server`](../../mcp/README.md). It is read-only by default;
+> the opt-in write tools require `PROVON_MCP_ENABLE_WRITES` and a key with `diagnostics:write`.
 
 ## Two surfaces, one project boundary
 

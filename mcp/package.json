@@ -1,6 +1,6 @@
 {
   "name": "@provon/mcp-server",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "private": false,
   "description": "Read-only Provon traces and Findings for coding agents over MCP.",
   "license": "MIT",
