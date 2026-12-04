@@ -242,8 +242,10 @@ GET /v1/conversations/:conversationId/spans
 ```
 
 The trajectory route accepts `limit` (page size of 50), `cursor`, `anchorTraceId`, and
-`anchorSpanId`. The span-forest route accepts `traceLimit` (1 through 200, default 50). Both are
-size-bounded and return `413` when the serialized response exceeds the overview limit.
+`anchorSpanId`. The span-forest route accepts `traceLimit` (1 through 200, default 50) and `cursor`;
+it returns `nextCursor` while older turns remain, plus `expectedSpanCount` and `spansTruncated` so
+callers can tell a complete window from one cut by the span budget. Both routes are size-bounded
+and return `413` when the serialized response exceeds the overview limit.
 
 Resolve deferred trajectory step content (full step messages and tool payloads) in one batch:
 
@@ -253,7 +255,7 @@ POST /v1/trajectory/content
 
 The body is `{ "refs": [{ "currentSpan": { "traceId", "spanId" }, "previousSpan": <null|same> }] }`;
 at most 64 refs per request (`MAX_TRAJECTORY_CONTENT_REFS`); more returns `400`. The response is
-`{ "contents": [...] }`.
+`{ "contents": { "<traceId>:<spanId>": { "input_messages", "output_messages" } } }`.
 
 ## Observed Users
 

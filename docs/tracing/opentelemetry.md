@@ -239,9 +239,10 @@ The repository includes minimal OTLP/HTTP agent services:
 - [Python](../../examples/agent-observability-python/README.md)
 - [Go](../../examples/agent-observability-go/README.md)
 
-These examples demonstrate exporter setup, W3C context extraction, a root agent span, a child tool span, and
-graceful shutdown. Extend their attributes using the trace model before treating them as diagnosis-ready
-production instrumentation.
+These examples demonstrate exporter setup with project API key authentication, W3C context extraction, a root
+`invoke_agent` span with the user goal, a child `execute_tool` span with arguments and result, `gen_ai.conversation.id`
+grouping, and graceful shutdown. Extend them with model, usage, and error attributes from the trace model for your
+own agent.
 
 ## Direct OTLP request
 
