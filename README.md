@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="./assets/lockup.svg" width="360" alt="Provon — Security Gateway for Agents"/>
+  <img src="./assets/lockup.svg" width="360" alt="Provon — Agent Security Gateway"/>
 </p>
 
 <p align="center">
-  <b>Security Gateway for Agents</b><br/>
+  <b>Agent Security Gateway</b><br/>
   <sub>Guard the agent. Diagnose the task.</sub>
 </p>
 
@@ -34,10 +34,20 @@ Provon protects model calls and MCP tool access in real time, then uses trace ev
   <img src="./assets/security-gateway.svg" width="920" alt="Provon guards model calls through the AI Gateway and tool access through the MCP Gateway, then reviews trace evidence to produce Findings and repair directions"/>
 </p>
 
+## What is an Agent Security Gateway?
+
+An agent security gateway is the enforcement point between an agent and everything it can touch: model providers, MCP servers, APIs, and tools. It decides whether a specific action is allowed, holds upstream credentials server-side, and records evidence of what was requested, decided, and executed.
+
+Provon is the open-source implementation: one runtime for model calls and tool calls, with trace evidence that connects a blocked action to the Finding and repair that follow.
+
+- **Security engineers** get in-path guardrails, MCP principal policy, and audit evidence.
+- **Platform teams** get one OpenAI-compatible endpoint, self-hosted or managed, with no vendor in the request path.
+- **AI engineers** get causal traces and evidence-backed Findings instead of raw request logs.
+
 ## What Provon Does
 
 - **[Guard model calls](./docs/guardrails/index.md).** The OpenAI-compatible AI Gateway protects sensitive data, detects injection, and enforces tool policies, output schemas, and token budgets across requests and streamed responses. Start in **Audit**, then **Enforce**.
-- **[Govern tool access](./docs/mcp/index.md).** The MCP Gateway controls which tools each caller can discover and invoke, keeps upstream credentials server-side, and records tool-call evidence.
+- **[Govern tool access](./docs/mcp/index.md).** The MCP Gateway controls which tools each caller can discover and invoke with principal allow/deny policy, publish state, sealed upstream credentials, OpenAPI import, and bounded audit evidence. Federation tools are default-deny until published and explicitly allowed.
 - **[Diagnose the whole run](./docs/findings/index.md).** Analyze the goal, tool activity, and final answer together. Group supported failures into **Findings** with trace evidence, cause assessments, and repair directions.
 - **[Hand off the fix](./docs/findings/repair-handoff.md).** Send Findings to GitHub, GitLab, Linear, or Jira with evidence and verification context attached. Your team or coding agent implements the repair; new traces help verify it.
 
@@ -100,7 +110,7 @@ Findings appear when recorded evidence supports a diagnosis; a healthy run may p
 
 Run Provon on **Node.js** or **Cloudflare** in your own infrastructure. Node starts as a single server with SQLite, DuckDB, and local blob storage. Configure your providers, trace capture, retention, and integrations.
 
-[Self-hosting guide](./docs/self-hosting/index.md) · [Security and privacy](./docs/self-hosting/security.md)
+[Self-hosting guide](./docs/self-hosting/index.md) · [Security and privacy](./docs/self-hosting/security.md) · [Trust page](https://provon.dev/trust)
 
 ## Contributing
 
