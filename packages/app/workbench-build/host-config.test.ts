@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -28,6 +28,36 @@ describe('Workbench Vite host config', () => {
 
     expect(config.kit?.files?.hooks?.server).toBe(hooksServer);
     expect(config.kit?.files?.hooks?.server).not.toContain('packages/app/src/hooks');
+  });
+
+  it('leaves the app template untouched without configured head HTML', () => {
+    const config = createWorkbenchHostConfig({
+      adapter: { name: 'test-adapter', adapt: async () => undefined } as never,
+      headHtml: '   ',
+      hostRoot: mkdtempSync(join(tmpdir(), 'provon-template-none-')),
+      hostName: 'worker',
+    });
+
+    expect(config.kit?.files?.appTemplate).toMatch(/\/src\/app\.html$/);
+  });
+
+  it('renders configured head HTML immediately after head', () => {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'provon-template-head-'));
+    const headHtml = '<script>window.example = true;</script>';
+    const config = createWorkbenchHostConfig({
+      adapter: { name: 'test-adapter', adapt: async () => undefined } as never,
+      headHtml,
+      hostRoot,
+      hostName: 'worker',
+    });
+
+    const appTemplate = config.kit?.files?.appTemplate;
+    if (!appTemplate) throw new Error('Expected a host app template');
+    expect(appTemplate).toBe(join(hostRoot, '.generated', 'app.html'));
+    const rendered = readFileSync(appTemplate, 'utf-8');
+    expect(rendered).toContain(`<head>\n\t\t${headHtml}`);
+    expect(rendered).toContain('%sveltekit.head%');
+    expect(rendered).toContain('%sveltekit.body%');
   });
 
   it('omits server hooks for hosts without one', () => {

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Adapter, Config } from '@sveltejs/kit';
@@ -33,6 +33,13 @@ export interface WorkbenchHostConfigOptions {
   hooksServer?: string;
   hostRoot: string;
   hostName: string;
+  /**
+   * Build-time HTML injected immediately after `<head>` in the Host app template.
+   * Release configuration supplies deployment-specific tags (such as the Google
+   * tag); omitted values leave the template untouched for self-hosted and local
+   * builds.
+   */
+  headHtml?: string;
   /** External host descriptor replaces the public `workbenchHosts` lookup. */
   hostDescriptor?: WorkbenchHostDescriptor;
   /** Absolute override for the `$workbench/gateway-provider` slot file. */
@@ -78,7 +85,7 @@ export function createWorkbenchHostConfig(options: WorkbenchHostConfigOptions): 
       outDir: join(hostRoot, '.svelte-kit'),
       files: {
         assets: join(appRoot, 'static'),
-        appTemplate: join(appSourceRoot, 'app.html'),
+        appTemplate: resolveAppTemplate(appSourceRoot, hostRoot, options.headHtml),
         hooks: existsSync(hooksServer) ? { server: hooksServer } : {},
         lib: join(appSourceRoot, 'lib'),
         routes: join(hostRoot, '.generated/routes', options.hostName),
@@ -180,6 +187,19 @@ export function createWorkbenchViteConfig(options: WorkbenchViteConfigOptions): 
           },
         }),
   };
+}
+
+/** Resolves the Host app template, rendering configured head HTML after `<head>`. */
+function resolveAppTemplate(appSourceRoot: string, hostRoot: string, headHtml?: string): string {
+  const source = join(appSourceRoot, 'app.html');
+  if (!headHtml?.trim()) return source;
+  const template = readFileSync(source, 'utf-8');
+  const rendered = template.replace('<head>', `<head>\n\t\t${headHtml}`);
+  if (rendered === template) throw new Error('Workbench app template has no <head> element');
+  const output = join(hostRoot, '.generated', 'app.html');
+  mkdirSync(dirname(output), { recursive: true });
+  writeFileSync(output, rendered);
+  return output;
 }
 
 function workbenchSlotPath(slotPath: string): string {

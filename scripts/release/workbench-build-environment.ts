@@ -32,5 +32,7 @@ export function workbenchBuildEnvironment(
       (graph.naming.profile === 'demo'
         ? JSON.stringify({ email: TEST_ACCOUNT_EMAIL, password: TEST_ACCOUNT_PASSWORD })
         : ''),
+    // Empty by default so self-hosted and local builds never embed head tags.
+    PROVON_HEAD_HTML: vars.PROVON_HEAD_HTML ?? '',
   };
 }

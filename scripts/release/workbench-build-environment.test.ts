@@ -75,6 +75,7 @@ describe('Workbench build environment', () => {
           PROVON_DASHBOARD_DEFAULT_TIME_RANGE: '7d',
           PROVON_SIGN_IN_NOTICE: '',
           PROVON_SIGN_IN_PREFILL: '',
+          PROVON_HEAD_HTML: '<script>window.dataLayer = [];</script>',
           PRIVATE_KEY: 'must-not-leak',
         },
       },
@@ -85,6 +86,7 @@ describe('Workbench build environment', () => {
       PROVON_DASHBOARD_DEFAULT_TIME_RANGE: '7d',
       PROVON_SIGN_IN_NOTICE: '',
       PROVON_SIGN_IN_PREFILL: '',
+      PROVON_HEAD_HTML: '<script>window.dataLayer = [];</script>',
     });
   });
 });
