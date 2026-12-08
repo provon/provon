@@ -1,7 +1,8 @@
 # Provon Documentation
 
-> Provon is the Security Gateway for Agents. Route model calls through the AI Gateway, inspect
-> agent traces, and turn supported failures into reviewable Findings.
+> Provon is the open-source Agent Security Gateway: it enforces your policies on model calls and
+> tool actions, routes traffic through the AI Gateway, inspects agent traces, and turns supported
+> failures into reviewable Findings.
 >
 > Connect through the AI Gateway or agent hooks, review each Finding against its cited evidence,
 > hand repair work to your issue tracker, and verify the change against new traces. The Gateway
@@ -64,7 +65,7 @@
 - [Guardrails overview](./guardrails/index.md): Insertion points, modes and actions, layered evaluation, rule families, and boundaries.
 - [Rule catalog](./guardrails/rules.md): The sixteen built-in rules with plugin ids, directions, actions, configuration shape, and validation.
 - [Sensitive data](./guardrails/sensitive-data.md): PII and secret detectors, redaction modes, pseudonymization, client unmasking, and streaming behavior.
-- [Prompt injection and prompt safety](./guardrails/prompt-safety.md): Layered prompt injection defense, harmful-content checking, banned terms, and system prompt leakage.
+- [Prompt injection and content policy](./guardrails/prompt-safety.md): Layered prompt injection defense, the optional content-policy classifier with a starter taxonomy, custom policy terms, and system prompt leakage.
 - [Tool governance](./guardrails/tool-governance.md): Tool denylists, duplicate calls and error loops, argument validation, and untrusted tool results.
 - [Semantic and output rules](./guardrails/semantic-and-output.md): Natural-language policies, structured output contracts, and context budgets.
 - [Testing and observability](./guardrails/testing-and-observability.md): Dry run and preview, trace evidence, the 409 block contract, rewrite signals, and rollout layering.

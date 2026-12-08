@@ -1,13 +1,13 @@
 ---
-description: 'Prompt injection and prompt safety rules: direct and indirect injection, harmful content, banned terms, system prompt leakage, and the limits of detection.'
-updated: 2026-12-03
+description: 'Prompt injection and content-policy rules: direct and indirect injection, layered detection, the optional content classifier with a starter taxonomy, custom term lists, system prompt leakage, and the limits of detection.'
+updated: 2026-12-09
 ---
 
 # Prompt Injection and Prompt Safety
 
-Four rules cover adversarial and policy-violating language: prompt injection, harmful content
-checking, banned terms, and system prompt leakage. The first two combine local analysis with an
-optional model checker; the latter two are fully local.
+Four rules cover adversarial input and organization-defined content policy: prompt injection, the
+content-policy classifier, custom term lists, and system prompt leakage. The first two combine local
+analysis with an optional model checker; the latter two are fully local.
 
 ## Direct vs. indirect injection
 
@@ -108,7 +108,7 @@ in the package. It runs on both directions and supports audit, block, and transf
 
 Parameters:
 
-- **words** (required) — non-empty array of banned words or phrases.
+- **words** (required) — non-empty array of policy terms or phrases.
 - **maxEditDistance** — `0` for exact word-boundary matching only; `1` (default) or `2` also
   matches single-word terms within that Levenshtein distance, catching typo and spacer bypasses.
   Multi-word phrases always use exact matching.
@@ -164,6 +164,26 @@ another agent's context can persist after the original message is gone.
 The failure policy is a product decision, not a detection guarantee: `closed` favors blocking over
 availability, `open` favors availability over blocking. Neither makes the rule complete. Treat a
 pass as "no configured signal fired," not "this content is safe."
+
+## Policy ownership and neutrality
+
+Provon enforces the deploying organization's policy at its own boundaries; it does not impose a
+universal content stance:
+
+- Every rule set, category allowlist, term list, and written policy is operator-owned configuration.
+  Templates replace the current profile and start in **Audit**; no injection or content reviewer is
+  enabled automatically.
+- The `content-safety` rule carries a fixed starter taxonomy in the open-source implementation (the
+  seven categories above). It is a detector starting point, not a Provon editorial position, and the
+  rule is disabled in the **Prompt attack watch** template. For organization-defined categories, use
+  the `semantic` rule with your own written policies, or configure the checker with a model route
+  and provider credentials you control.
+- The `word-list` rule ships no vocabulary; its `words` array comes entirely from your configuration.
+- Evidence records categories, weights, and snippet hashes — never the inspected text or your policy
+  text. Model-backed checks call the checker through your Gateway routes.
+
+In the Workbench, `content_safety` is displayed as **Content policy** and `word_list` as
+**Custom policy terms**; the plugin ids, parameters, and detection behavior are unchanged.
 
 ## Background
 

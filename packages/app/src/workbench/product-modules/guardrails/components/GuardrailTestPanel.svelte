@@ -53,7 +53,7 @@
     aws_access_key: ['AWS access key', 'AWS access keys'],
     jwt: ['JWT', 'JWTs'],
     private_key: ['private key', 'private keys'],
-    banned_word: ['banned term', 'banned terms'],
+    banned_word: ['policy term', 'policy terms'],
   };
 
   const REASON_LABELS: Record<string, string> = {

@@ -16,8 +16,8 @@ matrix; parameter detail and detection behavior live on the family pages.
 | `provon.guard.pii`                    | Personal data            | Sensitive data   | Input and output | audit, block, transform |
 | `provon.guard.secret-leak`            | Secrets and keys         | Sensitive data   | Input and output | audit, block, transform |
 | `provon.guard.injection`              | Prompt injection         | Prompt safety    | Input only       | audit, block            |
-| `provon.guard.content-safety`         | Harmful content          | Prompt safety    | Input and output | audit, block            |
-| `provon.guard.word-list`              | Banned terms             | Prompt safety    | Input and output | audit, block, transform |
+| `provon.guard.content-safety`         | Content policy           | Prompt safety    | Input and output | audit, block            |
+| `provon.guard.word-list`              | Custom policy terms      | Prompt safety    | Input and output | audit, block, transform |
 | `provon.guard.system-prompt-leak`     | System prompt leakage    | Prompt safety    | Output only      | audit, block            |
 | `provon.guard.tool-call-denylist`     | Tool call denylist       | Tool governance  | Input and output | audit, block            |
 | `provon.guard.same-tool-call`         | Duplicate tool calls     | Tool governance  | Input only       | audit, block            |
@@ -63,9 +63,9 @@ Guardrails are project settings with one Gateway-wide mode and an ordered rule l
   or rewrites traffic.
 - **priority** — optional advanced override; higher evaluates first, with a deterministic plugin-id
   tie-break. Workbench-managed configurations omit it and follow the engine order: context budgets,
-  output contracts and tool governance, system-prompt leakage, PII, secrets, banned terms, then
-  semantic, injection, and content-safety model reviews. Setting a priority moves that rule within
-  the same higher-first ordering.
+  output contracts and tool governance, system-prompt leakage, PII, secrets, custom policy terms,
+  then semantic, injection, and content-safety model reviews. Setting a priority moves that rule
+  within the same higher-first ordering.
 - **config.action** — what the rule does in Enforce mode. Unsupported action/rule pairs return
   `400` at settings write time.
 - Disabled draft rules keep their stored config unvalidated until re-enabled.

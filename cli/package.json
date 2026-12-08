@@ -2,7 +2,7 @@
   "name": "@provon/cli",
   "version": "0.0.2",
   "private": false,
-  "description": "CLI for Provon.",
+  "description": "Command-line interface for Provon: agent traces, evidence-backed Findings, and AI Gateway and guardrail management.",
   "license": "MIT",
   "type": "module",
   "bin": {

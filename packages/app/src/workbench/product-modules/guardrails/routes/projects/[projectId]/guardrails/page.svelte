@@ -742,7 +742,7 @@
                         {:else if rule.rule === 'word_list' && hasEmptyWordListRule()}
                           <span
                             class="inline-flex shrink-0 items-center gap-1 text-caption text-warning"
-                            title="Add at least one banned word before enabling this guardrail."
+                            title="Add at least one policy term before enabling this rule."
                           >
                             <CircleAlert class="size-3" />
                             Needs setup

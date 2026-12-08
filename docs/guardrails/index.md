@@ -1,6 +1,6 @@
 ---
 description: 'Guardrails inspect prompts, tool calls, and streamed responses crossing the AI Gateway and agent hooks, then audit, rewrite, or block supported conditions.'
-updated: 2026-12-03
+updated: 2026-12-09
 ---
 
 # AI Guardrails
@@ -130,6 +130,9 @@ The full plugin-id, direction, and action matrix is in the [rule catalog](./rule
   guardrails, so a checker can never recurse into another checker.
 - Match evidence stores categories, hashes, and measurements. Raw prompts, policy text, and
   replacement values are never persisted as guardrail evidence.
+- Provon is an enforcement engine, not a policy authority. Rule sets, category allowlists, term
+  lists, and written policies are operator-owned configuration; the package ships no term list and
+  no mandatory content stance. See [Policy ownership and neutrality](./prompt-safety.md#policy-ownership-and-neutrality).
 
 ## Task map
 
@@ -138,7 +141,7 @@ The full plugin-id, direction, and action matrix is in the [rule catalog](./rule
 | Start from a template, import, or export a guardrail profile     | Workbench **Guardrails → Templates / Import / Export**      |
 | Browse every plugin id, direction, and supported action          | [Rule catalog](./rules.md)                                  |
 | Redact PII or secrets, choose a redaction mode                   | [Sensitive data](./sensitive-data.md)                       |
-| Stop prompt injection, jailbreaks, or harmful content            | [Prompt safety](./prompt-safety.md)                         |
+| Stop prompt injection and enforce your content policies          | [Prompt safety](./prompt-safety.md)                         |
 | Govern agent tools and untrusted tool results                    | [Tool governance](./tool-governance.md)                     |
 | Write natural-language policies or validate output schemas       | [Semantic and output rules](./semantic-and-output.md)       |
 | Dry-run rules, read trace evidence, or handle the block contract | [Testing and observability](./testing-and-observability.md) |

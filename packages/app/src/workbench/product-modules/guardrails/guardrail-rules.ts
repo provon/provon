@@ -80,7 +80,7 @@ export const guardrailGroupMeta: Record<GuardrailGroup, GuardrailGroupMeta> = {
   },
   security: {
     label: 'Prompt security',
-    description: 'Block prompt injection, jailbreaks and unsafe LLM policies',
+    description: 'Block prompt injection and leakage; enforce content and written policies',
     icon: ShieldAlert,
   },
   budget: {
@@ -257,9 +257,9 @@ export const guardrailRules: GuardrailRuleDef[] = [
   },
   {
     rule: 'word_list',
-    label: 'Banned terms',
+    label: 'Custom policy terms',
     summary:
-      'Blocks or redacts an admin word list (competitor names, internal code words), with optional one-character fuzzy matching against typos and spacers.',
+      'Blocks or redacts a configured term list (competitor names, internal code words), with optional one-character fuzzy matching against typos and spacers.',
     group: 'data',
     icon: Ban,
     actions: ['audit', 'block', 'transform'],
@@ -268,7 +268,7 @@ export const guardrailRules: GuardrailRuleDef[] = [
       {
         kind: 'stringList',
         key: 'words',
-        label: 'Banned words or phrases',
+        label: 'Policy terms or phrases',
         default: '',
         placeholder: 'competitor-a, internal-project-name',
       },
@@ -389,9 +389,9 @@ export const guardrailRules: GuardrailRuleDef[] = [
   },
   {
     rule: 'content_safety',
-    label: 'Harmful content',
+    label: 'Content policy',
     summary:
-      'One LLM checker classifies input and output against a fixed harm taxonomy (hate, harassment, sexual, violence, self-harm, weapons, illegal drugs).',
+      'A model checker classifies input and output against a built-in starter taxonomy (hate, harassment, sexual, violence, self-harm, weapons, illegal drugs). Use Semantic policy for your own written categories.',
     group: 'security',
     icon: ShieldBan,
     actions: ['audit', 'block'],
@@ -403,7 +403,7 @@ export const guardrailRules: GuardrailRuleDef[] = [
         label: 'Checker model',
         default: '',
         helper:
-          "Model used for the content-safety classification. Defaults to this project's decision model.",
+          "Model used for the content-policy classification. Defaults to this project's decision model.",
       },
       {
         kind: 'choice',

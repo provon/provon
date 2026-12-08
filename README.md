@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/lockup.svg" width="360" alt="Provon — Agent Security Gateway"/>
+  <img src="./assets/lockup.svg" width="420" alt="Provon — Agent Security Gateway"/>
 </p>
 
 <p align="center">
@@ -36,9 +36,9 @@ Provon protects model calls and MCP tool access in real time, then uses trace ev
 
 ## What is an Agent Security Gateway?
 
-An agent security gateway is the enforcement point between an agent and everything it can touch: model providers, MCP servers, APIs, and tools. It decides whether a specific action is allowed, holds upstream credentials server-side, and records evidence of what was requested, decided, and executed.
+An agent security gateway is the enforcement point between an agent and everything it can touch: model providers, MCP servers, APIs, and tools. It decides whether each action is allowed, holds upstream credentials, and records what was requested, decided, and executed.
 
-Provon is the open-source implementation: one runtime for model calls and tool calls, with trace evidence that connects a blocked action to the Finding and repair that follow.
+Provon is the open-source implementation: one runtime for model and tool calls, with trace evidence linking each blocked action to a Finding and its repair. It is an enforcement point, not a policy authority — rules, categories, and term lists are yours to configure, with no shipped content stance or word list. Prompt firewalls read text. Provon governs actions.
 
 - **Security engineers** get in-path guardrails, MCP principal policy, and audit evidence.
 - **Platform teams** get one OpenAI-compatible endpoint, self-hosted or managed, with no vendor in the request path.
