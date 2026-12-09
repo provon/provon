@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="486" viewBox="0 0 1080 486" role="img" aria-labelledby="title desc">
-  <title id="title">Provon — Agent Security Gateway</title>
+  <title id="title">Provon — Agent Gateway</title>
   <desc id="desc">The Provon mark drawn as an engineering schematic with an enforcement-boundary callout and dimension lines, beside the Provon wordmark and tagline.</desc>
   <defs>
     <path id="mark" d="M148 104h260v44H148zM104 148h44v216h-44zM364 148h44v216h-44zM48 234h170v44H48zM294 234h170v44H294zM104 364h260v44H104z"/>
@@ -51,7 +51,7 @@
   <use href="#word" transform="translate(568 151.8) scale(8)" fill="#F3F5F4" shape-rendering="crispEdges"/>
   <line x1="568" y1="240" x2="1016" y2="240" stroke="#fff" stroke-opacity=".16"/>
   <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
-    <text x="568" y="300" font-size="30" font-weight="600" letter-spacing="-.7" fill="#F3F5F4">Guard the agent.</text>
-    <text x="568" y="342" font-size="30" font-weight="600" letter-spacing="-.7" fill="#F3F5F4">Diagnose the task<tspan fill="#34D399">.</tspan></text>
+    <text x="568" y="300" font-size="30" font-weight="600" letter-spacing="-.7" fill="#F3F5F4">Guard every call.</text>
+    <text x="568" y="342" font-size="30" font-weight="600" letter-spacing="-.7" fill="#F3F5F4">Diagnose the whole run<tspan fill="#34D399">.</tspan></text>
   </g>
 </svg>

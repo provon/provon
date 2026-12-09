@@ -1,6 +1,6 @@
 # Provon Documentation
 
-> Provon is the open-source Agent Security Gateway: it enforces your policies on model calls and
+> Provon is the open-source agent gateway: it enforces your policies on model calls and
 > tool actions, routes traffic through the AI Gateway, inspects agent traces, and turns supported
 > failures into reviewable Findings.
 >
@@ -76,7 +76,7 @@
 - [MCP Quickstart](./mcp/quickstart.md): Register a server, publish a tool, grant a principal, connect a client.
 - [MCP Architecture](./mcp/architecture.md): Request lifecycles and the Node versus hosted-edge capability matrix.
 - [MCP Discovery](./mcp/discovery.md): How a client learns server identity, capabilities, and tools; per-target connections and publish-state gating.
-- [MCP Security](./mcp/security.md): Principal authorization, policy priority, sealed credentials, guardrails, rate limits, audit.
+- [MCP Access Control](./mcp/security.md): Principal authorization, policy priority, sealed credentials, guardrails, rate limits, audit.
 - [MCP security best practices](./mcp/security-best-practices.md): Separation of keys, default-deny authorization, sealed credentials, reviewed tools, and audit.
 - [MCP OpenAPI import](./mcp/openapi.md): Onboard a REST service as federated MCP tools.
 - [MCP Troubleshooting](./mcp/troubleshooting.md): Isolate management routes, tool gateway, and upstream failures.

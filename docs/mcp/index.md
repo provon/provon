@@ -73,7 +73,7 @@ and uninvocable.
 The pre-approved hosted tools are the exception to default-deny: they list and run for any
 `mcp:invoke` caller unless an explicit deny matches. Federation tools require an allow policy on
 top of publish state. Imported OpenAPI operations land as `draft` tools and must be published
-before discovery. See [Security](./security.md) for how publish state and principal policy
+before discovery. See [Access control](./security.md) for how publish state and principal policy
 compose.
 
 ## Start here
@@ -82,7 +82,7 @@ compose.
 | ----------------------------------------------------------------------------------- | --------------------------------------- |
 | Register a server, publish a tool, and connect a first MCP client                   | [Quickstart](./quickstart.md)           |
 | Learn the request lifecycle and runtime capability matrix                           | [Architecture](./architecture.md)       |
-| Authorize principals, seal credentials, and understand guardrail and audit behavior | [Security](./security.md)               |
+| Authorize principals, seal credentials, and understand guardrail and audit behavior | [Access control](./security.md)         |
 | Onboard a REST service from an OpenAPI document                                     | [OpenAPI import](./openapi.md)          |
 | Drive management from a terminal                                                    | [MCP CLI](../cli/mcp.md)                |
 | Isolate a failing management route, tool gateway call, or upstream                  | [Troubleshooting](./troubleshooting.md) |

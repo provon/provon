@@ -125,7 +125,7 @@ and a passing check does not widen an MCP policy.
 Checking request history is not a substitute for execution-time checks. Denylist rules never grant
 access: MCP access permissions are evaluated independently and cannot be widened by a guardrail. The
 MCP tool gateway additionally runs its own deterministic transport scans (argument size, smuggled
-credential keys, output bounds) described in [MCP security](../mcp/security.md).
+credential keys, output bounds) described in [MCP access control](../mcp/security.md).
 
 ## Untrusted results
 

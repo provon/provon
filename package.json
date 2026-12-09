@@ -2,7 +2,7 @@
   "name": "provon",
   "version": "0.0.0",
   "private": true,
-  "description": "Self-improving agent loops grounded in real traces.",
+  "description": "Open-source agent gateway: one runtime for model and tool calls.",
   "license": "MIT",
   "type": "module",
   "engines": {

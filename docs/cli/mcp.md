@@ -15,7 +15,7 @@ provon mcp --output human servers list
 - Selected project and authenticated credential.
 - Management commands (servers, credentials, tools, policies) require `mcp:manage`; neither
   capability is in the default key set, so grant it explicitly.
-- Tool invocation through the gateway requires `mcp:invoke`; see [MCP Security](../mcp/security.md).
+- Tool invocation through the gateway requires `mcp:invoke`; see [MCP Access Control](../mcp/security.md).
 
 ## Command Tree
 

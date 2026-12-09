@@ -2,7 +2,7 @@
   "name": "@provon/dsh",
   "version": "0.0.2",
   "private": false,
-  "description": "Provon security guardrails for DeepSeek Harness.",
+  "description": "Provon guardrails for DeepSeek Harness.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

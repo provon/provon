@@ -621,7 +621,7 @@
     <section class="visual-panel" aria-label="How Provon guards and diagnoses agent runs">
       <div class="visual-panel-content">
         <div class="visual-copy">
-          <h2>Guard the agent.<br />Diagnose the task.</h2>
+          <h2>Guard every call.<br />Diagnose the whole run.</h2>
         </div>
 
         <div class="loop-map">

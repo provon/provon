@@ -125,7 +125,8 @@ The full plugin-id, direction, and action matrix is in the [rule catalog](./rule
   tool execution outside an installed hook bypasses hook rules.
 - A pass is not proof the task succeeded; it means no configured rule matched this exchange.
 - Rules inspect model-call content. MCP permission decisions, credential sealing, and the
-  deterministic transport scans on the tool gateway belong to [MCP security](../mcp/security.md).
+  deterministic transport scans on the tool gateway belong to
+  [MCP access control](../mcp/security.md).
 - Model-backed rules call the checker through the internal Gateway path, which itself skips
   guardrails, so a checker can never recurse into another checker.
 - Match evidence stores categories, hashes, and measurements. Raw prompts, policy text, and

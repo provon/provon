@@ -350,4 +350,4 @@ Upstream HTTP-status → JSON-RPC mapping differs by transport:
 - **OpenAPI direct-fetch on the Worker**: every non-2xx **and** every transport / blocked-host /
   over-size error → `-32003`.
 
-See [Security](../mcp/security.md) for guardrail and audit behavior.
+See [Access control](../mcp/security.md) for guardrail and audit behavior.

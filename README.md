@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="./assets/lockup.svg" width="420" alt="Provon — Agent Security Gateway"/>
+  <img src="./assets/lockup.svg" width="420" alt="Provon — Agent Gateway"/>
 </p>
 
 <p align="center">
-  <b>Agent Security Gateway</b><br/>
-  <sub>Guard the agent. Diagnose the task.</sub>
+  <b>Agent Gateway</b><br/>
+  <sub>Guard every call. Diagnose the whole run.</sub>
 </p>
 
 <p align="center">
@@ -26,19 +26,19 @@
 
 ## Why Provon
 
-**A successful call doesn't mean a safe agent.** An agent can follow injected instructions, expose customer data, or use credentials with more access than the task needs.
+**A successful call doesn't mean a finished task.** An agent can loop on the same tool, overrun its token budget, send sensitive data to the model provider, or call a tool with more access than the task needs.
 
-Provon protects model calls and MCP tool access in real time, then uses trace evidence to diagnose failures and guide repairs.
+Provon routes every model call and tool call through one runtime, applies your rules to each, and turns the trace evidence into diagnosed Findings and tracked fixes.
 
 <p align="center">
   <img src="./assets/security-gateway.svg" width="920" alt="Provon guards model calls through the AI Gateway and tool access through the MCP Gateway, then reviews trace evidence to produce Findings and repair directions"/>
 </p>
 
-## What is an Agent Security Gateway?
+## What is an agent gateway?
 
-An agent security gateway is the enforcement point between an agent and everything it can touch: model providers, MCP servers, APIs, and tools. It decides whether each action is allowed, holds upstream credentials, and records what was requested, decided, and executed.
+An agent gateway is the enforcement point between an agent and everything it can touch: model providers, MCP servers, APIs, and tools. It decides whether each action is allowed, holds upstream credentials, and records what was requested, decided, and executed.
 
-Provon is the open-source implementation: one runtime for model and tool calls, with trace evidence linking each blocked action to a Finding and its repair. It is an enforcement point, not a policy authority — rules, categories, and term lists are yours to configure, with no shipped content stance or word list. Prompt firewalls read text. Provon governs actions.
+Provon is the open-source implementation: one runtime for model and tool calls, with trace evidence linking each blocked action to a Finding and its repair. It is an enforcement point, not a policy authority — rules, categories, and term lists are yours to configure, with no shipped content stance or word list.
 
 - **Security engineers** get in-path guardrails, MCP principal policy, and audit evidence.
 - **Platform teams** get one OpenAI-compatible endpoint, self-hosted or managed, with no vendor in the request path.

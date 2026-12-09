@@ -1,6 +1,6 @@
 # Provon documentation
 
-Provon is the open-source Agent Security Gateway that enforces your policies on model calls and
+Provon is the open-source agent gateway that enforces your policies on model calls and
 tool actions. Route traffic through the AI Gateway, inspect agent traces, and turn supported
 failures into reviewable Findings. Your team decides how to fix the agent and verifies the change
 against new evidence.

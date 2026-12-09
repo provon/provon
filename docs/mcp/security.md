@@ -1,9 +1,9 @@
 ---
-description: 'MCP security at Provon is fail-closed: principal authorization, sealed credentials, tool-result inspection, rate limits, and a full audit record.'
+description: 'MCP access control at Provon is fail-closed: principal authorization, sealed credentials, tool-result inspection, rate limits, and a full audit record.'
 updated: 2026-12-03
 ---
 
-# MCP Security
+# MCP Access Control
 
 This page covers the authorization model, how upstream credentials are sealed and never pass
 through, request guardrails, rate limits, and what the audit record contains. The guiding rule is

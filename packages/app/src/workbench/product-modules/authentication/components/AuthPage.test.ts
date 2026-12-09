@@ -112,8 +112,8 @@ describe('sign-in product panel', () => {
 
   it('states the positioning and both phases of the run', () => {
     const html = body();
-    expect(html).toContain('Guard the agent.');
-    expect(html).toContain('Diagnose the task.');
+    expect(html).toContain('Guard every call.');
+    expect(html).toContain('Diagnose the whole run.');
     expect(html).toContain('During the run');
     expect(html).toContain('After the run');
   });

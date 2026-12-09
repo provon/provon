@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="460" viewBox="0 0 1120 460" fill="none" role="img" aria-labelledby="title desc">
-  <title id="title">Provon security gateway</title>
+  <title id="title">Provon agent gateway</title>
   <desc id="desc">An agent routes model requests through the AI Gateway and tool access through the MCP Gateway. Trace evidence is reviewed to produce Findings with a cause and repair direction.</desc>
   <defs>
     <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
@@ -9,7 +9,7 @@
   </defs>
   <rect width="1120" height="460" rx="24" fill="#fafafa"/>
   <g font-family="Arial, Helvetica, sans-serif">
-    <text x="64" y="61" fill="#18181b" font-size="25" font-weight="600">Guard the agent. Diagnose the task.</text>
+    <text x="64" y="61" fill="#18181b" font-size="25" font-weight="600">Guard every call. Diagnose the whole run.</text>
 
     <g stroke="#a1a1aa" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M184 246h60q20 0 20-20v-14h181" marker-end="url(#arrow)"/>
@@ -35,7 +35,7 @@
     <rect x="446" y="98" width="232" height="242" rx="24" fill="#fff" stroke="#d4d4d8"/>
     <use href="#mark" transform="translate(465 111) scale(.085)" fill="#18181b"/>
     <text x="520" y="144" fill="#18181b" font-size="20" font-weight="600">Provon</text>
-    <text x="520" y="165" fill="#71717a" font-size="12">Security Gateway</text>
+    <text x="520" y="165" fill="#71717a" font-size="12">Agent Gateway</text>
 
     <rect x="465" y="187" width="194" height="50" rx="11" fill="#f4f4f5"/>
     <circle cx="486" cy="212" r="10" fill="#e9f3ee"/>
