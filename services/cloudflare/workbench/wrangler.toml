@@ -1,7 +1,0 @@
-name = "provon-demo-app"
-pages_build_output_dir = "build"
-compatibility_date = "2026-08-07"
-compatibility_flags = [ "nodejs_compat" ]
-
-[vars]
-PROVON_API_ORIGIN = "http://127.0.0.1:8787"

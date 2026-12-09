@@ -48,7 +48,7 @@
     "dev:once": "tsx scripts/development/once.ts",
     "dev:cf": "tsx scripts/cloudflare/dev.ts",
     "dev:pages": "PROVON_API_ORIGIN=http://127.0.0.1:8787 corepack pnpm --filter @provon/cloudflare dev:workbench",
-    "preview:pages": "PROVON_API_ORIGIN=http://127.0.0.1:8787 corepack pnpm --filter @provon/cloudflare build:pages && wrangler pages dev --cwd services/cloudflare/workbench --binding PROVON_API_ORIGIN=http://127.0.0.1:8787",
+    "preview:pages": "PROVON_API_ORIGIN=http://127.0.0.1:8787 corepack pnpm --filter @provon/cloudflare build:pages && cp -n services/cloudflare/workbench/wrangler.example.toml services/cloudflare/workbench/wrangler.toml && wrangler pages dev --cwd services/cloudflare/workbench --binding PROVON_API_ORIGIN=http://127.0.0.1:8787",
     "dev:worker:api": "wrangler dev --config services/cloudflare/wrangler.api.toml",
     "dev:worker:telemetry-pipeline": "wrangler dev --config services/cloudflare/wrangler.telemetry-pipeline.toml",
     "dev:worker:diagnostics": "wrangler dev --config services/cloudflare/wrangler.diagnostics.toml",

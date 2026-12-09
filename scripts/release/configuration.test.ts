@@ -9,11 +9,37 @@ import {
   order,
   inventory,
   profileName,
+  type ResourcesFile,
   type WranglerToml,
 } from './configuration.js';
 
 const root = repositoryRoot;
 const g = graph(root);
+
+function withTemplate(
+  componentId: string,
+  mutate: (source: string) => string,
+  run: (graph: typeof g) => void,
+): void {
+  const dir = fs.mkdtempSync(path.join(root, '.tmp-template-'));
+  try {
+    const component = g.components.find((c) => c.id === componentId)!;
+    const relative = path.relative(root, path.join(dir, path.basename(component.configTemplate!)));
+    fs.writeFileSync(
+      path.join(root, relative),
+      mutate(fs.readFileSync(path.join(root, component.configTemplate!), 'utf8')),
+    );
+    const clone = {
+      ...g,
+      components: g.components.map((c) =>
+        c.id === componentId ? { ...c, configTemplate: relative } : c,
+      ),
+    };
+    run(clone);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe('release configuration rendering', () => {
   it('all references close within this product, without configured remote IDs', () => {
@@ -33,13 +59,9 @@ describe('release configuration rendering', () => {
     }
   });
 
-  it('pipeline queue mapping comes from resource graph, not worker vars', () => {
+  it('pipeline queue mapping comes from resource graph, not deployment resources', () => {
     const component = g.components.find((c) => c.id === 'telemetry-pipeline')!;
-    const result = renderConfig(root, g, component, {
-      workerVars: {
-        'telemetry-pipeline': { PROVON_TELEMETRY_QUEUE_NAMES: '{"wrong":"override"}' },
-      },
-    });
+    const result = renderConfig(root, g, component, {});
     const mapping = JSON.parse(result.data.vars!.PROVON_TELEMETRY_QUEUE_NAMES!) as Record<
       string,
       string
@@ -153,11 +175,43 @@ describe('release configuration rendering', () => {
   });
 
   it('foreign catalog coordinates are rejected', () => {
-    const c = g.components.find((x) => x.id === 'telemetry-warehouse')!;
-    const r = renderConfig(root, g, c, {
-      vars: { PROVON_BASIN_CATALOG_URI: 'https://catalog.cloudflarestorage.com/account/foreign' },
-    });
-    expect(r.errors).toContain('catalog bucket belongs to another version');
+    withTemplate(
+      'telemetry-warehouse',
+      (source) =>
+        source.replace(
+          /PROVON_BASIN_CATALOG_URI = ".*"/,
+          'PROVON_BASIN_CATALOG_URI = "https://catalog.cloudflarestorage.com/account/foreign"',
+        ),
+      (graph) => {
+        const warehouse = graph.components.find((x) => x.id === 'telemetry-warehouse')!;
+        const r = renderConfig(root, graph, warehouse, {});
+        expect(r.errors).toContain('catalog bucket belongs to another version');
+      },
+    );
+  });
+
+  it('derives the Basin SQL account from accountId', () => {
+    const api = g.components.find((x) => x.id === 'api')!;
+    const derived = renderConfig(root, g, api, { accountId: 'account-abc' });
+    expect(derived.data.vars?.PROVON_BASIN_SQL_ACCOUNT_ID).toBe('account-abc');
+    expect(renderConfig(root, g, api, {}).errors).toContain('unconfigured Basin SQL account');
+  });
+
+  it('derives account-scoped warehouse coordinates from accountId', () => {
+    const warehouse = g.components.find((x) => x.id === 'telemetry-warehouse')!;
+    const derived = renderConfig(root, g, warehouse, { accountId: 'account-abc' });
+    expect(derived.data.vars?.PROVON_BASIN_CATALOG_URI).toBe(
+      'https://catalog.cloudflarestorage.com/account-abc/provon-demo-telemetry',
+    );
+    expect(derived.data.vars?.PROVON_BASIN_CATALOG_WAREHOUSE).toBe(
+      'account-abc_provon-demo-telemetry',
+    );
+    expect(derived.data.vars?.PROVON_R2_OBJECT_ENDPOINT).toBe(
+      'https://account-abc.r2.cloudflarestorage.com',
+    );
+    expect(renderConfig(root, g, warehouse, {}).errors).toContain(
+      'unconfigured PROVON_BASIN_CATALOG_URI',
+    );
   });
 
   it('component dependencies are ordered and unknown target rejected', () => {
@@ -184,12 +238,9 @@ describe('release configuration rendering', () => {
 
   it('Pages exposes only this product API origin, not unrelated deployment vars', () => {
     const component = g.components.find((c) => c.id === 'pages')!;
-    const result = renderConfig(root, g, component, {
-      origins: { api: 'https://api.release.test' },
-      vars: { PROVON_BASIN_SQL_ACCOUNT_ID: 'not-for-pages' },
-    });
+    const result = renderConfig(root, g, component, {});
     expect(result.data.vars).toEqual({
-      PROVON_API_ORIGIN: 'https://api.release.test',
+      PROVON_API_ORIGIN: 'https://api.demo.provon.dev',
       PROVON_DASHBOARD_DEFAULT_TIME_RANGE: 'all',
       PROVON_SIGN_IN_NOTICE: '',
       PROVON_SIGN_IN_PREFILL: JSON.stringify({
@@ -200,18 +251,56 @@ describe('release configuration rendering', () => {
     expect(result.data.pages_build_output_dir).toBe('../pages');
   });
 
+  it('rejects the legacy global vars bucket', () => {
+    const c = g.components.find((x) => x.id === 'api')!;
+    const legacy = {
+      vars: { PROVON_BASIN_SQL_ACCOUNT_ID: 'legacy' },
+    } as unknown as ResourcesFile;
+    const r = renderConfig(root, g, c, legacy);
+    expect(r.errors).toContain(
+      'resources.vars is not supported; declare Worker vars in the Wrangler templates',
+    );
+  });
+
+  it('rejects the legacy workerVars bucket', () => {
+    const c = g.components.find((x) => x.id === 'api')!;
+    const legacy = {
+      workerVars: { api: { PROVON_APP_URL: 'https://custom.example.com' } },
+    } as unknown as ResourcesFile;
+    const r = renderConfig(root, g, c, legacy);
+    expect(r.errors).toContain(
+      'resources.workerVars is not supported; declare Worker vars in the Wrangler templates',
+    );
+  });
+
+  it('rejects the legacy origins bucket', () => {
+    const c = g.components.find((x) => x.id === 'api')!;
+    const legacy = {
+      origins: { api: 'https://api.example.com' },
+    } as unknown as ResourcesFile;
+    const r = renderConfig(root, g, c, legacy);
+    expect(r.errors).toContain(
+      'resources.origins is not supported; declare origins through Wrangler routes and template URLs',
+    );
+  });
+
   it('an unconfigured Pages bridge never falls back to SaaS', () => {
-    const component = g.components.find((c) => c.id === 'pages')!;
-    const result = renderConfig(root, g, component, {});
-    expect(result.data.vars!.PROVON_API_ORIGIN).toBe('');
-    expect(result.errors).toContain('unconfigured Pages API origin');
+    withTemplate(
+      'api',
+      (source) =>
+        source.replace('[[routes]]\npattern = "api.demo.provon.dev"\ncustom_domain = true\n\n', ''),
+      (graph) => {
+        const component = graph.components.find((c) => c.id === 'pages')!;
+        const result = renderConfig(root, graph, component, {});
+        expect(result.data.vars!.PROVON_API_ORIGIN).toBe('');
+        expect(result.errors).toContain('unconfigured Pages API origin');
+      },
+    );
   });
 
   it('projects the Demo-exclusive session cookie name only into the Demo API', () => {
     const api = g.components.find((c) => c.id === 'api')!;
-    const demo = renderConfig(root, g, api, {
-      workerVars: { api: { PROVON_AUTH_SESSION_COOKIE_NAME: '__Secure-authjs.session-token' } },
-    });
+    const demo = renderConfig(root, g, api, {});
     expect(demo.data.vars?.PROVON_AUTH_SESSION_COOKIE_NAME).toBe(
       '__Secure-provon-demo.session-token',
     );
@@ -228,17 +317,22 @@ describe('release configuration rendering', () => {
   });
 
   it('preserves a deployment-defined session cookie name outside the Demo profile', () => {
-    const deployment = structuredClone(g);
-    deployment.naming = { ...deployment.naming, profile: undefined };
-    const api = deployment.components.find((c) => c.id === 'api')!;
-    const result = renderConfig(root, deployment, api, {
-      workerVars: {
-        api: { PROVON_AUTH_SESSION_COOKIE_NAME: '__Secure-instance.session-token' },
+    withTemplate(
+      'api',
+      (source) =>
+        source.replace(
+          '[vars]',
+          '[vars]\nPROVON_AUTH_SESSION_COOKIE_NAME = "__Secure-instance.session-token"',
+        ),
+      (graph) => {
+        const deployment = structuredClone(graph);
+        deployment.naming = { ...deployment.naming, profile: undefined };
+        const api = deployment.components.find((c) => c.id === 'api')!;
+        const result = renderConfig(root, deployment, api, {});
+        expect(result.data.vars?.PROVON_AUTH_SESSION_COOKIE_NAME).toBe(
+          '__Secure-instance.session-token',
+        );
       },
-    });
-
-    expect(result.data.vars?.PROVON_AUTH_SESSION_COOKIE_NAME).toBe(
-      '__Secure-instance.session-token',
     );
   });
 

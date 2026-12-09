@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { parse, stringify } from 'smol-toml';
+import { componentOrigin, placeholder } from './origins.js';
 import { workbenchBuildEnvironment } from './workbench-build-environment.js';
 
 /**
@@ -78,9 +79,6 @@ export interface R2BucketRef {
 /** Shape of the ignored `resources.local.json` coordinates file. */
 export interface ResourcesFile {
   accountId?: string;
-  vars?: Record<string, string>;
-  workerVars?: Record<string, Record<string, string>>;
-  origins?: Record<string, string>;
   routes?: Record<string, unknown>;
   databases?: DatabaseBindingRef[];
   kv?: KvBindingRef[];
@@ -208,11 +206,6 @@ export function configPaths(
     .map((c) => ({ component: c, file: path.join(root, c.configTemplate!) }));
 }
 
-const placeholder = (value: unknown): boolean =>
-  typeof value !== 'string' ||
-  !value.trim() ||
-  /replace-with|placeholder|example\.com|\.test(?:[/:]|$)|<[^>]+>/.test(value);
-
 export function renderConfig(
   root: string,
   g: ReleaseGraph,
@@ -225,27 +218,66 @@ export function renderConfig(
   const errors: string[] = [];
   const expectedName = profileName(g, component.baseName);
   data.name = expectedName;
-  data.vars = {
-    ...(data.vars ?? {}),
-    ...(resources.vars ?? {}),
-    ...(resources.workerVars?.[component.id] ?? {}),
-  };
+  // Worker vars are declared in the tracked Wrangler templates. Resources carry
+  // coordinates only; reject both legacy var buckets so stale files fail loudly.
+  const legacyVars = (resources as Record<string, unknown>).vars as
+    | Record<string, string>
+    | undefined;
+  if (legacyVars && Object.keys(legacyVars).length > 0) {
+    errors.push('resources.vars is not supported; declare Worker vars in the Wrangler templates');
+  }
+  const legacyWorkerVars = (resources as Record<string, unknown>).workerVars as
+    | Record<string, Record<string, string>>
+    | undefined;
+  if (legacyWorkerVars && Object.keys(legacyWorkerVars).length > 0) {
+    errors.push(
+      'resources.workerVars is not supported; declare Worker vars in the Wrangler templates',
+    );
+  }
+  const legacyOrigins = (resources as Record<string, unknown>).origins as
+    | Record<string, string>
+    | undefined;
+  if (legacyOrigins && Object.keys(legacyOrigins).length > 0) {
+    errors.push(
+      'resources.origins is not supported; declare origins through Wrangler routes and template URLs',
+    );
+  }
+  data.vars = { ...(data.vars ?? {}) };
+  // The Basin SQL account is the Cloudflare account: derive it for Workers that
+  // declare the placeholder, unless a per-Worker override supplies another one.
+  if (
+    resources.accountId &&
+    'PROVON_BASIN_SQL_ACCOUNT_ID' in data.vars &&
+    placeholder(data.vars.PROVON_BASIN_SQL_ACCOUNT_ID)
+  ) {
+    data.vars.PROVON_BASIN_SQL_ACCOUNT_ID = resources.accountId;
+  }
+  // Account-scoped Catalog and R2 coordinates derive from the same Cloudflare
+  // account so the tracked templates never expose a real account ID.
+  if (resources.accountId) {
+    for (const key of [
+      'PROVON_BASIN_CATALOG_URI',
+      'PROVON_BASIN_CATALOG_WAREHOUSE',
+      'PROVON_R2_OBJECT_ENDPOINT',
+    ]) {
+      const value = data.vars[key];
+      if (typeof value === 'string')
+        data.vars[key] = value.replaceAll('replace-with-account-id', resources.accountId);
+    }
+  }
   if (resources.accountId && component.kind !== 'pages') data.account_id = resources.accountId;
-  const origin = resources.origins?.[component.id];
-  if (component.kind === 'pages') data.vars.PROVON_API_ORIGIN = resources.origins?.api ?? '';
-  if (origin && component.id === 'api') data.vars.PROVON_AUTH_ORIGIN = origin;
+  // Public origins derive from the tracked custom-domain routes and template
+  // URLs. An explicit template value wins; empty values fail closed when no
+  // custom domain is declared.
+  if (component.id === 'api' && placeholder(data.vars.PROVON_AUTH_ORIGIN))
+    data.vars.PROVON_AUTH_ORIGIN = componentOrigin(root, g, 'api');
   if (component.id === 'api' && g.naming.profile === 'demo') {
     data.vars.PROVON_AUTH_SESSION_COOKIE_NAME = '__Secure-provon-demo.session-token';
   }
-  if (resources.origins?.pages && component.id === 'api') {
-    data.vars.PROVON_WORKBENCH_ORIGINS = resources.origins.pages;
-    data.vars.PROVON_APP_URL = resources.origins.pages;
-  }
-  if (component.id === 'mcp' && origin) data.vars.PROVON_MCP_PUBLIC_ORIGINS = origin;
-  if (component.id === 'mcp' && resources.origins?.pages)
-    data.vars.PROVON_WORKBENCH_ORIGINS = resources.origins.pages;
+  if (component.id === 'mcp' && placeholder(data.vars.PROVON_MCP_PUBLIC_ORIGINS))
+    data.vars.PROVON_MCP_PUBLIC_ORIGINS = componentOrigin(root, g, 'mcp');
   if (component.kind === 'pages') {
-    const pageEnv = workbenchBuildEnvironment(g, resources);
+    const pageEnv = workbenchBuildEnvironment(root, g);
     data.vars = {
       PROVON_API_ORIGIN: pageEnv.PROVON_API_ORIGIN!,
       PROVON_DASHBOARD_DEFAULT_TIME_RANGE: pageEnv.PROVON_DASHBOARD_DEFAULT_TIME_RANGE!,

@@ -58,7 +58,6 @@ wrangler.*.toml
 !wrangler.*.example.toml
 !services/cloudflare/wrangler.integration-driver.toml
 !services/cloudflare/wrangler.integration-telemetry.toml
-!services/cloudflare/workbench/wrangler.toml
 
 # Local app data
 .provon/

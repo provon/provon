@@ -24,6 +24,7 @@ import {
   type ReleaseGraph,
   type ResourcesFile,
 } from './configuration.js';
+import { componentOrigin } from './origins.js';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const g: ReleaseGraph = graph(root);
@@ -98,10 +99,10 @@ function checkBundle(): BundleFile {
     throw new Error('invalid product bundle');
   if (
     targets.some((c) => c.kind === 'pages') &&
-    (bundle.pagesApiOrigin !== (resources.origins?.api ?? '') ||
+    (bundle.pagesApiOrigin !== componentOrigin(root, g, 'api') ||
       !isWorkbenchBuildEnvironmentCurrent(
         bundle.pagesBuildEnvironment,
-        workbenchBuildEnvironment(g, resources),
+        workbenchBuildEnvironment(root, g),
       ))
   )
     throw new Error('Pages build configuration changed; rebuild release assets');
@@ -179,20 +180,24 @@ async function main(): Promise<void> {
     const { run } = await import('./configuration.js');
     if (command === 'build') {
       const pages = targets.find((c) => c.kind === 'pages');
-      const defaultFile = path.join(root, 'services/cloudflare/workbench/wrangler.toml');
-      const original = fs.readFileSync(defaultFile, 'utf8');
+      // Pages tooling auto-discovers `wrangler.toml`, so render this deployment's
+      // Pages config beside the checked-in example for the build and restore the
+      // previous generated file afterwards.
+      const generatedFile = path.join(root, 'services/cloudflare/workbench/wrangler.toml');
+      const previous = fs.existsSync(generatedFile) ? fs.readFileSync(generatedFile, 'utf8') : null;
       if (pages) {
         const cfg = renderConfig(root, g, pages, resources);
         const { stringify } = await import('smol-toml');
         cfg.data.pages_build_output_dir = 'build';
-        fs.writeFileSync(defaultFile, stringify(cfg.data));
+        fs.writeFileSync(generatedFile, stringify(cfg.data));
       }
       try {
         run(root, buildCommand, {
-          env: workbenchBuildEnvironment(g, resources),
+          env: workbenchBuildEnvironment(root, g),
         });
       } finally {
-        fs.writeFileSync(defaultFile, original);
+        if (previous === null) fs.rmSync(generatedFile, { force: true });
+        else fs.writeFileSync(generatedFile, previous);
       }
     }
     for (const c of targets.filter((c) => c.kind !== 'pages')) {
@@ -253,8 +258,8 @@ async function main(): Promise<void> {
       record(bundleFile, {
         product: g.release.product,
         version: prior.version,
-        pagesApiOrigin: resources.origins?.api ?? '',
-        pagesBuildEnvironment: workbenchBuildEnvironment(g, resources),
+        pagesApiOrigin: componentOrigin(root, g, 'api'),
+        pagesBuildEnvironment: workbenchBuildEnvironment(root, g),
         targets: targets.map((c) => c.id),
         createdAt: new Date().toISOString(),
         provenance: {
@@ -304,7 +309,11 @@ async function main(): Promise<void> {
     return;
   }
   if (command === 'verify') {
-    const origins = resources.origins ?? {};
+    const origins = Object.fromEntries(
+      targets
+        .map((c) => [c.id, componentOrigin(root, g, c.id)] as const)
+        .filter(([, origin]) => origin),
+    );
     const plan = planVerifyProbes(targets, origins, g.naming.profile);
     const failedProbeIds: string[] = [];
     const failures: string[] = [];

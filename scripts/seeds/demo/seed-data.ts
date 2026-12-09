@@ -243,7 +243,7 @@ export const SUITES: DemoSuite[] = [
   {
     name: 'researcher',
     version: '2.3.0',
-    endpoint: 'https://gateway.provon.dev/v1/researcher',
+    endpoint: 'https://gateway.demo.provon.dev/v1/researcher',
     tasks: [
       {
         id: 'market-benchmark-research',
@@ -274,7 +274,7 @@ export const SUITES: DemoSuite[] = [
   {
     name: 'browser',
     version: '1.8.0',
-    endpoint: 'https://gateway.provon.dev/v1/browser',
+    endpoint: 'https://gateway.demo.provon.dev/v1/browser',
     tasks: [
       {
         id: 'crm-contact-update',
@@ -302,7 +302,7 @@ export const SUITES: DemoSuite[] = [
   {
     name: 'writer',
     version: '3.1.0',
-    endpoint: 'https://gateway.provon.dev/v1/writer',
+    endpoint: 'https://gateway.demo.provon.dev/v1/writer',
     tasks: [
       {
         id: 'customer-weekly-summary',
@@ -330,7 +330,7 @@ export const SUITES: DemoSuite[] = [
   {
     name: 'analyst',
     version: '1.5.0',
-    endpoint: 'https://gateway.provon.dev/v1/analyst',
+    endpoint: 'https://gateway.demo.provon.dev/v1/analyst',
     tasks: [
       {
         id: 'revenue-cohort-analysis',
@@ -358,7 +358,7 @@ export const SUITES: DemoSuite[] = [
   {
     name: 'reviewer',
     version: '2.0.0',
-    endpoint: 'https://gateway.provon.dev/v1/reviewer',
+    endpoint: 'https://gateway.demo.provon.dev/v1/reviewer',
     tasks: [
       {
         id: 'refund-approval-review',

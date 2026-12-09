@@ -7,10 +7,10 @@ upload_source_maps = true
 workers_dev = false
 
 [vars]
-PROVON_BASIN_CATALOG_URI = ""
-PROVON_BASIN_CATALOG_WAREHOUSE = ""
+PROVON_BASIN_CATALOG_URI = "https://catalog.cloudflarestorage.com/replace-with-account-id/provon-demo-telemetry"
+PROVON_BASIN_CATALOG_WAREHOUSE = "replace-with-account-id_provon-demo-telemetry"
 PROVON_R2_OBJECT_REGION = "auto"
-PROVON_R2_OBJECT_ENDPOINT = ""
+PROVON_R2_OBJECT_ENDPOINT = "https://replace-with-account-id.r2.cloudflarestorage.com"
 PROVON_TELEMETRY_WAREHOUSE_APPEND_COALESCE_MS = "250"
 PROVON_TELEMETRY_WAREHOUSE_APPEND_COALESCE_MAX_ROWS = "4000"
 PROVON_TELEMETRY_WAREHOUSE_APPEND_COALESCE_MAX_BYTES = "8388608"

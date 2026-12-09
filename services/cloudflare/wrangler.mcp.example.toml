@@ -5,10 +5,14 @@ compatibility_flags = [ "nodejs_compat" ]
 minify = true
 upload_source_maps = true
 
+[[routes]]
+pattern = "mcp.demo.provon.dev"
+custom_domain = true
+
 [vars]
 PROVON_VERSION = "0.1.0"
 PROVON_MCP_PUBLIC_ORIGINS = ""
-PROVON_WORKBENCH_ORIGINS = ""
+PROVON_WORKBENCH_ORIGINS = "https://demo.provon.dev"
 PROVON_TELEMETRY_BACKEND = "cloudflare-basin-sql"
 PROVON_TELEMETRY_QUERY_SOURCE = "summaries"
 PROVON_TELEMETRY_PAYLOAD_RETENTION = "all"

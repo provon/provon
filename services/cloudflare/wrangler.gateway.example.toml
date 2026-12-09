@@ -9,6 +9,10 @@ minify = true
 keep_names = false
 upload_source_maps = true
 
+[[routes]]
+pattern = "gateway.demo.provon.dev"
+custom_domain = true
+
 [vars]
 PROVON_VERSION = "0.1.0"
 

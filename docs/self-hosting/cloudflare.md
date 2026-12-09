@@ -67,7 +67,7 @@ flowchart LR
 
 ## 1. Prepare Wrangler Configs
 
-The `.example.toml` files declare the complete binding topology:
+The `.example.toml` files declare the binding topology and the Pages build defaults:
 
 ```text
 services/cloudflare/wrangler.api.example.toml
@@ -78,6 +78,7 @@ services/cloudflare/wrangler.telemetry-pipeline.example.toml
 services/cloudflare/wrangler.diagnostics.example.toml
 services/cloudflare/wrangler.maintenance.example.toml
 services/cloudflare/wrangler.telemetry-warehouse.example.toml
+services/cloudflare/workbench/wrangler.example.toml
 ```
 
 Render deployment configs from the repository templates:
@@ -86,9 +87,11 @@ Render deployment configs from the repository templates:
 pnpm release:plan
 ```
 
-Keep neutral binding keys unchanged; fill real IDs and origins in the ignored
-`resources.local.json`. Only templates and the non-secret Workbench build default are
-versioned; actual resource coordinates stay local.
+Keep neutral binding keys unchanged; fill real IDs in the ignored
+`resources.local.json`. Only the `.example.toml` templates are versioned, including the
+public custom-domain routes, the non-secret Workbench build defaults, and every Worker
+var; actual resource coordinates stay local. Public origins derive from those routes and
+from the Workbench URL declared in the API template.
 
 The pipeline reads `PROVON_TELEMETRY_QUEUE_NAMES`, a JSON mapping with the `ingest`,
 `gateway-telemetry`, and `telemetry-summary` roles. The release render derives it from the
@@ -157,9 +160,10 @@ Worker-specific wiring notes:
   Durable Object, the Gateway runtime service, and the warehouse service.
 - **Maintenance:** bind both D1 databases and the blob bucket; preserve the cron trigger
   (`0 */6 * * *`).
-- **Warehouse:** set `PROVON_BASIN_CATALOG_URI`, `PROVON_BASIN_CATALOG_WAREHOUSE`, R2 object
-  coordinates, and the catalog token; preserve the Container and executor Durable Object
-  bindings; `workers_dev` stays disabled.
+- **Warehouse:** the render derives `PROVON_BASIN_CATALOG_URI`,
+  `PROVON_BASIN_CATALOG_WAREHOUSE`, and the R2 object coordinates from the account ID;
+  set the catalog token, preserve the Container and executor Durable Object bindings,
+  and keep `workers_dev` disabled.
 
 ## 4. Configure Public Origins
 
@@ -192,7 +196,7 @@ https://api.provon.example/v1/integrations/github/callback
 ```
 
 Use exact browser origins in `PROVON_WORKBENCH_ORIGINS`; do not use `*` for a credentialed
-Workbench. The Pages build receives the API origin from `resources.local.json` `origins.api`.
+Workbench. The Pages build receives the API origin from the API Worker's custom-domain route.
 
 ## 5. Set Secrets
 

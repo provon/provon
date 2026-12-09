@@ -121,7 +121,7 @@ export async function seedMcpData(
       projectId,
       displayName: 'Provon Documentation',
       sourceKind: 'mcp',
-      baseUrl: 'https://mcp.provon.dev/docs',
+      baseUrl: 'https://mcp.demo.provon.dev/docs',
       openapiSpecJson: null,
       enabled: true,
       connectionStatus: 'reachable',

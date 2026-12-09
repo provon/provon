@@ -5,13 +5,17 @@ compatibility_flags = [ "nodejs_compat" ]
 minify = true
 upload_source_maps = true
 
+[[routes]]
+pattern = "api.demo.provon.dev"
+custom_domain = true
+
 [vars]
 PROVON_VERSION = "0.1.0"
 PROVON_AUTH_ORIGIN = ""
 PROVON_AUTH_TRUST_HOST = "true"
-PROVON_AUTH_COOKIE_DOMAIN = ""
-PROVON_WORKBENCH_ORIGINS = ""
-PROVON_APP_URL = ""
+PROVON_AUTH_COOKIE_DOMAIN = "demo.provon.dev"
+PROVON_WORKBENCH_ORIGINS = "https://demo.provon.dev"
+PROVON_APP_URL = "https://demo.provon.dev"
 PROVON_EMAIL_FROM = "noreply@provon.dev"
 PROVON_TELEMETRY_BACKEND = "cloudflare-basin-sql"
 PROVON_TELEMETRY_QUERY_SOURCE = "summaries"

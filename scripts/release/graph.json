@@ -219,7 +219,7 @@
       "id": "pages",
       "kind": "pages",
       "baseName": "provon-app",
-      "configTemplate": "services/cloudflare/workbench/wrangler.toml",
+      "configTemplate": "services/cloudflare/workbench/wrangler.example.toml",
       "dependsOn": ["component:api"]
     }
   ]

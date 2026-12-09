@@ -1,0 +1,19 @@
+name = "provon-demo-app"
+pages_build_output_dir = "build"
+compatibility_date = "2026-08-07"
+compatibility_flags = [ "nodejs_compat" ]
+
+[vars]
+PROVON_API_ORIGIN = "http://127.0.0.1:8787"
+PROVON_DASHBOARD_DEFAULT_TIME_RANGE = ""
+PROVON_SIGN_IN_NOTICE = ""
+PROVON_SIGN_IN_PREFILL = ""
+# Deployment-specific head tags injected into the Workbench shell at build time.
+PROVON_HEAD_HTML = """
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-WT2QWLWL"></script>
+<script>
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+</script>
+"""

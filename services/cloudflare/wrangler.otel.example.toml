@@ -5,6 +5,10 @@ compatibility_flags = [ "nodejs_compat" ]
 minify = true
 upload_source_maps = true
 
+[[routes]]
+pattern = "otel.demo.provon.dev"
+custom_domain = true
+
 [vars]
 PROVON_VERSION = "0.1.0"
 PROVON_OTLP_MAX_BYTES = "10485760"

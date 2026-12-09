@@ -367,7 +367,7 @@ export function buildEngineeringAIUsageReport(referenceNowMs: number): SeedRepor
     report: {
       suiteName: 'engineering-ai-usage',
       suiteVersion: '1.0.0',
-      agentEndpoint: 'https://gateway.provon.dev/v1/engineering-ai-usage',
+      agentEndpoint: 'https://gateway.demo.provon.dev/v1/engineering-ai-usage',
       startedAt: Math.min(...runs.map((run) => run.started_at)),
       finishedAt: Math.max(...runs.map((run) => run.finished_at)),
       runs,

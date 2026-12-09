@@ -5,6 +5,8 @@ import { createClient } from '@libsql/client';
 import { createOrganizationId, createProjectId } from '@provon/tenancy/uuidv7-workspace-id';
 
 import { createDuckDBExecutor } from '../../../services/node-server/src/platform/duckdb/query-executor.js';
+import { graph as releaseGraph, loadResources } from '../../release/configuration.js';
+import { componentOrigin } from '../../release/origins.js';
 import { repositoryRoot } from '../../tooling/repository.js';
 import { seedDemoData } from './local.js';
 import {
@@ -181,16 +183,23 @@ export async function seedOnlineDemo(options: OnlineSeedOptions): Promise<Online
 }
 
 function loadDemoReleaseTarget(): DemoReleaseTarget {
-  const resources = JSON.parse(
-    fs.readFileSync(path.join(repositoryRoot, 'resources.local.json'), 'utf8'),
-  ) as DemoReleaseTarget;
-  const graph = JSON.parse(
-    fs.readFileSync(path.join(repositoryRoot, 'scripts/release/graph.json'), 'utf8'),
-  ) as DemoReleaseTarget;
+  const graph = releaseGraph(repositoryRoot);
+  const resources = loadResources(repositoryRoot);
+  // Public origins derive from the tracked custom-domain routes; resources carry
+  // coordinates only.
+  const origins = Object.fromEntries(
+    graph.components
+      .filter((component) => component.configTemplate)
+      .map(
+        (component) =>
+          [component.id, componentOrigin(repositoryRoot, graph, component.id)] as const,
+      )
+      .filter(([, origin]) => origin),
+  );
   return {
     profile: graph.naming?.profile,
     databases: resources.databases ?? [],
-    origins: resources.origins,
+    origins,
   };
 }
 
