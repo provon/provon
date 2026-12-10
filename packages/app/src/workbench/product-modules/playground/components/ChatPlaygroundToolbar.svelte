@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { toast } from 'svelte-sonner';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
@@ -30,9 +29,10 @@
     projectSlug: string;
     mcpHref: string;
     onRunAll: () => void;
+    onAddModel: (model: string) => void;
   }
 
-  let { play, projectSlug, mcpHref, onRunAll }: Props = $props();
+  let { play, projectSlug, mcpHref, onRunAll, onAddModel }: Props = $props();
 
   const systemPromptSummary = $derived(
     play.columns[0]?.request.system_prompt?.trim()
@@ -50,10 +50,6 @@
     return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
   }
 
-  function addColumn(model: string): void {
-    play.addColumn(model);
-    toast.success('Model added');
-  }
 </script>
 
 <PlaygroundToolbar
@@ -202,8 +198,8 @@
       <Eraser class="size-3.5" strokeWidth={1.8} />
     </Button>
 
-    {#if play.canAddColumn}
-      <AddModelPopover modelOptions={play.modelOptions} onAdd={addColumn} />
+    {#if play.canAddColumn && play.columns.length > 0}
+      <AddModelPopover modelOptions={play.modelOptions} onAdd={onAddModel} />
     {/if}
   {/snippet}
 </PlaygroundToolbar>

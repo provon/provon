@@ -29,16 +29,7 @@
   {/if}
   
   <!-- Table Grid Skeleton -->
-  <div class="flex-1 p-6 space-y-6">
-    <!-- Toolbar Skeleton -->
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-2 border-b">
-      <div class="flex flex-1 max-w-md gap-2">
-        <Skeleton class="h-8 flex-1 rounded-md" />
-        <Skeleton class="h-8 w-24 rounded-md" />
-      </div>
-      <Skeleton class="h-8 w-28 rounded-md" />
-    </div>
-
+  <div class="flex-1 p-6">
     <!-- Table Skeleton -->
     <div class="border border-border rounded-lg shadow-none overflow-hidden bg-card">
       <div class="border-b border-border bg-muted/20 p-4 flex gap-4">

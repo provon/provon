@@ -21,7 +21,7 @@
   import { ApiError } from '$lib/api/errors';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import TimeRangeSelect from '$lib/components/ui/time-range-select/TimeRangeSelect.svelte';
-  import { hasExplicitTimeRange } from '$lib/preferences/time-range-preference';
+  import { consoleTimeRangePresets, hasExplicitTimeRange } from '$lib/preferences/time-range-preference';
   import EmptyState from '$lib/components/ui/empty-state/EmptyState.svelte';
   import EntityDataTable from '$lib/components/data-views/EntityDataTable.svelte';
   import PageToolbar from '$lib/components/shell/PageToolbar.svelte';
@@ -755,6 +755,9 @@
 
   function setFindingPreviewOpen(key: string, open: boolean): void {
     if (open) {
+      // The detail drawer carries the same summary and actions. Once a finding
+      // is open, hovering another row must not stack a second preview on it.
+      if (selectedFindingId) return;
       activeFindingPreviewKey = key;
       return;
     }
@@ -835,6 +838,7 @@
       toggleClusterExpanded(row.cluster.fingerprint);
       return;
     }
+    activeFindingPreviewKey = null;
     if (selectedFindingId === row.key) {
       selectedFindingId = null;
       selectedFinding = null;
@@ -865,6 +869,7 @@
   }
 
   async function openCausalFinding(findingId: string): Promise<void> {
+    activeFindingPreviewKey = null;
     const loaded = findings.find((finding) => finding.id === findingId);
     if (loaded) {
       selectedFindingId = loaded.id;
@@ -1092,7 +1097,7 @@
 
   function formatRelativeTime(timestamp: number): string {
     const deltaSeconds = Math.round((timestamp - Date.now()) / 1_000);
-    const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+    const formatter = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
     const ranges = [
       { unit: 'year', seconds: 31_536_000 },
       { unit: 'month', seconds: 2_592_000 },
@@ -1150,6 +1155,7 @@
     {#snippet actionsStart()}
       <TimeRangeSelect
         bind:value={dateRange}
+        options={consoleTimeRangePresets}
         remember={{ projectId: data.projectId, view: 'analysis', urlHasExplicitRange }}
         align="start"
       />

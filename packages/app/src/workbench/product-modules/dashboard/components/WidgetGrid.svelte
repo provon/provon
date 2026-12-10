@@ -254,7 +254,7 @@ import {
         data-widget-card=""
       >
         <CardHeader class="relative z-30 flex h-12 shrink-0 items-center bg-transparent px-5 py-0 !pb-0">
-          <div class="flex min-w-0 items-center gap-2 {editingEnabled ? 'pr-24' : 'pr-10'}">
+          <div class="flex min-w-0 items-center gap-2">
             {#if editingEnabled}
               <button
                 type="button"
@@ -287,7 +287,7 @@ import {
 
             <div class="flex min-w-0 flex-1 items-baseline gap-2">
               <CardTitle class="flex min-w-0 items-baseline gap-1.5 text-body font-medium leading-none text-foreground">
-                <span class="truncate">{widget.title}</span>
+                <span class="truncate" title={widget.title}>{widget.title}</span>
                 {#if header.showFilteredBadge}
                   <Badge
                     variant="outline"

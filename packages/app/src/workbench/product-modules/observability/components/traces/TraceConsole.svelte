@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, untrack, tick } from 'svelte';
+  import { browser } from '$app/environment';
+  import { page } from '$app/state';
 import EmptyState from '$lib/components/ui/empty-state/EmptyState.svelte';
 import ConsoleLayout from '$lib/components/data-views/ConsoleLayout.svelte';
 import TraceDetailDrawer from './TraceDetailDrawer.svelte';
@@ -63,6 +65,7 @@ import {
   } from '$lib/observability/trace-search-scope';
 import type { TraceListItem } from '$lib/api/observability-read-model';
 import { userIdForScope, type TraceListSource } from '$lib/observability/list-source';
+import { patchCurrentUrlSearchParams } from '$lib/utils/url-query';
 import { getGatewayProviderCatalog } from '$lib/api/gateway';
 import {
   EMPTY_GATEWAY_PROVIDER_CATALOG,
@@ -142,9 +145,15 @@ import {
    * The row's own trace is the anchor, so no extra lookup is needed — the
    * trajectory loads the whole conversation around it.
    */
+  function syncTraceUrl(traceId: string | null): void {
+    if (!browser) return;
+    patchCurrentUrlSearchParams({ trace: traceId });
+  }
+
   async function openConversationTrajectory(trace: TraceListItem): Promise<void> {
     requestedDrawerView = 'trajectory';
     selectedTrace = trace;
+    syncTraceUrl(trace.traceId);
   }
 
   function openUser(id: string): void {
@@ -204,6 +213,7 @@ import {
   // The drawer owns its own unified detail session; the console only tracks
   // which trace is open so it can render the drawer and drive prev/next.
   let selectedTrace: TraceListItem | null = $state(null);
+  let restoredTraceFromUrl = false;
   let searchEffectInitialized = false;
   let restoreVersion = $state(0);
   let restoredQuerySignature: string | null = null;
@@ -215,6 +225,19 @@ import {
   const facets = $derived(buildTraceFacets(traceRows));
 
   const visibleRows = $derived(canLoadRemote ? traceRows : applyTraceFilters(traceRows, { query, dateRange, facetState, filterState, facets }));
+  // A remote list starts empty before its first request settles. Keep the
+  // console on the skeleton until that request finishes so the empty state
+  // does not flash before the first page of traces arrives.
+  const initializing = $derived(source.kind === 'remote' && !pagination.hasLoaded);
+
+  $effect(() => {
+    if (restoredTraceFromUrl || !browser || !pagination.hasLoaded) return;
+    restoredTraceFromUrl = true;
+    const traceId = page.url.searchParams.get('trace');
+    if (!traceId) return;
+    const row = traceRows.find((candidate) => candidate.traceId === traceId);
+    if (row) openTrace(row.trace);
+  });
 
   const selectedTraceIndex = $derived.by(() => {
     const selectedKey = selectedTrace?.key;
@@ -242,7 +265,7 @@ import {
   );
   const viewState = $derived(
     traceConsoleViewState({
-      loading,
+      loading: loading || initializing,
       traceCount: traces.length,
       showFilters,
       hasActiveFilters: hasActiveFilters || issue !== undefined || error !== null,
@@ -360,6 +383,7 @@ import {
   function openTrace(trace: TraceListItem): void {
     requestedDrawerView = null;
     selectedTrace = trace;
+    syncTraceUrl(trace.traceId);
   }
 
   function openPreviousTrace(): void {
@@ -374,6 +398,7 @@ import {
 
   function closeTrace(): void {
     selectedTrace = null;
+    syncTraceUrl(null);
   }
 
   function traceRangeForApi(value: string): ListTracesParams['range'] {
@@ -406,6 +431,8 @@ import {
   hasSidebar={showFilters}
   bind:sidebarOpen={showFilters}
   sidebarEntityLabel="traces"
+  skeletonRows={12}
+  skeletonCols={Math.max(4, visibleColumnIds.length)}
 >
   {#snippet sidebar()}
     <FacetedFilterSidebar

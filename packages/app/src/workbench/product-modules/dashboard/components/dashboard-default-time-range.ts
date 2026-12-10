@@ -4,6 +4,7 @@ import {
   timeRangePresets,
   type TimeRangePreset,
 } from '@provon/observability/time-range';
+import { consoleTimeRangePresets } from '$lib/preferences/time-range-preference';
 
 export type DashboardDefaultTimeRange = TimeRangePreset | typeof allTimeRange;
 
@@ -28,6 +29,6 @@ export function configuredDashboardDefaultTimeRange(): DashboardDefaultTimeRange
 
 export function dashboardTimeRangeOptions(range: DashboardDefaultTimeRange) {
   return range === allTimeRange
-    ? [{ value: allTimeRange, label: 'All time', shortLabel: 'All' }, ...timeRangePresets]
-    : timeRangePresets;
+    ? [{ value: allTimeRange, label: 'All time', shortLabel: 'All' }, ...consoleTimeRangePresets]
+    : consoleTimeRangePresets;
 }

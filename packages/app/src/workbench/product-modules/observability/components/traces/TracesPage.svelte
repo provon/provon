@@ -7,7 +7,7 @@ import type { FacetState, RowHeight } from '$lib/components/data-views/types';
 import type { FilterState } from '@provon/observability/list-filter';
 import SearchModeSelector from '$lib/components/ui/search-mode-selector/SearchModeSelector.svelte';
 import TimeRangeSelect from '$lib/components/ui/time-range-select/TimeRangeSelect.svelte';
-import { hasExplicitTimeRange } from '$lib/preferences/time-range-preference';
+import { consoleTimeRangePresets, hasExplicitTimeRange } from '$lib/preferences/time-range-preference';
 import PageToolbar from '$lib/components/shell/PageToolbar.svelte';
 import ToolbarScrollTrack from '$lib/components/shell/ToolbarScrollTrack.svelte';
 import VolumeVisibilityToggle from '$lib/components/data-views/VolumeVisibilityToggle.svelte';
@@ -317,6 +317,7 @@ import type { ListPagination } from '$lib/api/traces';
     {#snippet actionsStart()}
       <TimeRangeSelect
         bind:value={dateRange}
+        options={consoleTimeRangePresets}
         remember={{ projectId, view: 'analysis', urlHasExplicitRange }}
         align="start"
         maxDurationMs={$retentionWindowLimitMs}

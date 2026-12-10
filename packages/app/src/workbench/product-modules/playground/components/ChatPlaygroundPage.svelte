@@ -1,11 +1,14 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
+  import { toast } from 'svelte-sonner';
   import { page } from '$app/state';
+  import { Button } from '$lib/components/ui/button';
   import { setPageBreadcrumb } from '$lib/workspace/breadcrumbs';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import ChatPlaygroundColumn from './ChatPlaygroundColumn.svelte';
   import ChatPlaygroundToolbar from './ChatPlaygroundToolbar.svelte';
   import ComparisonComposer from './ComparisonComposer.svelte';
+  import AddModelPopover from './AddModelPopover.svelte';
   import { createChatPlaygroundState, type ChatPlaygroundState } from '../client/chat-playground-state.svelte';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
   import type { AgentToolSnapshot } from '@provon/playground/playground';
@@ -37,6 +40,7 @@
   const initialGatewayEnabled = untrack(() => data.gatewayEnabled);
 
   const mcpHref = workspaceProjectRoutes.mcp(initialProjectSlug);
+  const providersHref = workspaceProjectRoutes.providers(initialProjectSlug);
 
   const play: ChatPlaygroundState = createChatPlaygroundState(
     () => data.projectId,
@@ -51,6 +55,10 @@
     },
   );
 
+  const hasRunnableModels = $derived(
+    play.modelOptions.some((option) => option.status === 'ready'),
+  );
+
   onMount(() => {
     setPageBreadcrumb({
       label: 'Chat playground',
@@ -62,6 +70,11 @@
   onDestroy(() => {
     setPageBreadcrumb(null);
   });
+
+  function addModel(model: string): void {
+    play.addColumn(model);
+    toast.success('Model added');
+  }
 
   async function handleSend(content: string): Promise<void> {
     await play.sendMessage(content);
@@ -82,14 +95,29 @@
     projectSlug={initialProjectSlug}
     {mcpHref}
     onRunAll={handleRunAll}
+    onAddModel={addModel}
   />
 
   <div class="relative flex min-h-0 min-w-0 flex-1 gap-3 overflow-x-auto pb-0.5">
     {#if play.columns.length === 0}
       <div
-        class="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border"
+        class="flex flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border"
       >
-        <p class="text-body text-muted-foreground">Add a model to start comparing</p>
+        <p class="text-body text-muted-foreground">
+          {hasRunnableModels ? 'Add a model to start comparing' : 'Connect a provider to start comparing'}
+        </p>
+        {#if hasRunnableModels && play.canAddColumn}
+          <AddModelPopover
+            modelOptions={play.modelOptions}
+            triggerVariant="default"
+            triggerClass="h-9 gap-1.5 rounded-full px-4"
+            onAdd={addModel}
+          />
+        {:else if !hasRunnableModels}
+          <Button size="sm" href={providersHref}>
+            Connect a provider
+          </Button>
+        {/if}
       </div>
     {:else}
       {#each play.columns as column (column.localId)}
@@ -115,9 +143,10 @@
     {/if}
   </div>
 
-  <ComparisonComposer
-    disabled={play.columns.length === 0}
-    runCount={play.columns.length}
-    onSend={handleSend}
-  />
+  {#if play.columns.length > 0}
+    <ComparisonComposer
+      runCount={play.columns.length}
+      onSend={handleSend}
+    />
+  {/if}
 </div>

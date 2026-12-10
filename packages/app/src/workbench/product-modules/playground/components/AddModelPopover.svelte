@@ -17,12 +17,16 @@
     disabled = false,
     disabledReason = null,
     creating = false,
+    triggerVariant = 'ghost',
+    triggerClass = 'h-8 gap-1.5 px-2.5 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground',
     onAdd,
   }: {
     modelOptions: GatewayModelOption[];
     disabled?: boolean;
     disabledReason?: string | null;
     creating?: boolean;
+    triggerVariant?: 'default' | 'ghost' | 'outline';
+    triggerClass?: string;
     onAdd: (model: string) => void;
   } = $props();
 
@@ -54,9 +58,9 @@
     {#snippet child({ props })}
       <Button
         {...props}
-        variant="ghost"
+        variant={triggerVariant}
         size="sm"
-        class="h-8 gap-1.5 px-2.5 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
+        class={triggerClass}
         disabled={disabled || unavailable || creating}
         title={reason ?? undefined}
       >

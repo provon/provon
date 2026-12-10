@@ -176,36 +176,38 @@
 </script>
 
 <div class="relative flex h-full min-h-0 flex-1 flex-col gap-6 overflow-hidden">
-  <PageToolbar
-    bind:searchValue={query}
-    searchPlaceholder="Search API keys"
-    searchAriaLabel="Search API keys"
-    bind:filtersOpen={showFilters}
-    {activeFilterCount}
-    columns={apiKeyColumns}
-    bind:visibleColumnIds
-    bind:columnOrderIds
-    onResetColumns={() => tableRef?.resetColumnSizing?.()}
-    bind:rowHeight
-  >
-    {#snippet leading()}
-      <ToolbarScrollTrack>
-        <PresetViewTabs
-          {views}
-          selectedId={preset}
-          onSelect={selectPreset}
-          label="API key views"
-        />
-      </ToolbarScrollTrack>
-    {/snippet}
+  {#if rows.length > 0}
+    <PageToolbar
+      bind:searchValue={query}
+      searchPlaceholder="Search API keys"
+      searchAriaLabel="Search API keys"
+      bind:filtersOpen={showFilters}
+      {activeFilterCount}
+      columns={apiKeyColumns}
+      bind:visibleColumnIds
+      bind:columnOrderIds
+      onResetColumns={() => tableRef?.resetColumnSizing?.()}
+      bind:rowHeight
+    >
+      {#snippet leading()}
+        <ToolbarScrollTrack>
+          <PresetViewTabs
+            {views}
+            selectedId={preset}
+            onSelect={selectPreset}
+            label="API key views"
+          />
+        </ToolbarScrollTrack>
+      {/snippet}
 
-    {#snippet primary()}
-      <PrimaryAction disabled={!canManage} onclick={onCreate}>
-        <Plus class="size-3.5" />
-        Create key
-      </PrimaryAction>
-    {/snippet}
-  </PageToolbar>
+      {#snippet primary()}
+        <PrimaryAction disabled={!canManage} onclick={onCreate}>
+          <Plus class="size-3.5" />
+          Create key
+        </PrimaryAction>
+      {/snippet}
+    </PageToolbar>
+  {/if}
 
   <ConsoleLayout
     state={rows.length === 0 || filteredRows.length === 0 ? 'empty' : 'data'}
@@ -230,7 +232,14 @@
           illustration="api-keys"
           title="No API keys yet"
           description="Create a key to send AI Gateway requests or traces."
-        />
+        >
+          {#snippet actions()}
+            <Button size="sm" disabled={!canManage} onclick={onCreate}>
+              <Plus class="size-3.5" />
+              Create key
+            </Button>
+          {/snippet}
+        </EmptyState>
       {:else}
         <EmptyState
           illustration="search"

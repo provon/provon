@@ -1,7 +1,19 @@
 import {
   clampTimeRangeValueToDuration,
   parseRelativeTimeRange,
+  timeRangePresets,
 } from '@provon/observability/time-range';
+
+const CONSOLE_TIME_RANGE_VALUES = new Set(['15m', '1h', '24h', '7d', '30d']);
+
+/**
+ * The presets shown in the three telemetry consoles. The full catalog stays
+ * available through the relative-range input; the menu only surfaces the
+ * windows operators reach for routinely.
+ */
+export const consoleTimeRangePresets = timeRangePresets.filter((option) =>
+  CONSOLE_TIME_RANGE_VALUES.has(option.value),
+);
 
 /**
  * A remembered relative time-window habit used by live telemetry views

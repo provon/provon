@@ -117,7 +117,7 @@
               {...props}
               variant="ghost"
               size="icon-lg"
-              class="relative w-auto min-w-8 shrink-0 px-1.5 text-muted-foreground hover:text-foreground"
+              class="relative mr-1 w-auto min-w-8 shrink-0 px-1.5 text-muted-foreground hover:text-foreground"
               aria-label={triggerLabel}
             >
               {#if rows.length === 0}

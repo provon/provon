@@ -287,7 +287,7 @@
               {...props}
               variant="ghost"
               size="icon-lg"
-              class="relative shrink-0 {allPaused
+              class="relative mr-1 shrink-0 {allPaused
                 ? 'text-warning hover:text-warning'
                 : 'text-muted-foreground hover:text-foreground'}"
               aria-label="Diagnostic rules: {enabledCount} of {rules.length} active"

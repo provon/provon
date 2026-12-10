@@ -20,6 +20,7 @@ export function createTracePagination(client: () => ApiClient) {
   let pageSize = $state(DEFAULT_TRACE_PAGE_SIZE);
   let nextCursor = $state<string | null>(null);
   let loading = $state(false);
+  let hasLoaded = $state(false);
   let error = $state<string | null>(null);
   let cursors: (string | null)[] = [null];
   let query: TracePageSnapshot['query'] = {};
@@ -58,7 +59,10 @@ export function createTracePagination(client: () => ApiClient) {
         failedRequest = { target, size, params, reset };
       }
     } finally {
-      if (id === requestId) loading = false;
+      if (id === requestId) {
+        loading = false;
+        hasLoaded = true;
+      }
     }
   }
 
@@ -77,6 +81,9 @@ export function createTracePagination(client: () => ApiClient) {
     },
     get loading() {
       return loading;
+    },
+    get hasLoaded() {
+      return hasLoaded;
     },
     get error() {
       return error;
@@ -108,6 +115,7 @@ export function createTracePagination(client: () => ApiClient) {
       query = { ...params };
       error = cause;
       loading = false;
+      hasLoaded = true;
     },
     load(params: TracePageSnapshot['query']) {
       return request(0, pageSize, params, true);
@@ -144,6 +152,7 @@ export function createTracePagination(client: () => ApiClient) {
       query = snapshot.query;
       loading = false;
       error = null;
+      hasLoaded = true;
     },
   };
 }
