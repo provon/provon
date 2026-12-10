@@ -4,7 +4,7 @@ import {
   timeRangePresets,
   type TimeRangePreset,
 } from '@provon/observability/time-range';
-import { consoleTimeRangePresets } from '$lib/preferences/time-range-preference';
+import { consoleTimeRangePresets } from '../../../../lib/preferences/time-range-preference.ts';
 
 export type DashboardDefaultTimeRange = TimeRangePreset | typeof allTimeRange;
 
