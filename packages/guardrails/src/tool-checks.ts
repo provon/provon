@@ -3,13 +3,12 @@ import type {
   GuardrailRule,
   GuardrailDecision,
   GuardrailCheckRecord,
-  GuardrailEndpoint,
+  AgentToolEvidence,
 } from './types.js';
 import type { GuardrailCheckServices } from './check-types.js';
 import { prepareOutputGuardrails, reviewOutputGuardrails } from './output-review.js';
 import { evaluateInputGuardrails } from './input.js';
 import { mapJsonStrings } from './json-strings.js';
-import { extractToolExchange } from './tool-exchange.js';
 import { agentHookGuardrailDescriptors } from './catalog.js';
 
 export interface ToolCheckResult {
@@ -40,6 +39,7 @@ async function reviewToolCall(
   input: ToolCheckInput & {
     arguments: unknown;
     ruleIds: ReadonlySet<string>;
+    evidence?: AgentToolEvidence;
     services?: Partial<GuardrailCheckServices>;
   },
 ): Promise<ToolCheckResult> {
@@ -59,6 +59,7 @@ async function reviewToolCall(
     requestBody: null,
     endpoint: null,
     bufferedStream: false,
+    ...(input.evidence ? { evidence: input.evidence } : {}),
     resolveContextWindow: input.services?.resolveContextWindow ?? (async () => null),
     now: input.services?.now ?? Date.now,
     onCheck: (record) => {
@@ -87,38 +88,27 @@ export async function checkToolCall(
   });
 }
 
-export interface PendingToolCall {
-  toolName: string;
-  arguments: unknown;
-}
-
-/**
- * The last tool call in a Gateway-shaped request body. A PreToolUse hook sends
- * the conversation up to the pending call, so the final call is the one that
- * has not executed yet. Pass `endpoint` when the caller already declared the
- * wire protocol; otherwise the body shape is detected.
- */
-export function pendingToolCall(
-  body: Record<string, unknown> | null | undefined,
-  endpoint?: GuardrailEndpoint,
-): PendingToolCall | null {
-  const calls = extractToolExchange(body, endpoint).calls;
-  const call = calls[calls.length - 1];
-  return call ? { toolName: call.name, arguments: call.argumentsValue } : null;
-}
-
 /**
  * Reviews a proposed local-agent tool call against the project's guardrail
  * policy before execution. This is the decision path for PreToolUse hooks; it
  * never executes or rewrites the tool call.
+ *
+ * The `evidence` envelope is the authority input: the pending action is
+ * carried as its own field rather than inferred from the tail of a provider
+ * payload, so the reviewed action cannot be confused with conversation history.
  */
 export async function checkAgentToolCall(
   input: ToolCheckInput & {
-    arguments: unknown;
+    evidence: AgentToolEvidence;
     services?: Partial<GuardrailCheckServices>;
   },
 ): Promise<ToolCheckResult> {
-  return reviewToolCall({ ...input, ruleIds: AGENT_TOOL_CALL_RULES });
+  return reviewToolCall({
+    ...input,
+    arguments: input.evidence.pendingToolCall.arguments ?? {},
+    evidence: input.evidence,
+    ruleIds: AGENT_TOOL_CALL_RULES,
+  });
 }
 
 /** Tool output is untrusted content; inspecting it never changes the caller's authority. */

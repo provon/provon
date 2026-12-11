@@ -39,6 +39,7 @@
     "@provon/auth": "workspace:*",
     "@provon/diagnostics": "workspace:*",
     "@provon/gateway": "workspace:*",
+    "@provon/guardrails": "workspace:*",
     "@provon/mcp": "workspace:*",
     "@provon/observability": "workspace:*",
     "@provon/telemetry-schema": "workspace:*",

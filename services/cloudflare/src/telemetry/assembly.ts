@@ -14,7 +14,10 @@ import type {
 import type { TelemetryWarehouseExecutor } from '@provon/telemetry-store/warehouse';
 import { createDuckDBConversationEvidenceQueryService } from '@provon/telemetry-store/queries/conversation-evidence-query-service';
 import { createDuckDBAnalysisRunQueryService } from '@provon/telemetry-store/queries/analysis-run-query-service';
-import { createDuckDBTelemetryDashboardQueryService } from '@provon/telemetry-store/queries/dashboards/dashboard-query-service';
+import {
+  createDuckDBTelemetryDashboardQueryService,
+  DEFAULT_MAX_CONCURRENT_WIDGETS,
+} from '@provon/telemetry-store/queries/dashboards/dashboard-query-service';
 import { createDuckDBTelemetrySummaryQueryService } from '@provon/telemetry-store/queries/telemetry-summary-query-service';
 import { createWorkerTelemetryUsageQueryService } from './query/usage-query-factory.js';
 import {
@@ -225,9 +228,14 @@ function orgScopedDashboardQueryService(opts: {
       summaryTableShape: WORKER_BASIN_CATALOG_SUMMARY_TABLE_SHAPE,
       spansTable: tables.spansTable,
       traceSummariesTable: tables.traceSummariesTable,
+      maxConcurrentWidgets: DEFAULT_MAX_CONCURRENT_WIDGETS,
     });
   };
   return {
+    // The router that splits widgets between the spans and findings services
+    // reports this capacity to the dashboard stream; without it the stream
+    // assumes 3 and under-reports the parallelism the spans service actually uses.
+    maxConcurrentWidgets: DEFAULT_MAX_CONCURRENT_WIDGETS,
     executeWidgetsWithPriorRange: async (projectId, widgets, startMs, endMs, options) =>
       (await service(projectId)).executeWidgetsWithPriorRange(
         projectId,

@@ -1505,6 +1505,7 @@ describe('createGatewayServiceRoutes', () => {
     });
 
     expect(res.status).toBe(200);
+    expect(res.headers.get('x-provon-model')).toBe('gpt-4o-mini');
     expect(upstreamResolver).toHaveBeenCalledWith(
       expect.objectContaining({ path: '/chat/completions' }),
     );

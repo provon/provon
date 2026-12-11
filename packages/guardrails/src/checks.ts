@@ -9,6 +9,7 @@ import { prepareChecks as sameToolCall } from './rules/same-tool-call/check.js';
 import { prepareChecks as repeatedToolResult } from './rules/repeated-tool-result/check.js';
 import { prepareChecks as toolErrorLoop } from './rules/tool-error-loop/check.js';
 import { prepareChecks as toolCallDenylist } from './rules/tool-call-denylist/check.js';
+import { prepareChecks as actionAuthorization } from './rules/action-authorization/check.js';
 import { prepareChecks as wordList } from './rules/word-list/check.js';
 import { prepareChecks as systemPromptLeak } from './rules/system-prompt-leak/check.js';
 import { prepareChecks as semantic } from './rules/semantic/check.js';
@@ -30,6 +31,7 @@ const PREPARE_CHECKS: Readonly<
   'provon.guard.repeated-tool-result': repeatedToolResult,
   'provon.guard.tool-error-loop': toolErrorLoop,
   'provon.guard.tool-call-denylist': toolCallDenylist,
+  'provon.guard.action-authorization': actionAuthorization,
   'provon.guard.word-list': wordList,
   'provon.guard.system-prompt-leak': systemPromptLeak,
   'provon.guard.semantic': semantic,

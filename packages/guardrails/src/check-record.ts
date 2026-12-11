@@ -15,6 +15,7 @@ export function guardrailCheckRecord(
     'provon.guard.semantic.reason',
     'provon.guard.injection.reason',
     'provon.guard.content_safety.reason',
+    'provon.guard.action_authorization.reason',
     'provon.guard.buffer',
     'provon.guard.schema.reason',
   ];
@@ -32,6 +33,8 @@ export function guardrailCheckRecord(
     'checker_parse_failed',
     'content_safety_checker_unavailable',
     'content_safety_checker_parse_failed',
+    'action_authorization_checker_unavailable',
+    'action_authorization_checker_parse_failed',
     'schema_unavailable',
   ]);
   const error = !result || (reason !== undefined && errorReasons.has(reason));

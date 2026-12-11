@@ -1,6 +1,7 @@
 import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
 import type { Session, SessionEvent } from './dsh-types.js';
 import type { GuardDecisionRecord } from './guard-record.js';
+import { ConversationWindow, type ReviewConversation } from './conversation-window.js';
 import { stringField } from './content.js';
 import { SessionTrace, type SubagentCatalogEntry } from './session-trace.js';
 
@@ -30,6 +31,7 @@ export class TraceManager {
   private readonly cwdBySession = new Map<string, string>();
   private readonly agentBySession = new Map<string, AgentIdentity>();
   private readonly subagentSessions = new Set<string>();
+  private readonly conversation = new ConversationWindow();
 
   constructor(private readonly options: TraceManagerOptions) {}
 
@@ -41,12 +43,32 @@ export class TraceManager {
       const cwd = stringField(event.data, 'cwd');
       if (cwd) this.cwdBySession.set(session.id, cwd);
     }
+    this.conversation.handle(session, event);
     this.traceFor(session).handle(event);
   }
 
+  /**
+   * Feeds the review window without projecting spans. Guards need conversation
+   * evidence even when trace capture is disabled.
+   */
+  observe(session: Session, event: SessionEvent): void {
+    this.conversation.handle(session, event);
+  }
+
+  conversationForReview(sessionId: string | undefined): ReviewConversation | null {
+    return sessionId ? this.conversation.reviewFor(sessionId) : null;
+  }
+
   async dispose(session: Session): Promise<void> {
+    this.conversation.clear(session.id);
     const trace = this.sessions.get(session.id);
-    if (!trace) return;
+    if (!trace) {
+      this.cwdBySession.delete(session.id);
+      this.conversationBySession.delete(session.id);
+      this.agentBySession.delete(session.id);
+      this.subagentSessions.delete(session.id);
+      return;
+    }
     this.sessions.delete(session.id);
     await trace.dispose(Date.now());
     this.conversationBySession.delete(session.id);
@@ -58,6 +80,7 @@ export class TraceManager {
   async disposeAll(): Promise<void> {
     const traces = [...this.sessions.values()];
     this.sessions.clear();
+    this.conversation.clearAll();
     await Promise.all(traces.map((trace) => trace.dispose(Date.now())));
     this.conversationBySession.clear();
     this.cwdBySession.clear();

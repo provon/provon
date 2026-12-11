@@ -73,6 +73,20 @@ export class OperationPolicyDeniedError extends Error {
 }
 
 /**
+ * Recognize a denial thrown by an injected policy. A private host may bundle its
+ * own copy of this package, so the documented denial shape is also accepted when
+ * the class identity differs.
+ */
+export function isOperationPolicyDeniedError(error: unknown): error is OperationPolicyDeniedError {
+  if (error instanceof OperationPolicyDeniedError) return true;
+  if (!(error instanceof Error) || error.name !== 'OperationPolicyDeniedError') {
+    return false;
+  }
+  const denial = error as { status?: unknown; code?: unknown };
+  return denial.status === 403 && denial.code === 'LIMIT_EXCEEDED';
+}
+
+/**
  * Neutral post-create lifecycle notifications fired after a genuine public row
  * exists. Commercial compositions use these to run idempotent bootstrap work
  * (for example a Free plan profile and wallet account); the standalone OSS

@@ -29,6 +29,7 @@ import {
   buildGatewayModelSelectionManifest,
   buildGatewayProviderCatalog,
 } from '../gateway/catalog/index.js';
+import type { GatewayModelSelectionManifest } from '../gateway/catalog/types.js';
 
 export interface GatewayDiagnosticModelReadinessOptions {
   projectOrganizations: ProjectOrganizationResolver;
@@ -63,19 +64,18 @@ export function createGatewayDiagnosticModelReadinessResolver(
         }) ?? null,
       ]);
       const features = requirement.features ?? [];
+      const catalog = addCustomProvidersToCatalog(
+        buildGatewayProviderCatalog({ providerRegistry: opts.providerRegistry }),
+        runtimeSnapshot?.targets ?? [],
+      );
       const manifest = buildGatewayModelSelectionManifest({
-        catalog: addCustomProvidersToCatalog(
-          buildGatewayProviderCatalog({ providerRegistry: opts.providerRegistry }),
-          runtimeSnapshot?.targets ?? [],
-        ),
+        catalog,
         matrix,
         runtimeSnapshot,
         endpoint: 'chat-completions',
         features,
       });
-      const option = manifest.options.find(
-        (candidate) => candidate.value.toLowerCase() === model.toLowerCase(),
-      );
+      const option = findModelOption(manifest, model);
       if (option?.status === 'ready') {
         return { status: 'ready', model: option.value, reason: null };
       }
@@ -85,12 +85,46 @@ export function createGatewayDiagnosticModelReadinessResolver(
           'Enable Auto Router and connect at least one compatible model.',
         );
       }
+
+      // A decision model answers /decisions instead of chat, so it can never
+      // satisfy chat features such as json-mode. Check the decisions endpoint
+      // before reporting the model as unavailable.
+      const decisionSnapshot =
+        (await opts.projectRuntimeResolver?.({
+          requestContext,
+          request: new Request('http://provon.internal/v1/decisions'),
+          path: '/decisions',
+        })) ?? null;
+      const decisionManifest = buildGatewayModelSelectionManifest({
+        catalog: addCustomProvidersToCatalog(
+          buildGatewayProviderCatalog({ providerRegistry: opts.providerRegistry }),
+          decisionSnapshot?.targets ?? [],
+        ),
+        matrix,
+        runtimeSnapshot: decisionSnapshot,
+        endpoint: 'decisions',
+      });
+      const decisionOption = findModelOption(decisionManifest, model);
+      if (decisionOption?.status === 'ready') {
+        return { status: 'ready', model: decisionOption.value, reason: null };
+      }
       return setupRequired(
         model,
-        option?.disabledReason ?? 'Connect or configure the selected model.',
+        option?.disabledReason ??
+          decisionOption?.disabledReason ??
+          'Connect or configure the selected model.',
       );
     },
   };
+}
+
+function findModelOption(
+  manifest: GatewayModelSelectionManifest,
+  model: string,
+): GatewayModelSelectionManifest['options'][number] | undefined {
+  return manifest.options.find(
+    (candidate) => candidate.value.toLowerCase() === model.toLowerCase(),
+  );
 }
 
 function setupRequired(model: string, reason: string): DiagnosticModelReadiness {

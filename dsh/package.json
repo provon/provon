@@ -46,6 +46,7 @@
     "zod": "^4.2.1"
   },
   "devDependencies": {
+    "@provon/guardrails": "workspace:*",
     "@provon/observability": "workspace:*",
     "@provon/telemetry-schema": "workspace:*",
     "@types/node": "^22.19.17",

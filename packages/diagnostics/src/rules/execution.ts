@@ -179,10 +179,17 @@ function resolveRuleSetPolicy(
       `Matched diagnostic Rules disagree on reviewerDiscoveryPolicy: ${discoveryPolicies.join(', ')}.`,
     );
   }
-  const reviewModels = unique(rules.map((rule) => rule.configuration.reviewModel));
-  if (reviewModels.length !== 1) {
+  // A null reviewModel means "inherit the run's reviewer"; only explicit
+  // selections can conflict. Treating null as a distinct value made one
+  // customized Rule incompatible with every default Rule.
+  const reviewModels = unique(
+    rules
+      .map((rule) => rule.configuration.reviewModel?.trim())
+      .filter((model): model is string => Boolean(model)),
+  );
+  if (reviewModels.length > 1) {
     throw new DiagnosticRuleConfigurationConflictError(
-      'Matched diagnostic Rules select different review models.',
+      `Matched diagnostic Rules select different review models: ${reviewModels.join(', ')}.`,
     );
   }
 

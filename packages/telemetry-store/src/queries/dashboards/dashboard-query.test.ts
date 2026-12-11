@@ -194,7 +194,7 @@ describe('compileWidgetSql', () => {
     );
 
     expect(compiled.sql).toContain(
-      "COUNT(DISTINCT conversation_id) FILTER (WHERE status = 'ERROR' OR error_type IS NOT NULL)",
+      "COUNT(DISTINCT conversation_id) FILTER (WHERE (status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM 'provon.diagnostics')",
     );
   });
 
@@ -218,7 +218,7 @@ describe('compileWidgetSql', () => {
     );
 
     expect(compiled.sql).toContain(
-      "COUNT(DISTINCT conversation_id) FILTER (WHERE status = 'ERROR' OR error_type IS NOT NULL) AS metric_value",
+      "COUNT(DISTINCT conversation_id) FILTER (WHERE (status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM 'provon.diagnostics') AS metric_value",
     );
     expect(compiled.sql).toContain('conversation_id');
     expect(compiled.sql).toContain('HAVING metric_value > 0');
@@ -926,11 +926,52 @@ describe('executeWidgetQueryWithPriorRange', () => {
 });
 
 describe('DuckDBTelemetryDashboardQueryService', () => {
-  it('executes dashboard widgets with bounded concurrency and streams each result', async () => {
+  it('runs the whole widget set as one warehouse statement and still streams each result', async () => {
+    const statements: string[] = [];
+    const executor: TelemetryQueryExecutor = {
+      async execute<T = Record<string, unknown>>(query) {
+        statements.push(query.sql);
+        return {
+          rows: [0, 1, 2].map(
+            (index) => ({ unit_key: `w${index}`, time_key: 1000, metric_value: 1 }) as T,
+          ),
+        };
+      },
+    };
+    const service = new DuckDBTelemetryDashboardQueryService({ executor });
+    const streamedWidgetIds: string[] = [];
+
+    const result = await service.executeWidgetsWithPriorRange(
+      TEST_PROJECT_ID,
+      [timeseriesWidget('widget_a'), timeseriesWidget('widget_b'), timeseriesWidget('widget_c')],
+      1000,
+      2000,
+      {
+        onWidgetResult: (widgetResult) => {
+          streamedWidgetIds.push(widgetResult.widget.id);
+        },
+      },
+    );
+
+    expect(result.aborted).toBe(false);
+    expect(result.widgets).toHaveLength(3);
+    expect(streamedWidgetIds.sort()).toEqual(['widget_a', 'widget_b', 'widget_c']);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toContain('UNION ALL');
+    expect(result.widgets[0]?.status).toBe('success');
+    expect(result.widgets[0]?.status === 'success' && result.widgets[0].result.rows).toEqual([
+      { time_key: 1000, metric_value: 1 },
+    ]);
+  });
+
+  it('falls back to bounded-concurrency widget queries when the batch is rejected', async () => {
     let activeQueries = 0;
     let maxActiveQueries = 0;
+    let calls = 0;
     const executor: TelemetryQueryExecutor = {
       async execute<T = Record<string, unknown>>() {
+        calls += 1;
+        if (calls === 1) throw new Error('batch unsupported');
         activeQueries += 1;
         maxActiveQueries = Math.max(maxActiveQueries, activeQueries);
         await new Promise((resolve) => setTimeout(resolve, 10));
@@ -985,6 +1026,31 @@ describe('DuckDBTelemetryDashboardQueryService', () => {
     expect(result.aborted).toBe(true);
     expect(result.widgets).toHaveLength(0);
     expect(queryCount).toBe(0);
+  });
+
+  it('normalizes an abort from the multi-widget batch path to aborted', async () => {
+    const executor: TelemetryQueryExecutor = {
+      async execute() {
+        const error = new Error('The operation was aborted');
+        error.name = 'AbortError';
+        throw error;
+      },
+    };
+    const service = new DuckDBTelemetryDashboardQueryService({ executor });
+    const controller = new AbortController();
+    controller.abort();
+
+    // Two widgets produce >=2 batch units, so the UNION batch path is taken.
+    const result = await service.executeWidgetsWithPriorRange(
+      TEST_PROJECT_ID,
+      [timeseriesWidget('widget_a'), timeseriesWidget('widget_b')],
+      1000,
+      2000,
+      { signal: controller.signal },
+    );
+
+    expect(result.aborted).toBe(true);
+    expect(result.widgets).toEqual([]);
   });
 
   it('replaces unbounded epoch range with actual summary extent and keeps hour grain', async () => {

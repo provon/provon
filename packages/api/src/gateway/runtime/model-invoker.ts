@@ -8,7 +8,9 @@ import type {
   GatewayModelChatInput,
   GatewayModelChatResult,
   GatewayModelClient,
+  GatewayModelDecisionAnswerProjection,
   GatewayModelDecisionInput,
+  GatewayModelDecisionResult,
   GatewayModelMessage,
 } from '../../host-adapters/gateway-model-client.js';
 import { invokeGateway, type GatewayInvokeDependencies } from './invoker.js';
@@ -17,7 +19,9 @@ export type {
   GatewayModelChatInput,
   GatewayModelChatResult,
   GatewayModelClient,
+  GatewayModelDecisionAnswerProjection,
   GatewayModelDecisionInput,
+  GatewayModelDecisionResult,
   GatewayModelMessage,
 };
 
@@ -59,7 +63,7 @@ export class GatewayModelInvoker implements GatewayModelClient {
    * model selects the project's default decision model, so model-backed
    * guardrail rules use the decision model by default.
    */
-  async decide(input: GatewayModelDecisionInput): Promise<GatewayModelChatResult> {
+  async decide(input: GatewayModelDecisionInput): Promise<GatewayModelDecisionResult> {
     input.signal?.throwIfAborted();
     const snapshot = await this.projectRuntimeSnapshot(input.requestContext);
     const requested = input.model.trim();
@@ -111,7 +115,7 @@ export class GatewayModelInvoker implements GatewayModelClient {
 
   private async invokeDecision(
     input: GatewayModelDecisionInput & { model: string; decision: GuardrailDecisionRequest },
-  ): Promise<GatewayModelChatResult> {
+  ): Promise<GatewayModelDecisionResult> {
     const body = buildDecisionRequest(input.model, input.decision);
     const result = await invokeGateway(this.deps, {
       requestContext: input.requestContext,
@@ -125,8 +129,12 @@ export class GatewayModelInvoker implements GatewayModelClient {
         `Gateway decision invocation HTTP ${result.response.status}: ${raw.slice(0, 300)}`,
       );
     }
+    const answers = decisionAnswers(raw);
     return {
-      content: decisionAnswerContent(raw, input.decision),
+      // The guardrail contract projects the verdict/category answer keys; a
+      // caller with its own decision contract asks for the named answers.
+      content: decisionContent(answers, input.decision, input.answerProjection),
+      answers,
       modelName: decisionResponseModel(raw) ?? input.model,
       requestId: result.requestId,
       raw,
@@ -209,14 +217,33 @@ export function buildDecisionRequest(
 }
 
 /**
- * Projects the provider answer back into the JSON verdict the guardrail
- * checkers parse. Only the configured verdict/category answer keys are read;
- * model free text and extra answers are discarded.
+ * The `content` a decision result exposes. `guardrail-verdict` (the default)
+ * projects the request's verdict/category answer keys into the checker JSON; a
+ * caller with its own decision shape asks for `named-answers` and reads
+ * {@link GatewayModelDecisionResult.answers} itself.
  */
-export function decisionAnswerContent(raw: string, decision: GuardrailDecisionRequest): string {
+export function decisionContent(
+  answers: Record<string, unknown>,
+  decision: GuardrailDecisionRequest,
+  projection: GatewayModelDecisionAnswerProjection | undefined,
+): string {
+  return projection === 'named-answers'
+    ? JSON.stringify(answers)
+    : projectGuardrailVerdict(answers, decision);
+}
+
+/** The provider's named answers object, validated as a record. */
+export function decisionAnswers(raw: string): Record<string, unknown> {
   const parsed = parseJsonRecord(raw);
   const answers = parseRecord(parsed?.answers);
   if (!answers) throw new Error('decision response is missing answers');
+  return answers;
+}
+
+function projectGuardrailVerdict(
+  answers: Record<string, unknown>,
+  decision: GuardrailDecisionRequest,
+): string {
   const verdictAnswer = parseRecord(answers[decision.verdictQuestion ?? 'verdict']);
   const rawVerdict = stringValue(verdictAnswer?.choice)?.toLowerCase();
   if (rawVerdict !== 'allow' && rawVerdict !== 'block') {

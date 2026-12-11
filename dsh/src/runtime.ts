@@ -4,10 +4,12 @@ import type {
   Logger,
   PiAiRequestHeaderContext,
   Session,
+  SessionEvent,
   ToolExecution,
 } from './dsh-types.js';
 import { resolveConfig, type Config, type ResolvedConfig } from './config.js';
 import { ProvonClient, isAuthorizationError } from './client.js';
+import type { ReviewConversation } from './conversation-window.js';
 import { errorMessage } from './content.js';
 import { traceLink } from './endpoints.js';
 import { SpanExporter } from './exporter.js';
@@ -136,6 +138,19 @@ export class ProvonRuntime {
 
   sessionCwd(sessionId?: string): string | undefined {
     return this.trace.cwdFor(sessionId);
+  }
+
+  conversationFor(sessionId?: string): ReviewConversation | null {
+    return this.trace.conversationForReview(sessionId);
+  }
+
+  /**
+   * Feeds one session event into the review window and, when tracing is on,
+   * into the trace projector. Guarding must keep working with tracing disabled.
+   */
+  observeSessionEvent(session: Session, event: SessionEvent): void {
+    if (this.config.traceEnabled) this.trace.handle(session, event);
+    else this.trace.observe(session, event);
   }
 
   /** Attach the decision to the turn trace; fall back to a standalone span only when none exists. */

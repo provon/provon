@@ -52,7 +52,7 @@ describe('TraceSummaryProjector', () => {
     expect(executor.queries[0]?.sql).not.toContain('"deduped_spans" AS');
     expect(executor.queries[0]?.sql).not.toContain('INSERT OR REPLACE');
     expect(executor.queries[0]?.sql).not.toContain('DELETE FROM');
-    expect(executor.queries[0]?.params).toEqual(['project_1', 'trace_1']);
+    expect(executor.queries[0]?.params).toEqual(['provon.diagnostics', 'project_1', 'trace_1']);
     expect(rows).toEqual([traceSummaryWritableRow()]);
   });
 
@@ -80,7 +80,13 @@ describe('TraceSummaryProjector', () => {
     const compiledSql = query?.sql ?? '';
     expect(compiledSql.indexOf('trace_id IN')).toBeLessThan(compiledSql.indexOf(') ranked_spans'));
     expect(compiledSql).not.toContain('UNION ALL');
-    expect(query?.params).toEqual(['project_1', 'trace_2', 'trace_3', 'project_1']);
+    expect(query?.params).toEqual([
+      'project_1',
+      'trace_2',
+      'trace_3',
+      'provon.diagnostics',
+      'project_1',
+    ]);
   });
 
   it('does not let event-date batching truncate cross-date traces', async () => {
@@ -97,7 +103,13 @@ describe('TraceSummaryProjector', () => {
     expect(query?.sql).not.toContain('event_date >=');
     expect(query?.sql).not.toContain('event_date <=');
     expect(query?.sql).not.toContain('UNION ALL');
-    expect(query?.params).toEqual(['project_1', 'trace_2', 'trace_3', 'project_1']);
+    expect(query?.params).toEqual([
+      'project_1',
+      'trace_2',
+      'trace_3',
+      'provon.diagnostics',
+      'project_1',
+    ]);
   });
 
   it('does not build a UNION ALL target CTE for large dirty trace batches', async () => {

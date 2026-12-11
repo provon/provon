@@ -15,6 +15,7 @@ import type {
   TraceSpanListOptions,
 } from '@provon/observability/trace/store';
 import type { TraceRangeBounds } from '@provon/observability/trace-summary/query-service';
+import { DIAGNOSTIC_ANALYSIS_SCOPE } from './analysis-scope.js';
 import {
   clampLimit,
   duckDbIdentifier,
@@ -92,9 +93,6 @@ interface JoinedTraceSummaryRow {
 }
 
 type AppendOnlyTraceOverviewRow = JoinedTraceSummaryRow & NullableRow<TraceSpanProjectionRow>;
-
-/** Scope stamped on diagnostic analysis run spans, excluded from trace root resolution. */
-const DIAGNOSTIC_ANALYSIS_SCOPE = 'provon.diagnostics';
 
 interface RootSpanRow {
   trace_id: unknown;
@@ -644,7 +642,7 @@ export class DuckDBTraceStore implements TraceStore {
       sql`
         ${ctes}
         SELECT count(*) AS span_count,
-               sum(CASE WHEN upper(status) = 'ERROR' THEN 1 ELSE 0 END) AS error_span_count,
+               sum(CASE WHEN upper(status) = 'ERROR' AND scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE} THEN 1 ELSE 0 END) AS error_span_count,
                min(start_ms) AS start_ms,
                max(end_ms) AS end_ms,
                sum(total_cost_usd) AS total_cost_usd

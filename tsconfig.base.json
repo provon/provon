@@ -32,6 +32,7 @@
       "@provon/guardrails/preview": ["packages/guardrails/src/preview.ts"],
       "@provon/guardrails/profile": ["packages/guardrails/src/profile.ts"],
       "@provon/guardrails/tool-checks": ["packages/guardrails/src/tool-checks.ts"],
+      "@provon/guardrails/agent-tool-evidence": ["packages/guardrails/src/agent-tool-evidence.ts"],
       "@provon/guardrails/catalog": ["packages/guardrails/src/catalog.ts"],
       "@provon/guardrails/config": ["packages/guardrails/src/config.ts"],
       "@provon/guardrails/decision": ["packages/guardrails/src/decision.ts"],

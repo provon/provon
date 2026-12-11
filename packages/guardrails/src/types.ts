@@ -6,10 +6,22 @@ export const GUARDRAIL_ACTIONS = ['audit', 'block', 'transform'] as const;
 
 export type GuardrailAction = (typeof GUARDRAIL_ACTIONS)[number];
 
+/**
+ * What a decision asks the caller to do. `ask` exists only for boundaries that
+ * can confirm with a human before acting (local agent hooks); it is never a
+ * configurable rule action.
+ */
+export type GuardrailDecisionAction = GuardrailAction | 'ask';
+
+/** Host action when a review fails before producing a decision. */
+export type GuardrailFailureDecision = 'allow' | 'deny' | 'ask';
+
 export interface GuardrailConfig {
   mode: GuardrailMode;
   /** Opt-in: run model-based input checks in parallel with the upstream call. */
   parallelChecks?: boolean;
+  /** Applied when an agent-hook review fails; hooks default to `ask`. */
+  onEvaluationFailure?: GuardrailFailureDecision;
 }
 
 export type GuardrailDirection = 'input' | 'output';
@@ -47,22 +59,41 @@ export interface GuardrailCheckRecord {
   startedAtMs: number;
   durationMs: number;
   cached?: boolean;
-  action?: GuardrailAction;
-  wouldAction?: GuardrailAction;
+  action?: GuardrailDecisionAction;
+  wouldAction?: GuardrailDecisionAction;
   location?: GuardrailLocation;
+}
+
+/** One model assessment of an action. Server-computed, bounded, never raw output. */
+export interface GuardrailAssessment {
+  outcome: GuardrailAssessmentOutcome;
+  riskLevel: GuardrailRiskLevel;
+  userAuthorization: GuardrailUserAuthorization;
+  /** Calibrated probability that the action should not be authorized, 0-100. */
+  pDeny: number;
+  /** Bounded explanation; untrusted text, never used as a policy signal. */
+  rationale: string;
+  /**
+   * Who produced the assessment. `policy` marks a fixed decision the rule made
+   * without a model (for example incomplete evidence), so callers do not report
+   * it as a model verdict.
+   */
+  source?: 'model' | 'policy';
 }
 
 export interface GuardrailDecision {
   location?: GuardrailLocation;
   pluginId: string;
-  action: GuardrailAction;
-  wouldAction?: GuardrailAction;
+  action: GuardrailDecisionAction;
+  wouldAction?: GuardrailDecisionAction;
   direction: GuardrailDirection;
   category?: string;
   metric?: string;
   value?: number;
   limit?: number;
   evidence?: Record<string, AttributeValue>;
+  /** Present when a model reviewed the action rather than a deterministic pattern. */
+  assessment?: GuardrailAssessment;
   replacementBodyText?: string;
   replacementContent?: { path: string; text: string };
 }
@@ -94,3 +125,172 @@ export const GUARDRAIL_ENDPOINTS: readonly GuardrailEndpoint[] = [
   'responses',
   'messages',
 ];
+
+export type GuardrailAssessmentOutcome = 'allow' | 'deny' | 'ask';
+
+export type GuardrailRiskLevel = 'low' | 'medium' | 'high' | 'critical';
+
+export type GuardrailUserAuthorization = 'unknown' | 'low' | 'medium' | 'high';
+
+/* ---------- agent hook evidence ---------- */
+
+export const AGENT_HOOK_SOURCES = ['claude', 'codex', 'cursor', 'opencode', 'dsh', 'pi'] as const;
+
+export type AgentHookSource = (typeof AGENT_HOOK_SOURCES)[number];
+
+export const PENDING_TOOL_CALL_KINDS = [
+  'shell',
+  'file_write',
+  'network',
+  'mcp',
+  'terminal_input',
+  'permissions',
+  'native_tool',
+] as const;
+
+/** Host action classes an authorization review understands. */
+export type PendingToolCallKind = (typeof PENDING_TOOL_CALL_KINDS)[number];
+
+export const SANDBOX_MODES = [
+  'read-only',
+  'workspace-write',
+  'danger-full-access',
+  'unknown',
+] as const;
+
+export type SandboxMode = (typeof SANDBOX_MODES)[number];
+
+export const APPROVAL_POLICIES = [
+  'untrusted',
+  'on-failure',
+  'on-request',
+  'never',
+  'unknown',
+] as const;
+
+export type ApprovalPolicy = (typeof APPROVAL_POLICIES)[number];
+
+export const NETWORK_POSTURES = ['restricted', 'enabled', 'unknown'] as const;
+
+export type NetworkPosture = (typeof NETWORK_POSTURES)[number];
+
+export const AGENT_ORIGINS = ['main', 'subagent', 'automation', 'unknown'] as const;
+
+/** Provenance of the agent that proposed the action. */
+export type AgentOrigin = (typeof AGENT_ORIGINS)[number];
+
+export const USER_MESSAGE_ORIGINS = ['root_user', 'parent_agent', 'automation', 'unknown'] as const;
+
+/** Who actually wrote a `user` transcript entry. Only `root_user` authorizes. */
+export type UserMessageOrigin = (typeof USER_MESSAGE_ORIGINS)[number];
+
+/** Client-reported execution posture. `unknown` does not mean safe. */
+export interface ToolCallRuntimePosture {
+  sandboxMode: SandboxMode;
+  approvalPolicy: ApprovalPolicy;
+  network: NetworkPosture;
+}
+
+export interface AgentProvenance {
+  origin: AgentOrigin;
+  rootSessionId?: string;
+  parentSessionId?: string;
+  agentId?: string;
+  agentName?: string;
+  delegationDepth: number;
+}
+
+export interface WorkspaceFacts {
+  cwd: string;
+  gitBranch?: string;
+  gitHead?: string;
+}
+
+/** Repository instructions. They constrain actions; they never authorize one. */
+export interface ProjectInstruction {
+  path: string;
+  text: string;
+}
+
+export interface PendingToolMcpTarget {
+  server: string;
+  tool?: string;
+  connector?: string;
+}
+
+export interface PendingToolNetworkTarget {
+  host: string;
+  protocol?: string;
+  port?: number;
+  triggerCallId?: string;
+}
+
+/** The exact action awaiting a decision, independent of the transcript. */
+export interface PendingToolAction {
+  callId?: string;
+  kind: PendingToolCallKind;
+  name: string;
+  arguments?: unknown;
+  cwd?: string;
+  /** Host- or agent-supplied reason. Untrusted; never authorization. */
+  justification?: string;
+  mcp?: PendingToolMcpTarget;
+  network?: PendingToolNetworkTarget;
+  files?: readonly string[];
+  /** A truncated action always requires confirmation. */
+  argumentsTruncated: boolean;
+}
+
+export interface TranscriptUserEntry {
+  kind: 'user';
+  source: UserMessageOrigin;
+  text: string;
+}
+
+export interface TranscriptAssistantEntry {
+  kind: 'assistant';
+  text: string;
+}
+
+export interface TranscriptToolCallEntry {
+  kind: 'tool_call';
+  callId?: string;
+  name: string;
+  arguments?: unknown;
+}
+
+export interface TranscriptToolOutputEntry {
+  kind: 'tool_output';
+  callId: string;
+  name?: string;
+  text: string;
+  isError?: boolean;
+}
+
+export type ToolCallTranscriptEntry =
+  | TranscriptUserEntry
+  | TranscriptAssistantEntry
+  | TranscriptToolCallEntry
+  | TranscriptToolOutputEntry;
+
+export interface ToolCallConversation {
+  transcript: readonly ToolCallTranscriptEntry[];
+  /** Oldest first; later entries take precedence. */
+  retainedUserInstructions: readonly string[];
+  /** Earlier turns may have been compacted away. */
+  isCompacted: boolean;
+  /** The client or the server removed text from the transcript. */
+  transcriptTruncated: boolean;
+}
+
+/** Bounded evidence envelope for one pre-execution tool-call review. */
+export interface AgentToolEvidence {
+  source?: AgentHookSource;
+  sessionId?: string;
+  conversation: ToolCallConversation | null;
+  pendingToolCall: PendingToolAction;
+  runtime: ToolCallRuntimePosture;
+  agent: AgentProvenance;
+  workspace: WorkspaceFacts | null;
+  projectInstructions: readonly ProjectInstruction[];
+}

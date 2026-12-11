@@ -277,6 +277,7 @@ export function projectToReviewSignals(
     return {
       signalId: signal.id,
       categoryKey: signal.categoryKey,
+      mechanicalStatement: signal.title,
       reviewFamily: signal.reviewFamily,
       reviewPolicy: {
         ...policy,

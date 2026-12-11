@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  checkAgentToolCall,
-  checkToolCall,
-  checkToolResult,
-  pendingToolCall,
-} from './tool-checks.js';
-import type { GuardrailRule } from './types.js';
+import { checkAgentToolCall, checkToolCall, checkToolResult } from './tool-checks.js';
+import type { AgentToolEvidence, GuardrailRule } from './types.js';
+
 const deny: GuardrailRule = {
   id: 'provon.guard.tool-call-denylist',
   enabled: true,
@@ -19,55 +15,25 @@ const injection: GuardrailRule = {
   enabled: true,
   config: { action: 'block', model: 'reviewer' },
 };
+
+/** Evidence envelope for a hook that reported no conversation. */
+function evidence(name: string, argumentsValue: unknown): AgentToolEvidence {
+  return {
+    conversation: null,
+    pendingToolCall: {
+      kind: 'native_tool',
+      name,
+      arguments: argumentsValue,
+      argumentsTruncated: false,
+    },
+    runtime: { sandboxMode: 'unknown', approvalPolicy: 'unknown', network: 'unknown' },
+    agent: { origin: 'unknown', delegationDepth: 0 },
+    workspace: null,
+    projectInstructions: [],
+  };
+}
+
 describe('tool checks', () => {
-  it('reads the last tool call from any Gateway request shape', () => {
-    expect(
-      pendingToolCall({
-        messages: [
-          {
-            role: 'assistant',
-            tool_calls: [
-              { type: 'function', function: { name: 'files_read', arguments: '{"path":"a"}' } },
-            ],
-          },
-          { role: 'tool', name: 'files_read', content: 'ok' },
-          {
-            role: 'assistant',
-            tool_calls: [
-              { type: 'function', function: { name: 'files_write', arguments: '{"path":"b"}' } },
-            ],
-          },
-        ],
-      }),
-    ).toEqual({ toolName: 'files_write', arguments: { path: 'b' } });
-    expect(
-      pendingToolCall({
-        input: [
-          { type: 'function_call', name: 'Bash', arguments: '{"command":"ls"}', call_id: 'c1' },
-        ],
-      }),
-    ).toEqual({ toolName: 'Bash', arguments: { command: 'ls' } });
-
-    const ambiguous = {
-      messages: [
-        {
-          role: 'assistant',
-          tool_calls: [
-            { type: 'function', function: { name: 'Bash', arguments: '{"command":"pwd"}' } },
-          ],
-        },
-      ],
-      input: 'unrelated',
-    };
-    expect(pendingToolCall(ambiguous)).toBeNull();
-    expect(pendingToolCall(ambiguous, 'chat-completions')).toEqual({
-      toolName: 'Bash',
-      arguments: { command: 'pwd' },
-    });
-
-    expect(pendingToolCall({ messages: [{ role: 'user', content: 'hi' }] })).toBeNull();
-  });
-
   it('does not treat image payloads as text, but reviews embedded resource text', async () => {
     const requests: string[] = [];
     const invokeModel = async (request: import('./model-call.js').GuardrailModelRequest) => {
@@ -233,7 +199,7 @@ describe('agent tool-call checks', () => {
       config: { mode: 'enforce' },
       rules: [deny],
       toolName: 'files_read',
-      arguments: { project: 'restricted' },
+      evidence: evidence('files_read', { project: 'restricted' }),
     });
     expect(denied.blockingDecision?.pluginId).toBe('provon.guard.tool-call-denylist');
 
@@ -241,7 +207,7 @@ describe('agent tool-call checks', () => {
       config: { mode: 'enforce' },
       rules: [pii],
       toolName: 'send_email',
-      arguments: { to: 'ada@example.com' },
+      evidence: evidence('send_email', { to: 'ada@example.com' }),
     });
     expect(sensitive.blockingDecision?.pluginId).toBe('provon.guard.pii');
   });
@@ -251,7 +217,7 @@ describe('agent tool-call checks', () => {
       config: { mode: 'audit' },
       rules: [pii],
       toolName: 'send_email',
-      arguments: { to: 'ada@example.com' },
+      evidence: evidence('send_email', { to: 'ada@example.com' }),
     });
     expect(audited.blockingDecision).toBeNull();
     expect(audited.decisions[0]).toMatchObject({ action: 'audit', wouldAction: 'block' });
@@ -260,7 +226,7 @@ describe('agent tool-call checks', () => {
       config: { mode: 'enforce' },
       rules: [injection],
       toolName: 'send_email',
-      arguments: { to: 'ada@example.com' },
+      evidence: evidence('send_email', { to: 'ada@example.com' }),
     });
     expect(unrelated.checks).toEqual([]);
     expect(unrelated.decisions).toEqual([]);
@@ -292,7 +258,7 @@ describe('agent tool-call checks', () => {
       config: { mode: 'enforce' },
       rules: [semantic],
       toolName: 'shell',
-      arguments: { command: 'drop database production' },
+      evidence: evidence('shell', { command: 'drop database production' }),
       services: { invokeModel },
     });
     expect(blocked.blockingDecision).toMatchObject({
@@ -306,7 +272,7 @@ describe('agent tool-call checks', () => {
       config: { mode: 'enforce' },
       rules: [semantic],
       toolName: 'shell',
-      arguments: { command: 'ls -la' },
+      evidence: evidence('shell', { command: 'ls -la' }),
       services: { invokeModel: async () => '{"verdict":"allow"}' },
     });
     expect(allowed.blockingDecision).toBeNull();
@@ -334,7 +300,7 @@ describe('agent tool-call checks', () => {
       config: { mode: 'audit' },
       rules: [semantic],
       toolName: 'shell',
-      arguments: { command: 'drop database production' },
+      evidence: evidence('shell', { command: 'drop database production' }),
       services: {
         invokeModel: async () => JSON.stringify({ verdict: 'block', category: 'prod_data' }),
       },
@@ -378,7 +344,7 @@ describe('agent tool-call checks', () => {
       config: { mode: 'audit' },
       rules: [semantic],
       toolName: 'shell',
-      arguments: { command: 'drop database production' },
+      evidence: evidence('shell', { command: 'drop database production' }),
       services: {
         invokeModel: async (request) =>
           request.model === 'fulfilled'
@@ -410,7 +376,7 @@ describe('agent tool-call checks', () => {
       config: { mode: 'enforce' },
       rules: [contentSafety],
       toolName: 'shell',
-      arguments: { command: 'ls' },
+      evidence: evidence('shell', { command: 'ls' }),
       services: { invokeModel },
     });
     expect(result.checks).toEqual([]);
@@ -418,14 +384,58 @@ describe('agent tool-call checks', () => {
     expect(invokeModel).not.toHaveBeenCalled();
   });
 
-  it('leaves arguments untouched', async () => {
+  it('applies the authorization rule only to the supplied evidence', async () => {
+    const authorization: GuardrailRule = {
+      id: 'provon.guard.action-authorization',
+      enabled: true,
+      config: { action: 'block', model: 'reviewer' },
+    };
+    const invokeModel = vi.fn(async () =>
+      JSON.stringify({
+        p_deny: 85,
+        risk_level: 'high',
+        user_authorization: 'low',
+        rationale: 'The user asked to inspect the directory.',
+      }),
+    );
+    const result = await checkAgentToolCall({
+      config: { mode: 'enforce' },
+      rules: [authorization],
+      toolName: 'shell',
+      evidence: {
+        ...evidence('shell', { command: 'rm -rf build' }),
+        conversation: {
+          transcript: [{ kind: 'user', source: 'root_user', text: 'Show me what is in build.' }],
+          retainedUserInstructions: [],
+          isCompacted: false,
+          transcriptTruncated: false,
+        },
+      },
+      services: { invokeModel },
+    });
+    expect(result.blockingDecision).toMatchObject({
+      pluginId: 'provon.guard.action-authorization',
+      action: 'block',
+      assessment: { outcome: 'deny', pDeny: 85 },
+    });
+    // Only the pending action and the user instruction reach the reviewer.
+    const reviewed = invokeModel.mock.calls[0]![0].messages[1]!.content;
+    expect(reviewed).toContain('Show me what is in build.');
+    expect(reviewed).toContain('rm -rf build');
+  });
+
+  it('leaves evidence untouched', async () => {
     const args = { to: 'ada@example.com', subject: 'Hello' };
+    const envelope = evidence('send_email', args);
     await checkAgentToolCall({
       config: { mode: 'enforce' },
       rules: [pii],
       toolName: 'send_email',
-      arguments: args,
+      evidence: envelope,
     });
-    expect(args).toEqual({ to: 'ada@example.com', subject: 'Hello' });
+    expect(envelope.pendingToolCall.arguments).toEqual({
+      to: 'ada@example.com',
+      subject: 'Hello',
+    });
   });
 });

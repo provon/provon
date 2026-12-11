@@ -1,13 +1,32 @@
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
+import { actionHash } from '@provon/guardrails/agent-tool-evidence';
+import type {
+  PendingToolAction,
+  PendingToolCallKind,
+  PendingToolNetworkTarget,
+} from '@provon/guardrails/types';
 import type { OTelSpan } from '@provon/telemetry-schema';
+import { wireReviewConversation, type ReviewConversation } from './conversation-window.js';
 import { asRecord, stringField } from './content.js';
 import { guardEndpoint, projectsEndpoint } from './endpoints.js';
 
+export type GuardAction = 'allow' | 'deny' | 'ask';
+
+export interface GuardAssessment {
+  outcome: GuardAction;
+  riskLevel: string;
+  userAuthorization: string;
+  pDeny: number;
+}
+
 export interface GuardEvaluation {
-  decision: 'allow' | 'deny';
+  decision: GuardAction;
+  status: string;
   mode: 'off' | 'audit' | 'enforce';
   matched: boolean;
   wouldBlock: boolean;
+  wouldAsk: boolean;
+  assessment: GuardAssessment | null;
   rule: { pluginId: string; action: string; category?: string } | null;
   reason: string | null;
 }
@@ -17,6 +36,8 @@ export interface GuardRequest {
   arguments: unknown;
   sessionId?: string;
   cwd?: string;
+  /** Bounded conversation window; omitted when nothing has been observed yet. */
+  conversation?: ReviewConversation | null;
   /** Caller cancellation; aborts the decision with the tool call. */
   signal?: AbortSignal;
 }
@@ -78,31 +99,17 @@ export class ProvonClient {
   }
 
   async evaluate(input: GuardRequest): Promise<GuardEvaluation> {
+    const pending = pendingToolCall(input);
     const response = await fetch(guardEndpoint(this.options.apiOrigin), {
       method: 'POST',
       headers: { ...this.headers(), 'content-type': 'application/json' },
       body: JSON.stringify({
         stage: 'pre_tool_use',
-        endpoint: 'chat-completions',
-        body: {
-          messages: [
-            {
-              role: 'assistant',
-              tool_calls: [
-                {
-                  type: 'function',
-                  function: {
-                    name: input.toolName,
-                    arguments: JSON.stringify(input.arguments ?? {}),
-                  },
-                },
-              ],
-            },
-          ],
-        },
         source: 'dsh',
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-        ...(input.cwd ? { cwd: input.cwd } : {}),
+        ...(input.sessionId ? { session_id: input.sessionId } : {}),
+        ...(input.conversation ? { conversation: wireReviewConversation(input.conversation) } : {}),
+        pending_tool_call: pending,
+        ...(input.cwd ? { workspace: { cwd: input.cwd } } : {}),
       }),
       signal: input.signal
         ? AbortSignal.any([input.signal, AbortSignal.timeout(this.options.guardTimeoutMs)])
@@ -114,22 +121,48 @@ export class ProvonClient {
     }
 
     const body = asRecord((await response.json()) as unknown);
-    if (body?.error === 'evaluation_failed') {
-      throw new ProvonHttpError(200, 'Provon guard could not evaluate this tool call.');
+    // The action hash is the server's echo of what it reviewed. A mismatch
+    // means the decision was not made for this action, so it must not run.
+    if (body?.action_hash !== (await actionHash(actionForHash(pending, input.toolName)))) {
+      return {
+        decision: 'deny',
+        status: 'failed',
+        mode:
+          body?.mode === 'enforce' || body?.mode === 'audit' || body?.mode === 'off'
+            ? body.mode
+            : 'off',
+        matched: false,
+        wouldBlock: true,
+        wouldAsk: false,
+        assessment: null,
+        rule: null,
+        reason: 'Provon guard returned a decision for a different action.',
+      };
     }
-
+    const status = stringField(body, 'status') ?? 'completed';
     const rule = asRecord(body?.rule);
+    const assessment = asRecord(body?.assessment);
     return {
-      decision: body?.decision === 'deny' ? 'deny' : 'allow',
+      decision: guardAction(body?.decision),
+      status,
       mode:
         body?.mode === 'enforce' || body?.mode === 'audit' || body?.mode === 'off'
           ? body.mode
           : 'off',
       matched: body?.matched === true,
-      wouldBlock: body?.wouldBlock === true,
+      wouldBlock: body?.would_block === true,
+      wouldAsk: body?.would_ask === true,
+      assessment: assessment
+        ? {
+            outcome: guardAction(assessment.outcome),
+            riskLevel: stringField(assessment, 'risk_level') ?? 'unknown',
+            userAuthorization: stringField(assessment, 'user_authorization') ?? 'unknown',
+            pDeny: typeof assessment.p_deny === 'number' ? assessment.p_deny : 0,
+          }
+        : null,
       rule: rule
         ? {
-            pluginId: stringField(rule, 'pluginId') ?? 'unknown',
+            pluginId: stringField(rule, 'plugin_id') ?? 'unknown',
             action: stringField(rule, 'action') ?? 'unknown',
             ...(stringField(rule, 'category')
               ? { category: stringField(rule, 'category') as string }
@@ -168,4 +201,89 @@ export class ProvonClient {
 
 export function isAuthorizationError(error: unknown): boolean {
   return error instanceof ProvonHttpError && (error.status === 401 || error.status === 403);
+}
+
+const SHELL_TOOLS = new Set([
+  'bash',
+  'shell',
+  'shell_command',
+  'exec',
+  'exec_command',
+  'run_terminal_cmd',
+  'terminal',
+]);
+
+const FILE_WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'apply_patch', 'write_file']);
+
+const NETWORK_TOOLS = new Set(['webfetch', 'web_fetch', 'websearch', 'web_search', 'fetch']);
+
+/**
+ * Wire form of the pending action. A tool that declares `mcp` or `network` must
+ * carry the matching target object, so a target that cannot be derived falls
+ * back to a generic native tool instead of a request the server rejects.
+ */
+function pendingToolCall(input: GuardRequest): Record<string, unknown> {
+  const mcp = mcpTarget(input.toolName);
+  const network = networkTarget(input.arguments);
+  const declared = pendingKind(input.toolName);
+  const kind: PendingToolCallKind =
+    (declared === 'mcp' && !mcp) || (declared === 'network' && !network) ? 'native_tool' : declared;
+  return {
+    kind,
+    name: input.toolName,
+    arguments: input.arguments ?? {},
+    ...(input.cwd ? { cwd: input.cwd } : {}),
+    ...(kind === 'mcp' && mcp ? { mcp } : {}),
+    ...(kind === 'network' && network ? { network } : {}),
+    arguments_truncated: false,
+  };
+}
+
+/** The exact action the request asked the server to review, rebuilt for hashing. */
+function actionForHash(pending: Record<string, unknown>, toolName: string): PendingToolAction {
+  return {
+    kind: pending.kind as PendingToolCallKind,
+    name: toolName,
+    arguments: pending.arguments,
+    argumentsTruncated: false,
+  };
+}
+
+/** Host tool name to the action class the review protocol understands. */
+function pendingKind(toolName: string): PendingToolCallKind {
+  if (toolName.startsWith('mcp__')) return 'mcp';
+  const name = toolName.toLowerCase();
+  if (SHELL_TOOLS.has(name)) return 'shell';
+  if (FILE_WRITE_TOOLS.has(name)) return 'file_write';
+  if (NETWORK_TOOLS.has(name)) return 'network';
+  return 'native_tool';
+}
+
+/** Claude-style MCP names: `mcp__<server>__<tool>`. */
+function mcpTarget(toolName: string): Record<string, string> | null {
+  const parts = toolName.split('__');
+  if (parts.length < 3 || parts[0] !== 'mcp') return null;
+  const server = parts[1];
+  const tool = parts.slice(2).join('__');
+  return server ? { server, ...(tool ? { tool } : {}) } : null;
+}
+
+function networkTarget(arguments_: unknown): PendingToolNetworkTarget | null {
+  const record = asRecord(arguments_);
+  const raw = record?.url ?? record?.host;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const url = new URL(raw.includes('://') ? raw : `https://${raw}`);
+    return {
+      host: url.host,
+      protocol: url.protocol.replace(':', ''),
+      ...(url.port ? { port: Number(url.port) } : {}),
+    };
+  } catch {
+    return { host: raw.trim().slice(0, 1024) };
+  }
+}
+
+function guardAction(value: unknown): GuardAction {
+  return value === 'deny' || value === 'ask' ? value : 'allow';
 }

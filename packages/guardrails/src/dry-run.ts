@@ -1,5 +1,5 @@
 import type {
-  GuardrailAction,
+  GuardrailDecisionAction,
   GuardrailConfig,
   GuardrailDecision,
   GuardrailDirection,
@@ -21,7 +21,7 @@ export interface GuardrailDryRunResult {
   pluginId: string;
   policyId?: string;
   priority: number;
-  verdict: 'pass' | 'not_evaluated' | GuardrailAction;
+  verdict: 'pass' | 'not_evaluated' | GuardrailDecisionAction;
   decision: GuardrailDecision | null;
   checks: GuardrailCheckRecord[];
 }

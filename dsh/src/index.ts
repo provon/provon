@@ -20,10 +20,10 @@ export function apply(ctx: Context, config: Config): void {
     if (runtime.config.guardEnabled) {
       ctx.on('tools/pre-execute', (exec, next) => runtime.guard.handle(exec, next));
     }
-    if (runtime.config.traceEnabled) {
+    if (runtime.config.guardEnabled || runtime.config.traceEnabled) {
       ctx.on('session/event', (session, event) => {
         try {
-          runtime.trace.handle(session, event);
+          runtime.observeSessionEvent(session, event);
         } catch (error) {
           runtime.logger.warn(`Provon session projection failed: ${errorMessage(error)}`);
         }

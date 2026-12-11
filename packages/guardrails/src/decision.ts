@@ -1,6 +1,7 @@
 import type {
   GuardrailConfig,
   GuardrailAction,
+  GuardrailDecisionAction,
   GuardrailDirection,
   GuardrailDecision,
   GuardrailMatch,
@@ -45,9 +46,9 @@ export function blockingGuardrailDecision(
  */
 export interface GuardrailDecisionDetail {
   pluginId: string;
-  action: GuardrailAction;
+  action: GuardrailDecisionAction;
   direction: GuardrailDirection;
-  wouldAction?: GuardrailAction;
+  wouldAction?: GuardrailDecisionAction;
   category?: string;
   metric?: string;
   value?: number;
@@ -60,6 +61,7 @@ const REASON_EVIDENCE_KEYS = [
   'provon.guard.semantic.reason',
   'provon.guard.injection.reason',
   'provon.guard.content_safety.reason',
+  'provon.guard.action_authorization.reason',
   'provon.guard.schema.reason',
   'provon.guard.buffer',
   // Administrator-configured denylist reason; last so rule-specific codes win.

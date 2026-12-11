@@ -7,6 +7,8 @@ export function isApiOwnedPathname(pathname: string): boolean {
     pathname.startsWith('/v1/') ||
     pathname === '/gateway/v1' ||
     pathname.startsWith('/gateway/v1/') ||
+    pathname === '/mcp/v1' ||
+    pathname.startsWith('/mcp/v1/') ||
     isAuthBackendRoute(pathname) ||
     pathname === WORKSPACE_SESSION_PATH
   );

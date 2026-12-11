@@ -83,28 +83,31 @@ less important than preventing unguarded execution during an outage.
 
 ## Decision semantics
 
-The hook calls `POST /v1/guardrails/evaluate` with a `pre_tool_use` stage and a Gateway-shaped
-`body` whose last tool call is the pending call. Provon loads the project's guardrail policy and
-evaluates the configured tool-call rules against that call.
+The hook calls `POST /v1/guardrails/evaluate` with a `pre_tool_use` envelope: the exact pending tool
+call plus a bounded evidence pack (transcript, runtime posture, workspace facts, and project
+instructions). The request is not a Gateway request body and does not contain the pending call inside
+the transcript. See [Guardrail Evaluation API](../api/guardrail-evaluation.md) for the full contract.
 
-| Policy state                 | Hook result                                                                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------------- |
-| Guardrails `off`             | Allow; no decision span.                                                                          |
-| `audit` with a match         | Allow; record an audit decision and a trace span with `wouldBlock`.                               |
-| `enforce` with a `block`     | Deny; return the rule and a bounded reason to the agent.                                          |
-| `enforce` with a `transform` | Deny; this boundary cannot rewrite tool arguments, so the call is stopped instead of un-redacted. |
+| Case                                  | Hook result                                                                                              |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Guardrails `off`                      | Allow; no decision span.                                                                                 |
+| `audit` with a match                  | Allow; record an audit decision with `would_block`/`would_ask`.                                          |
+| `enforce` with a `block`              | Deny; return the rule and a bounded reason to the agent.                                                 |
+| `enforce` with a `transform`          | Ask when the host supports confirmation; otherwise deny, because this boundary cannot rewrite arguments. |
+| `enforce` with `action-authorization` | Allow, deny, or ask based on the assessment and the project thresholds.                                  |
 
 The following rules are evaluated before execution: tool-call denylist, PII, secret leak, word list,
-and semantic policy. Rules that require request bodies or complete output (for example structured
-output contracts) remain Gateway-only.
+semantic policy, and action authorization. Rules that require request bodies or complete output (for
+example structured output contracts) remain Gateway-only.
 
 ## Evidence
 
 Each decision is uploaded as a `provon.guard.tool_call` span with:
 
 - tool name, source, session id, and cwd;
-- decision (`allow`/`deny`), mode, matched flag, and would-block flag;
-- rule id, action, and a bounded reason.
+- decision (`allow`/`deny`/`ask`), status, mode, matched flag, and would-block/would-ask flags;
+- rule id, action, and a bounded reason;
+- risk level, user authorization, and p-deny when the authorization review runs.
 
 The existing transcript hooks upload the surrounding run. In the Workbench, filter **Traces** by the
 `provon.guard.tool_call` operation to review decisions.
@@ -115,7 +118,7 @@ The existing transcript hooks upload the surrounding run. In the Workbench, filt
    `provon setup ingest --agent claude-code`.
 2. Run a session and ask the agent to call a tool that matches an enforced rule.
 3. Confirm the tool call is denied in the agent, and a decision span appears in **Traces**.
-4. Switch the rule to Audit and repeat; the call should proceed with a `wouldBlock` span.
+4. Switch the rule to Audit and repeat; the call should proceed with a `would_block` span.
 
 ## Troubleshooting
 

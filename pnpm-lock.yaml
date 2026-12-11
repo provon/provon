@@ -147,6 +147,9 @@ importers:
       '@provon/gateway':
         specifier: workspace:*
         version: link:../packages/gateway
+      '@provon/guardrails':
+        specifier: workspace:*
+        version: link:../packages/guardrails
       '@provon/mcp':
         specifier: workspace:*
         version: link:../packages/mcp
@@ -175,6 +178,9 @@ importers:
         specifier: ^4.2.1
         version: 4.4.3
     devDependencies:
+      '@provon/guardrails':
+        specifier: workspace:*
+        version: link:../packages/guardrails
       '@provon/observability':
         specifier: workspace:*
         version: link:../packages/observability
@@ -976,9 +982,6 @@ importers:
       '@provon/tenancy':
         specifier: workspace:*
         version: link:../../packages/tenancy
-      drizzle-orm:
-        specifier: ^0.36.4
-        version: 0.36.4(@cloudflare/workers-types@5.20261028.1)(@libsql/client@0.15.15)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.21.0)(react@19.2.6)
       libsql:
         specifier: ^0.5.29
         version: 0.5.29

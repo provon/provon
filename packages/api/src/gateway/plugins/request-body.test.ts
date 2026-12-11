@@ -106,4 +106,24 @@ describe('createRequestBodyPlugin', () => {
     expect(ctx.requestBodyBytes).toHaveLength(20);
     expect(ctx.requestBodyText).toBe('');
   });
+  it('rejects chat completions without a non-empty messages array', async () => {
+    const request = new Request('https://gateway.test/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'gpt-4o', messages: [] }),
+      headers: { 'content-type': 'application/json' },
+    });
+    const ctx = makePluginContext({ request, path: '/v1/chat/completions' });
+    const result = await createRequestBodyPlugin(makePluginInput()).phases.preflight!(ctx);
+    expect(result).toMatchObject({ kind: 'respond' });
+    const response = (result as { response: Response }).response;
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: {
+        message: 'messages must be a non-empty array',
+        type: 'invalid_request_error',
+        param: 'messages',
+        code: 'invalid_request_error',
+      },
+    });
+  });
 });

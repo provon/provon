@@ -50,9 +50,18 @@ export interface CloudflareSummaryExhaustionSink {
   recordExhaustion(record: CloudflareTraceSummaryMaterializationDeadLetterRecord): Promise<void>;
 }
 
-const DEFAULT_SUMMARY_MAX_ATTEMPTS = 5;
-const DEFAULT_SUMMARY_INITIAL_DELAY_SECONDS = 0;
-const DEFAULT_SUMMARY_RETRY_BASE_SECONDS = 30;
+const DEFAULT_SUMMARY_MAX_ATTEMPTS = 7;
+/**
+ * Summary projection reads the spans the ingest tick just appended, and that
+ * read path can trail the append commit by seconds to minutes. A short grace
+ * period before the first attempt turns ordinary lag into a success instead of
+ * a retry, and the retries then stay in seconds at first: the previous
+ * 30/60/120/240s schedule amplified a one-second visibility miss into minutes of
+ * missing traces on every surface that reads summaries. The tail still reaches
+ * several minutes so a slow warehouse commit is not dead-lettered early.
+ */
+const DEFAULT_SUMMARY_INITIAL_DELAY_SECONDS = 2;
+const DEFAULT_SUMMARY_RETRY_BASE_SECONDS = 5;
 const DEFAULT_SUMMARY_RETRY_MAX_SECONDS = 300;
 /** Caps one message so a large dirty-trace set cannot exceed the message size limit. */
 const SUMMARY_MESSAGE_MAX_TRACE_IDS = 100;

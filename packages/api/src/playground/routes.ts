@@ -342,7 +342,7 @@ export function createPlaygroundRoutes(opts: PlaygroundRoutesOptions): Hono {
       const { response } = await opts.executionClient.execute({
         requestContext: context,
         body: payload,
-        path: '/v1/chat/completions',
+        path: '/chat/completions',
         signal: c.req.raw.signal,
       });
       return new Response(response.body, { status: response.status, headers: response.headers });

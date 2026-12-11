@@ -578,6 +578,7 @@ export class SessionTrace {
             mode: null,
             matched: false,
             wouldBlock: false,
+            wouldAsk: false,
             rule: null,
             reason: errorMessage(error),
             failed: true,

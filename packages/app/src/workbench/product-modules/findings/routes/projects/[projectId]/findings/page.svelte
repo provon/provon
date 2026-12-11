@@ -51,6 +51,7 @@
   import FindingStatsChart from '../../../../components/FindingStatsChart.svelte';
   import FindingOccurrenceSparkline from '../../../../components/FindingOccurrenceSparkline.svelte';
   import DiagnosticRulesPopover from '../../../../components/DiagnosticRulesPopover.svelte';
+  import { mergeReviewModelOptions } from '../../../../components/review-model-options';
   import IssueTrackerPopover from '../../../../components/IssueTrackerPopover.svelte';
   import IssueTrackerSetupDialog from '../../../../components/IssueTrackerSetupDialog.svelte';
   import { getIssueTrackerDefinition, type IssueTrackerKind } from '../../../../components/issue-tracker-setup';
@@ -298,6 +299,8 @@
   // Guards server-backed filter results against out-of-order responses.
   let findingsRequestId = 0;
   let findingsEffectInitialized = false;
+  // Same ordering guard for the diagnostic controls loaded per project.
+  let diagnosticControlsRequestId = 0;
 
   const connectedHandoffProviders = $derived(
     handoffProviders.filter((provider) =>
@@ -537,8 +540,9 @@
   });
 
   async function loadDiagnosticControls(projectId: string): Promise<void> {
+    const requestId = ++diagnosticControlsRequestId;
     const client = apiClient.withProject(projectId);
-    const [rulesResult, nextConnectors, modelManifest] = await Promise.all([
+    const [rulesResult, nextConnectors, chatModels, decisionModels] = await Promise.all([
       listDiagnosticRules(client).then(
         (rules) => ({ rules, failed: false as const }),
         () => ({ rules: [] as DiagnosticRule[], failed: true as const }),
@@ -548,11 +552,19 @@
         endpoint: 'chat-completions',
         features: ['json-mode'],
       }).catch(() => null),
+      getGatewayModelSelectionManifest(client, { endpoint: 'decisions' }).catch(() => null),
     ]);
+    // A newer project switch superseded this in-flight load; do not let its
+    // late response overwrite the current project's controls.
+    if (requestId !== diagnosticControlsRequestId || data.projectId !== projectId) return;
     diagnosticRules = rulesResult.rules;
     diagnosticControlsError = rulesResult.failed ? 'Diagnostic controls are unavailable.' : null;
     connectors = nextConnectors;
-    reviewModelOptions = modelManifest?.options ?? [];
+    // The reviewer accepts a text model (chat + json-mode) or a decision model.
+    reviewModelOptions = mergeReviewModelOptions(
+      chatModels?.options ?? [],
+      decisionModels?.options ?? [],
+    );
   }
 
   async function reloadConnectors(): Promise<void> {

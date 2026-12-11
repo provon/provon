@@ -1,11 +1,10 @@
 import type { Client } from '@libsql/client';
-import { migrate } from 'drizzle-orm/libsql/migrator';
-import { createMeteringDb } from '@provon/metering-store/db/metering-db';
+import { migrateMeteringDb } from '@provon/metering-store/db/metering-db';
 import { resolvePackageMigrationsFolder } from './resolution.js';
 
 export async function applyMeteringDbMigrations(client: Client): Promise<void> {
   const migrationsFolder = await resolveMeteringDbMigrationsFolder();
-  await migrate(createMeteringDb(client), { migrationsFolder });
+  await migrateMeteringDb(client, migrationsFolder);
 }
 
 export async function resolveMeteringDbMigrationsFolder(): Promise<string> {

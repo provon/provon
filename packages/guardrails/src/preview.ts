@@ -51,12 +51,28 @@ export async function previewGuardrails(input: {
   let finalContent = input.content;
   if (input.target === 'tool_call') {
     // The agent PreToolUse hook reviews denylist, PII, secret leak, word list
-    // and semantic policies; the preview must answer the same question.
+    // and semantic policies; the preview must answer the same question. A
+    // preview has no conversation, so the authorization rule reports
+    // `not_evaluated` exactly as it would for a hook without a transcript.
+    const callArguments =
+      typeof input.sample === 'string' ? JSON.parse(input.sample) : input.sample;
     const result = await checkAgentToolCall({
       config: input.config,
       rules: input.rules,
       toolName: input.toolName ?? '',
-      arguments: typeof input.sample === 'string' ? JSON.parse(input.sample) : input.sample,
+      evidence: {
+        conversation: null,
+        pendingToolCall: {
+          kind: 'native_tool',
+          name: input.toolName ?? '',
+          arguments: callArguments,
+          argumentsTruncated: false,
+        },
+        runtime: { sandboxMode: 'unknown', approvalPolicy: 'unknown', network: 'unknown' },
+        agent: { origin: 'unknown', delegationDepth: 0 },
+        workspace: null,
+        projectInstructions: [],
+      },
       services,
     });
     decisions = result.decisions;

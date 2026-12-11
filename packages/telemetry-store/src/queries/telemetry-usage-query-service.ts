@@ -19,6 +19,7 @@ import {
   DEFAULT_METRICS_TABLE,
   DEFAULT_SPANS_TABLE,
 } from '../schema/table-names.js';
+import { DIAGNOSTIC_ANALYSIS_SCOPE } from '../traces/analysis-scope.js';
 
 export interface DuckDBTelemetryUsageQueryServiceOptions {
   executor: TelemetryQueryExecutor;
@@ -31,8 +32,6 @@ export interface DuckDBTelemetryUsageQueryServiceOptions {
 interface CountRow {
   count: number | bigint | string | null;
 }
-
-const DIAGNOSTICS_SCOPE = 'provon.diagnostics';
 
 export class DuckDBTelemetryUsageQueryService implements TelemetryUsageQueryService {
   private readonly spansTable: SQL;
@@ -92,7 +91,7 @@ export class DuckDBTelemetryUsageQueryService implements TelemetryUsageQueryServ
         WHERE ${projectIdsCondition(projectIds)}
           AND start_ms >= ${periodStart}
           AND start_ms < ${periodEnd}
-          AND scope_name IS DISTINCT FROM ${DIAGNOSTICS_SCOPE}
+          AND scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE}
       `;
     }
     return sql`
@@ -103,7 +102,7 @@ export class DuckDBTelemetryUsageQueryService implements TelemetryUsageQueryServ
       })}
       SELECT COUNT(*) AS count
       FROM ${DEDUPED_SPANS_TABLE}
-      WHERE scope_name IS DISTINCT FROM ${DIAGNOSTICS_SCOPE}
+      WHERE scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE}
     `;
   }
 

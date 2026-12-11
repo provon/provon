@@ -42,6 +42,30 @@ describe('buildModelsDevVercel', () => {
     });
   });
 
+  it('adds the provider-native id beside a marketing catalog id', () => {
+    const result = buildModelsDevVercel(
+      payload({
+        id: 'deepseek/deepseek-v4.1-flash',
+        name: 'DeepSeek V4.1 Flash',
+        cost: { input: 0.3, output: 1.2, cache_read: 0.006 },
+      }),
+    );
+    expect(result.catalog.map((entry) => entry.id)).toEqual([
+      'deepseek/deepseek-v4.1-flash',
+      'deepseek/deepseek-flash',
+    ]);
+    expect(
+      result.prices.find((price) => price.catalogId === 'deepseek/deepseek-flash'),
+    ).toMatchObject({
+      modelId: 'deepseek-flash',
+      pricingTiers: [
+        expect.objectContaining({
+          prices: { input: 3e-7, output: 1.2e-6, input_cache_read: 6e-9 },
+        }),
+      ],
+    });
+  });
+
   it('converts decimal and scientific notation costs without division drift', () => {
     const result = buildModelsDevVercel(
       payload({

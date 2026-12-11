@@ -1,5 +1,6 @@
 import type { GatewayPipelineContext, GatewayPlugin } from '@provon/gateway/request/pipeline';
 import type { GatewayProviderRegistry } from '@provon/gateway/providers/registry';
+import { gatewayEndpointForPath } from '@provon/gateway/providers/endpoints';
 import { isTextualGatewayRequest, readRequestBody } from './http-body.js';
 import { gatewayParsedRequest } from './parsed-request.js';
 
@@ -42,7 +43,31 @@ export function createRequestBodyPlugin(input: {
               { status: 400 },
             ),
           };
+        const endpoint = gatewayEndpointForPath(ctx.path);
+        if (
+          (endpoint === 'chat-completions' || endpoint === 'messages') &&
+          !hasNonEmptyMessages(parsed.body)
+        ) {
+          return {
+            kind: 'respond',
+            response: Response.json(
+              {
+                error: {
+                  message: 'messages must be a non-empty array',
+                  type: 'invalid_request_error',
+                  param: 'messages',
+                  code: 'invalid_request_error',
+                },
+              },
+              { status: 400 },
+            ),
+          };
+        }
       },
     },
   };
+}
+
+function hasNonEmptyMessages(body: Record<string, unknown> | null | undefined): boolean {
+  return Boolean(body && Array.isArray(body.messages) && body.messages.length > 0);
 }

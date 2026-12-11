@@ -6,12 +6,13 @@ export function guardrailAttributes(input: {
   mode: GuardrailConfig['mode'];
   decisions: readonly GuardrailDecision[];
 }): Record<string, AttributeValue> {
-  const blocking = blockingGuardrailDecision(input.decisions);
-  const first = input.decisions[0];
+  const matches = input.decisions.filter(isGuardrailPolicyMatch);
+  const blocking = blockingGuardrailDecision(matches);
+  const first = matches[0];
   const representative = blocking ?? first;
   return compactAttributes({
     'provon.guard.mode': input.mode,
-    'provon.guard.triggered': input.decisions.length > 0 ? true : null,
+    'provon.guard.triggered': matches.length > 0 ? true : null,
     'provon.guard.action': representative?.action ?? null,
     'provon.guard.plugin.id': representative?.pluginId ?? null,
     'provon.guard.would_action': representative?.wouldAction ?? null,
@@ -24,7 +25,7 @@ export function guardrailEvents(
   decisions: readonly GuardrailDecision[],
   timeMs: number,
 ): SpanEvent[] {
-  return decisions.map((decision) => ({
+  return decisions.filter(isGuardrailPolicyMatch).map((decision) => ({
     name: 'provon.guard.match',
     time_ms: timeMs,
     attributes: compactAttributes({
@@ -42,6 +43,14 @@ export function guardrailEvents(
       ...(decision.evidence ?? {}),
     }),
   }));
+}
+
+/**
+ * Buffer read failures are delivery status, not a policy match: counting them
+ * as guardrail hits made an aborted stream look like a rule fired.
+ */
+function isGuardrailPolicyMatch(decision: GuardrailDecision): boolean {
+  return decision.metric !== 'guardrail_response_buffer';
 }
 
 export function guardrailCheckEvents(records: readonly GuardrailCheckRecord[]): SpanEvent[] {

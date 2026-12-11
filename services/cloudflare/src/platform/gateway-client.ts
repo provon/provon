@@ -5,6 +5,7 @@ import type {
   GatewayModelChatResult,
   GatewayModelClient,
   GatewayModelDecisionInput,
+  GatewayModelDecisionResult,
 } from '@provon/api/gateway/runtime/model-invoker';
 import {
   GatewayExecutionError,
@@ -81,13 +82,14 @@ export class CloudflareGatewayRuntimeClient
     return result;
   }
 
-  async decide(input: GatewayModelDecisionInput): Promise<GatewayModelChatResult> {
+  async decide(input: GatewayModelDecisionInput): Promise<GatewayModelDecisionResult> {
     const body: GatewayModelDecisionServiceRequest = {
       organizationId: input.requestContext.organizationId,
       projectId: input.requestContext.projectId,
       messages: [...input.messages],
       model: input.model,
       ...(input.decision ? { decision: input.decision } : {}),
+      ...(input.answerProjection ? { answerProjection: input.answerProjection } : {}),
       ...(input.jsonMode !== undefined ? { jsonMode: input.jsonMode } : {}),
       ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
@@ -110,11 +112,15 @@ export class CloudflareGatewayRuntimeClient
         response.status,
       );
     }
-    const result = JSON.parse(raw) as GatewayModelChatResult;
+    const result = JSON.parse(raw) as GatewayModelDecisionResult;
     if (
       typeof result.content !== 'string' ||
       typeof result.requestId !== 'string' ||
-      typeof result.raw !== 'string'
+      typeof result.raw !== 'string' ||
+      (result.answers !== undefined &&
+        (typeof result.answers !== 'object' ||
+          result.answers === null ||
+          Array.isArray(result.answers)))
     ) {
       throw new Error('Gateway model decision service returned an invalid response');
     }

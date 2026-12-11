@@ -22,6 +22,38 @@ export function headersForTranslatedBody(headers: Headers): Headers {
 const ENCODINGS_FETCH_DECODES = new Set(['gzip', 'x-gzip', 'deflate', 'br']);
 
 /**
+ * Upstream response headers that describe the representation, caching or
+ * provider rate limits the caller acts on. Everything else belongs to the
+ * provider connection or its edge (server identity, cookies, CORS, tracing
+ * ids), and forwarding it would attribute another origin's transport to the
+ * Gateway response.
+ */
+const RESPONSE_HEADERS_FORWARDED = new Set([
+  'content-type',
+  'content-encoding',
+  'cache-control',
+  'retry-after',
+  'request-id',
+  'x-request-id',
+]);
+
+const RESPONSE_HEADER_PREFIXES_FORWARDED = ['x-ratelimit-', 'anthropic-ratelimit-'];
+
+/** Keep only client-facing headers on a response the Gateway owns. */
+export function gatewayClientResponseHeaders(headers: Headers): Headers {
+  const next = new Headers();
+  for (const [name, value] of headers) {
+    if (
+      RESPONSE_HEADERS_FORWARDED.has(name) ||
+      RESPONSE_HEADER_PREFIXES_FORWARDED.some((prefix) => name.startsWith(prefix))
+    ) {
+      next.set(name, value);
+    }
+  }
+  return next;
+}
+
+/**
  * Headers for an upstream body forwarded as-is.
  *
  * `fetch` decodes the encodings above, so keeping `content-encoding` (and the

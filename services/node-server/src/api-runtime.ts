@@ -1,5 +1,7 @@
 import { createDrizzleGatewayToolCheckSettingsStore } from '@provon/meta-store/gateway/tool-check-settings';
 import { createDiagnosticsServices } from '@provon/api/diagnostics/services';
+import { createGatewayDiagnosticModelReadinessResolver } from '@provon/api/diagnostics/model-readiness';
+import { cacheDiagnosticModelReadinessResolver } from '@provon/api/diagnostics/model-readiness-cache';
 import type { DiagnosticRuleService } from '@provon/api/diagnostics/diagnostic-rule-service';
 import {
   createApiHostAssembly,
@@ -146,6 +148,21 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
     throw new Error('API assembly did not provide Node control stores.');
   }
 
+  // Mirrors the Cloudflare composition: the reviewer's auto→default-decision-model
+  // fallback needs the same readiness probe the dashboard already reports.
+  const projectOrganizations = runtime.workspaceReadModel!.projectOrganizations;
+  const analysisModelReadiness = cacheDiagnosticModelReadinessResolver(
+    createGatewayDiagnosticModelReadinessResolver({
+      projectOrganizations,
+      ...(runtime.gatewayManagement.gatewayProjectRuntimeResolver
+        ? { projectRuntimeResolver: runtime.gatewayManagement.gatewayProjectRuntimeResolver }
+        : {}),
+      ...(runtime.gatewayManagement.gatewayCapabilityMatrixResolver
+        ? { capabilityMatrixResolver: runtime.gatewayManagement.gatewayCapabilityMatrixResolver }
+        : {}),
+    }),
+  );
+
   return {
     runtime: {
       ...runtime,
@@ -153,11 +170,12 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
         traceStore: runtime.observability.traceStore,
         usageRecorder,
         analysisStores,
-        projectOrganizations: runtime.workspaceReadModel!.projectOrganizations,
+        projectOrganizations,
         conversationEvidenceQueryService: runtime.observability.conversationEvidenceQueryService,
         jobDispatcher: opts.resources.stateBackends.conversationDiagnosticTasks,
         blobStore: opts.resources.blobStore,
         modelInvoker: gatewayRuntime?.modelInvoker,
+        modelReadiness: analysisModelReadiness,
       }).diagnosticRuleService,
       usageAggregateRebuilder,
     },

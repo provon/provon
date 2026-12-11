@@ -122,7 +122,48 @@ export function buildModelsDevVercel(payload: unknown): {
       pricingTiers,
     });
   }
+  applyNativeModelAliases(catalog, prices);
   return { catalog, prices };
+}
+
+/**
+ * models.dev publishes marketing ids, while some providers expose shorter
+ * native ids. Keep those native ids in the generated catalog and price feed so
+ * provider-qualified requests and cost attribution use the ids the provider
+ * actually accepts.
+ */
+const NATIVE_MODEL_ALIASES = [
+  {
+    catalogId: 'deepseek/deepseek-v4.1-flash',
+    nativeId: 'deepseek-flash',
+    label: 'DeepSeek Flash',
+  },
+] as const;
+
+function applyNativeModelAliases(catalog: ModelCatalogEntry[], prices: ModelPrice[]): void {
+  for (const alias of NATIVE_MODEL_ALIASES) {
+    if (catalog.some((entry) => entry.id === alias.catalogId)) {
+      const source = catalog.find((entry) => entry.id === alias.catalogId)!;
+      const catalogId = `${alias.catalogId.slice(0, alias.catalogId.indexOf('/'))}/${alias.nativeId}`;
+      if (!catalog.some((entry) => entry.id === catalogId)) {
+        catalog.push({ ...source, id: catalogId, label: alias.label });
+      }
+      const sourcePrice = prices.find((price) => price.catalogId === alias.catalogId);
+      if (sourcePrice && !prices.some((price) => price.catalogId === catalogId)) {
+        const priceId = `catalog_${catalogId.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+        prices.push({
+          ...sourcePrice,
+          id: priceId,
+          modelId: alias.nativeId,
+          catalogId,
+          pricingTiers: sourcePrice.pricingTiers.map((tier) => ({
+            ...tier,
+            id: tier.id.replace(sourcePrice.id, priceId),
+          })),
+        });
+      }
+    }
+  }
 }
 
 function perTokenPrices(cost: TokenCost): Record<string, number> {

@@ -152,6 +152,11 @@ export interface CompressedTrajectoryContext {
  * Neutral proposition fields (claimText, operationName, interruption flags…)
  * ride on `metadata`, the same detector-populated bag the rule layer uses;
  * the review boundary whitelists which keys it serializes.
+ *
+ * The one non-neutral field is {@link ReviewSignalView.mechanicalStatement}: it
+ * is the detector's factual headline, never serialized, and exists only so a
+ * reviewer that cannot author text (a decision model) can compile the published
+ * statement mechanically.
  */
 export interface ReviewSignalView {
   /** Equals the DiagnosticSignal id; verdicts key back on it. */
@@ -161,6 +166,14 @@ export interface ReviewSignalView {
    * model; the policy attached below constrains what it may do with it.
    */
   categoryKey: FindingType;
+  /**
+   * The detector's factual headline for this signal. It is NEVER serialized to
+   * the model (see `review-request.ts`); it exists so a reviewer that cannot
+   * author text — a decision model answering typed questions — can still
+   * compile the published finding statement from mechanically established
+   * facts instead of inventing one.
+   */
+  mechanicalStatement: string;
   /** Evidence-closure strategy for this signal (drives neutral-fact collection). */
   reviewFamily: ReviewFamily;
   /** Structural evidence-closure policy and model-facing classification constraints. */

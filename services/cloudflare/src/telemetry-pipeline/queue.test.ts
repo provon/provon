@@ -231,7 +231,7 @@ describe('handleTelemetryPipelineQueue OTLP ingest', () => {
         traceIds: ['trace_1'],
         createdAtMs: expect.any(Number),
       },
-      undefined,
+      { delaySeconds: 2 },
     );
     expect(projectTraceSummaries).not.toHaveBeenCalled();
     expect(appendTraceSummaries).not.toHaveBeenCalled();

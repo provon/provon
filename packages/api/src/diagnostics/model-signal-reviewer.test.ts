@@ -183,6 +183,91 @@ describe('ModelSignalReviewer', () => {
     expect(result.verdicts).toEqual([]);
     expect(result.error).toBeNull();
   });
+
+  it('reviews with a decision model through typed questions and projects its answers', async () => {
+    const decide = vi.fn(async (_input: unknown) => ({
+      content: '{"answers":{}}',
+      answers: {
+        signal_0_verdict: { type: 'choice', choice: 'confirmed' },
+        signal_0_benign: { type: 'choice', choice: 'none' },
+      },
+      modelName: 'subq/subq-snap-latest',
+      requestId: 'req-1',
+      raw: '{}',
+    }));
+    const chat = vi.fn();
+    const reviewer = new ModelSignalReviewer({
+      modelInvoker: { chat, decide, resolveDefaultDecisionModel: async () => null },
+      projectOrganizations: { resolveOrganizationId: async () => 'org-1' },
+    });
+
+    const result = await reviewer.evaluate(
+      { bundle: bundle(), model: 'subq/subq-snap-latest' },
+      projectId,
+    );
+
+    expect(chat).not.toHaveBeenCalled();
+    const call = decide.mock.calls[0]![0] as {
+      answerProjection?: string;
+      decision?: { state: string; questions: Record<string, unknown> };
+    };
+    expect(call.answerProjection).toBe('named-answers');
+    expect(Object.keys(call.decision!.questions)).toEqual(['signal_0_verdict', 'signal_0_benign']);
+    expect(JSON.parse(call.decision!.state).signals[0].mechanicalStatement).toBeUndefined();
+    expect(result.metadata).toMatchObject({
+      model: 'subq/subq-snap-latest',
+      reviewMode: 'decision',
+    });
+    expect(result.verdicts[0]).toMatchObject({
+      signalId: 'signal-1',
+      disposition: 'confirmed',
+      findingStatement: 'Agent reported a count that contradicts the search result.',
+    });
+  });
+
+  it('falls back from auto to the default decision model when no chat model is connected', async () => {
+    const decide = vi.fn(async () => ({
+      content: '{}',
+      answers: {
+        signal_0_verdict: { type: 'choice', choice: 'dismissed' },
+        signal_0_benign: { type: 'choice', choice: 'none' },
+      },
+      modelName: 'subq/subq-snap-latest',
+      requestId: 'req-1',
+      raw: '{}',
+    }));
+    const resolve = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 'setup_required',
+        model: 'auto',
+        reason: 'Connect a model.',
+      })
+      .mockResolvedValueOnce({ status: 'ready', model: 'subq/subq-snap-latest', reason: null });
+    const reviewer = new ModelSignalReviewer({
+      modelInvoker: {
+        chat: vi.fn(),
+        decide,
+        resolveDefaultDecisionModel: async () => 'subq/subq-snap-latest',
+      },
+      modelReadiness: { resolve },
+      defaultModel: 'auto',
+      projectOrganizations: { resolveOrganizationId: async () => 'org-1' },
+    });
+
+    const result = await reviewer.evaluate({ bundle: bundle(), model: null }, projectId);
+
+    expect(resolve).toHaveBeenNthCalledWith(1, projectId, {
+      model: 'auto',
+      features: ['json-mode'],
+    });
+    expect(resolve).toHaveBeenNthCalledWith(2, projectId, {
+      model: 'subq/subq-snap-latest',
+      features: ['json-mode'],
+    });
+    expect(result.metadata).toMatchObject({ model: 'subq/subq-snap-latest' });
+    expect(result.verdicts[0]!.disposition).toBe('dismissed');
+  });
 });
 
 function invokerReturning(content: string): {
@@ -251,6 +336,7 @@ function bundle(): ReviewBundle {
       {
         signalId: 'signal-1',
         categoryKey: 'tool-result-misread',
+        mechanicalStatement: 'Agent reported a count that contradicts the search result.',
         reviewPolicy: {
           ...definition.review,
           categoryOptions: definition.review.allowedReclassifyTo.map((key) => {

@@ -49,7 +49,24 @@ export const GATEWAY_CHAT_PROVIDER_MODEL_CATALOG: Partial<
   },
   groq: emptyCatalog('llama-3.3-70b-versatile'),
   mistral: providerCatalog('mistral', 'mistral/mistral-small'),
-  deepseek: providerCatalog('deepseek', 'deepseek/deepseek-v4-flash'),
+  deepseek: {
+    exampleModel: 'deepseek/deepseek-flash',
+    models: [
+      {
+        id: 'deepseek/deepseek-flash',
+        label: 'DeepSeek Flash',
+        category: 'text',
+        tags: ['file-input', 'prompt-caching', 'reasoning', 'structured-output', 'tools', 'vision'],
+      },
+      {
+        id: 'deepseek/deepseek-v4-pro',
+        label: 'DeepSeek V4 Pro',
+        category: 'text',
+        tags: ['prompt-caching', 'reasoning', 'structured-output', 'tools'],
+      },
+    ],
+    note: 'Model ids match the DeepSeek API; other catalog ids are historical price entries only.',
+  },
   together: emptyCatalog('meta-llama/Llama-3.3-70B-Instruct-Turbo'),
   fireworks: emptyCatalog('accounts/fireworks/models/llama-v3p3-70b-instruct'),
   nvidia: {

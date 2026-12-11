@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
-import { compileSqlObject } from '../sql/query-executor.js';
+import { compileSqlObject, type CompiledSqlQuery } from '../sql/query-executor.js';
 import { duckDbIdentifier } from '../duckdb/sql.js';
 import { TRACE_SUMMARY_WRITABLE_COLUMNS } from '../summaries/writable-rows.js';
 import {
@@ -10,8 +10,10 @@ import {
 
 describe('trace summary projection', () => {
   it('keeps DuckDB and Basin SQL semantics identical outside declared capabilities', () => {
-    const duckdb = projectionSql('list', sql`duck_event_date()`);
-    const basinSql = projectionSql('array_agg', sql`r2_event_date()`);
+    const duckdbQuery = projectionSql('list', sql`duck_event_date()`);
+    const basinQuery = projectionSql('array_agg', sql`r2_event_date()`);
+    const duckdb = duckdbQuery.sql;
+    const basinSql = basinQuery.sql;
 
     // Both backends return event facts; the application interprets them once.
     expect(duckdb).toContain('array_agg(events_json) AS span_events');
@@ -19,6 +21,10 @@ describe('trace summary projection', () => {
     expect(basinSql).not.toContain('UNNEST');
     expect(normalizeCapabilities(duckdb)).toBe(normalizeCapabilities(basinSql));
     expect(duckdb).toContain(`scope_name IS DISTINCT FROM 'provon.workflow'`);
+    expect(duckdb).toContain(
+      `(status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM`,
+    );
+    expect(duckdbQuery.params).toContain('provon.diagnostics');
     expect(duckdb).toContain('sum(coalesce(input_tokens, 0))');
     expect(duckdb).toContain('__trace_root_rank');
     expect(duckdb).toContain('AS root_span_id');
@@ -45,7 +51,7 @@ describe('trace summary projection', () => {
   });
 });
 
-function projectionSql(arrayAggregate: 'list' | 'array_agg', eventDate: SQL): string {
+function projectionSql(arrayAggregate: 'list' | 'array_agg', eventDate: SQL): CompiledSqlQuery {
   return compileSqlObject(
     traceSummaryProjection({
       sourceTable: duckDbIdentifier('spans'),
@@ -53,7 +59,7 @@ function projectionSql(arrayAggregate: 'list' | 'array_agg', eventDate: SQL): st
       eventDate,
       arrayAggregate,
     }),
-  ).sql;
+  );
 }
 
 function normalizeCapabilities(value: string): string {

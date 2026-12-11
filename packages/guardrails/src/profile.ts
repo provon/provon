@@ -1,5 +1,10 @@
 import { GUARDRAIL_CATALOG, GUARDRAIL_PLUGIN_IDS, type GuardrailRuleId } from './catalog.js';
-import { GUARDRAIL_ACTIONS, type GuardrailAction, type GuardrailMode } from './types.js';
+import {
+  GUARDRAIL_ACTIONS,
+  type GuardrailAction,
+  type GuardrailFailureDecision,
+  type GuardrailMode,
+} from './types.js';
 
 /** Versioned document exchanged by Workbench, API and CLI. */
 export const GUARDRAIL_PROFILE_SCHEMA = 'provon.guardrails/v1';
@@ -15,6 +20,8 @@ export interface GuardrailProfile {
   schema: typeof GUARDRAIL_PROFILE_SCHEMA;
   mode: GuardrailMode;
   parallelChecks?: boolean;
+  /** Host action when an agent-hook review fails; the boundary defaults to `ask`. */
+  onEvaluationFailure?: GuardrailFailureDecision;
   rules: GuardrailProfileEntry[];
 }
 
@@ -61,6 +68,16 @@ export function parseGuardrailProfile(value: unknown): GuardrailProfile {
 
   if (value.parallelChecks !== undefined && typeof value.parallelChecks !== 'boolean') {
     throw new GuardrailProfileError('parallelChecks', 'must be a boolean');
+  }
+
+  const onEvaluationFailure = value.onEvaluationFailure;
+  if (
+    onEvaluationFailure !== undefined &&
+    onEvaluationFailure !== 'allow' &&
+    onEvaluationFailure !== 'deny' &&
+    onEvaluationFailure !== 'ask'
+  ) {
+    throw new GuardrailProfileError('onEvaluationFailure', 'must be allow, deny, or ask');
   }
 
   if (!Array.isArray(value.rules)) {
@@ -111,6 +128,7 @@ export function parseGuardrailProfile(value: unknown): GuardrailProfile {
     schema: GUARDRAIL_PROFILE_SCHEMA,
     mode: value.mode as GuardrailMode,
     ...(value.parallelChecks === undefined ? {} : { parallelChecks: value.parallelChecks }),
+    ...(onEvaluationFailure === undefined ? {} : { onEvaluationFailure }),
     rules: orderGuardrailProfileEntries(rules),
   };
 }
@@ -122,6 +140,9 @@ export function serializeGuardrailProfile(profile: GuardrailProfile): string {
       schema: GUARDRAIL_PROFILE_SCHEMA,
       mode: profile.mode,
       ...(profile.parallelChecks === undefined ? {} : { parallelChecks: profile.parallelChecks }),
+      ...(profile.onEvaluationFailure === undefined
+        ? {}
+        : { onEvaluationFailure: profile.onEvaluationFailure }),
       rules: orderGuardrailProfileEntries(profile.rules).map((entry) => ({
         rule: entry.rule,
         enabled: entry.enabled,

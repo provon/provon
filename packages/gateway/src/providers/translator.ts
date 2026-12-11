@@ -105,7 +105,10 @@ function upstreamHeaders(incoming: Headers): Headers {
       lower === 'content-length' ||
       lower === 'cookie' ||
       lower === 'x-api-key' ||
-      lower.startsWith('x-provon-')
+      lower.startsWith('x-provon-') ||
+      // Provon's observability headers describe this Gateway request; the
+      // provider has no use for the conversation or trace correlation ids.
+      lower.startsWith('x-otel-')
     ) {
       continue;
     }

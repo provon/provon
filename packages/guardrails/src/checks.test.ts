@@ -20,7 +20,7 @@ const sample = (text: string): GuardrailSample => ({
 
 describe('lazy rule check boundary', () => {
   it('registers the same lazy boundary for every catalog rule and supported direction', () => {
-    expect(GUARDRAIL_CATALOG).toHaveLength(16);
+    expect(GUARDRAIL_CATALOG).toHaveLength(17);
     for (const descriptor of GUARDRAIL_CATALOG) {
       for (const direction of descriptor.directions) {
         const checks = prepareGuardrailChecks({

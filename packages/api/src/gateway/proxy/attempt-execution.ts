@@ -2,6 +2,7 @@ import {
   extractGatewayContextAttributes,
   resolveGatewayTraceId,
 } from '@provon/gateway/request/context';
+import { gatewayClientResponseHeaders } from '@provon/gateway/http/headers';
 import type { GatewayPipelineContext, GatewayPlugin } from '@provon/gateway/request/pipeline';
 import type { HandleGatewayRequestInput } from './dependencies.js';
 import { gatewayParsedRequest } from '../plugins/parsed-request.js';
@@ -15,7 +16,7 @@ export async function executeGatewayAttempts(
 ): Promise<void> {
   const requestContext = ctx.requestContext;
   if (!requestContext) throw new Error('Gateway request context is not available');
-  ctx.execution = await input.executor.execute({
+  const execution = await input.executor.execute({
     attempts: ctx.attempts,
     request: ctx.request,
     requestBodyText: ctx.requestBodyText,
@@ -40,4 +41,14 @@ export async function executeGatewayAttempts(
     ),
     runBackgroundTask: input.runBackgroundTask,
   });
+  // Provider transport headers belong to the upstream connection; later phases
+  // and plugins only see a response the Gateway owns.
+  ctx.execution = {
+    ...execution,
+    response: new Response(execution.response.body, {
+      status: execution.response.status,
+      statusText: execution.response.statusText,
+      headers: gatewayClientResponseHeaders(execution.response.headers),
+    }),
+  };
 }

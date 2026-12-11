@@ -1,4 +1,5 @@
 import type {
+  AgentToolEvidence,
   GuardrailDecision,
   GuardrailDirection,
   GuardrailEndpoint,
@@ -27,6 +28,11 @@ export type GuardrailSample = {
       requestBody: Record<string, unknown> | null;
       bufferedStream: boolean;
       systemPrompt?: string;
+      /**
+       * Bounded tool-call evidence supplied by an agent hook. Present only on
+       * the pre-execution boundary; gateway delivery reviews never set it.
+       */
+      evidence?: AgentToolEvidence;
     }
 );
 
@@ -62,7 +68,13 @@ export type GuardrailCheckResult =
         | 'missing_model'
         | 'missing_system_prompt'
         | 'missing_schema'
-        | 'missing_validator';
+        | 'missing_validator'
+        /** Agent tool-call boundary: no evidence envelope was supplied. */
+        | 'missing_transcript'
+        /** Agent tool-call boundary: a main agent has no root-user message yet. */
+        | 'missing_user_instruction'
+        /** Agent tool-call boundary: a subagent forwarded no root-user instruction. */
+        | 'missing_root_instruction';
     };
 
 export interface GuardrailCheckPreparation {

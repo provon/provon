@@ -4,8 +4,7 @@ import type { GatewayStaleReservationConfig } from '../config/environment.js';
 import { startGatewayUsageStaleReservationLoop } from './maintenance.js';
 import { startUsageReceiptMaintenanceLoop } from './maintenance.js';
 import { createClient } from '@libsql/client';
-import { migrate } from 'drizzle-orm/libsql/migrator';
-import { createMeteringDb } from '@provon/metering-store/db/metering-db';
+import { createMeteringDb, migrateMeteringDb } from '@provon/metering-store/db/metering-db';
 import { LibsqlMeteredUsageLedger } from '@provon/metering-store/usage/libsql-metered-usage-ledger';
 import { WarehouseUsageRecorder } from '@provon/api/bindings/warehouse-usage-recorder';
 import { DuckDBUsageFactStore } from '@provon/telemetry-store/usage/duckdb-usage-fact-store';
@@ -28,12 +27,10 @@ describe('Node durable usage receipt recovery', () => {
     const db = createMeteringDb(client);
     const executor = createDuckDBExecutor({ localPath: ':memory:' });
     try {
-      await migrate(db, {
-        migrationsFolder: resolve(
-          import.meta.dirname,
-          '../../../../packages/metering-store/drizzle',
-        ),
-      });
+      await migrateMeteringDb(
+        client,
+        resolve(import.meta.dirname, '../../../../packages/metering-store/drizzle'),
+      );
       await ensureDuckDBTelemetrySchema(executor);
       let now = Date.UTC(2026, 0, 15);
       const ledger = new LibsqlMeteredUsageLedger(db, { now: () => now });

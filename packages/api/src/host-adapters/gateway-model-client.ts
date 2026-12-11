@@ -27,10 +27,29 @@ export interface GatewayModelChatResult {
   raw: string;
 }
 
+/** How a checker call projects a decision model's named answers into `content`. */
+export type GatewayModelDecisionAnswerProjection = 'guardrail-verdict' | 'named-answers';
+
 /** A guardrail checker call that may be served by a text or decision model. */
 export interface GatewayModelDecisionInput extends GatewayModelChatInput {
   /** Typed questions used when the resolved model is a decision model. */
   decision?: GuardrailDecisionRequest;
+  /**
+   * Chooses the `content` projection for a decision model. The default
+   * `guardrail-verdict` reads the request's verdict/category answer keys; a
+   * caller with its own decision shape asks for `named-answers` and reads the
+   * result's `answers` directly.
+   */
+  answerProjection?: GatewayModelDecisionAnswerProjection;
+}
+
+/**
+ * Result of a checker call. When a decision model served it, `answers` carries
+ * the provider's named answers verbatim so each caller (guardrails, diagnostics)
+ * can project them onto its own decision contract.
+ */
+export interface GatewayModelDecisionResult extends GatewayModelChatResult {
+  answers?: Record<string, unknown>;
 }
 
 export interface GatewayModelClient {
@@ -40,7 +59,7 @@ export interface GatewayModelClient {
    * `decision` questions; text models use `messages`. An empty model selects
    * the project's default decision model.
    */
-  decide(input: GatewayModelDecisionInput): Promise<GatewayModelChatResult>;
+  decide(input: GatewayModelDecisionInput): Promise<GatewayModelDecisionResult>;
   /** The project's default checker model: its first ready decision model. */
   resolveDefaultDecisionModel(requestContext: RequestContext): Promise<string | null>;
 }

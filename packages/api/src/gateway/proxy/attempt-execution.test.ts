@@ -75,7 +75,9 @@ function makePluginInput(
 describe('executeGatewayAttempts', () => {
   it('forwards the pipeline and absolute deadline to the executor', async () => {
     const execution: GatewayAttemptResult = {
-      response: new Response('ok'),
+      response: new Response('ok', {
+        headers: { server: 'openresty', 'x-request-id': 'upstream-req' },
+      }),
       attempt: makeAttempt(),
       upstreamUrl: 'https://upstream.test/chat/completions',
       responseShape: 'openai',
@@ -93,7 +95,15 @@ describe('executeGatewayAttempts', () => {
     } satisfies HandleGatewayRequestInput;
     const ctx = makePluginContext({ requestBodyText: '{"model":"gpt-4o","messages":[]}' });
     await executeGatewayAttempts(input, ctx, []);
-    expect(ctx.execution).toBe(execution);
+    expect(ctx.execution).toMatchObject({
+      attempt: execution.attempt,
+      upstreamUrl: execution.upstreamUrl,
+      responseShape: execution.responseShape,
+      attemptSpans: execution.attemptSpans,
+    });
+    expect(ctx.execution?.response.headers.get('server')).toBeNull();
+    expect(ctx.execution?.response.headers.get('x-request-id')).toBe('upstream-req');
+    await expect(ctx.execution?.response.text()).resolves.toBe('ok');
     expect(execute).toHaveBeenCalledWith(
       expect.objectContaining({
         pipelineContext: ctx,

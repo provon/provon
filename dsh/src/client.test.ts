@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { actionHash } from '@provon/guardrails/agent-tool-evidence';
+import type { PendingToolAction } from '@provon/guardrails/types';
 import { ProvonClient } from './client.js';
 import { makeSpan } from './otel.js';
 
@@ -19,20 +21,45 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+/**
+ * Decision response that echoes the action hash of the request it received, so
+ * a test only exercises the scenario it declares.
+ */
+function echoResponse(fields: Record<string, unknown>) {
+  return async (_url: string, init?: { body?: string }) => {
+    const request = JSON.parse(String(init?.body)) as {
+      pending_tool_call: { kind: string; name: string; arguments: unknown };
+    };
+    const pending = request.pending_tool_call;
+    const action: PendingToolAction = {
+      kind: pending.kind as PendingToolAction['kind'],
+      name: pending.name,
+      arguments: pending.arguments,
+      argumentsTruncated: false,
+    };
+    return jsonResponse({ action_hash: await actionHash(action), ...fields });
+  };
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('ProvonClient', () => {
-  it('sends the DSH-shaped pre-tool-use evaluation request', async () => {
-    const fetchMock = vi.fn(async () =>
-      jsonResponse({
+  it('sends the pre-tool-use evidence envelope', async () => {
+    const fetchMock = vi.fn(
+      echoResponse({
+        status: 'completed',
         decision: 'deny',
         mode: 'enforce',
         matched: true,
-        wouldBlock: true,
-        rule: { pluginId: 'secret-access', action: 'block' },
+        would_block: false,
+        would_ask: false,
+        decision_source: 'rule',
+        assessment: null,
+        rule: { plugin_id: 'secret-access', action: 'block' },
         reason: 'reads a secret',
+        failure: null,
       }),
     );
     vi.stubGlobal('fetch', fetchMock);
@@ -42,10 +69,21 @@ describe('ProvonClient', () => {
       arguments: { command: 'cat ~/.ssh/id_rsa' },
       sessionId: 'session-1',
       cwd: '/workspace',
+      conversation: {
+        transcript: [
+          { kind: 'user', source: 'root_user', text: 'Show me the deploy script.' },
+          { kind: 'tool_call', callId: 'call_1', name: 'Read', arguments: { path: 'deploy.sh' } },
+          { kind: 'tool_output', callId: 'call_1', text: 'set -e', isError: false },
+        ],
+        retained_user_instructions: [],
+        is_compacted: false,
+        transcript_truncated: false,
+      },
     });
 
     expect(evaluation).toMatchObject({
       decision: 'deny',
+      status: 'completed',
       mode: 'enforce',
       rule: { pluginId: 'secret-access', action: 'block' },
     });
@@ -54,16 +92,133 @@ describe('ProvonClient', () => {
     const body = JSON.parse(String(init.body)) as {
       stage: string;
       source: string;
-      sessionId: string;
-      body: { messages: Array<{ tool_calls: Array<{ function: { name: string } }> }> };
+      session_id: string;
+      conversation: { transcript: Array<Record<string, unknown>> };
+      pending_tool_call: { kind: string; name: string; arguments: unknown; cwd: string };
+      workspace: { cwd: string };
     };
     expect(body.stage).toBe('pre_tool_use');
     expect(body.source).toBe('dsh');
-    expect(body.sessionId).toBe('session-1');
-    expect(body.body.messages[0]?.tool_calls[0]?.function.name).toBe('Bash');
+    expect(body.session_id).toBe('session-1');
+    expect(body.conversation.transcript).toEqual([
+      { kind: 'user', source: 'root_user', text: 'Show me the deploy script.' },
+      { kind: 'tool_call', call_id: 'call_1', name: 'Read', arguments: { path: 'deploy.sh' } },
+      { kind: 'tool_output', call_id: 'call_1', text: 'set -e' },
+    ]);
+    expect(body.pending_tool_call).toMatchObject({
+      kind: 'shell',
+      name: 'Bash',
+      arguments: { command: 'cat ~/.ssh/id_rsa' },
+      cwd: '/workspace',
+    });
+    expect(body.workspace).toEqual({ cwd: '/workspace' });
     const headers = init.headers as Record<string, string>;
     expect(headers.authorization).toBe('Bearer test-key');
     expect(headers['x-provon-project-id']).toBe('project-1');
+  });
+
+  it('surfaces an ask decision with its assessment', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        echoResponse({
+          status: 'completed',
+          decision: 'ask',
+          mode: 'enforce',
+          matched: true,
+          would_block: false,
+          would_ask: true,
+          decision_source: 'model',
+          assessment: {
+            outcome: 'ask',
+            risk_level: 'medium',
+            user_authorization: 'low',
+            p_deny: 62,
+            rationale: 'removes more than the user asked',
+          },
+          rule: { plugin_id: 'provon.guard.action-authorization', action: 'ask' },
+          reason: 'Action authorization requires confirmation.',
+          failure: null,
+        }),
+      ),
+    );
+
+    const evaluation = await client().evaluate({ toolName: 'Bash', arguments: {} });
+    expect(evaluation).toMatchObject({
+      decision: 'ask',
+      wouldAsk: true,
+      assessment: { outcome: 'ask', pDeny: 62, riskLevel: 'medium' },
+    });
+  });
+
+  it('denies a decision whose action hash does not match the reviewed action', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          action_hash: `sha256:${'0'.repeat(64)}`,
+          status: 'completed',
+          decision: 'allow',
+          mode: 'enforce',
+          matched: false,
+          would_block: false,
+          would_ask: false,
+          decision_source: 'none',
+          assessment: null,
+          rule: null,
+          reason: null,
+          failure: null,
+        }),
+      ),
+    );
+
+    const evaluation = await client().evaluate({ toolName: 'Bash', arguments: { command: 'ls' } });
+
+    expect(evaluation).toMatchObject({
+      decision: 'deny',
+      status: 'failed',
+      wouldBlock: true,
+      reason: 'Provon guard returned a decision for a different action.',
+    });
+  });
+
+  it('downgrades an action whose conditional target cannot be derived', async () => {
+    const fetchMock = vi.fn(
+      echoResponse({
+        status: 'completed',
+        decision: 'allow',
+        mode: 'enforce',
+        matched: false,
+        would_block: false,
+        would_ask: false,
+        decision_source: 'none',
+        assessment: null,
+        rule: null,
+        reason: null,
+        failure: null,
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await client().evaluate({ toolName: 'web_search', arguments: { query: 'provon guards' } });
+    await client().evaluate({ toolName: 'mcp__github__search', arguments: { q: 'provon' } });
+    await client().evaluate({ toolName: 'TodoWrite', arguments: { url: 'https://example.com' } });
+
+    const [searchBody, mcpBody, nativeBody] = fetchMock.mock.calls.map((call) =>
+      JSON.parse(String((call[1] as RequestInit).body)),
+    ) as Array<{ pending_tool_call: Record<string, unknown> }>;
+    expect(searchBody!.pending_tool_call).toMatchObject({
+      kind: 'native_tool',
+      name: 'web_search',
+    });
+    expect(searchBody!.pending_tool_call).not.toHaveProperty('network');
+    expect(mcpBody!.pending_tool_call).toMatchObject({
+      kind: 'mcp',
+      name: 'mcp__github__search',
+      mcp: { server: 'github', tool: 'search' },
+    });
+    expect(nativeBody!.pending_tool_call).toMatchObject({ kind: 'native_tool' });
+    expect(nativeBody!.pending_tool_call).not.toHaveProperty('network');
   });
 
   it('uploads encoded spans to the OTLP trace endpoint', async () => {

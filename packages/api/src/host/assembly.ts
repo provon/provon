@@ -20,6 +20,7 @@ import { createApiHostRouteModules } from './route-modules.js';
 import { createApiHostResources } from './resources.js';
 import { createApiAssembly, type ApiAssembly } from './assembly-core.js';
 import type { CreateApiHostAssemblyOptions } from './options.js';
+import type { GatewayManagementServices } from '../gateway/management-services.js';
 
 export {
   createApiAssembly,
@@ -58,6 +59,8 @@ export interface ApiHostAssembly extends ApiAssembly {
   traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
   /** Maintenance hook for releasing stale Gateway usage reservations. */
   gatewayUsageMaintenance?: GatewayUsageMaintenance;
+  /** Gateway management resolvers composed for this host (project runtime, capability matrix, usage). */
+  gatewayManagement: GatewayManagementServices;
 }
 
 export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHostAssembly {
@@ -135,6 +138,7 @@ export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHo
           traceSummaryMaterializationQueue: observabilityAssembly.traceSummaryMaterializationQueue,
         }
       : {}),
+    gatewayManagement,
     ...(gatewayManagement.gatewayUsageLimitStore
       ? { gatewayUsageMaintenance: gatewayManagement.gatewayUsageLimitStore }
       : {}),

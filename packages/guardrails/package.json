@@ -18,6 +18,10 @@
       "types": "./dist/tool-checks.d.ts",
       "import": "./dist/tool-checks.js"
     },
+    "./agent-tool-evidence": {
+      "types": "./dist/agent-tool-evidence.d.ts",
+      "import": "./dist/agent-tool-evidence.js"
+    },
     "./catalog": {
       "types": "./dist/catalog.d.ts",
       "import": "./dist/catalog.js"

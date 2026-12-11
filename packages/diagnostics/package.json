@@ -86,6 +86,14 @@
       "types": "./dist/review/coverage.d.ts",
       "import": "./dist/review/coverage.js"
     },
+    "./review/decision-request": {
+      "types": "./dist/review/decision-request.d.ts",
+      "import": "./dist/review/decision-request.js"
+    },
+    "./review/decision-response": {
+      "types": "./dist/review/decision-response.d.ts",
+      "import": "./dist/review/decision-response.js"
+    },
     "./review/review-request": {
       "types": "./dist/review/review-request.d.ts",
       "import": "./dist/review/review-request.js"

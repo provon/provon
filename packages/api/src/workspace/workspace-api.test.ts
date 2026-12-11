@@ -436,6 +436,50 @@ describe('Workspace protocol routes', () => {
     expect(createProject).not.toHaveBeenCalled();
   });
 
+  it('recognizes a policy denial thrown by a different package instance', async () => {
+    // A private host may bundle its own copy of the public package; the app must
+    // still map the documented denial shape instead of returning a 500.
+    class ForeignPolicyDenial extends Error {
+      readonly status = 403;
+      readonly code = 'LIMIT_EXCEEDED';
+      constructor(
+        message: string,
+        readonly limit?: number,
+      ) {
+        super(message);
+        this.name = 'OperationPolicyDeniedError';
+      }
+    }
+    const services = sessionServices(projectOwnerUser('OWNER'));
+    const createOrganization = vi.fn();
+    const app = createWorkspaceRoutes({
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+      store: { createOrganization } as never,
+      sessionServices: services,
+      operationPolicy: {
+        async assertCreateOrganization() {
+          throw new ForeignPolicyDenial('organization policy limit reached', 1);
+        },
+        async assertCreateProject() {},
+      },
+    });
+
+    const response = await app.request('/v1/organizations', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Extra' }),
+    });
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'LIMIT_EXCEEDED', details: { limit: 1 } },
+    });
+    expect(createOrganization).not.toHaveBeenCalled();
+  });
+
   it('returns a 409 conflict when a password account already exists', async () => {
     const services = sessionServices(undefined);
     services.auth = {

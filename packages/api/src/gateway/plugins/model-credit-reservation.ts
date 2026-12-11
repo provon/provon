@@ -174,8 +174,16 @@ export function createModelCreditReservationPlugin(
       ctx.response = jsonError(result.status, result.code, result.message);
       return;
     }
+    if (result.disposition === 'completed') {
+      ctx.response = jsonError(
+        409,
+        'IDEMPOTENCY_KEY_REPLAYED',
+        'This Idempotency-Key already completed; use a new key for a new request.',
+      );
+      return;
+    }
     if (result.disposition !== 'new') {
-      ctx.response = jsonError(409, 'REQUEST_IN_PROGRESS', 'This logical request already exists');
+      ctx.response = jsonError(409, 'REQUEST_IN_PROGRESS', 'This logical request is in progress');
       return;
     }
     ctx.state.set(STATE_KEY, {

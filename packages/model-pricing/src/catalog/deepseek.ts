@@ -59,6 +59,12 @@ export const MODEL_CATALOG_DEEPSEEK: readonly ModelCatalogEntry[] = [
     tags: ['prompt-caching', 'reasoning', 'structured-output', 'tools'],
   },
   {
+    id: 'deepseek/deepseek-flash',
+    label: 'DeepSeek Flash',
+    category: 'text',
+    tags: ['file-input', 'prompt-caching', 'reasoning', 'structured-output', 'tools', 'vision'],
+  },
+  {
     id: 'deepseek/deepseek-v4.1-flash',
     label: 'DeepSeek V4.1 Flash',
     category: 'text',
@@ -250,6 +256,24 @@ export const MODEL_PRICES_DEEPSEEK: readonly ModelPrice[] = [
         priority: 0,
         conditions: [],
         prices: { input: 0.00000132, output: 0.00000396, input_cache_read: 1.32e-7 },
+      },
+    ],
+  },
+  {
+    id: 'catalog_deepseek_deepseek_flash',
+    modelId: 'deepseek-flash',
+    providerId: null,
+    catalogId: 'deepseek/deepseek-flash',
+    source: 'default',
+    baseModelPriceId: null,
+    pricingTiers: [
+      {
+        id: 'catalog_deepseek_deepseek_flash_tier_default',
+        name: 'Provon',
+        isDefault: true,
+        priority: 0,
+        conditions: [],
+        prices: { input: 3e-7, output: 0.0000012, input_cache_read: 6e-9 },
       },
     ],
   },

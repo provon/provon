@@ -37,6 +37,7 @@ import {
   telemetryRegexMatches,
   type TelemetrySqlDialect,
 } from '../sql/dialect.js';
+import { DIAGNOSTIC_ANALYSIS_SCOPE } from '../traces/analysis-scope.js';
 
 const ALIASED_SPAN_LATENCY_SQL =
   'CASE WHEN s.end_ms >= s.start_ms THEN s.end_ms - s.start_ms ELSE NULL END';
@@ -58,7 +59,6 @@ const ALIASED_TOOL_DIMENSION = sql.raw("coalesce(s.tool_name, s.tool_type, 'unkn
 /** Sampled trace ids attached to conversation activity. */
 const SAMPLE_TRACE_LIMIT = 5;
 const MAX_CONVERSATION_QUERY_ROWS = 200;
-const DIAGNOSTICS_SCOPE = 'provon.diagnostics';
 
 type ConversationTrajectoryRow = ConversationTrajectoryRecord;
 
@@ -145,7 +145,7 @@ export class DuckDBConversationEvidenceQueryService implements ConversationEvide
       FROM ${readTable}
       WHERE project_id = ${projectId}
         AND ${traceFilter}
-        AND (scope_name IS DISTINCT FROM ${DIAGNOSTICS_SCOPE})
+        AND (scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE})
       GROUP BY trace_id
       HAVING min(conversation_id) FILTER (WHERE conversation_id IS NOT NULL AND conversation_id != '') IS NOT NULL
       LIMIT ${clampLimit(MAX_CONVERSATION_QUERY_ROWS)}
@@ -245,7 +245,7 @@ export class DuckDBConversationEvidenceQueryService implements ConversationEvide
       FROM ${readTable}
       WHERE project_id = ${projectId}
         AND conversation_id = ${id}
-        AND (scope_name IS DISTINCT FROM ${DIAGNOSTICS_SCOPE})
+        AND (scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE})
       GROUP BY conversation_id
       LIMIT 1
     `;
@@ -564,7 +564,7 @@ function windowConditions(
     sql`project_id = ${projectId}`,
     sql`start_ms >= ${window.startMs}`,
     sql`start_ms <= ${window.endMs}`,
-    sql`(scope_name IS DISTINCT FROM ${DIAGNOSTICS_SCOPE})`,
+    sql`(scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE})`,
   ];
   if (eventDateRange.startDate) conditions.push(sql`event_date >= ${eventDateRange.startDate}`);
   if (eventDateRange.endDate) conditions.push(sql`event_date <= ${eventDateRange.endDate}`);

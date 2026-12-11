@@ -2,6 +2,7 @@ import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
 import type { Logger, PreToolDecision, ToolExecution } from './dsh-types.js';
 import type { GuardEvaluation, GuardRequest, ProvonClient } from './client.js';
 import { isAuthorizationError } from './client.js';
+import type { ReviewConversation } from './conversation-window.js';
 import { boundReason, errorMessage } from './content.js';
 import type { ResolvedConfig } from './config.js';
 import { guardAttributes, guardEvents, type GuardDecisionRecord } from './guard-record.js';
@@ -11,7 +12,7 @@ import { makeSpan } from './otel.js';
 export interface LastGuardDecision {
   at: number;
   tool: string;
-  decision: 'allow' | 'deny' | 'error';
+  decision: 'allow' | 'deny' | 'ask' | 'error';
   reason: string | null;
   rule?: string;
 }
@@ -25,6 +26,8 @@ export interface GuardHost {
   recordGuard(exec: ToolExecution, task: Promise<GuardDecisionRecord>): void;
   recordLastDecision(decision: LastGuardDecision): void;
   sessionCwd(sessionId?: string): string | undefined;
+  /** Bounded conversation window for the session, or null when nothing is known. */
+  conversationFor?(sessionId?: string): ReviewConversation | null;
   markInvalidKey(): void;
 }
 
@@ -66,6 +69,7 @@ export class ToolGuard {
       arguments: exec.arguments,
       ...(exec.agent?.id ? { sessionId: exec.agent.id } : {}),
       ...(exec.signal ? { signal: exec.signal } : {}),
+      conversation: this.host.conversationFor?.(exec.agent?.id) ?? null,
       cwd,
     };
 
@@ -76,6 +80,10 @@ export class ToolGuard {
     const record = await task;
     if (record.decision === 'deny') {
       return deny(formatDenyReason(record), 'PROVON_GUARD_DENIED');
+    }
+    // `ask` is a first-class host decision: dsh shows its own confirmation flow.
+    if (record.decision === 'ask') {
+      return { kind: 'ask', reason: formatAskReason(record) };
     }
     if (record.decision === 'error') {
       if (record.authorization || config.guardFailMode === 'closed') {
@@ -163,11 +171,12 @@ function evaluationRecord(
     mode: evaluation.mode,
     matched: evaluation.matched,
     wouldBlock: evaluation.wouldBlock,
+    wouldAsk: evaluation.wouldAsk,
     rule: evaluation.rule
       ? { pluginId: evaluation.rule.pluginId, action: evaluation.rule.action }
       : null,
     reason: evaluation.reason,
-    failed: false,
+    failed: evaluation.status === 'failed' || evaluation.status === 'timed_out',
     authorization: false,
     cwd,
   };
@@ -181,6 +190,7 @@ function failureRecord(error: unknown, startedAt: number, cwd: string): GuardDec
     mode: null,
     matched: false,
     wouldBlock: false,
+    wouldAsk: false,
     rule: null,
     reason: errorMessage(error),
     failed: true,
@@ -203,6 +213,11 @@ function formatDenyReason(record: GuardDecisionRecord): string {
   const reason = record.reason?.trim() || 'the project guardrail policy denied this call';
   const rule = record.rule ? ` (rule: ${record.rule.pluginId})` : '';
   return boundReason(`Blocked by Provon: ${reason}${rule}`);
+}
+
+function formatAskReason(record: GuardDecisionRecord): string {
+  const reason = record.reason?.trim() || 'the project guardrail policy requires confirmation';
+  return boundReason(`Provon confirmation required: ${reason}`);
 }
 
 function failureReason(record: GuardDecisionRecord): string {

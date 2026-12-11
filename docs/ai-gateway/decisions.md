@@ -116,9 +116,9 @@ chat, embeddings, or other OpenAI endpoint families.
   token usage.
 - **Guardrails.** Content guardrails evaluate chat messages and completions; they do not inspect
   decision `state` or answers yet. Decision requests skip content guardrail evaluation rather than
-  failing closed. In the other direction, the injection, content-safety, and semantic model checks
-  can use a decision model as their checker; an omitted checker model resolves to the project's
-  decision model.
+  failing closed. In the other direction, the injection, content-safety, and semantic model checks,
+  and the findings reviewer, can use a decision model as their checker; an omitted checker model
+  resolves to the project's decision model.
 - **Pricing.** Decision models bill input tokens only; output is free. The default price catalog
   carries input rates for `d1.2` ($0.02/M), `d1.2-ultra` ($0.042/M), `glide` ($0.04/M),
   `jev-latest` / `jev-1.14.0` ($0.042/M), and `subq-snap-1.2` / `subq-snap-latest` ($0.04/M), so

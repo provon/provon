@@ -50,7 +50,6 @@
     "@provon/observability": "workspace:*",
     "@provon/telemetry-store": "workspace:*",
     "@provon/tenancy": "workspace:*",
-    "drizzle-orm": "^0.36.4",
     "libsql": "^0.5.29",
     "ws": "^8.20.1"
   },

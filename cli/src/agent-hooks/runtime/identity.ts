@@ -85,20 +85,36 @@ function resolveElement(el: TraceConfigElement): ResolvedTraceTarget {
  * Returns an empty array when the var is absent or unparseable.
  */
 export function traceConfigElements(): ResolvedTraceTarget[] {
+  return loadTraceConfig().targets;
+}
+
+export type TraceConfigLoad =
+  | { status: 'absent'; targets: [] }
+  | { status: 'invalid'; targets: [] }
+  | { status: 'valid'; targets: ResolvedTraceTarget[] };
+
+/**
+ * Loads PROVON_TRACE_CONFIG while preserving why no targets are available.
+ * `absent` means the hook was never configured; `invalid` means the variable
+ * is present but unparsable or contains no usable target. Callers that must
+ * fail closed can distinguish those from a valid config whose targets are all
+ * explicitly disabled.
+ */
+export function loadTraceConfig(): TraceConfigLoad {
   const raw = process.env[CONFIG_ENV];
-  if (!raw) return [];
+  if (!raw) return { status: 'absent', targets: [] };
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw);
-    const elements = Array.isArray(parsed) ? parsed : [parsed];
-    return elements
-      .filter(
-        (el): el is TraceConfigElement =>
-          el != null && typeof el === 'object' && !Array.isArray(el),
-      )
-      .map(resolveElement);
+    parsed = JSON.parse(raw);
   } catch {
-    return [];
+    return { status: 'invalid', targets: [] };
   }
+  const elements = Array.isArray(parsed) ? parsed : [parsed];
+  const records = elements.filter(
+    (el): el is TraceConfigElement => el != null && typeof el === 'object' && !Array.isArray(el),
+  );
+  if (records.length === 0) return { status: 'invalid', targets: [] };
+  return { status: 'valid', targets: records.map(resolveElement) };
 }
 
 /** Whether tracing is enabled for a given target (honors --disable and ERA_TRACE_DISABLE env). */

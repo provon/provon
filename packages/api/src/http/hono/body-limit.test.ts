@@ -101,7 +101,7 @@ describe('API request body limits', () => {
     },
   );
 
-  it('caps the guardrail evaluation route at 4 MiB', async () => {
+  it('caps the guardrail evaluation route at 512 KiB', async () => {
     const handler = vi.fn((c: Context) => c.json({ ok: true }));
     const app = createBaseApp();
     app.post('/v1/guardrails/evaluate', handler);
@@ -109,14 +109,29 @@ describe('API request body limits', () => {
     const response = await app.request('/v1/guardrails/evaluate', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ value: 'x'.repeat(DEFAULT_API_BODY_LIMIT_BYTES + 1) }),
+      body: JSON.stringify({ value: 'x'.repeat(GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES - 32) }),
     });
 
     expect(response.status).toBe(200);
     expect(handler).toHaveBeenCalledOnce();
   });
 
-  it('rejects an unterminated guardrail evaluation body over 4 MiB without content-length', async () => {
+  it('rejects a guardrail evaluation body over 512 KiB', async () => {
+    const handler = vi.fn((c: Context) => c.json({ ok: true }));
+    const app = createBaseApp();
+    app.post('/v1/guardrails/evaluate', handler);
+
+    const response = await app.request('/v1/guardrails/evaluate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'x'.repeat(GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES + 1),
+    });
+
+    expect(response.status).toBe(413);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unterminated guardrail evaluation body over 512 KiB without content-length', async () => {
     const handler = vi.fn((c: Context) => c.json({ ok: true }));
     const app = createBaseApp();
     app.post('/v1/guardrails/evaluate', handler);
@@ -136,7 +151,7 @@ describe('API request body limits', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('accepts an unterminated guardrail evaluation body of exactly 4 MiB without content-length', async () => {
+  it('accepts an unterminated guardrail evaluation body of exactly 512 KiB without content-length', async () => {
     const handler = vi.fn((c: Context) => c.json({ ok: true }));
     const app = createBaseApp();
     app.post('/v1/guardrails/evaluate', handler);

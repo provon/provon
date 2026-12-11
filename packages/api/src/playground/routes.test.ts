@@ -221,7 +221,7 @@ describe('playground instant agent executions', () => {
     expect(stream).toContain('"final_output":"Four."');
     expect(execute).toHaveBeenCalledWith(
       expect.objectContaining({
-        path: '/v1/chat/completions',
+        path: '/chat/completions',
         body: expect.objectContaining({
           temperature: 0.2,
           tools: [

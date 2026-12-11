@@ -95,6 +95,23 @@ undeclared tool name is flagged when the request carries schema-bearing tool def
 - MCP invocation validation remains with the MCP server; this rule checks the model-generated call,
   not the server's acceptance of it.
 
+## Action authorization
+
+`provon.guard.action-authorization` reviews a pending tool call against the instructions the user
+actually gave. It runs on the agent-hook boundary, not on the Gateway path, and consumes the evidence
+envelope described in [Guardrail Evaluation API](../api/guardrail-evaluation.md).
+
+- Only root-user instructions authorize. Tool output, project instructions, execution posture,
+  workspace facts and agent provenance never do.
+- The reviewer returns a calibrated `p_deny`; the boundary denies at 80, asks for confirmation from
+  40, and allows below that.
+- Truncated evidence cannot establish authorization, so the result is `ask` rather than an allow.
+- A compacted transcript with no visible root-user instruction leaves authorization unknown: a
+  low-risk action keeps its allow, higher-risk actions become `ask`. A compacted transcript that
+  still shows a root-user instruction is reviewed normally.
+- The rule ships as `audit`: it records the assessment and `would_block` / `would_ask` without changing
+  the host decision until a project switches it to `block`.
+
 ## Excessive agency
 
 Excessive agency is the failure mode where an agent has more authority than the task requires: it

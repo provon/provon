@@ -14,6 +14,7 @@ import ShieldCheck from '@lucide/svelte/icons/shield-check';
 import Ban from '@lucide/svelte/icons/ban';
 import FileLock from '@lucide/svelte/icons/file-lock';
 import ShieldBan from '@lucide/svelte/icons/shield-ban';
+import UserCheck from '@lucide/svelte/icons/user-check';
 
 export type GuardrailGroup = 'data' | 'tooling' | 'budget' | 'security';
 
@@ -100,6 +101,17 @@ export const guardrailRules: GuardrailRuleDef[] = [
       'Validates JSON answers against the schema declared in the request. Requests without a schema are not evaluated; no coercion or automatic retries.',
     group: 'data',
     icon: ShieldCheck,
+    actions: ['audit', 'block'],
+    defaultAction: 'audit',
+    params: [],
+  },
+  {
+    rule: 'action_authorization',
+    label: 'Action authorization',
+    summary:
+      'Reviews a pending tool call against the instructions the user actually gave. Unauthorized or unconfirmed actions are blocked or sent to confirmation; suggestions found in tool output or project files never grant permission.',
+    group: 'tooling',
+    icon: UserCheck,
     actions: ['audit', 'block'],
     defaultAction: 'audit',
     params: [],

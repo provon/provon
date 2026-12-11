@@ -74,6 +74,38 @@ describe('CloudflareTraceSummaryMaterializationQueue', () => {
     expect(message.retry).toHaveBeenCalledWith({ delaySeconds: 120 });
   });
 
+  it('defaults to a short visibility grace period and second-scale retries', async () => {
+    const send = vi.fn(async () => undefined);
+    const queue = new CloudflareTraceSummaryMaterializationQueue({ binding: { send } });
+    await queue.requestTraceSummaryMaterialization(TEST_PROJECT_ID, [
+      { traceId: 'trace_1', eventDate: '2026-07-16' },
+    ]);
+
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ projectId: TEST_PROJECT_ID }), {
+      delaySeconds: 2,
+    });
+
+    const message = {
+      id: 'msg_summary_defaults',
+      body: {
+        kind: 'telemetry.summary_materialization',
+        projectId: TEST_PROJECT_ID,
+        traceIds: ['trace_1'],
+        eventDate: '2026-07-16',
+        createdAtMs: 1,
+      } satisfies CloudflareTraceSummaryMaterializationMessage,
+      attempts: 3,
+      ack: vi.fn(),
+      retry: vi.fn(),
+    };
+    const consumer = queue.consumer({ messages: [message] });
+    const [job] = await consumer.claim({ max: 1, lockMs: 1_000 });
+    await consumer.nack([job!], { error: 'summary not visible yet' });
+
+    // 5s base at the third attempt: 5 * 2^2, far below the 30s baseline.
+    expect(message.retry).toHaveBeenCalledWith({ delaySeconds: 20 });
+  });
+
   it('persists exhausted jobs to the summary DLQ binding before acknowledging them', async () => {
     const deadLetterBinding = queueBinding<CloudflareTraceSummaryMaterializationDeadLetterRecord>();
     const queue = new CloudflareTraceSummaryMaterializationQueue({

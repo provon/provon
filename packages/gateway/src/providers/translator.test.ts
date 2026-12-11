@@ -67,11 +67,15 @@ describe('Gateway provider translation', () => {
         authorization: 'Bearer provon-key',
         cookie: 'authjs.session-token=secret; sidebar_state=true',
         accept: 'application/json',
+        'x-provon-request-id': 'gwreq_1',
+        'x-otel-conversation-id': 'conversation_1',
       }),
       bodyText: JSON.stringify({ model: 'openai/gpt-4o-mini', messages: [] }),
     });
 
     expect(prepared.headers.get('cookie')).toBeNull();
+    expect(prepared.headers.get('x-provon-request-id')).toBeNull();
+    expect(prepared.headers.get('x-otel-conversation-id')).toBeNull();
     expect(prepared.headers.get('accept')).toBe('application/json');
   });
 });

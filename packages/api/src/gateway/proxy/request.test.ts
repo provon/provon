@@ -22,7 +22,10 @@ function input(): HandleGatewayRequestInput {
     path: '/chat/completions',
     request: new Request('https://gateway.test/v1/chat/completions', {
       method: 'POST',
-      body: '{}',
+      body: JSON.stringify({
+        model: 'test',
+        messages: [{ role: 'user', content: 'hello' }],
+      }),
     }),
   };
 }

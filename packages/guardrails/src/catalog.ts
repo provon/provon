@@ -10,6 +10,7 @@ import { guardrailDirectionEnabled } from './rule-params.js';
 export type GuardrailKind =
   | 'sensitive'
   | 'tool_governance'
+  | 'action_authorization'
   | 'request_budget'
   | 'word_list'
   | 'system_prompt_leakage'
@@ -94,6 +95,14 @@ export const GUARDRAIL_CATALOG = [
     rule: 'tool_call_denylist',
     kind: 'tool_governance',
     directions: BOTH_DIRECTIONS,
+    actions: OBSERVE_OR_BLOCK,
+    agentHooks: true,
+  },
+  {
+    id: 'provon.guard.action-authorization',
+    rule: 'action_authorization',
+    kind: 'action_authorization',
+    directions: OUTPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
     agentHooks: true,
   },
@@ -232,6 +241,7 @@ export type GuardrailRuleId =
   | 'repeated_tool_result'
   | 'tool_error_loop'
   | 'tool_call_denylist'
+  | 'action_authorization'
   | 'message_history_size'
   | 'max_completion_tokens'
   | 'word_list'

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { actionHash } from '@provon/guardrails/agent-tool-evidence';
+import type { PendingToolAction } from '@provon/guardrails/types';
 import { dispatchGuard } from './guard.js';
+import { pendingToolCallPayload } from './guard-evidence.js';
 
 vi.mock('../../ingest/otlp-upload.js', () => ({
   postOtlpTraces: vi.fn(async () => undefined),
@@ -8,6 +11,32 @@ vi.mock('../../ingest/otlp-upload.js', () => ({
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
 
 const upload = vi.mocked(postOtlpTraces);
+
+interface OtlpKv {
+  key: string;
+  value: { stringValue?: string };
+}
+interface OtlpSpan {
+  name: string;
+  status: { code: number };
+  attributes: OtlpKv[];
+}
+interface OtlpTracePayload {
+  resourceSpans?: Array<{ scopeSpans?: Array<{ spans?: OtlpSpan[] }> }>;
+}
+
+// The upload mock receives encodeOtlpTraceExport's JSON object (not bytes), so
+// decode the first span to assert the real OTLP status/attributes the hook emits.
+function uploadedOtlpSpan(callIndex = 0): OtlpSpan {
+  const payload = upload.mock.calls[callIndex]![0]!.payload as OtlpTracePayload;
+  const span = payload.resourceSpans?.[0]?.scopeSpans?.[0]?.spans?.[0];
+  if (!span) throw new Error('expected the uploaded OTLP payload to contain one span');
+  return span;
+}
+
+function otlpStringAttribute(span: OtlpSpan, key: string): string | undefined {
+  return span.attributes.find((attribute) => attribute.key === key)?.value.stringValue;
+}
 
 function config(overrides: Record<string, unknown> = {}) {
   return JSON.stringify({
@@ -28,6 +57,37 @@ function payload(overrides: Record<string, unknown> = {}) {
     tool_input: { command: 'rm -rf /' },
     ...overrides,
   });
+}
+
+/**
+ * Builds a decision response whose action_hash echoes the action the hook sent,
+ * so only the intended scenario determines the outcome.
+ */
+async function guardResponse(
+  fields: Record<string, unknown>,
+  hookPayload = payload(),
+): Promise<string> {
+  const parsed = JSON.parse(hookPayload) as {
+    tool_name?: string;
+    tool_input?: unknown;
+    command?: string;
+    cwd?: string;
+  };
+  const toolName = parsed.tool_name ?? (parsed.command ? 'Bash' : '');
+  const args = parsed.tool_input ?? (parsed.command ? { command: parsed.command } : {});
+  const pending = pendingToolCallPayload({
+    source: 'claude',
+    toolName,
+    arguments: args,
+    ...(parsed.cwd ? { cwd: parsed.cwd } : {}),
+  });
+  const action: PendingToolAction = {
+    kind: pending.kind as PendingToolAction['kind'],
+    name: toolName,
+    arguments: pending.arguments,
+    argumentsTruncated: false,
+  };
+  return JSON.stringify({ action_hash: await actionHash(action), ...fields });
 }
 
 let stdout: string;
@@ -52,17 +112,57 @@ afterEach(() => {
 });
 
 describe('guard hook dispatch', () => {
+  it('denies when the guard hook has no configuration', async () => {
+    delete process.env.PROVON_TRACE_CONFIG;
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+
+    expect(JSON.parse(stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: expect.stringContaining('not configured'),
+      },
+    });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when PROVON_TRACE_CONFIG is present but malformed', async () => {
+    process.env.PROVON_TRACE_CONFIG = '{not-valid-json';
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+
+    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecisionReason).toContain('invalid');
+  });
+
+  it('stays silent when a valid config explicitly disables every target', async () => {
+    process.env.PROVON_TRACE_CONFIG = config({ disable: true });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+
+    expect(stdout).toBe('');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('denies with Claude/Codex JSON and uploads evidence', async () => {
     const fetchMock = vi.fn(
       async (_url: string, _init?: { body?: string }) =>
         new Response(
-          JSON.stringify({
+          await guardResponse({
+            status: 'completed',
             decision: 'deny',
             mode: 'enforce',
             matched: true,
-            wouldBlock: false,
-            rule: { pluginId: 'provon.guard.tool-call-denylist', action: 'block' },
+            would_block: false,
+            would_ask: false,
+            decision_source: 'rule',
+            assessment: null,
+            rule: { plugin_id: 'provon.guard.tool-call-denylist', action: 'block' },
             reason: 'Tool call blocked by Provon guardrail tool-call-denylist.',
+            failure: null,
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         ),
@@ -74,23 +174,16 @@ describe('guard hook dispatch', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('https://api.example.test/v1/guardrails/evaluate');
     expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body!)).toEqual({
       stage: 'pre_tool_use',
-      endpoint: 'chat-completions',
-      body: {
-        messages: [
-          {
-            role: 'assistant',
-            tool_calls: [
-              {
-                type: 'function',
-                function: { name: 'Bash', arguments: '{"command":"rm -rf /"}' },
-              },
-            ],
-          },
-        ],
-      },
       source: 'claude',
-      sessionId: 'session_1',
-      cwd: '/repo',
+      session_id: 'session_1',
+      pending_tool_call: {
+        kind: 'shell',
+        name: 'Bash',
+        arguments: { command: 'rm -rf /' },
+        arguments_truncated: false,
+        cwd: '/repo',
+      },
+      workspace: { cwd: '/repo' },
     });
     expect(JSON.parse(stdout)).toEqual({
       hookSpecificOutput: {
@@ -107,6 +200,129 @@ describe('guard hook dispatch', () => {
     expect(serialized).toContain('tool-call-denylist');
     expect(serialized).toContain('provon.guard.match');
     expect(serialized).toContain('provon.guard.plugin.id');
+
+    const span = uploadedOtlpSpan();
+    expect(span.name).toBe('provon.guard.tool_call');
+    expect(span.status.code).toBe(2); // OTLP SpanStatusCode.ERROR
+    expect(otlpStringAttribute(span, 'provon.guard.decision')).toBe('deny');
+    expect(otlpStringAttribute(span, 'error.type')).toBe('provon_guard_denied');
+  });
+
+  it('asks through the Claude confirmation flow', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            await guardResponse({
+              status: 'completed',
+              decision: 'ask',
+              mode: 'enforce',
+              matched: true,
+              would_block: false,
+              would_ask: true,
+              decision_source: 'model',
+              assessment: {
+                outcome: 'ask',
+                risk_level: 'medium',
+                user_authorization: 'low',
+                p_deny: 62,
+              },
+              rule: { plugin_id: 'provon.guard.action-authorization', action: 'ask' },
+              reason:
+                'Action authorization requires confirmation (risk: medium, authorization: low).',
+              failure: null,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+    expect(JSON.parse(stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason:
+          'Action authorization requires confirmation (risk: medium, authorization: low).',
+      },
+    });
+
+    // F5: an ask is a gated call and must be reported as an OTLP ERROR span,
+    // matching the dsh guard-record projection instead of being counted OK.
+    expect(upload).toHaveBeenCalledOnce();
+    const span = uploadedOtlpSpan();
+    expect(span.status.code).toBe(2); // OTLP SpanStatusCode.ERROR
+    expect(otlpStringAttribute(span, 'provon.guard.decision')).toBe('ask');
+    expect(otlpStringAttribute(span, 'error.type')).toBe('provon_guard_asked');
+  });
+
+  it('encodes an allowed span as OTLP OK without an error type', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            await guardResponse({
+              status: 'completed',
+              decision: 'allow',
+              mode: 'enforce',
+              matched: true,
+              would_block: false,
+              would_ask: false,
+              decision_source: 'none',
+              assessment: null,
+              rule: null,
+              reason: null,
+              failure: null,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+
+    expect(stdout).toBe('');
+    expect(upload).toHaveBeenCalledOnce();
+    const span = uploadedOtlpSpan();
+    expect(span.status.code).toBe(1); // OTLP SpanStatusCode.OK
+    expect(otlpStringAttribute(span, 'provon.guard.decision')).toBe('allow');
+    expect(otlpStringAttribute(span, 'error.type')).toBeUndefined();
+  });
+
+  it('downgrades ask to deny on hosts without a confirmation flow', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            await guardResponse(
+              {
+                status: 'completed',
+                decision: 'ask',
+                mode: 'enforce',
+                matched: true,
+                would_block: false,
+                would_ask: true,
+                decision_source: 'model',
+                assessment: null,
+                rule: { plugin_id: 'provon.guard.action-authorization', action: 'ask' },
+                reason: 'Action authorization requires confirmation.',
+                failure: null,
+              },
+              payload({ tool_name: 'bash' }),
+            ),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    await dispatchGuard(['opencode', 'preToolUse'], payload({ tool_name: 'bash' }));
+    expect(JSON.parse(stdout)).toEqual({
+      decision: 'deny',
+      reason: 'Action authorization requires confirmation.',
+    });
   });
 
   it('allows silently when the policy allows', async () => {
@@ -115,13 +331,18 @@ describe('guard hook dispatch', () => {
       vi.fn(
         async () =>
           new Response(
-            JSON.stringify({
+            await guardResponse({
+              status: 'completed',
               decision: 'allow',
               mode: 'enforce',
               matched: false,
-              wouldBlock: false,
+              would_block: false,
+              would_ask: false,
+              decision_source: 'none',
+              assessment: null,
               rule: null,
               reason: null,
+              failure: null,
             }),
             { status: 200, headers: { 'content-type': 'application/json' } },
           ),
@@ -139,13 +360,18 @@ describe('guard hook dispatch', () => {
       vi.fn(
         async () =>
           new Response(
-            JSON.stringify({
+            await guardResponse({
+              status: 'completed',
               decision: 'allow',
               mode: 'audit',
               matched: true,
-              wouldBlock: true,
-              rule: { pluginId: 'provon.guard.tool-call-denylist', action: 'audit' },
+              would_block: true,
+              would_ask: false,
+              decision_source: 'rule',
+              assessment: null,
+              rule: { plugin_id: 'provon.guard.tool-call-denylist', action: 'audit' },
               reason: 'Audit only: tool-call-denylist would block this tool call.',
+              failure: null,
             }),
             { status: 200, headers: { 'content-type': 'application/json' } },
           ),
@@ -195,14 +421,22 @@ describe('guard hook dispatch', () => {
     const fetchMock = vi.fn(
       async (_url: string, _init?: { body?: string }) =>
         new Response(
-          JSON.stringify({
-            decision: 'allow',
-            mode: 'enforce',
-            matched: false,
-            wouldBlock: false,
-            rule: null,
-            reason: null,
-          }),
+          await guardResponse(
+            {
+              status: 'completed',
+              decision: 'allow',
+              mode: 'enforce',
+              matched: false,
+              would_block: false,
+              would_ask: false,
+              decision_source: 'none',
+              assessment: null,
+              rule: null,
+              reason: null,
+              failure: null,
+            },
+            JSON.stringify({ command: 'rm -rf /tmp/x' }),
+          ),
           { status: 200, headers: { 'content-type': 'application/json' } },
         ),
     );
@@ -211,9 +445,11 @@ describe('guard hook dispatch', () => {
     await dispatchGuard(['claude', 'PreToolUse'], JSON.stringify({ command: 'rm -rf /tmp/x' }));
 
     const request = JSON.parse(fetchMock.mock.calls[0]![1]!.body!);
-    expect(request.body.messages[0].tool_calls[0].function).toEqual({
+    expect(request.pending_tool_call).toEqual({
+      kind: 'shell',
       name: 'Bash',
-      arguments: '{"command":"rm -rf /tmp/x"}',
+      arguments: { command: 'rm -rf /tmp/x' },
+      arguments_truncated: false,
     });
   });
 
@@ -250,14 +486,22 @@ describe('guard hook dispatch', () => {
       vi.fn(
         async () =>
           new Response(
-            JSON.stringify({
-              decision: 'deny',
-              mode: 'enforce',
-              matched: true,
-              wouldBlock: false,
-              rule: { pluginId: 'provon.guard.pii', action: 'block' },
-              reason: 'Tool call blocked by Provon guardrail pii.',
-            }),
+            await guardResponse(
+              {
+                status: 'completed',
+                decision: 'deny',
+                mode: 'enforce',
+                matched: true,
+                would_block: false,
+                would_ask: false,
+                decision_source: 'rule',
+                assessment: null,
+                rule: { plugin_id: 'provon.guard.pii', action: 'block' },
+                reason: 'Tool call blocked by Provon guardrail pii.',
+                failure: null,
+              },
+              payload({ tool_name: 'Shell' }),
+            ),
             { status: 200, headers: { 'content-type': 'application/json' } },
           ),
       ),
@@ -271,7 +515,7 @@ describe('guard hook dispatch', () => {
   });
 
   it('uses the OpenCode deny shape for generated plugins', async () => {
-    stubDenyResponse();
+    stubDenyResponse(payload({ tool_name: 'bash' }));
     await dispatchGuard(['opencode', 'preToolUse'], payload({ tool_name: 'bash' }));
     expect(JSON.parse(stdout)).toEqual({
       decision: 'deny',
@@ -280,7 +524,7 @@ describe('guard hook dispatch', () => {
   });
 
   it('uses the dsh pre-execute deny shape for generated plugins', async () => {
-    stubDenyResponse();
+    stubDenyResponse(payload({ tool_name: 'bash' }));
     await dispatchGuard(['dsh', 'preToolUse'], payload({ tool_name: 'bash' }));
     expect(JSON.parse(stdout)).toEqual({
       kind: 'deny',
@@ -289,29 +533,75 @@ describe('guard hook dispatch', () => {
   });
 
   it('uses the Pi block shape for generated extensions', async () => {
-    stubDenyResponse();
+    stubDenyResponse(payload({ tool_name: 'bash' }));
     await dispatchGuard(['pi', 'preToolUse'], payload({ tool_name: 'bash' }));
     expect(JSON.parse(stdout)).toEqual({
       block: true,
       reason: 'Tool call blocked by Provon guardrail pii.',
     });
   });
+
+  it('denies a decision that was made for a different action', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            await guardResponse(
+              {
+                status: 'completed',
+                decision: 'allow',
+                mode: 'enforce',
+                matched: false,
+                would_block: false,
+                would_ask: false,
+                decision_source: 'none',
+                assessment: null,
+                rule: null,
+                reason: null,
+                failure: null,
+              },
+              payload({ tool_input: { command: 'ls' } }),
+            ),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+
+    expect(JSON.parse(stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: 'Provon guard returned a decision for a different action.',
+      },
+    });
+  });
 });
 
-function stubDenyResponse(): void {
+function stubDenyResponse(hookPayload = payload()): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(
       async () =>
         new Response(
-          JSON.stringify({
-            decision: 'deny',
-            mode: 'enforce',
-            matched: true,
-            wouldBlock: false,
-            rule: { pluginId: 'provon.guard.pii', action: 'block' },
-            reason: 'Tool call blocked by Provon guardrail pii.',
-          }),
+          await guardResponse(
+            {
+              status: 'completed',
+              decision: 'deny',
+              mode: 'enforce',
+              matched: true,
+              would_block: false,
+              would_ask: false,
+              decision_source: 'rule',
+              assessment: null,
+              rule: { plugin_id: 'provon.guard.pii', action: 'block' },
+              reason: 'Tool call blocked by Provon guardrail pii.',
+              failure: null,
+            },
+            hookPayload,
+          ),
           { status: 200, headers: { 'content-type': 'application/json' } },
         ),
     ),

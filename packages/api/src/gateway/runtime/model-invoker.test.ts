@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { GatewayProjectRuntimeSnapshot } from '@provon/gateway/routing/types';
 import { defaultGatewayProviderRegistry } from '@provon/gateway/providers/registry';
 import {
-  decisionAnswerContent,
+  decisionAnswers,
+  decisionContent,
   defaultDecisionModel,
   isDecisionModelRoute,
 } from './model-invoker.js';
@@ -129,20 +130,50 @@ describe('guardrail decision model routing', () => {
 });
 
 describe('decision answer projection', () => {
+  it('exposes the named answers verbatim for callers with their own decision contract', () => {
+    const answers = { verdict: { type: 'choice', choice: 'confirmed' } };
+    expect(decisionAnswers(JSON.stringify({ model: 'subq/snap', answers }))).toEqual(answers);
+    expect(() => decisionAnswers(JSON.stringify({ model: 'subq/snap' }))).toThrow(/answers/);
+  });
+
+  it('defaults to the guardrail projection when the verdict question is omitted', () => {
+    // `verdictQuestion` is optional and documented to default to "verdict";
+    // a caller that omits it still receives the projected checker JSON.
+    const content = decisionContent(
+      { verdict: { type: 'choice', choice: 'Allow' } },
+      { state: 'text', questions: {} },
+      undefined,
+    );
+    expect(JSON.parse(content)).toEqual({ verdict: 'allow', category: null });
+  });
+
+  it('returns the named answers when the caller declares its own answer contract', () => {
+    const answers = {
+      signal_0_verdict: { type: 'choice', choice: 'confirmed' },
+      signal_0_benign: { type: 'choice', choice: 'none' },
+    };
+    expect(decisionContent(answers, { state: 'text', questions: {} }, 'named-answers')).toBe(
+      JSON.stringify(answers),
+    );
+  });
+
   it('projects choice answers into the checker JSON contract', () => {
-    const content = decisionAnswerContent(
-      JSON.stringify({
-        answers: {
-          verdict: { type: 'choice', choice: 'Block' },
-          category: { type: 'choice', choice: 'instruction_override' },
-        },
-      }),
+    const content = decisionContent(
+      decisionAnswers(
+        JSON.stringify({
+          answers: {
+            verdict: { type: 'choice', choice: 'Block' },
+            category: { type: 'choice', choice: 'instruction_override' },
+          },
+        }),
+      ),
       {
         state: 'text',
         verdictQuestion: 'verdict',
         categoryQuestion: 'category',
         questions: {},
       },
+      'guardrail-verdict',
     );
     expect(JSON.parse(content)).toEqual({
       verdict: 'block',
@@ -153,19 +184,26 @@ describe('decision answer projection', () => {
   it('drops the sentinel none category and rejects a missing verdict', () => {
     expect(
       JSON.parse(
-        decisionAnswerContent(
-          JSON.stringify({
-            answers: { verdict: { type: 'choice', choice: 'allow' }, category: { choice: 'none' } },
-          }),
+        decisionContent(
+          decisionAnswers(
+            JSON.stringify({
+              answers: {
+                verdict: { type: 'choice', choice: 'allow' },
+                category: { choice: 'none' },
+              },
+            }),
+          ),
           { state: 'text', categoryQuestion: 'category', questions: {} },
+          undefined,
         ),
       ),
     ).toEqual({ verdict: 'allow', category: null });
     expect(() =>
-      decisionAnswerContent(JSON.stringify({ answers: {} }), {
-        state: 'text',
-        questions: {},
-      }),
+      decisionContent(
+        decisionAnswers(JSON.stringify({ answers: {} })),
+        { state: 'text', questions: {} },
+        undefined,
+      ),
     ).toThrow(/verdict/);
   });
 });

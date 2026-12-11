@@ -20,6 +20,7 @@ matrix; parameter detail and detection behavior live on the family pages.
 | `provon.guard.word-list`              | Custom policy terms      | Prompt safety    | Input and output | audit, block, transform |
 | `provon.guard.system-prompt-leak`     | System prompt leakage    | Prompt safety    | Output only      | audit, block            |
 | `provon.guard.tool-call-denylist`     | Tool call denylist       | Tool governance  | Input and output | audit, block            |
+| `provon.guard.action-authorization`   | Action authorization     | Tool governance  | Output only      | audit, block            |
 | `provon.guard.same-tool-call`         | Duplicate tool calls     | Tool governance  | Input only       | audit, block            |
 | `provon.guard.repeated-tool-result`   | Duplicate tool output    | Tool governance  | Input only       | audit, block            |
 | `provon.guard.tool-error-loop`        | Repeated tool errors     | Tool governance  | Input only       | audit, block            |

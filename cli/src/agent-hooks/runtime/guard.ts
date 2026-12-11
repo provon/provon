@@ -6,6 +6,8 @@
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { actionHash } from '@provon/guardrails/agent-tool-evidence';
+import type { PendingToolAction, PendingToolCallKind } from '@provon/guardrails/types';
 import {
   GUARDRAIL_MATCH_EVENT,
   GUARDRAIL_PLUGIN_ID_ATTRIBUTE,
@@ -13,30 +15,42 @@ import {
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
-import {
-  debugLog,
-  isTraceEnabled,
-  traceConfigElements,
-  type ResolvedTraceTarget,
-} from './identity.js';
+import { buildGuardEvaluationRequest, pendingToolCallPayload } from './guard-evidence.js';
+import { debugLog, isTraceEnabled, loadTraceConfig, type ResolvedTraceTarget } from './identity.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const REPORT_ENV = 'PROVON_GUARD_REPORT';
-const REQUEST_TIMEOUT_MS = 8_000;
+/** Above the server's 7s review budget, so a slow review is reported, not cancelled. */
+const REQUEST_TIMEOUT_MS = 9_000;
+
+type GuardAction = 'allow' | 'deny' | 'ask';
 
 interface GuardApiResponse {
-  decision: 'allow' | 'deny';
+  review_id: string;
+  status: 'completed' | 'not_evaluated' | 'failed' | 'timed_out' | 'aborted';
+  decision: GuardAction;
   mode: 'off' | 'audit' | 'enforce';
+  call_id: string;
+  action_hash: string;
   matched: boolean;
-  wouldBlock: boolean;
-  rule: { pluginId: string; action: string; category?: string } | null;
+  would_block: boolean;
+  would_ask: boolean;
+  decision_source: 'rule' | 'model' | 'fallback' | 'none';
+  assessment: {
+    outcome: GuardAction;
+    risk_level: string;
+    user_authorization: string;
+    p_deny: number;
+  } | null;
+  rule: { plugin_id: string; action: string; category?: string } | null;
   reason: string | null;
-  error?: 'evaluation_failed';
+  failure: { kind: string; retryable: boolean; message: string } | null;
+  duration_ms: number;
 }
 
 interface GuardDecision {
-  decision: 'allow' | 'deny';
+  decision: GuardAction;
   reason: string | null;
   response: GuardApiResponse | null;
   failed: boolean;
@@ -77,6 +91,7 @@ function normalizePayload(payload: any): {
   arguments: unknown;
   sessionId?: string;
   cwd?: string;
+  transcriptPath?: string;
 } | null {
   if (!payload || typeof payload !== 'object') return null;
   const toolName =
@@ -100,12 +115,22 @@ function normalizePayload(payload: any): {
       ? { sessionId: payload.session_id }
       : {}),
     ...(typeof payload.cwd === 'string' && payload.cwd ? { cwd: payload.cwd } : {}),
+    ...(typeof payload.transcript_path === 'string' && payload.transcript_path
+      ? { transcriptPath: payload.transcript_path }
+      : {}),
   };
 }
 
 async function evaluateTarget(
   target: ResolvedTraceTarget,
-  input: { toolName: string; arguments: unknown; source: string; sessionId?: string; cwd?: string },
+  input: {
+    toolName: string;
+    arguments: unknown;
+    source: string;
+    sessionId?: string;
+    cwd?: string;
+    transcriptPath?: string;
+  },
 ): Promise<GuardDecision> {
   if (!target.apiKey) {
     return {
@@ -123,29 +148,7 @@ async function evaluateTarget(
         authorization: `Bearer ${target.apiKey}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({
-        stage: 'pre_tool_use',
-        endpoint: 'chat-completions',
-        body: {
-          messages: [
-            {
-              role: 'assistant',
-              tool_calls: [
-                {
-                  type: 'function',
-                  function: {
-                    name: input.toolName,
-                    arguments: JSON.stringify(input.arguments ?? {}),
-                  },
-                },
-              ],
-            },
-          ],
-        },
-        source: input.source,
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-        ...(input.cwd ? { cwd: input.cwd } : {}),
-      }),
+      body: JSON.stringify(buildGuardEvaluationRequest(input)),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (response.status === 401 || response.status === 403) {
@@ -172,19 +175,50 @@ async function evaluateTarget(
       return failDecision(target, `Provon guard returned HTTP ${response.status}.`);
     }
     const body = (await response.json()) as GuardApiResponse;
-    if (body.error === 'evaluation_failed') {
-      return failDecision(target, 'Provon guard could not evaluate this tool call.');
+    // The action hash is the server's echo of what it reviewed. A mismatch
+    // means the decision was not made for this action, so it must not run.
+    if (body.action_hash !== (await actionHash(actionForHash(input)))) {
+      return {
+        decision: 'deny',
+        reason: 'Provon guard returned a decision for a different action.',
+        response: body,
+        failed: true,
+      };
     }
+    // A failed review carries the project's own failure policy, which is more
+    // specific than the hook's transport-level fail mode.
+    const failed =
+      body.status === 'failed' || body.status === 'timed_out' || body.status === 'aborted';
     return {
-      decision: body.decision === 'deny' ? 'deny' : 'allow',
+      decision: body.decision,
       reason: body.reason,
       response: body,
-      failed: false,
+      failed,
     };
   } catch (error) {
     debugLog(`guard: ${error instanceof Error ? error.message : String(error)}`);
     return failDecision(target, 'Provon guard could not be reached.');
   }
+}
+
+/** The exact action the request asked the server to review, rebuilt for hashing. */
+function actionForHash(input: {
+  toolName: string;
+  arguments: unknown;
+  cwd?: string;
+}): PendingToolAction {
+  const payload = pendingToolCallPayload({
+    source: 'claude',
+    toolName: input.toolName,
+    arguments: input.arguments,
+    ...(input.cwd ? { cwd: input.cwd } : {}),
+  });
+  return {
+    kind: payload.kind as PendingToolCallKind,
+    name: String(payload.name),
+    arguments: payload.arguments,
+    argumentsTruncated: false,
+  };
 }
 
 function failDecision(target: ResolvedTraceTarget, reason: string): GuardDecision {
@@ -196,8 +230,18 @@ function failDecision(target: ResolvedTraceTarget, reason: string): GuardDecisio
   };
 }
 
-function decisionOutput(source: string, reason: string | null): string {
+function decisionOutput(source: string, decision: GuardAction, reason: string | null): string {
   const message = reason ?? 'Blocked by Provon guardrails.';
+  // Only Claude exposes a native confirmation flow. Every other host must
+  // downgrade `ask` to a denial rather than run the call unsupervised.
+  if (source === 'claude')
+    return JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: decision === 'ask' ? 'ask' : 'deny',
+        permissionDecisionReason: message,
+      },
+    });
   if (source === 'cursor' || source === 'cursor-agent')
     return JSON.stringify({ permission: 'deny', user_message: message });
   // Plugin-based targets parse stdout themselves and translate the decision
@@ -230,7 +274,9 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
     kind: 'INTERNAL',
     start_ms: report.startedAtMs,
     end_ms: report.endedAtMs,
-    status: report.decision.decision === 'deny' ? 'ERROR' : 'OK',
+    // A gated (ask) or denied call is not a clean evaluation outcome, matching
+    // the dsh guard-record projection so error-rate dashboards count both.
+    status: report.decision.decision === 'allow' ? 'OK' : 'ERROR',
     conversation_id: report.sessionId ?? null,
     user_id: null,
     attributes: {
@@ -238,15 +284,31 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
       'provon.hook': report.hook,
       'provon.tool.name': report.toolName,
       'provon.guard.decision': report.decision.decision,
+      ...(report.decision.decision === 'ask'
+        ? { 'error.type': 'provon_guard_asked' }
+        : report.decision.decision === 'deny'
+          ? { 'error.type': 'provon_guard_denied' }
+          : {}),
       ...(report.decision.response
         ? {
             'provon.guard.mode': report.decision.response.mode,
+            'provon.guard.status': report.decision.response.status,
             'provon.guard.matched': report.decision.response.matched,
-            'provon.guard.would_block': report.decision.response.wouldBlock,
+            'provon.guard.would_block': report.decision.response.would_block,
+            'provon.guard.would_ask': report.decision.response.would_ask,
             ...(report.decision.response.rule
               ? {
-                  'provon.guard.rule': report.decision.response.rule.pluginId,
+                  'provon.guard.rule': report.decision.response.rule.plugin_id,
                   'provon.guard.action': report.decision.response.rule.action,
+                }
+              : {}),
+            ...(report.decision.response.assessment
+              ? {
+                  'provon.guard.assessment.outcome': report.decision.response.assessment.outcome,
+                  'provon.guard.assessment.p_deny': report.decision.response.assessment.p_deny,
+                  'provon.guard.assessment.risk': report.decision.response.assessment.risk_level,
+                  'provon.guard.assessment.authorization':
+                    report.decision.response.assessment.user_authorization,
                 }
               : {}),
           }
@@ -266,7 +328,7 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
               name: GUARDRAIL_MATCH_EVENT,
               time_ms: report.endedAtMs,
               attributes: {
-                [GUARDRAIL_PLUGIN_ID_ATTRIBUTE]: report.decision.response.rule.pluginId,
+                [GUARDRAIL_PLUGIN_ID_ATTRIBUTE]: report.decision.response.rule.plugin_id,
                 'provon.guard.action': report.decision.response.rule.action,
               },
             },
@@ -301,8 +363,29 @@ function spawnReporter(report: GuardReport): void {
 
 /** argv after `provon guard evaluate`: `[source, hook]`. */
 export async function dispatchGuard(rawArgv: string[], rawInput?: string): Promise<void> {
-  const targets = traceConfigElements().filter(isTraceEnabled);
-  if (targets.length === 0) return;
+  const config = loadTraceConfig();
+  const targets = config.targets.filter(isTraceEnabled);
+  if (targets.length === 0) {
+    // A guard hook without a usable configuration cannot evaluate anything.
+    // Fail closed (deny) instead of silently allowing every tool call. A
+    // syntactically valid config whose targets are all explicitly switched
+    // off (disable flag or PROVON_TRACE_DISABLE) is an intentional off state
+    // and stays silent; report-only children have nothing to upload either.
+    if (process.env[REPORT_ENV] !== '1') {
+      const explicitlyDisabled =
+        config.status === 'valid' &&
+        (process.env.PROVON_TRACE_DISABLE === '1' || config.targets.every((t) => t.disable));
+      if (!explicitlyDisabled) {
+        const source = (rawArgv[0] || 'claude').toLowerCase();
+        const reason =
+          config.status === 'invalid'
+            ? 'Provon guard configuration is invalid. Fix PROVON_TRACE_CONFIG or reinstall the guard hook.'
+            : 'Provon guard is not configured. Reinstall the guard hook or set PROVON_TRACE_CONFIG.';
+        await writeStdout(decisionOutput(source, 'deny', reason));
+      }
+    }
+    return;
+  }
 
   const raw = rawInput ?? (await readStdin());
   if (!raw.trim()) return;
@@ -339,14 +422,16 @@ export async function dispatchGuard(rawArgv: string[], rawInput?: string): Promi
         source,
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         ...(input.cwd ? { cwd: input.cwd } : {}),
+        ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
       }),
     })),
   );
   const denied = evaluated.find((item) => item.decision.decision === 'deny');
-  const decision = denied?.decision ?? evaluated[0]!.decision;
+  const asked = evaluated.find((item) => item.decision.decision === 'ask');
+  const decision = denied?.decision ?? asked?.decision ?? evaluated[0]!.decision;
 
-  if (decision.decision === 'deny') {
-    await writeStdout(decisionOutput(source, decision.reason));
+  if (decision.decision !== 'allow') {
+    await writeStdout(decisionOutput(source, decision.decision, decision.reason));
   }
 
   for (const item of evaluated) {

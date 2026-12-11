@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { duckDbIdentifier } from '../duckdb/sql.js';
 import { TRACE_SUMMARY_WRITABLE_COLUMNS } from '../summaries/writable-rows.js';
+import { DIAGNOSTIC_ANALYSIS_SCOPE } from './analysis-scope.js';
 import {
   traceIoAnchorColumns,
   traceIoAnchorRanks,
@@ -77,7 +78,7 @@ export function traceSummaryProjection(options: TraceSummaryProjectionOptions): 
         coalesce(least(min(start_ms), min(end_ms)), min(start_ms)) AS started_at,
         coalesce(greatest(max(start_ms), max(end_ms)), max(start_ms)) AS finished_at,
         count(*) AS span_count,
-        count(*) FILTER (WHERE status = 'ERROR' OR error_type IS NOT NULL) AS error_span_count,
+        count(*) FILTER (WHERE (status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE}) AS error_span_count,
         ${traceRootRollups()},
         min(user_id) FILTER (WHERE user_id IS NOT NULL AND user_id != '') AS user_id,
         min(user_hash) FILTER (WHERE user_hash IS NOT NULL AND user_hash != '') AS user_hash,

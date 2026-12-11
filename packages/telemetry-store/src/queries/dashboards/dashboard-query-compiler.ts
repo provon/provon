@@ -115,7 +115,10 @@ function summaryDimensionExpressions(dialect: TelemetrySqlDialect): Record<strin
   };
 }
 
-type CompiledSql = { sql: string; params: unknown[] };
+/** Which read model serves a compiled widget: the summary table or the span fact table. */
+export type DashboardWidgetSource = 'summaries' | 'spans';
+
+type CompiledSql = { sql: string; params: unknown[]; source: DashboardWidgetSource };
 export interface DashboardQueryTables {
   spansTable?: string;
   traceSummariesTable?: string;
@@ -154,7 +157,7 @@ export function compileWidgetSql(
   endMs: number,
   widget: DashboardQueryWidgetDefinition,
   tables: DashboardQueryTables = {},
-): { sql: string; params: unknown[] } {
+): CompiledSql {
   const dialect = tables.sqlDialect ?? duckDbTelemetrySqlDialect;
   assertValidQueryShape(widget.query.shape);
   const declaration = spansQueryViewWithTables(tables, projectId, startMs, endMs, dialect);
@@ -186,7 +189,7 @@ export function compileWidgetSql(
         dialect,
       );
   const query = compileQuestionMarkSql(compiled.sql, compiled.params);
-  return { sql: query.sql, params: [...query.params] };
+  return { sql: query.sql, params: [...query.params], source: compiled.source };
 }
 
 export async function executeWidgetQuery(
@@ -199,10 +202,25 @@ export async function executeWidgetQuery(
   tables: DashboardQueryTables = {},
 ): Promise<Record<string, unknown>[]> {
   throwIfAborted(options.signal);
-  const dialect = tables.sqlDialect ?? duckDbTelemetrySqlDialect;
   const compiled = compileWidgetSql(projectId, startMs, endMs, widget, tables);
   const { rows } = await executor.execute(compiled, options);
   throwIfAborted(options.signal);
+  return finalizeWidgetRows(rows, widget, startMs, endMs, tables);
+}
+
+/**
+ * Applies the widget's read-model shaping (time-bucket filling and group keys)
+ * to rows produced by either a single-widget query or a batched one. Kept
+ * separate from execution so a batch can reuse the exact same shaping rules.
+ */
+export function finalizeWidgetRows(
+  rows: Record<string, unknown>[],
+  widget: DashboardQueryWidgetDefinition,
+  startMs: number,
+  endMs: number,
+  tables: DashboardQueryTables = {},
+): Record<string, unknown>[] {
+  const dialect = tables.sqlDialect ?? duckDbTelemetrySqlDialect;
   return deriveGroupKeys(fillTimeSeriesRowsIfNeeded(rows, widget, startMs, endMs, dialect), widget);
 }
 
@@ -243,7 +261,7 @@ export async function executeWidgetQueryWithPriorRange(
   };
 }
 
-function shouldCalculatePriorRangeTrend(widget: DashboardQueryWidgetDefinition): boolean {
+export function shouldCalculatePriorRangeTrend(widget: DashboardQueryWidgetDefinition): boolean {
   return widget.query.shape === 'single';
 }
 
@@ -397,6 +415,7 @@ function compileAggregateWidgetSql(
       ${limitClause}
     `.trim(),
     params,
+    source: 'spans',
   };
 }
 
@@ -495,6 +514,7 @@ function compileTimeSeriesWidgetSql(
         ORDER BY b.time_key ASC
       `.trim(),
       params,
+      source: 'spans',
     };
   }
 
@@ -532,6 +552,7 @@ function compileTimeSeriesWidgetSql(
       ORDER BY b.time_key ASC, ${dimensionColumns.map((column) => `s.${column} ASC`).join(', ')}
     `.trim(),
     params,
+    source: 'spans',
   };
 }
 
@@ -569,6 +590,7 @@ function compileUnfilledTimeSeriesWidgetSql(
       LIMIT ${MAX_UNFILLED_TIME_SERIES_ROWS}
     `.trim(),
     params,
+    source: 'spans',
   };
 }
 
@@ -609,6 +631,7 @@ function compileSummaryTimeSeriesWidgetSql(
         LIMIT ${MAX_UNFILLED_TIME_SERIES_ROWS}
       `.trim(),
       params: where.params,
+      source: 'summaries',
     };
   }
 
@@ -648,6 +671,7 @@ function compileSummaryTimeSeriesWidgetSql(
         ORDER BY b.time_key ASC
       `.trim(),
       params: where.params,
+      source: 'summaries',
     };
   }
 
@@ -685,6 +709,7 @@ function compileSummaryTimeSeriesWidgetSql(
       ORDER BY b.time_key ASC, ${dimensionColumns.map((column) => `s.${column} ASC`).join(', ')}
     `.trim(),
     params: where.params,
+    source: 'summaries',
   };
 }
 
@@ -730,6 +755,7 @@ function compileSummaryAggregateWidgetSql(
       ${limitClause}
     `.trim(),
     params: where.params,
+    source: 'summaries',
   };
 }
 
@@ -1179,7 +1205,7 @@ function stringValue(value: unknown): string {
   return value === null || value === undefined ? '' : String(value);
 }
 
-function calculateWidgetTrend(
+export function calculateWidgetTrend(
   widget: DashboardQueryWidgetDefinition,
   rows: Record<string, unknown>[],
   priorRows: Record<string, unknown>[],

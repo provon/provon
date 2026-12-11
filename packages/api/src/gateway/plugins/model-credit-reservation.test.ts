@@ -72,6 +72,44 @@ describe('createModelCreditReservationPlugin hold projection seam', () => {
     expect(usageHook.markModelCreditsStarted).not.toHaveBeenCalled();
   });
 
+  it('distinguishes a completed idempotency key from an in-flight one', async () => {
+    const completedHook = spyHook();
+    completedHook.reserveModelCredits.mockResolvedValueOnce({
+      ok: true as const,
+      disposition: 'completed' as const,
+      reservationId: 'res-1',
+      holdNanos: 0,
+    });
+    const completedPlugin = createModelCreditReservationPlugin({
+      usageHook: completedHook,
+      now: () => 1_000,
+    });
+    const completedContext = context();
+    await completedPlugin.phases.upstream_select!(completedContext);
+    expect(completedContext.response?.status).toBe(409);
+    await expect(completedContext.response!.json()).resolves.toMatchObject({
+      error: { code: 'IDEMPOTENCY_KEY_REPLAYED' },
+    });
+
+    const inFlightHook = spyHook();
+    inFlightHook.reserveModelCredits.mockResolvedValueOnce({
+      ok: true as const,
+      disposition: 'in_progress' as const,
+      reservationId: 'res-2',
+      holdNanos: 0,
+    });
+    const inFlightPlugin = createModelCreditReservationPlugin({
+      usageHook: inFlightHook,
+      now: () => 1_000,
+    });
+    const inFlightContext = context();
+    await inFlightPlugin.phases.upstream_select!(inFlightContext);
+    expect(inFlightContext.response?.status).toBe(409);
+    await expect(inFlightContext.response!.json()).resolves.toMatchObject({
+      error: { code: 'REQUEST_IN_PROGRESS' },
+    });
+  });
+
   it('forwards the injected reserve projection and skips the request hold when the reserve already carries it', async () => {
     const usageHook = spyHook();
     const requestHoldModelCostNanos = vi.fn(() => ({ holdNanos: 7, rateSnapshot: null }));

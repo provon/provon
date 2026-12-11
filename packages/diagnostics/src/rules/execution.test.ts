@@ -287,6 +287,25 @@ describe('executeDiagnosticRules', () => {
     expect(diagnose).not.toHaveBeenCalled();
   });
 
+  it('lets default Rules inherit an explicitly selected review model', async () => {
+    const diagnose = vi.fn(async () => diagnosisResult([]));
+    await executeDiagnosticRules({
+      rules: [
+        rule('rule-runtime', 'runtime-reliability', ['runtime_error'], {
+          reviewModel: 'model-a',
+        }),
+        rule('rule-safety', 'safety', ['prompt_injection_followed'], { reviewModel: null }),
+      ],
+      trajectory: trajectory('any text'),
+      diagnose,
+    });
+    expect(diagnose).toHaveBeenCalledWith(
+      expect.objectContaining({
+        options: expect.objectContaining({ reviewModel: 'model-a' }),
+      }),
+    );
+  });
+
   it('fails explicitly when matching Rules disagree on review coverage', async () => {
     const diagnose = vi.fn(async () => diagnosisResult([]));
     await expect(

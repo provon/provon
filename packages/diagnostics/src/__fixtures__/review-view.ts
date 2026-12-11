@@ -47,6 +47,7 @@ export function reviewView(input: LegacySignal, index = 0): ReviewSignalView {
   return {
     signalId: input.signalId ?? `sig-${index}`,
     categoryKey,
+    mechanicalStatement: 'Mechanical review statement',
     reviewFamily: family,
     reviewPolicy: {
       ...definition.review,

@@ -125,6 +125,10 @@ async function executeRequest(
     const headers = new Headers(ctx.response.headers);
     headers.delete('content-length');
     headers.set('x-provon-request-id', ctx.requestId);
+    // The upstream body keeps its provider model id; expose the requested public
+    // alias separately so clients and logs have a stable identifier.
+    const requestedModel = ctx.attempts[0]?.requestedModel;
+    if (requestedModel) headers.set('x-provon-model', requestedModel);
     ctx.response = new Response(ctx.response.body, {
       status: ctx.response.status,
       statusText: ctx.response.statusText,

@@ -191,6 +191,9 @@ export function createGatewaySettingsRoutes(
       guardrails = normalizeGatewayGuardrailsFromJson({
         mode: profile.mode,
         ...(profile.parallelChecks === undefined ? {} : { parallelChecks: profile.parallelChecks }),
+        ...(profile.onEvaluationFailure === undefined
+          ? {}
+          : { onEvaluationFailure: profile.onEvaluationFailure }),
         rules: profile.rules,
       });
     } catch (error) {

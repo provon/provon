@@ -1,11 +1,10 @@
 import type { Client } from '@libsql/client';
-import { migrate } from 'drizzle-orm/libsql/migrator';
-import { createMetaDb } from '@provon/meta-store/db/meta-db';
+import { migrateMetaDb } from '@provon/meta-store/db/meta-db';
 import { resolvePackageMigrationsFolder } from './resolution.js';
 
 export async function applyMetaDbMigrations(client: Client): Promise<void> {
   const migrationsFolder = await resolveMetaDbMigrationsFolder();
-  await migrate(createMetaDb(client), { migrationsFolder });
+  await migrateMetaDb(client, migrationsFolder);
 }
 
 export async function resolveMetaDbMigrationsFolder(): Promise<string> {

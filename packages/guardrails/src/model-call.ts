@@ -18,6 +18,14 @@ export interface GuardrailDecisionRequest {
   categoryQuestion?: string;
 }
 
+/**
+ * How a checker reads a decision model's named answers from `invokeModel`'s
+ * returned content. `guardrail-verdict` (the default) projects the verdict and
+ * category answer keys into `{verdict, category}`; `named-answers` returns the
+ * provider's answer object unchanged for checkers with their own contract.
+ */
+export type GuardrailDecisionAnswerProjection = 'guardrail-verdict' | 'named-answers';
+
 export interface GuardrailModelRequest {
   /**
    * Gateway model route. An empty value resolves to the project's default
@@ -30,6 +38,8 @@ export interface GuardrailModelRequest {
    * models use `messages` instead; capability routing belongs to the caller.
    */
   decision?: GuardrailDecisionRequest;
+  /** Answer projection for a decision model; ignored by text models. */
+  answerProjection?: GuardrailDecisionAnswerProjection;
   jsonMode?: boolean;
   temperature?: number;
   maxTokens?: number;

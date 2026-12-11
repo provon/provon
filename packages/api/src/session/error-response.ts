@@ -8,7 +8,7 @@ import {
 } from '@provon/tenancy/workspace-store';
 import { ForbiddenError, UnauthorizedError } from '@provon/auth/resolver';
 import { AuthEmailDeliveryUnavailableError } from '@provon/auth/email-tokens/delivery';
-import { OperationPolicyDeniedError } from './operation-policy.js';
+import { isOperationPolicyDeniedError } from './operation-policy.js';
 import { jsonErrorResponse } from '../http/hono/responses.js';
 
 export function workspaceErrorResponse(error: unknown): Response {
@@ -24,7 +24,7 @@ export function workspaceErrorResponse(error: unknown): Response {
   if (error instanceof WorkspaceNotFoundError) {
     return jsonErrorResponse(404, 'WORKSPACE_NOT_FOUND', error.message);
   }
-  if (error instanceof OperationPolicyDeniedError) {
+  if (isOperationPolicyDeniedError(error)) {
     return jsonErrorResponse(error.status, error.code, error.message, {
       ...(error.limit !== undefined ? { limit: error.limit } : {}),
     });

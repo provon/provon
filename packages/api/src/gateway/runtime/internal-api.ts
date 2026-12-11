@@ -7,7 +7,7 @@ import type {
   GatewayProviderConnectionTestResult,
   TestGatewayProviderConnectionInput,
 } from '../management/provider-connection-test.js';
-import type { GatewayModelMessage } from './model-invoker.js';
+import type { GatewayModelDecisionAnswerProjection, GatewayModelMessage } from './model-invoker.js';
 
 export const GATEWAY_MODEL_SERVICE_PATH = '/_internal/gateway/models/chat';
 export const GATEWAY_MODEL_DECISION_SERVICE_PATH = '/_internal/gateway/models/decision';
@@ -40,6 +40,7 @@ export interface GatewayModelDecisionServiceRequest {
   messages: GatewayModelMessage[];
   model: string;
   decision?: GuardrailDecisionRequest;
+  answerProjection?: GatewayModelDecisionAnswerProjection;
   jsonMode?: boolean;
   temperature?: number;
   maxTokens?: number;

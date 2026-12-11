@@ -39,6 +39,7 @@ describe('guardrail catalog', () => {
       'provon.guard.pii',
       'provon.guard.secret-leak',
       'provon.guard.tool-call-denylist',
+      'provon.guard.action-authorization',
       'provon.guard.word-list',
       'provon.guard.system-prompt-leak',
       'provon.guard.semantic',

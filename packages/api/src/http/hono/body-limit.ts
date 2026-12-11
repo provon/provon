@@ -4,8 +4,8 @@ import type { MiddlewareHandler } from 'hono';
 export const DEFAULT_API_BODY_LIMIT_BYTES = 1024 * 1024;
 export const PUBLIC_AUTH_BODY_LIMIT_BYTES = 64 * 1024;
 export const AUTH_PROTOCOL_BODY_LIMIT_BYTES = 1024 * 1024;
-/** Agent hooks forward Gateway-shaped conversations, so the route accepts the Gateway body size. */
-export const GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES = 4 * 1024 * 1024;
+/** Agent hooks send a bounded evidence envelope, not a provider payload. */
+export const GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES = 512 * 1024;
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const OTLP_INGEST_ROUTE = /^\/v1\/(?:traces|logs|metrics)$/;

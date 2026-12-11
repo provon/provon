@@ -21,6 +21,7 @@
 - `evidence-closure.ts`, `evidence-roles.ts`, and `evidence-requirements.ts` own Review-specific evidence selection.
 - `fact-materialization.ts` owns event-to-fact conversion; `task-criteria.ts` owns goal, intent, constraint, and completion criteria.
 - `review-request.ts` builds the neutral review request and system prompt; `review-response.ts` parses and normalizes reviewer output; `admission.ts` and `discovery-admission.ts` validate it. The `SignalReviewer` port lives in `schema.ts`.
+- `decision-request.ts` projects the same neutral bundle into typed choice questions for decision models, and `decision-response.ts` projects their answers back into `SignalVerdict[]`. Decision models cannot author text or cite facts, so a confirmed vote compiles the statement from `ReviewSignalView.mechanicalStatement` (never serialized to the model) and cites the signal's own supporting closure; both paths share the same admission gate.
 - Tests follow their implementation files rather than mixing multiple Review modules into one scenario suite.
 
 ## Changes

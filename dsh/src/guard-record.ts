@@ -10,10 +10,11 @@ export interface GuardDecisionRecord {
   /** Decision settlement time in epoch milliseconds. */
   at: number;
   startedAt: number;
-  decision: 'allow' | 'deny' | 'error';
+  decision: 'allow' | 'deny' | 'ask' | 'error';
   mode: 'off' | 'audit' | 'enforce' | null;
   matched: boolean;
   wouldBlock: boolean;
+  wouldAsk: boolean;
   rule: { pluginId: string; action: string } | null;
   reason: string | null;
   failed: boolean;
@@ -27,6 +28,7 @@ export function guardAttributes(record: GuardDecisionRecord): Record<string, Att
     'provon.guard.decision': record.decision,
     'provon.guard.matched': record.matched,
     'provon.guard.would_block': record.wouldBlock,
+    'provon.guard.would_ask': record.wouldAsk,
   };
   if (record.mode) attributes['provon.guard.mode'] = record.mode;
   if (record.rule) {
@@ -54,17 +56,18 @@ export function guardEvents(record: GuardDecisionRecord): SpanEvent[] {
 }
 
 /**
- * Attach a guard decision to the tool span it governs. A denied call makes the
- * span an error even when the runtime still materialized a tool result; a
- * failed evaluation does not, because the tool itself may have run normally.
+ * Attach a guard decision to the tool span it governs. A denied or gated call
+ * makes the span an error even when the runtime still materialized a tool
+ * result; a failed evaluation does not, because the tool may have run normally.
  */
 export function applyGuardDecision(span: OTelSpan, record: GuardDecisionRecord): void {
   Object.assign(span.attributes, guardAttributes(record));
   span.events.push(...guardEvents(record));
-  if (record.decision !== 'deny') return;
+  if (record.decision !== 'deny' && record.decision !== 'ask') return;
   span.status = 'ERROR';
   const current = span.attributes['error.type'];
   if (!current || current === 'tool_result_missing') {
-    span.attributes['error.type'] = 'provon_guard_denied';
+    span.attributes['error.type'] =
+      record.decision === 'ask' ? 'provon_guard_asked' : 'provon_guard_denied';
   }
 }

@@ -127,6 +127,14 @@ const gatewayGuardrailPlugins: GatewayPluginConfig[] = [
     },
   },
   {
+    id: 'provon.guard.action-authorization',
+    enabled: true,
+    priority: 850,
+    // Ships in audit so a project can review the p_deny distribution before
+    // letting the rule change host decisions.
+    config: { action: 'audit' },
+  },
+  {
     id: 'provon.guard.word-list',
     enabled: true,
     priority: 1000,

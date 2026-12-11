@@ -1,5 +1,6 @@
 import { isRecord } from './json.js';
-import type { GuardrailConfig, GuardrailMode } from './types.js';
+import type { GuardrailConfig, GuardrailFailureDecision, GuardrailMode } from './types.js';
+
 export function normalizeGuardrailConfig(value: unknown): GuardrailConfig {
   const record = isRecord(value) ? value : {};
   const mode: GuardrailMode =
@@ -8,8 +9,18 @@ export function normalizeGuardrailConfig(value: unknown): GuardrailConfig {
       : 'enforce';
   const parallelChecks =
     typeof record.parallelChecks === 'boolean' ? record.parallelChecks : undefined;
+  const onEvaluationFailure = failureDecision(record.onEvaluationFailure);
   return {
     mode,
     ...(parallelChecks === undefined ? {} : { parallelChecks }),
+    ...(onEvaluationFailure === undefined ? {} : { onEvaluationFailure }),
   };
+}
+
+/**
+ * Only an explicit choice is stored; the boundary applies its own `ask` default
+ * so untouched project settings keep their original shape.
+ */
+function failureDecision(value: unknown): GuardrailFailureDecision | undefined {
+  return value === 'allow' || value === 'deny' || value === 'ask' ? value : undefined;
 }

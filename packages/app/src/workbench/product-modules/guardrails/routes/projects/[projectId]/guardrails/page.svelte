@@ -296,11 +296,16 @@
     untrack(() => gatewayGuardrails(data.integration).parallelChecks === true),
   );
 
+  let onEvaluationFailure = $state<GuardrailProfile['onEvaluationFailure']>(
+    untrack(() => gatewayGuardrails(data.integration).onEvaluationFailure),
+  );
+
   function currentProfile(): GuardrailProfile {
     return {
       schema: GUARDRAIL_PROFILE_SCHEMA,
       mode: guardrailMode,
       ...(parallelChecksEnabled ? { parallelChecks: true } : {}),
+      ...(onEvaluationFailure ? { onEvaluationFailure } : {}),
       rules: guardrailRules
         .filter((rule) => configuredRules.has(rule.rule))
         .map((rule) => {
@@ -400,6 +405,7 @@
     );
     guardrailMode = profile.mode;
     parallelChecksEnabled = profile.parallelChecks === true;
+    onEvaluationFailure = profile.onEvaluationFailure;
     configuredRules = new Set(profile.rules.map((entry) => entry.rule));
     expandedRules = new Set();
   }

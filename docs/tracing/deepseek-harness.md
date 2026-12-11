@@ -88,18 +88,20 @@ otherwise restart dsh. A key set through `apiKeyEnv` is never written to the pro
 
 | Mode      | Guard behavior                                                                                           | Trace |
 | --------- | -------------------------------------------------------------------------------------------------------- | ----- |
-| `observe` | Evaluates in the background and never blocks. Deny decisions are recorded as `wouldBlock`.               | On    |
-| `protect` | Waits for one decision. A `deny` response blocks the tool before it runs; other responses call `next()`. | On    |
+| `observe` | Evaluates in the background and never blocks. Deny decisions are recorded as `would_block`.              | On    |
+| `protect` | Waits for one decision. `deny` blocks the tool, `ask` opens the host confirmation flow, `allow` runs it. | On    |
 
-`protect` only blocks when the project's [guardrail policy](../guardrails/index.md) returns `deny`.
-Switch the relevant rule to **Enforce**; in **Audit** the API returns `allow` with `wouldBlock`.
+`protect` blocks when the project's [guardrail policy](../guardrails/index.md) returns `deny`, and asks
+when it returns `ask` — for example an action-authorization review that cannot confirm the user asked
+for this exact call. Switch the relevant rule to **Enforce**; in **Audit** the API returns `allow` with
+`would_block`.
 Authorization failures (`401`/`403`) always deny in `protect`; network failures follow
 `guardFailMode` (`open` allows, `closed` denies).
 
 The decision budget applies to background observe evaluations too. Rules that call a checker model
-(the semantic rule) need more than the default 3s: the decision route allows a 6s model check, so set
-`guardTimeoutMs` to at least 6000 when such a rule is enabled, otherwise the check is aborted and
-reported as a guard error.
+(semantic policy, action authorization) need more than 3s: the decision route allows a 7s review, so
+raise `guardTimeoutMs` (default 8s) if you lower it, otherwise the review is aborted and reported as a
+guard error.
 
 ## What gets recorded
 

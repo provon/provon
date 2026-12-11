@@ -373,7 +373,7 @@ export class AgentExecutionService {
     const { response } = await this.options.executionClient.execute({
       requestContext,
       body: body as JsonValue,
-      path: '/v1/chat/completions',
+      path: '/chat/completions',
       headers: { 'x-otel-gen-ai-conversation-id': executionId },
       signal,
     });

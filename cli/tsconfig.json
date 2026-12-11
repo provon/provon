@@ -20,6 +20,9 @@
       "path": "../packages/telemetry-schema"
     },
     {
+      "path": "../packages/guardrails"
+    },
+    {
       "path": "../packages/api"
     },
     {

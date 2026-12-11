@@ -6,6 +6,7 @@ import { segmentBufferLimits } from './output-buffering.js';
 import { prepareGuardrailChecks } from './checks.js';
 import type { GuardrailCheck, GuardrailCheckServices, GuardrailSample } from './check-types.js';
 import type {
+  AgentToolEvidence,
   GuardrailEndpoint,
   GuardrailConfig,
   GuardrailDecision,
@@ -78,6 +79,8 @@ export interface OutputGuardrailReviewInput extends GuardrailCheckServices {
   vault?: RedactionTokens;
   valueReplacer?: SensitiveValueReplacer;
   systemPrompt?: string;
+  /** Agent-hook only: the envelope reviewed by the authorization rule. */
+  evidence?: AgentToolEvidence;
 }
 
 /** Audit model work is detached; blocking and transformations retain the configured order. */
@@ -109,6 +112,7 @@ export async function reviewOutputGuardrails(input: OutputGuardrailReviewInput):
     vault: input.vault,
     valueReplacer: input.valueReplacer,
     systemPrompt: input.systemPrompt,
+    evidence: input.evidence,
   };
   const decisions: GuardrailDecision[] = [];
   const observations: Promise<GuardrailDecision[]>[] = [];

@@ -103,6 +103,7 @@ async function handleGatewayModelDecisionRequest(
         model: input.model,
         messages: input.messages,
         ...(input.decision ? { decision: input.decision } : {}),
+        ...(input.answerProjection ? { answerProjection: input.answerProjection } : {}),
         ...(input.jsonMode !== undefined ? { jsonMode: input.jsonMode } : {}),
         ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
         ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
@@ -351,12 +352,21 @@ function parseGatewayModelDecisionServiceRequest(
   ) {
     return null;
   }
+  const answerProjection = input.answerProjection;
+  if (
+    answerProjection !== undefined &&
+    answerProjection !== 'guardrail-verdict' &&
+    answerProjection !== 'named-answers'
+  ) {
+    return null;
+  }
   return {
     organizationId: input.organizationId,
     projectId: input.projectId,
     model: input.model,
     messages,
     ...(decision ? { decision } : {}),
+    ...(answerProjection ? { answerProjection } : {}),
     ...(typeof input.jsonMode === 'boolean' ? { jsonMode: input.jsonMode } : {}),
     ...(typeof input.temperature === 'number' && Number.isFinite(input.temperature)
       ? { temperature: input.temperature }

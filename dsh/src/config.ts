@@ -64,7 +64,7 @@ export const Config: Schema<Config> = Schema.object({
   guardFailMode: Schema.union(['open', 'closed'] as const)
     .description('Behavior when the decision API is unreachable in protect mode.')
     .default('open'),
-  guardTimeoutMs: Schema.number().min(500).max(30_000).step(1).default(3_000),
+  guardTimeoutMs: Schema.number().min(500).max(30_000).step(1).default(8_000),
   flushIntervalMs: Schema.number().min(250).max(60_000).step(1).default(2_000),
   spoolDir: Schema.string().description('Offline trace queue; defaults to $DSH_HOME/provon/spool.'),
   workbenchUrl: Schema.string().description('Workbench origin for session links.'),

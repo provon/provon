@@ -39,12 +39,14 @@ export function makeReviewBundle(): ReviewBundle {
     directFactRefs: string[],
     facts: Record<string, unknown>,
     reviewFamily?: ReviewFamily,
+    mechanicalStatement = `${categoryKey} mechanical statement`,
   ): ReviewSignalView => {
     const definition = builtinDiagnostic(categoryKey);
     const family = reviewFamily ?? definition.primaryReviewFamily;
     return {
       signalId,
       categoryKey: definition.type,
+      mechanicalStatement,
       reviewFamily: family,
       reviewPolicy: {
         ...definition.review,
