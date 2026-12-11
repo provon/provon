@@ -62,4 +62,16 @@ describe('providers page toolbar popovers', () => {
     expect(components(actionsStart, 'Segmented')).toHaveLength(0);
     expect(components(actionsStart, 'Switch')).toHaveLength(1);
   });
+
+  it('keeps the settings menu and disables its only item until a record exists', () => {
+    // The menu must not open as a blank popover, and the toolbar action must not
+    // disappear either: the item stays visible but inert without stored settings.
+    const items = components(ast, 'DropdownMenu.Item');
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      const attributes = item.attributes as Array<{ name?: string }> | undefined;
+      expect(attributes?.some((attribute) => attribute.name === 'disabled')).toBe(true);
+    }
+    expect(source).toContain('disabled={!canRemoveGatewaySettings}');
+  });
 });

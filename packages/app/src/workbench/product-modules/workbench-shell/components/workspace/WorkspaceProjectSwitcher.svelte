@@ -16,6 +16,7 @@
   import { projectSettingsHref } from '../../../settings/settings-route';
   import { openSettings } from '../../../settings/settings-url';
   import { capacityGate } from '$lib/workspace/capacity-gate';
+  import { cn, identityTileClass } from '$lib/utils';
   import CreateProjectDialog from './CreateProjectDialog.svelte';
 
   let {
@@ -142,7 +143,12 @@
         variant="ghost"
         class={triggerClass}
       >
-        <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+        <span
+          class={cn(
+            'flex size-6 shrink-0 items-center justify-center rounded-full',
+            identityTileClass(activeProject?.id ?? activeProjectLabel),
+          )}
+        >
           <GalleryVerticalEnd class="size-3" />
         </span>
         <span class={labelClass}>{activeProjectLabel}</span>
@@ -180,10 +186,11 @@
             onclick={() => chooseProject(project.id)}
             class={`min-h-8 cursor-pointer gap-3 rounded-md p-2 group ${project.id === activeProject?.id ? 'bg-sidebar-accent' : ''}`}
           >
-            <span class="flex size-5 shrink-0 items-center justify-center rounded-md transition-colors
-              {project.id === activeProject?.id
-                ? 'bg-primary **:text-primary-foreground!'
-                : 'bg-muted **:text-muted-foreground!'}"
+            <span
+              class={cn(
+                'flex size-5 shrink-0 items-center justify-center rounded-md',
+                identityTileClass(project.id),
+              )}
             >
               <GalleryVerticalEnd class="size-3" />
             </span>

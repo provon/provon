@@ -61,6 +61,9 @@
   );
   const gatewayEnabled = $derived(data.gatewaySettings?.enabled ?? true);
   const gatewayPaused = $derived(!gatewayEnabled);
+  // The overflow menu only holds "Remove all settings": the trigger stays in the
+  // toolbar, but the item is inert until a stored record exists to remove.
+  const canRemoveGatewaySettings = $derived(family === 'chat' && Boolean(data.gatewaySettings));
 
   // Chat and decision inventories share the provider object but not the
   // configuration surface, so each view only receives the providers whose
@@ -415,12 +418,10 @@
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end" class="w-48 rounded-md border-border">
               <DropdownMenu.Group>
-                {#if data.gatewaySettings}
-                  <DropdownMenu.Item variant="destructive" onclick={() => (removeDialogOpen = true)} class="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-label text-destructive hover:bg-accent hover:text-destructive focus:bg-accent! focus:text-destructive! focus:**:text-destructive!">
-                    <Trash2 class="size-3.5" />
-                    <span>Remove all settings</span>
-                  </DropdownMenu.Item>
-                {/if}
+                <DropdownMenu.Item variant="destructive" disabled={!canRemoveGatewaySettings} onclick={() => (removeDialogOpen = true)} class="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-label text-destructive hover:bg-accent hover:text-destructive focus:bg-accent! focus:text-destructive! focus:**:text-destructive!">
+                  <Trash2 class="size-3.5" />
+                  <span>Remove all settings</span>
+                </DropdownMenu.Item>
               </DropdownMenu.Group>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
@@ -428,8 +429,8 @@
       {/snippet}
 
       {#snippet menuItems()}
-        {#if family === 'chat' && data.gatewaySettings}
-          <DropdownMenu.Item variant="destructive" onclick={() => (removeDialogOpen = true)} class="cursor-pointer gap-2 text-label text-destructive">
+        {#if family === 'chat'}
+          <DropdownMenu.Item variant="destructive" disabled={!canRemoveGatewaySettings} onclick={() => (removeDialogOpen = true)} class="cursor-pointer gap-2 text-label text-destructive">
             <Trash2 class="size-3.5" />
             <span>Remove all settings</span>
           </DropdownMenu.Item>

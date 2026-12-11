@@ -9,6 +9,7 @@
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import { capacityGate } from '$lib/workspace/capacity-gate';
   import { setActiveProject, type Project } from '$lib/workspace/state';
+  import { cn, identityTileClass } from '$lib/utils';
   import CreateProjectDialog from '../../../components/workspace/CreateProjectDialog.svelte';
   import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
   import GalleryVerticalEnd from '@lucide/svelte/icons/gallery-vertical-end';
@@ -94,7 +95,10 @@
             class="group flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none focus-visible:ring-inset"
           >
             <span
-              class="flex size-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-muted text-muted-foreground"
+              class={cn(
+                'flex size-8 shrink-0 items-center justify-center rounded-md',
+                identityTileClass(project.id),
+              )}
             >
               <GalleryVerticalEnd class="size-4" />
             </span>

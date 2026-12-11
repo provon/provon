@@ -104,6 +104,20 @@
   --chart-3: #4f7937;
   --chart-4: #c76b12;
   --chart-5: #6d4bc4;
+  /* Identity tiles (workspace/project avatars). A fixed deep-jewel set assigned
+     deterministically by entity seed so the same workspace or project keeps its
+     color and distinct entities stay separable. Every step carries white
+     foreground at AA contrast; the set is theme-independent because the deep
+     fills hold on both the light canvas and the dark surfaces. */
+  --identity-1: #be123c;
+  --identity-2: #c2410c;
+  --identity-3: #4d7c0f;
+  --identity-4: #047857;
+  --identity-5: #0e7490;
+  --identity-6: #1d4ed8;
+  --identity-7: #6d28d9;
+  --identity-8: #a21caf;
+  --identity-foreground: #ffffff;
   /* Radius hierarchy: pill controls, 24px dialogs, 16px overlay/media surfaces,
      12px cards, inputs and menu rows, 8–10px nav rows and nested panels. */
   --radius: 0.75rem;
@@ -316,6 +330,15 @@ code {
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-identity-8: var(--identity-8);
+  --color-identity-7: var(--identity-7);
+  --color-identity-6: var(--identity-6);
+  --color-identity-5: var(--identity-5);
+  --color-identity-4: var(--identity-4);
+  --color-identity-3: var(--identity-3);
+  --color-identity-2: var(--identity-2);
+  --color-identity-1: var(--identity-1);
+  --color-identity-foreground: var(--identity-foreground);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);

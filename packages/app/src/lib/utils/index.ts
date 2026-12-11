@@ -4,6 +4,7 @@
  * `$lib/utils` uniformly.
  */
 export { cn } from './cn';
+export { identityColorIndex, identityTileClass } from './identity-color';
 export * from './format';
 export * from './markdown';
 export * from './url-query';

@@ -11,6 +11,7 @@
   import { organizationSettingsHref } from '../../../settings/settings-route';
   import { openSettings } from '../../../settings/settings-url';
   import { capacityGate } from '$lib/workspace/capacity-gate';
+  import { cn, identityTileClass } from '$lib/utils';
 
   let {
     organizations,
@@ -104,12 +105,12 @@
   }
 </script>
 
-{#snippet orgIcon(name: string, active = false)}
+{#snippet orgIcon(seed: string, name: string)}
   <span
-    class="flex size-6 shrink-0 items-center justify-center rounded-full text-caption font-medium transition-colors
-      {active
-        ? 'bg-primary !text-primary-foreground'
-        : 'bg-muted !text-muted-foreground'}"
+    class={cn(
+      'flex size-6 shrink-0 items-center justify-center rounded-full text-caption font-medium',
+      identityTileClass(seed),
+    )}
   >
     {name ? name.charAt(0).toUpperCase() : 'O'}
   </span>
@@ -119,7 +120,7 @@
   <DropdownMenu.Trigger>
     {#snippet child({ props: triggerProps })}
       <Button {...triggerProps} variant="ghost" class={triggerClass}>
-        {@render orgIcon(activeOrganizationLabel, true)}
+        {@render orgIcon(activeOrganization?.id ?? activeOrganizationLabel, activeOrganizationLabel)}
         <span class={labelClass}>
           {activeOrganizationLabel}
         </span>
@@ -142,7 +143,7 @@
         onclick={() => chooseOrganization(org.id)}
         class={`min-h-8 cursor-pointer gap-3 rounded-md p-2 group ${org.id === activeOrganization?.id ? 'bg-sidebar-accent' : ''}`}
       >
-        {@render orgIcon(org.name, org.id === activeOrganization?.id)}
+        {@render orgIcon(org.id, org.name)}
         <span class="min-w-0 flex-1 leading-none">
           <span
             class="block truncate text-body"

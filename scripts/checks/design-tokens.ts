@@ -41,7 +41,7 @@ const forbidden = [
   },
   {
     label:
-      'categorical color (cat-*) is banned: distinguish categories by icon + label, keep color neutral (muted) and reserve hue for status/charts',
+      'categorical color (cat-*) is banned: distinguish categories by icon + label, keep color neutral (muted) and reserve hue for status/charts. The one sanctioned categorical hue family is identity-* (deterministic workspace/project avatar tiles from lib/utils/identity-color.ts)',
     pattern:
       /\b(?:bg|text|border|ring|fill|stroke|from|to|via|decoration|outline|divide)-cat-[0-9]+\b/,
   },
