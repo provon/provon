@@ -12,7 +12,6 @@ const documentationSections = new Set([
   'findings',
   'get-started',
   'guardrails',
-  'models',
   'self-hosting',
   'tracing',
 ]);

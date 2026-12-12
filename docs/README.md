@@ -39,7 +39,6 @@ recurring issues into **Findings** you can hand off and verify.
   [architecture](./tracing/telemetry-architecture.md)
 - **Findings** — [overview](./findings/index.md) · [diagnostic rules](./findings/rules.md) ·
   [repair handoff](./findings/repair-handoff.md) · [troubleshooting](./findings/troubleshooting.md)
-- **Models** — [decision models](./models/index.md)
 - **CLI** — [overview](./cli/index.md) · [setup hooks](./cli/install-hooks.md) ·
   [commands](./cli/index.md#commands-by-task)
 - **API reference** — [API overview](./api/index.md) ·

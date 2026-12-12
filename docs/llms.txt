@@ -59,10 +59,6 @@
 - [Repair handoff](./findings/repair-handoff.md): the repair loop plus issue-tracker work items and resolution sync.
 - [Findings troubleshooting](./findings/troubleshooting.md): no findings, false positives, and work-item errors.
 
-## Models
-
-- [Models overview](./models/index.md): decision models behind one SystemOne contract: hosted providers and custom endpoints.
-
 ## Self-Hosting
 
 - [Self-hosting overview](./self-hosting/index.md): runtime choice and production gate.

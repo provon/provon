@@ -68,7 +68,7 @@ The [OpenAI-compatible model endpoint](./model-endpoint.md) (`/gateway/v1/chat/c
 guards **model requests** — routing, providers, usage, and guardrails on the chat path. It cannot
 see local tool execution that never crosses the model boundary, so pair it with hooks or the Guard
 API when agents run tools locally. SystemOne decision models (`/v1/systemone`) provide typed
-calibrated decisions; see [Models](../models/index.md).
+calibrated decisions.
 
 ## After you connect
 

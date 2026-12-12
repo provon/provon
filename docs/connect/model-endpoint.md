@@ -48,7 +48,7 @@ provider-compatible response and an `x-provon-request-id` header; the attempt ap
 **Traces**.
 
 The endpoint applies the same guardrails, usage limits, routing, retries, and trace capture as the
-gateway. Connect a provider key first in **Models**; see [Models](../models/index.md).
+gateway. Connect a provider key first in **Models**.
 
 ## Supported request families
 
@@ -126,8 +126,7 @@ Gateway views carry the provider attempt, token or cost signals, and policy deci
 `{ "answers": { ... }, "usage?": { ... } }` with calibrated probabilities. Use it for typed
 classification, routing, scoring, and yes/no gates rather than generated text.
 
-Provon connects to hosted decision providers and any custom SystemOne-compatible endpoint. See
-[Models](../models/index.md) for hosted providers, question types, and routing behavior.
+Provon connects to hosted decision providers and any custom SystemOne-compatible endpoint.
 
 ## Limits and failures
 
