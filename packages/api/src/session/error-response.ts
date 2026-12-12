@@ -1,5 +1,7 @@
 import { OrganizationMemberLimitError } from '@provon/tenancy/organization-settings';
 import { UserAlreadyExistsError } from '@provon/auth/users/user-store';
+import { WeakPasswordError } from '@provon/auth/credentials/password';
+import { InvalidOrExpiredTokenError } from '@provon/auth/email-tokens/errors';
 import {
   ProjectCapacityLimitError,
   WorkspaceNotFoundError,
@@ -17,6 +19,12 @@ export function workspaceErrorResponse(error: unknown): Response {
   }
   if (error instanceof WorkspaceValidationError) {
     return jsonErrorResponse(400, 'INVALID_REQUEST', error.message);
+  }
+  if (error instanceof WeakPasswordError) {
+    return jsonErrorResponse(400, 'WEAK_PASSWORD', error.message);
+  }
+  if (error instanceof InvalidOrExpiredTokenError) {
+    return jsonErrorResponse(400, 'INVALID_OR_EXPIRED_TOKEN', error.message);
   }
   if (error instanceof WorkspaceUrlIdConflictError) {
     return jsonErrorResponse(409, 'URL_ID_CONFLICT', error.message);

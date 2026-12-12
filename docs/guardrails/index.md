@@ -9,7 +9,7 @@ Guardrails inspect the prompts, tool calls, and streamed responses that cross th
 endpoint (the Gateway), plus the tool calls evaluated through the
 [guard decision API](../api/guardrail-evaluation.md), the [SDKs](../connect/sdks.md), or
 [agent hooks](../connect/agent-hooks.md). They audit, rewrite, or block supported conditions.
-Sixteen built-in rules run in the engine's fixed evaluation order, optionally overridden by an
+The built-in rules run in the engine's fixed evaluation order, optionally overridden by an
 explicit priority, without changing your client's OpenAI-compatible contract.
 
 > **Start with one rule.** The fastest path is the deterministic **Custom policy terms** rule: add a
@@ -113,16 +113,16 @@ repeated verdicts are served from a bounded LRU/TTL cache keyed by content hash.
 
 ## Rule families
 
-The sixteen catalog rules group into six families:
+The catalog rules group into families:
 
-| Family           | Rules | Deep dive                                             |
-| ---------------- | ----- | ----------------------------------------------------- |
-| Sensitive data   | 2     | [Sensitive data](./sensitive-data.md)                 |
-| Prompt safety    | 3     | [Prompt safety](./prompt-safety.md)                   |
-| Tool governance  | 4     | [Tool governance](./tool-governance.md)               |
-| Semantic policy  | 2     | [Semantic and output rules](./semantic-and-output.md) |
-| Output contracts | 2     | [Semantic and output rules](./semantic-and-output.md) |
-| Context budgets  | 3     | [Semantic and output rules](./semantic-and-output.md) |
+| Family           | Deep dive                                             |
+| ---------------- | ----------------------------------------------------- |
+| Sensitive data   | [Sensitive data](./sensitive-data.md)                 |
+| Prompt safety    | [Prompt safety](./prompt-safety.md)                   |
+| Tool governance  | [Tool governance](./tool-governance.md)               |
+| Semantic policy  | [Semantic and output rules](./semantic-and-output.md) |
+| Output contracts | [Semantic and output rules](./semantic-and-output.md) |
+| Context budgets  | [Semantic and output rules](./semantic-and-output.md) |
 
 The full plugin-id, direction, and action matrix is in the [rule catalog](./rules.md).
 

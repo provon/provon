@@ -36,9 +36,21 @@ export async function verifyPassword(
   return safeEqualBase64Url(candidate, record.passwordHash);
 }
 
+/**
+ * Thrown when a supplied password does not meet the minimum strength policy.
+ * Carries a stable type so the HTTP layer can return 400 instead of a generic
+ * 500 for what is a client input error.
+ */
+export class WeakPasswordError extends Error {
+  constructor(message = 'Password must be at least 8 characters') {
+    super(message);
+    this.name = 'WeakPasswordError';
+  }
+}
+
 export function assertStrongEnoughPassword(password: unknown): string {
   if (typeof password !== 'string' || password.length < 8) {
-    throw new Error('Password must be at least 8 characters');
+    throw new WeakPasswordError();
   }
   return password;
 }

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { InvalidOrExpiredTokenError } from '@provon/auth/email-tokens/errors';
 import { createDrizzlePasswordResetCommand } from './password-reset-command.js';
 
 /**
@@ -96,16 +97,16 @@ describe('createDrizzlePasswordResetCommand', () => {
     });
     const command = createDrizzlePasswordResetCommand({ db: client });
 
-    await expect(
-      command.execute({
-        tokenHash: 'reset_hash',
-        passwordHash: 'hash',
-        passwordSalt: 'salt',
-        passwordIterations: 10,
-        now: RESET_AT,
-        effects: { markEmailVerified: true, invalidateAccessIssuedBefore: RESET_AT },
-      }),
-    ).rejects.toThrow('Invalid or expired token');
+    const rejection = command.execute({
+      tokenHash: 'reset_hash',
+      passwordHash: 'hash',
+      passwordSalt: 'salt',
+      passwordIterations: 10,
+      now: RESET_AT,
+      effects: { markEmailVerified: true, invalidateAccessIssuedBefore: RESET_AT },
+    });
+    await expect(rejection).rejects.toBeInstanceOf(InvalidOrExpiredTokenError);
+    await expect(rejection).rejects.toThrow('Invalid or expired token');
 
     const user = await readUser(client);
     expect(user.email_verified).toBeNull();

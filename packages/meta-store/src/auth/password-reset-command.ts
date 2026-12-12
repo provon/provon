@@ -2,6 +2,7 @@ import type {
   PasswordResetCommand,
   PasswordResetEffects,
 } from '@provon/auth/email-tokens/password-reset-command';
+import { InvalidOrExpiredTokenError } from '@provon/auth/email-tokens/errors';
 import type { SqlExecutor } from '@provon/meta-store/sql/executor';
 
 export interface DrizzlePasswordResetCommandOptions {
@@ -134,7 +135,7 @@ function consumedTokenResult(result: { rows: Array<Record<string, unknown>> } | 
   email: string;
 } {
   const row = result?.rows[0];
-  if (!row) throw new Error('Invalid or expired token');
+  if (!row) throw new InvalidOrExpiredTokenError();
   return {
     userId: String(row['user_id']),
     email: String(row['email']),

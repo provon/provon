@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SingleTenantAuthResolver } from '@provon/auth/resolver';
 import { UserAlreadyExistsError } from '@provon/auth/users/user-store';
+import { WeakPasswordError } from '@provon/auth/credentials/password';
+import { InvalidOrExpiredTokenError } from '@provon/auth/email-tokens/errors';
 import type { SessionUser } from '@provon/tenancy/session-user';
 import type { MembershipRole } from '@provon/auth/access/roles';
 import { OperationPolicyDeniedError } from '../session/operation-policy.js';
@@ -513,6 +515,113 @@ describe('Workspace protocol routes', () => {
         details: {},
       },
     });
+  });
+
+  it('returns 400 for a malformed registration email without invoking the service', async () => {
+    const services = sessionServices(undefined);
+    const registerPasswordUser = vi.fn(async () => ({ delivery: 'logged' }));
+    services.auth = { registerPasswordUser } as never;
+    const app = createWorkspaceRoutes({
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+      store: {} as never,
+      sessionServices: services,
+    });
+
+    const response = await app.request('/v1/auth/registrations', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'not-an-email', password: 'password123' }),
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'INVALID_REQUEST' },
+    });
+    expect(registerPasswordUser).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 WEAK_PASSWORD when the password fails the strength policy', async () => {
+    const services = sessionServices(undefined);
+    services.auth = {
+      registerPasswordUser: vi.fn(async () => {
+        throw new WeakPasswordError();
+      }),
+    } as never;
+    const app = createWorkspaceRoutes({
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+      store: {} as never,
+      sessionServices: services,
+    });
+
+    const response = await app.request('/v1/auth/registrations', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'user@example.com', password: 'short' }),
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'WEAK_PASSWORD' },
+    });
+  });
+
+  it('returns 400 INVALID_OR_EXPIRED_TOKEN for an unrecognized verification token', async () => {
+    const services = sessionServices(undefined);
+    services.auth = {
+      verifyEmail: vi.fn(async () => {
+        throw new InvalidOrExpiredTokenError();
+      }),
+    } as never;
+    const app = createWorkspaceRoutes({
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+      store: {} as never,
+      sessionServices: services,
+    });
+
+    const response = await app.request('/v1/auth/email-verifications', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: 'bogus-token' }),
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'INVALID_OR_EXPIRED_TOKEN' },
+    });
+  });
+
+  it('returns 400 for an empty verification token', async () => {
+    const services = sessionServices(undefined);
+    services.auth = {
+      verifyEmail: vi.fn(async () => {
+        throw new InvalidOrExpiredTokenError();
+      }),
+    } as never;
+    const app = createWorkspaceRoutes({
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+      store: {} as never,
+      sessionServices: services,
+    });
+
+    const response = await app.request('/v1/auth/email-verifications', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+
+    expect(response.status).toBe(400);
   });
 
   it('keeps email verification resend account existence private', async () => {

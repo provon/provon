@@ -1,11 +1,11 @@
 ---
-description: 'The closed catalog of sixteen built-in guardrail rules: plugin ids, directions, supported actions, and where each family is documented.'
+description: 'The closed catalog of built-in guardrail rules: plugin ids, directions, supported actions, and where each family is documented.'
 updated: 2026-12-03
 ---
 
 # Guardrail Rule Catalog
 
-The catalog is a closed set of sixteen built-in rules. Each rule has a stable plugin id, a fixed set
+The catalog is a closed set of built-in rules. Each rule has a stable plugin id, a fixed set
 of inspectable directions, and a fixed set of actions it can execute. This page is the reference
 matrix; parameter detail and detection behavior live on the family pages.
 

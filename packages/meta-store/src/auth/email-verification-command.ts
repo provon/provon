@@ -1,4 +1,5 @@
 import type { EmailVerificationCommand } from '@provon/auth/email-tokens/email-verification-command';
+import { InvalidOrExpiredTokenError } from '@provon/auth/email-tokens/errors';
 import type { SqlExecutor } from '@provon/meta-store/sql/executor';
 
 export interface DrizzleEmailVerificationCommandOptions {
@@ -64,7 +65,7 @@ function consumedTokenResult(result: { rows: Array<Record<string, unknown>> } | 
   email: string;
 } {
   const row = result?.rows[0];
-  if (!row) throw new Error('Invalid or expired token');
+  if (!row) throw new InvalidOrExpiredTokenError();
   return {
     userId: String(row['user_id']),
     email: String(row['email']),

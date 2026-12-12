@@ -31,7 +31,7 @@
 ## Guardrails
 
 - [Guardrails overview](./guardrails/index.md): insertion points, modes and actions, layered evaluation, rule families, and the first rule.
-- [Rule catalog](./guardrails/rules.md): the sixteen built-in rules with plugin ids, directions, actions, configuration shape, and validation.
+- [Rule catalog](./guardrails/rules.md): the built-in guardrail rules with plugin ids, directions, actions, configuration shape, and validation.
 - [Sensitive data](./guardrails/sensitive-data.md): PII and secret detectors, redaction modes, pseudonymization, client unmasking, and streaming behavior.
 - [Prompt injection and content policy](./guardrails/prompt-safety.md): layered injection defense, the optional content-policy classifier, custom policy terms, and system prompt leakage.
 - [Tool governance](./guardrails/tool-governance.md): tool denylists, duplicate calls and error loops, argument validation, and untrusted tool results.
