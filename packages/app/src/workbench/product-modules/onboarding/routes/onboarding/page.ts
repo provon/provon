@@ -1,10 +1,15 @@
 import { redirect } from '@sveltejs/kit';
 import type { WorkspaceProject } from '@provon/api/workbench/api-types';
+import type { GuardrailProfile } from '@provon/guardrails/profile';
 import { ApiClient } from '$lib/api/client';
+import { getGatewayGuardrailProfile } from '$lib/api/gateway';
 import { getInitialWorkspaceDefaults, getWorkspaceSummary } from '$lib/api/workspace';
 import { authPageHref } from '$lib/auth/auth-page-url';
 import { defaultProjectRoute, workspaceProjectRoutes } from '$lib/workspace/project-routes';
-import { resolveGatewayBaseUrl } from '$lib/workspace/public-service-base-url';
+import {
+  resolveGatewayBaseUrl,
+  resolveGuardApiBaseUrl,
+} from '$lib/workspace/public-service-base-url';
 import type { WorkspaceLayoutData } from '$lib/workspace/workspace-summary';
 import { normalizeInternalAuthCallbackPath } from '@provon/auth/paths';
 import type { Load } from '@sveltejs/kit';
@@ -38,7 +43,7 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
     url.searchParams.get('postProvisionRedirect'),
   );
   const stepProject =
-    step === 'connect' || step === 'discover'
+    step === 'connect' || step === 'rule' || step === 'discover'
       ? workspace.projects.find(
           (project) => project.id === requestedProject || project.slug === requestedProject,
         )
@@ -49,9 +54,35 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
       stage: 'connect',
       project: stepProject,
       backHref: workspaceStepHref(stepProject),
-      discoverHref: discoverOnboardingHref(stepProject),
+      ruleHref: ruleOnboardingHref(stepProject),
       homeHref: workspaceProjectRoutes.dashboard(stepProject.slug),
       gatewayBaseUrl: resolveGatewayBaseUrl(url),
+      apiBaseUrl: resolveGuardApiBaseUrl(url),
+      postProvisionRedirect: postProvisionRedirect ?? null,
+    };
+  }
+
+  if (stepProject && step === 'rule') {
+    // Route-owned initial read for FirstRuleSetup; a failure is surfaced by
+    // the component's retry state instead of failing the whole onboarding step.
+    let initialProfile: GuardrailProfile | null = null;
+    let initialLoadError: string | null = null;
+    try {
+      initialProfile = await getGatewayGuardrailProfile(
+        new ApiClient({ fetch }).withProject(stepProject.id),
+      );
+    } catch {
+      initialLoadError = 'Could not load the current guardrail configuration.';
+    }
+    return {
+      stage: 'rule',
+      project: stepProject,
+      workspaceHref: workspaceStepHref(stepProject),
+      backHref: connectOnboardingHref(stepProject),
+      discoverHref: discoverOnboardingHref(stepProject),
+      homeHref: workspaceProjectRoutes.dashboard(stepProject.slug),
+      initialProfile,
+      initialLoadError,
       postProvisionRedirect: postProvisionRedirect ?? null,
     };
   }
@@ -60,7 +91,8 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
     return {
       stage: 'discover',
       project: stepProject,
-      backHref: connectOnboardingHref(stepProject),
+      backHref: ruleOnboardingHref(stepProject),
+      connectHref: connectOnboardingHref(stepProject),
       homeHref: workspaceProjectRoutes.dashboard(stepProject.slug),
       postProvisionRedirect: postProvisionRedirect ?? null,
     };
@@ -89,6 +121,14 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
 function connectOnboardingHref(project: WorkspaceProject): string {
   const search = new URLSearchParams({
     step: 'connect',
+    project: project.slug,
+  });
+  return `/onboarding?${search}`;
+}
+
+function ruleOnboardingHref(project: WorkspaceProject): string {
+  const search = new URLSearchParams({
+    step: 'rule',
     project: project.slug,
   });
   return `/onboarding?${search}`;

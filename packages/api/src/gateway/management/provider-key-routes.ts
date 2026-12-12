@@ -29,6 +29,7 @@ import type {
   GatewayProviderConnectionTestResult,
   TestGatewayProviderConnectionInput,
 } from './provider-connection-test.js';
+import { probeDecisionServerHealth } from './provider-health.js';
 
 export type GatewayConnectionTester = (
   input: TestGatewayProviderConnectionInput,
@@ -54,6 +55,7 @@ export function mountGatewayProviderKeyRoutes(
     baseUrlPolicy,
     providerRegistry,
     capabilityMatrixResolver,
+    fetchImpl,
     testConnection,
   } = deps;
 
@@ -169,6 +171,11 @@ export function mountGatewayProviderKeyRoutes(
     testGatewayProvider(projectRouteScope),
   );
   app.post('/v1/gateway/providers/test-connection', testGatewayProvider(publicApiScope));
+  app.post(
+    '/v1/projects/:projectId/gateway/providers/health',
+    probeProviderHealth(projectRouteScope),
+  );
+  app.post('/v1/gateway/providers/health', probeProviderHealth(publicApiScope));
   app.patch(
     '/v1/projects/:projectId/gateway/provider-keys/:keyId',
     updateGatewayProviderKey(projectRouteScope),
@@ -258,6 +265,39 @@ export function mountGatewayProviderKeyRoutes(
       }
     };
   }
+
+  function probeProviderHealth(scope: GatewayRouteScope) {
+    return async (c: Context) => {
+      const requestContext = await resolveGatewayKeyWriteRequestContext(c, scope, authResolver);
+      if (isResponse(requestContext)) return requestContext;
+      const payload = await readJsonObject(c.req.raw);
+      if (payload instanceof Response) return payload;
+      const provider = requiredStringValue(payload.provider, 'provider');
+      if (provider instanceof Response) return provider;
+      const baseUrl = requiredStringValue(payload.baseUrl, 'baseUrl');
+      if (baseUrl instanceof Response) return baseUrl;
+      try {
+        const result = await probeDecisionServerHealth({
+          providerId: provider,
+          baseUrl,
+          ...(fetchImpl ? { fetchImpl } : {}),
+          ...(baseUrlPolicy ? { baseUrlPolicy } : {}),
+        });
+        return c.json(result);
+      } catch (error) {
+        return c.json({
+          ok: false,
+          status: 0,
+          url: null,
+          durationMs: 0,
+          health: null,
+          error: error instanceof Error ? error.message : 'Health probe failed.',
+          errorCategory: null,
+        });
+      }
+    };
+  }
+
   app.post(
     '/v1/gateway/provider-keys/:keyId/capabilities',
     upsertGatewayProviderKeyCapability(publicApiScope),

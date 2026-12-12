@@ -48,6 +48,9 @@
       "path": "./dsh"
     },
     {
+      "path": "./sdk/typescript"
+    },
+    {
       "path": "./packages/guardrails"
     }
   ]

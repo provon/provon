@@ -23,22 +23,20 @@ Use project API keys for machine traffic:
 
 Each key carries capabilities. Grant only the capabilities required by the workload:
 
-| Capability            | Default | Typical use                                                |
-| --------------------- | ------- | ---------------------------------------------------------- |
-| `telemetry:ingest`    | Yes     | OTLP exporters and `provon ingest sync` uploads            |
-| `telemetry:read`      | Yes     | Trace, log, metric, conversation, and user queries         |
-| `gateway:invoke`      | Yes     | Model inference through the Gateway                        |
-| `guardrails:evaluate` | Yes     | PreToolUse tool-call decisions from agent hooks            |
-| `gateway:manage`      | No      | Provider Key and model mapping writes                      |
-| `mcp:invoke`          | No      | Connect to the MCP tool gateway and call tools             |
-| `mcp:manage`          | No      | MCP management reads and writes (servers, tools, policies) |
-| `model-pricing:read`  | Yes     | Resolved model prices and match checks                     |
-| `model-pricing:write` | No      | Project price overrides                                    |
-| `diagnostics:read`    | Yes     | Finding, Rule, and settings inspection                     |
-| `diagnostics:write`   | No      | Rule updates, Runs, review updates, and repair handoff     |
-| `workspace:read`      | Yes     | Project and Gateway discovery                              |
-| `workspace:write`     | No      | Supported project configuration writes                     |
-| `models:manage`       | No      | Playground canvas, Agent column, and execution writes      |
+| Capability            | Default | Typical use                                            |
+| --------------------- | ------- | ------------------------------------------------------ |
+| `telemetry:ingest`    | Yes     | OTLP exporters and `provon ingest sync` uploads        |
+| `telemetry:read`      | Yes     | Trace, log, metric, conversation, and user queries     |
+| `gateway:invoke`      | Yes     | Model inference through the Gateway                    |
+| `guardrails:evaluate` | Yes     | PreToolUse tool-call decisions from agent hooks        |
+| `gateway:manage`      | No      | Provider Key and model mapping writes                  |
+| `model-pricing:read`  | Yes     | Resolved model prices and match checks                 |
+| `model-pricing:write` | No      | Project price overrides                                |
+| `diagnostics:read`    | Yes     | Finding, Rule, and settings inspection                 |
+| `diagnostics:write`   | No      | Rule updates, Runs, review updates, and repair handoff |
+| `workspace:read`      | Yes     | Project and Gateway discovery                          |
+| `workspace:write`     | No      | Supported project configuration writes                 |
+| `models:manage`       | No      | Playground canvas, Agent column, and execution writes  |
 
 When a key is created without an explicit `capabilities` list, the deployer grants only the
 default set (`telemetry:ingest`, `telemetry:read`, `diagnostics:read`, `gateway:invoke`,

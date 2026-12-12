@@ -25,7 +25,7 @@ function renderTrigger(config: GatewayTraceCaptureConfig): string {
 }
 
 describe('TraceCaptureControl trigger', () => {
-  it('reports the saved mode, not a draft, so the badge cannot contradict the Gateway', () => {
+  it('reports the saved mode, not a draft, so the badge cannot contradict the API', () => {
     expect(source).toContain('const summary = $derived(traceCaptureSummary(config));');
     expect(source).toContain('{summary.badge}');
     expect(source).not.toContain('traceCaptureSummary(draft');

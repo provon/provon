@@ -4,14 +4,14 @@ Claude Code has native OpenTelemetry support for metrics, structured log events,
 its traces to Provon to inspect coding-agent sessions and run conversation diagnosis.
 
 > [!TIP]
-> For real-time tool-call blocking, use [Agent hooks](./agent-hooks.md). The native OTel exporter
+> For real-time tool-call blocking, use [Agent hooks](../connect/agent-hooks.md). The native OTel exporter
 > on this page adds evidence but cannot stop a tool call or a model request.
 
 ## Choose a Claude Code evidence path
 
 | Path                             | When to use                                                                          | Docs                                            |
 | -------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| Live hooks (recommended)         | Guard tool calls and upload the session while Claude Code runs                       | [Agent hooks](./agent-hooks.md)                 |
+| Live hooks (recommended)         | Guard tool calls and upload the session while Claude Code runs                       | [Agent hooks](../connect/agent-hooks.md)        |
 | Native OTel exporter (this page) | Advanced: live evidence with Claude Code's enhanced telemetry beta, without blocking | Configure below                                 |
 | Transcript sync                  | Advanced: backfill existing sessions from `~/.claude/projects/`                      | [Agent transcript sync](./agent-transcripts.md) |
 

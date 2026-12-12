@@ -101,7 +101,7 @@ function providerCatalogOption(
       }),
     ),
     endpoints: manifest.capabilities.endpoints.map((capability) => capability.endpoint),
-    baseUrlPlaceholder: catalog?.baseUrlPlaceholder ?? `Default: ${manifest.defaultBaseUrl}`,
+    baseUrlPlaceholder: catalog?.baseUrlPlaceholder ?? manifest.defaultBaseUrl ?? 'Custom endpoint',
     ...(manifest.aliases ? { aliases: [...manifest.aliases] } : {}),
     ...(manifest.modelPatterns.length > 0
       ? {

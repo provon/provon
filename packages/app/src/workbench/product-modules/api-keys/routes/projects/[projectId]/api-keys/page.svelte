@@ -846,7 +846,7 @@
       <AlertDialog.Header>
         <AlertDialog.Title>Delete {limitDisplayName(deleteLimitTarget)}?</AlertDialog.Title>
         <AlertDialog.Description>
-          This removes the usage guard from the API key. AI Gateway requests will no longer be blocked by this limit.
+          This removes the usage guard from the API key. API requests will no longer be blocked by this limit.
         </AlertDialog.Description>
       </AlertDialog.Header>
       <div class="rounded-lg border border-border bg-muted/40 p-4 text-label text-muted-foreground">

@@ -14,7 +14,6 @@
   const uid = $props.id();
   const frameClipId = `pi-frame-clip-${uid}`;
   const gradientId = `pi-gradient-${uid}`;
-  const highlightId = `pi-highlight-${uid}`;
 
   type Motion = 'blink' | 'double' | 'wink' | 'saccade' | 'squint' | 'surprise';
 
@@ -168,42 +167,27 @@
   <defs>
     <clipPath id={frameClipId}>
       <path
-        d="M148 104h260v44H148zM104 148h44v216h-44zM364 148h44v216h-44zM104 364h260v44H104z"
+        d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM100 364h264v48H100z"
       />
     </clipPath>
-    <linearGradient id={gradientId} x1="104" y1="84" x2="408" y2="428" gradientUnits="userSpaceOnUse">
+    <linearGradient id={gradientId} x1="100" y1="100" x2="412" y2="412" gradientUnits="userSpaceOnUse">
       <stop stop-color="#34D399" />
-      <stop offset=".48" stop-color="#10B981" />
+      <stop offset=".55" stop-color="#10B981" />
       <stop offset="1" stop-color="#047857" />
     </linearGradient>
-    <radialGradient
-      id={highlightId}
-      cx="0"
-      cy="0"
-      r="1"
-      gradientUnits="userSpaceOnUse"
-      gradientTransform="translate(188 128) rotate(49.3987) scale(344.139 305.894)"
-    >
-      <stop stop-color="#ECFDF5" />
-      <stop offset=".36" stop-color="#A7F3D0" stop-opacity=".38" />
-      <stop offset="1" stop-color="#047857" stop-opacity="0" />
-    </radialGradient>
   </defs>
 
   <!-- Frame: top bar, left/right verticals, bottom bar -->
   <g clip-path={`url(#${frameClipId})`}>
     <rect width="512" height="512" fill={`url(#${gradientId})`} />
-    <rect width="512" height="512" fill={`url(#${highlightId})`} fill-opacity=".36" />
   </g>
 
   <!-- Eyes: the two horizontal bars, rendered as individually animatable groups -->
   <g class="pi-eye pi-eye--left">
-    <rect x="48" y="234" width="170" height="44" fill={`url(#${gradientId})`} />
-    <rect x="48" y="234" width="170" height="44" fill={`url(#${highlightId})`} fill-opacity=".36" />
+    <rect x="48" y="232" width="168" height="48" fill={`url(#${gradientId})`} />
   </g>
   <g class="pi-eye pi-eye--right">
-    <rect x="294" y="234" width="170" height="44" fill={`url(#${gradientId})`} />
-    <rect x="294" y="234" width="170" height="44" fill={`url(#${highlightId})`} fill-opacity=".36" />
+    <rect x="296" y="232" width="168" height="48" fill={`url(#${gradientId})`} />
   </g>
 </svg>
 

@@ -1,23 +1,30 @@
 ---
-description: 'Guardrails inspect prompts, tool calls, and streamed responses crossing the AI Gateway and agent hooks, then audit, rewrite, or block supported conditions.'
+description: 'Guardrails inspect prompts, tool calls, and streamed responses crossing the Gateway and agent hooks, then audit, rewrite, or block supported conditions.'
 updated: 2026-12-09
 ---
 
 # AI Guardrails
 
-Guardrails inspect the prompts, tool calls, and streamed responses that cross the AI Gateway, and
-the tool calls proposed by local agents through [agent hooks](../tracing/agent-hooks.md). They
-audit, rewrite, or block supported conditions. Sixteen built-in rules run in the engine's fixed
-evaluation order, optionally overridden by an explicit priority, without changing your client's
-OpenAI-compatible contract.
+Guardrails inspect the prompts, tool calls, and streamed responses that cross the HTTP model
+endpoint (the Gateway), plus the tool calls evaluated through the
+[guard decision API](../api/guardrail-evaluation.md), the [SDKs](../connect/sdks.md), or
+[agent hooks](../connect/agent-hooks.md). They audit, rewrite, or block supported conditions.
+Sixteen built-in rules run in the engine's fixed evaluation order, optionally overridden by an
+explicit priority, without changing your client's OpenAI-compatible contract.
+
+> **Start with one rule.** The fastest path is the deterministic **Custom policy terms** rule: add a
+> term, set action **Block** and mode **Enforce**, then test a sample. It needs no model provider
+> key. The [Quickstart](../get-started/quickstart.md) walks through it; the
+> [rule catalog](./rules.md) lists every rule and parameter.
 
 Guardrails govern two real-time boundaries: the model-call boundary for traffic routed through the
-Gateway, and the tool-execution boundary for Claude Code, Codex, and Cursor sessions with
-PreToolUse hooks. Hooks evaluate the pre-execution tool-call subset — denylist, PII, secret leak,
-word list, and semantic policy; rules that need a request body or complete model output remain
-Gateway-only. Guardrails do not grant permissions, execute tools, or prove that an agent completed its
-task. Application authorization stays in your application and the
-[MCP Gateway](../mcp/security.md); task-level diagnosis lives in [Findings](../findings/index.md).
+HTTP model endpoint, and the tool-execution boundary for guard API/SDK calls and Claude Code,
+Codex, Cursor, OpenCode, Pi, or DeepSeek Harness sessions with PreToolUse decisions. Hooks and the
+guard API evaluate the pre-execution tool-call subset — denylist, PII, secret leak, word list, and
+semantic policy; rules that need a request body or complete model output remain model-endpoint-only.
+Guardrails do not grant permissions, execute tools, or prove that an agent completed its task.
+Application authorization stays in your application and its execution layer; task-level diagnosis
+lives in [Findings](../findings/index.md).
 
 ## What are guardrails in AI?
 
@@ -124,9 +131,8 @@ The full plugin-id, direction, and action matrix is in the [rule catalog](./rule
 - Guardrails only control the boundaries you connect. Direct upstream calls bypass Gateway rules;
   tool execution outside an installed hook bypasses hook rules.
 - A pass is not proof the task succeeded; it means no configured rule matched this exchange.
-- Rules inspect model-call content. MCP permission decisions, credential sealing, and the
-  deterministic transport scans on the tool gateway belong to
-  [MCP access control](../mcp/security.md).
+- Rules inspect model-call content. Execution-layer permission decisions and credential handling
+  remain separate from guardrail matching.
 - Model-backed rules call the checker through the internal Gateway path, which itself skips
   guardrails, so a checker can never recurse into another checker.
 - Match evidence stores categories, hashes, and measurements. Raw prompts, policy text, and
@@ -146,15 +152,15 @@ The full plugin-id, direction, and action matrix is in the [rule catalog](./rule
 | Govern agent tools and untrusted tool results                    | [Tool governance](./tool-governance.md)                     |
 | Write natural-language policies or validate output schemas       | [Semantic and output rules](./semantic-and-output.md)       |
 | Dry-run rules, read trace evidence, or handle the block contract | [Testing and observability](./testing-and-observability.md) |
-| Set rate limits and token or cost budgets                        | [Gateway limits](../ai-gateway/limits.md)                   |
+| Set rate limits and token or cost budgets                        | Gateway limits                                              |
 
 ## Next steps
 
 1. Apply a template or add rules individually from the Workbench **Guardrails** page. Templates
    replace the current profile and start in **Audit**.
 2. Review the [rule catalog](./rules.md) and pick the families that match your risk model.
-3. Inspect matches in the Workbench or via `provon gateway guardrails get`, then switch individual
-   rules to **Enforce** once false positives are understood, and verify clients handle the
+3. Inspect matches in the Workbench, then switch individual rules to **Enforce** once false
+   positives are understood, and verify clients handle the
    [`409` block contract](./testing-and-observability.md#block-contract).
-4. Export the profile to version it, move it between projects, or feed it to
-   `provon gateway guardrails update --file`.
+4. Export the profile from the Workbench to version it, move it between projects, or re-import it
+   through **Guardrails → Templates / Import**.

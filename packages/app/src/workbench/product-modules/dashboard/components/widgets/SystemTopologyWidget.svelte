@@ -41,7 +41,7 @@
       : null,
   );
   const refreshing = $derived(state.status === 'ready' && state.refreshing);
-  const mcpEnabled = $derived(workbenchHostCapabilities.mcp === true);
+  const mcpEnabled = $derived(workbenchHostCapabilities.mcp);
 
   const nodes = $derived.by((): PositionedNode[] => {
     if (!model) return [];
@@ -86,7 +86,7 @@
   <div
     class="topology-scroll h-full min-h-0 w-full overflow-auto"
     role="region"
-    aria-label="AI Gateway system topology"
+    aria-label="API system topology"
     aria-busy={refreshing}
     tabindex="0"
   >

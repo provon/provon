@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > Transcript sync is an advanced, passive ingest path. It adds evidence but cannot block a tool
-> call. For real-time guard decisions, use [Agent hooks](./agent-hooks.md).
+> call. For real-time guard decisions, use [Agent hooks](../connect/agent-hooks.md).
 
 Provon can project persisted Claude Code, Codex, Pi, and generic JSON/JSONL sessions into normalized OpenTelemetry
 spans. Use this path when a coding agent already writes a local transcript and adding live SDK instrumentation

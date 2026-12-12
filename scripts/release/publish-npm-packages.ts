@@ -48,6 +48,7 @@ const packages = [
   { directory: 'cli', filter: '@provon/cli' },
   { directory: 'dsh', filter: '@provon/dsh' },
   { directory: 'mcp', filter: '@provon/mcp-server' },
+  { directory: 'sdk/typescript', filter: '@provon/sdk' },
 ] as const;
 
 const dryRun = process.argv.includes('--dry-run');

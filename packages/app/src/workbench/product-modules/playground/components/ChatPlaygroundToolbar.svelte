@@ -5,6 +5,7 @@
   import { Textarea } from '$lib/components/ui/textarea';
   import { Slider } from '$lib/components/ui/slider';
   import * as Popover from '$lib/components/ui/popover';
+  import { workbenchHostCapabilities } from '$workbench/host';
   import PlaygroundToolbar from './PlaygroundToolbar.svelte';
   import PlaygroundModeSwitch from './PlaygroundModeSwitch.svelte';
   import PlaygroundToolsPopover from './PlaygroundToolsPopover.svelte';
@@ -173,16 +174,19 @@
       </Popover.Content>
     </Popover.Root>
 
-    <!-- Canvas-scoped MCP tool selection, shared by every column -->
-    <PlaygroundToolsPopover
-      groups={play.toolGroups}
-      enabledCount={play.enabledToolCount}
-      gatewayEnabled={play.gatewayEnabled}
-      {mcpHref}
-      disabled={play.columns.length === 0}
-      onToggleTool={(toolName) => play.toggleTool(toolName)}
-      onEnableNames={(toolNames) => play.setEnabledToolNames(toolNames)}
-    />
+    <!-- Canvas-scoped MCP tool selection, shared by every column. Hidden with
+         the MCP capability; the module and route remain available. -->
+    {#if workbenchHostCapabilities.mcp}
+      <PlaygroundToolsPopover
+        groups={play.toolGroups}
+        enabledCount={play.enabledToolCount}
+        gatewayEnabled={play.gatewayEnabled}
+        {mcpHref}
+        disabled={play.columns.length === 0}
+        onToggleTool={(toolName) => play.toggleTool(toolName)}
+        onEnableNames={(toolNames) => play.setEnabledToolNames(toolNames)}
+      />
+    {/if}
   {/snippet}
 
   {#snippet actions()}

@@ -3,7 +3,9 @@
   import type { FindingView } from '@provon/api/diagnostics/types';
   import type { WorkspaceProject } from '@provon/api/workbench/api-types';
   import type { FindingSeverity } from '@provon/diagnostics/types';
+  import type { GuardrailProfile } from '@provon/guardrails/profile';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
+  import Activity from '@lucide/svelte/icons/activity';
   import Building2 from '@lucide/svelte/icons/building-2';
   import Check from '@lucide/svelte/icons/check';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -11,6 +13,7 @@
   import Info from '@lucide/svelte/icons/info';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import ScanSearch from '@lucide/svelte/icons/scan-search';
+  import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import { apiClient } from '$lib/api/browser-client';
   import {
     discoverLatestFindings,
@@ -26,6 +29,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import ConnectSetup from '../../components/ConnectSetup.svelte';
+  import FirstRuleSetup from '../../components/project-setup/FirstRuleSetup.svelte';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import { navigateAfterWorkspaceProvision } from '../../workspace-provision-navigation';
   import { resolvePostProvisionDestination } from '../../post-provision-destination';
@@ -43,9 +47,22 @@
     stage: 'connect';
     project: WorkspaceProject;
     backHref: string;
-    discoverHref: string;
+    ruleHref: string;
     homeHref: string;
     gatewayBaseUrl: string;
+    apiBaseUrl: string;
+    postProvisionRedirect: string | null;
+  };
+
+  type RuleStageData = {
+    stage: 'rule';
+    project: WorkspaceProject;
+    workspaceHref: string;
+    backHref: string;
+    discoverHref: string;
+    homeHref: string;
+    initialProfile: GuardrailProfile | null;
+    initialLoadError: string | null;
     postProvisionRedirect: string | null;
   };
 
@@ -53,11 +70,12 @@
     stage: 'discover';
     project: WorkspaceProject;
     backHref: string;
+    connectHref: string;
     homeHref: string;
     postProvisionRedirect: string | null;
   };
 
-  type OnboardingData = WorkspaceStageData | ConnectStageData | DiscoverStageData;
+  type OnboardingData = WorkspaceStageData | ConnectStageData | RuleStageData | DiscoverStageData;
 
   let { data } = $props<{ data: OnboardingData }>();
 
@@ -76,9 +94,15 @@
   // Set once, right after provisioning; the plaintext key is never re-fetchable afterward.
   let provisionedApiKey = $state<string | null>(null);
 
-  const steps = ['Workspace', 'Connect', 'Discover'] as const;
+  const steps = ['Workspace', 'Connect', 'Rule', 'Discover'] as const;
   const currentStep = $derived(
-    data.stage === 'workspace' ? 1 : data.stage === 'connect' ? 2 : 3,
+    data.stage === 'workspace'
+      ? 1
+      : data.stage === 'connect'
+        ? 2
+        : data.stage === 'rule'
+          ? 3
+          : 4,
   );
   const primaryFinding = $derived(discoveryResult?.findings[0] ?? null);
 
@@ -104,8 +128,17 @@
   });
 
   function completedStepHref(step: (typeof steps)[number]): string | null {
-    if (step === 'Workspace' && data.stage === 'connect') return data.backHref;
-    if (step === 'Connect' && data.stage === 'discover') return data.backHref;
+    if (step === 'Workspace') {
+      if (data.stage === 'connect') return data.backHref;
+      if (data.stage === 'rule') return data.workspaceHref;
+      return null;
+    }
+    if (step === 'Connect') {
+      if (data.stage === 'rule') return data.backHref;
+      if (data.stage === 'discover') return data.connectHref;
+      return null;
+    }
+    if (step === 'Rule' && data.stage === 'discover') return data.backHref;
     return null;
   }
 
@@ -374,26 +407,100 @@
             Connect {data.project.name}
           </h1>
           <p class="mt-1 text-body leading-relaxed text-muted-foreground">
-            Choose the Gateway or agent hooks, then run your agent once.
+            Pick how your agent calls Provon: hooks, the Guard API &amp; SDK, or the DSH plugin.
           </p>
         </div>
 
         <ConnectSetup
           projectId={data.project.id}
           gatewayBaseUrl={data.gatewayBaseUrl}
+          apiBaseUrl={data.apiBaseUrl}
           apiKey={provisionedApiKey}
         />
+      {:else if data.stage === 'rule'}
+        <div class="mb-4">
+          <h1
+            id="onboarding-title"
+            class="text-panel-title font-semibold tracking-tight-title text-foreground"
+          >
+            Add your first rule
+          </h1>
+          <p class="mt-1 text-body leading-relaxed text-muted-foreground">
+            Block one concrete term. It runs locally with no model key, then you can test the
+            block immediately.
+          </p>
+        </div>
+
+        <FirstRuleSetup
+          projectId={data.project.id}
+          initialProfile={data.initialProfile}
+          initialLoadError={data.initialLoadError}
+        />
+
+        <div class="mt-4 rounded-lg border border-border bg-muted/40 p-4">
+          <h2 class="text-body font-semibold text-foreground">What happens after a block</h2>
+          <ul class="mt-2 grid gap-2 text-label leading-relaxed text-muted-foreground">
+            <li class="flex items-start gap-2">
+              <Activity class="mt-0.5 size-4 shrink-0 text-primary" />
+              Hooks and the DSH plugin record every blocked call in Traces by default, with the rule
+              that fired.
+            </li>
+            <li class="flex items-start gap-2">
+              <ScanSearch class="mt-0.5 size-4 shrink-0 text-primary" />
+              Diagnosis clusters repeated, same-kind issues into one Finding with an occurrence
+              count.
+            </li>
+          </ul>
+        </div>
       {:else}
         <div class="mb-5">
           <h1
             id="onboarding-title"
             class="text-panel-title font-semibold tracking-tight-title text-foreground"
           >
-            Discover value from your traces
+            Your guard loop is live
           </h1>
           <p class="mt-1.5 text-body leading-relaxed text-muted-foreground">
-            Turn your latest Agent conversation into an actionable result.
+            Run an agent through hooks or DSH once. Blocks land in Traces automatically and
+            recurring issues cluster into Findings.
           </p>
+        </div>
+
+        <div class="mb-4 grid grid-cols-2 gap-3">
+          <a
+            href={workspaceProjectRoutes.traces(data.project.slug)}
+            class="signal-link"
+          >
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+              <Activity class="size-4" />
+            </span>
+            <span class="min-w-0">
+              <span class="flex items-center gap-1 text-label font-semibold text-foreground">
+                Traces
+                <ArrowRight class="size-3.5 text-muted-foreground" />
+              </span>
+              <span class="mt-0.5 block text-caption leading-4 text-muted-foreground">
+                Every allow, ask and block decision
+              </span>
+            </span>
+          </a>
+          <a
+            href={workspaceProjectRoutes.findings(data.project.slug)}
+            class="signal-link"
+          >
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+              <ScanSearch class="size-4" />
+            </span>
+            <span class="min-w-0">
+              <span class="flex items-center gap-1 text-label font-semibold text-foreground">
+                Findings
+                <ArrowRight class="size-3.5 text-muted-foreground" />
+              </span>
+              <span class="mt-0.5 block text-caption leading-4 text-muted-foreground">
+                Same-kind issues merged with counts
+              </span>
+            </span>
+          </a>
         </div>
 
         <div class="rounded-lg border border-border bg-card p-4">
@@ -402,10 +509,10 @@
               <ScanSearch class="size-5 text-muted-foreground" />
             </span>
             <div class="min-w-0 flex-1">
-              <h2 class="text-body font-semibold text-foreground">Find issues</h2>
+              <h2 class="text-body font-semibold text-foreground">Analyze a past conversation</h2>
               <p class="mt-1 text-label leading-relaxed text-muted-foreground">
-                Analyze the latest conversation for failures, missed requirements, and unsupported
-                conclusions.
+                Run the diagnostic on the latest trace to surface failures, missed requirements and
+                unsupported conclusions.
               </p>
             </div>
           </div>
@@ -497,11 +604,16 @@
         {/if}
       {/if}
     </main>
-    {#if data.stage === 'connect'}
+    {#if data.stage === 'connect' || data.stage === 'rule'}
       <footer class="connect-footer">
         <span class="flex items-center gap-1.5 text-label text-muted-foreground">
-          <ScanSearch class="size-3.5 shrink-0" aria-hidden="true" />
-          Continue when your first run is complete
+          {#if data.stage === 'connect'}
+            <ScanSearch class="size-3.5 shrink-0" aria-hidden="true" />
+            Pick one method — hooks are fastest for coding agents
+          {:else}
+            <ShieldCheck class="size-3.5 shrink-0" aria-hidden="true" />
+            You can refine the rule later in Guardrails
+          {/if}
         </span>
         <div class="flex shrink-0 items-center gap-2">
           <Button
@@ -511,7 +623,10 @@
           >
             I'll do this later
           </Button>
-          <Button href={data.discoverHref} class="h-8 shrink-0 gap-1.5 px-3 text-label">
+          <Button
+            href={data.stage === 'connect' ? data.ruleHref : data.discoverHref}
+            class="h-8 shrink-0 gap-1.5 px-3 text-label"
+          >
             Continue
             <ArrowRight class="size-3.5" />
           </Button>
@@ -564,6 +679,31 @@
     height: min(680px, 100%);
     min-height: 0;
     flex-shrink: 0;
+  }
+
+  .signal-link {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--card);
+    padding: 12px;
+    text-decoration: none;
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease;
+  }
+
+  .signal-link:hover {
+    border-color: color-mix(in oklab, var(--primary) 40%, var(--border));
+    background: var(--muted);
+  }
+
+  .signal-link:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 30%, transparent);
   }
 
   .connect-shell .onboarding-header {

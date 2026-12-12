@@ -76,19 +76,12 @@ Guardrails are project settings with one Gateway-wide mode and an ordered rule l
 | Surface        | Entry point                                              |
 | -------------- | -------------------------------------------------------- |
 | Workbench      | Project **Guardrails** settings and the per-rule editors |
-| CLI            | `provon gateway guardrails get / set-mode / update`      |
 | Management API | Gateway settings endpoints used by the Workbench         |
 
-CLI examples:
-
-```bash
-provon gateway guardrails get
-provon gateway guardrails set-mode audit
-provon gateway guardrails update --file ./guardrails.json
-```
-
-`set-mode` writes the mode with an empty rule set; use `update` when existing rules must be
-preserved. Each JSON command accepts inline JSON or `--file`, never both.
+The profile is a JSON document with a `mode` (`off`, `audit`, or `enforce`) and a `rules` array.
+Export it from the Workbench to version it, or update it through the management API; replacing the
+whole profile is the supported programmatic path, so preserve the existing rules when changing only
+the mode.
 
 ## Validation guarantees
 

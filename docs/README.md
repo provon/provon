@@ -1,73 +1,78 @@
 # Provon documentation
 
-Provon is the open-source agent gateway that enforces your policies on model calls and
-tool actions. Route traffic through the AI Gateway, inspect agent traces, and turn supported
-failures into reviewable Findings. Your team decides how to fix the agent and verifies the change
-against new evidence.
+Provon is the **decision layer for agents**: guard every model call and tool action with rules,
+decision models, or any LLM. Connect through **Agent Hooks**, the **Guard API & SDK**, or the
+**DeepSeek Harness plugin**; add one rule; blocks land in **Traces**, and diagnosis clusters
+recurring issues into **Findings** you can hand off and verify.
 
-## Choose your next step
+## Start here
 
-| I want to…                               | Start here                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------- |
-| Send a model request and see its trace   | [Quickstart](./get-started/quickstart.md)                                 |
-| Install Provon or connect to an instance | [Install Provon](./get-started/install.md)                                |
-| Guard local agent tool calls             | [Agent hooks](./tracing/agent-hooks.md)                                   |
-| Route model calls through Provon         | [Gateway quickstart](./ai-gateway/quickstart.md)                          |
-| Configure routing, limits, or guardrails | [AI Gateway](./ai-gateway/index.md) · [Guardrails](./guardrails/index.md) |
-| Understand an agent failure              | [Findings](./findings/index.md)                                           |
-| Connect tools through an MCP endpoint    | [MCP Gateway](./mcp/index.md)                                             |
-| Operate my own deployment                | [Self-hosting](./self-hosting/index.md)                                   |
-| Automate a workflow                      | [CLI](./cli/index.md) · [API reference](./api/index.md)                   |
+| I want to…                                   | Start here                                                                    |
+| -------------------------------------------- | ----------------------------------------------------------------------------- |
+| Get a working guard loop in ~10 minutes      | [Quickstart](./get-started/quickstart.md)                                     |
+| Understand what Provon is and the guard loop | [What Provon does](./get-started/index.md)                                    |
+| Follow the in-product setup                  | [Workbench onboarding](./get-started/workbench-onboarding.md)                 |
+| Install or self-host                         | [Install](./get-started/install.md) · [Self-hosting](./self-hosting/index.md) |
+| Pick an integration                          | [Connect your agent](./connect/index.md)                                      |
 
-## From request to repair
+## Connect an agent
+
+| Path                                                   | Guide                                                                                                                                         |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent hooks (Claude Code, Codex, Cursor, OpenCode, Pi) | [Agent hooks](./connect/agent-hooks.md)                                                                                                       |
+| Guard HTTP API (`POST /v1/guardrails/evaluate`)        | [Guard API](./connect/guard-api.md)                                                                                                           |
+| TypeScript / Python / Go SDKs                          | [SDK overview](./connect/sdks.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
+| DeepSeek Harness plugin                                | [DSH plugin](./connect/dsh.md)                                                                                                                |
+| OpenAI-compatible model endpoint                       | [Model endpoint](./connect/model-endpoint.md)                                                                                                 |
+| OTLP / transcript ingest (observe)                     | [OpenTelemetry](./tracing/opentelemetry.md) · [Agent transcripts](./tracing/agent-transcripts.md)                                             |
+
+## Configure and operate
+
+- **Guardrails** — [overview](./guardrails/index.md) · [rule catalog](./guardrails/rules.md) ·
+  [sensitive data](./guardrails/sensitive-data.md) · [prompt safety](./guardrails/prompt-safety.md) ·
+  [tool governance](./guardrails/tool-governance.md) ·
+  [semantic & output](./guardrails/semantic-and-output.md) ·
+  [testing & observability](./guardrails/testing-and-observability.md)
+- **Traces** — [overview](./tracing/index.md) · [trace model](./tracing/trace-model.md) ·
+  [explore](./tracing/explore.md) · [best practices](./tracing/best-practices.md) ·
+  [multi-agent](./tracing/multi-agent.md) · [production](./tracing/production.md) ·
+  [architecture](./tracing/telemetry-architecture.md)
+- **Findings** — [overview](./findings/index.md) · [diagnostic rules](./findings/rules.md) ·
+  [repair handoff](./findings/repair-handoff.md) · [troubleshooting](./findings/troubleshooting.md)
+- **Models** — [decision models](./models/index.md)
+- **CLI** — [overview](./cli/index.md) · [setup hooks](./cli/install-hooks.md) ·
+  [commands](./cli/index.md#commands-by-task)
+- **API reference** — [API overview](./api/index.md) ·
+  [Guardrail Evaluation API](./api/guardrail-evaluation.md) ·
+  [authentication](./api/authentication.md)
+
+## The guard loop
 
 ```mermaid
 flowchart LR
-  capture["Capture evidence"] --> inspect["Inspect traces"]
-  inspect --> review["Review Findings"]
-  review --> handoff["Hand off repair work"]
-  handoff --> verify["Verify new traces"]
-  verify --> inspect
+  agent["Your agent"] --> rule["Rule / decision model"]
+  rule -->|allow / deny / ask| action["Tool or model action"]
+  action --> trace["Trace evidence"]
+  trace --> finding["Finding cluster"]
+  finding --> repair["Repair in your workflow"]
+  repair --> verify["Verify with new traces"]
+  verify --> rule
 ```
 
-| Boundary        | What to expect                                                                                   |
-| --------------- | ------------------------------------------------------------------------------------------------ |
-| AI Gateway      | Routing and configured guardrails apply to model calls that pass through it.                     |
-| Agent hooks     | PreToolUse decisions guard local tool execution before a tool runs.                              |
-| Advanced ingest | OTLP and transcript capture add evidence; they do not intercept calls or tool execution.         |
-| Findings        | Review supported problems with trace evidence. A healthy conversation may produce no Finding.    |
-| Repair handoff  | Create linked work in your issue tracker. Provon does not edit your repository or apply patches. |
-| Verification    | Compare new evidence. A closed issue or missing telemetry does not prove a repair worked.        |
+| Boundary        | What to expect                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Agent hooks     | `PreToolUse` decisions guard local tool execution before a tool runs; trace hooks capture the session.               |
+| Guard API / SDK | `POST /v1/guardrails/evaluate` returns synchronous allow/deny/ask decisions for your own runtime.                    |
+| DSH plugin      | In-process guard decisions plus one trace per DeepSeek Harness turn.                                                 |
+| Model endpoint  | The OpenAI-compatible `/gateway/v1/*` applies routing and guardrails to model calls that pass through it.            |
+| Advanced ingest | OTLP and transcript capture add evidence; they do not intercept calls or tool execution.                             |
+| Findings        | Recurring same-kind issues cluster into one Finding with occurrences. A healthy conversation may produce no Finding. |
+| Repair          | Create linked work in your issue tracker. Provon does not edit your repository or apply patches.                     |
 
-## Documentation sections
+## Resolve setup issues
 
-| Section                                 | What you will find                                                                          |
-| --------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [Get started](./get-started/index.md)   | Installation, onboarding, first request, core concepts, and integration choices.            |
-| [Tracing](./tracing/index.md)           | Gateway and agent-hook capture, trace exploration, and diagnosis-ready evidence.            |
-| [Findings](./findings/index.md)         | Diagnostic Rules, review decisions, recurring problems, and repair handoff.                 |
-| [AI Gateway](./ai-gateway/index.md)     | Providers, routing, usage limits, request tracing, and Gateway-based model comparison.      |
-| [Guardrails](./guardrails/index.md)     | Rule catalog, sensitive data, prompt safety, tool governance, semantic policy, and testing. |
-| [MCP Gateway](./mcp/index.md)           | Register, publish, authorize, and call tools through Provon.                                |
-| [Self-hosting](./self-hosting/index.md) | Node and Cloudflare deployment, configuration, security, and operations.                    |
-| [CLI](./cli/index.md)                   | Authentication, workspaces, capture, diagnosis, and administration commands.                |
-| [API reference](./api/index.md)         | Authentication, request fields, responses, and endpoint-specific limits.                    |
-
-### Common tasks
-
-- **Connect:** [Gateway setup](./ai-gateway/quickstart.md) ·
-  [Agent hooks](./tracing/agent-hooks.md) ·
-  [DeepSeek Harness plugin](./tracing/deepseek-harness.md) ·
-  [Advanced ingest](./tracing/opentelemetry.md)
-- **Inspect:** [Explore traces](./tracing/explore.md) ·
-  [Tracing best practices](./tracing/best-practices.md) ·
-  [Diagnostic Rules](./findings/rules.md)
-- **Protect:** [Guardrails](./guardrails/index.md) ·
-  [Usage limits](./ai-gateway/limits.md) · [MCP authorization](./mcp/security.md)
-- **Improve:** [Repair handoff](./findings/repair-handoff.md) ·
-  [Repair and verification workflow](./get-started/repair-loop.md)
-- **Resolve setup issues:** [Troubleshooting](./get-started/troubleshooting.md) ·
-  [Gateway troubleshooting](./ai-gateway/troubleshooting.md) ·
-  [MCP troubleshooting](./mcp/troubleshooting.md)
+Start with [Troubleshooting](./get-started/troubleshooting.md), the
+[Findings troubleshooting](./findings/troubleshooting.md), or the
+[Guardrails testing guide](./guardrails/testing-and-observability.md).
 
 For a machine-readable page index, see [`llms.txt`](./llms.txt).

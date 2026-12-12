@@ -1,6 +1,6 @@
-// `provon setup guard|ingest|hooks` command bodies. Each subcommand selects
-// coding agents by the same `--agent <id>` vocabulary as `provon setup gateway`
-// and installs/removes only its own hook components.
+// `provon setup guard|ingest` command bodies. Each subcommand selects coding
+// agents with the shared `--agent <id>` vocabulary and installs/removes only
+// its own hook components.
 
 import { Command } from 'commander';
 import { CliCommandInputError } from '../cli-errors.js';
@@ -21,19 +21,8 @@ import {
 import type { HookComponent, HookConfigOptions, UninstallResult } from './merge.js';
 import { resolveReportingConfig } from './reporting-config.js';
 
-/**
- * Hook agent ids deliberately follow the Gateway setup vocabulary
- * (`claude-code`, `deepseek-harness`, …) and add Cursor, which has no Gateway
- * adapter but does support hook installation.
- */
+/** Supported hook agent ids (`claude-code`, `deepseek-harness`, `cursor`, …). */
 export { HOOK_AGENT_IDS } from './install-targets.js';
-
-/** Credentials resolved by an earlier interactive Gateway setup, reused for hooks. */
-export interface HookSetupCredentials {
-  projectId?: string;
-  apiKey?: string;
-  apiUrl?: string;
-}
 
 export interface HookSetupOptions {
   agent?: string[];
@@ -125,7 +114,6 @@ export async function runHookSetup(
   command: Command,
   options: HookSetupOptions,
   components: HookComponent[],
-  credentials?: HookSetupCredentials,
 ): Promise<void> {
   if (options.uninstall === true) {
     runHookUninstall(runtime, options, components);
@@ -134,13 +122,7 @@ export async function runHookSetup(
 
   const global = command.optsWithGlobals<GlobalOptions>();
   const { targets, explicit } = resolveHookTargets(options);
-  const profile = await resolveReportingConfig(runtime, global);
-  const resolved = {
-    projectId: credentials?.projectId ?? profile.projectId,
-    apiKey: credentials?.apiKey ?? profile.apiKey,
-    apiUrl: credentials?.apiUrl ?? profile.apiUrl,
-    otelUrl: profile.otelUrl,
-  };
+  const resolved = await resolveReportingConfig(runtime, global);
   if (!resolved.projectId) {
     throw new CliCommandInputError(
       'MISSING_PROJECT_ID',
@@ -150,7 +132,7 @@ export async function runHookSetup(
   if (!resolved.apiKey) {
     throw new CliCommandInputError(
       'setup.hooks.missing_project_api_key',
-      'Guard and trace hooks need a project API key. Run `provon auth token set --api-key <key> --project <id>` or `provon setup gateway` first; a browser login alone cannot be baked into hooks.',
+      'Guard and trace hooks need a project API key. Run `provon auth token set --api-key <key> --project <id>` first; a browser login alone cannot be baked into hooks.',
       { details: { projectId: resolved.projectId } },
     );
   }

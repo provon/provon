@@ -40,7 +40,7 @@
   const initialGatewayEnabled = untrack(() => data.gatewayEnabled);
 
   const mcpHref = workspaceProjectRoutes.mcp(initialProjectSlug);
-  const providersHref = workspaceProjectRoutes.providers(initialProjectSlug);
+  const providersHref = workspaceProjectRoutes.models(initialProjectSlug);
 
   const play: ChatPlaygroundState = createChatPlaygroundState(
     () => data.projectId,

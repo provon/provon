@@ -2,7 +2,7 @@
 //
 // Key rule: @provon/telemetry-schema and the Cloudflare worker zone MUST NOT import
 // Node-only modules (fs, path, node:*). Enforced via `no-restricted-imports`. Allowed
-// Node zones (cli, examples) get the restriction lifted. The sole Worker-zone
+// Node zones (cli, node-server) get the restriction lifted. The sole Worker-zone
 // exception is node:async_hooks (AsyncLocalStorage is native in workerd); see below.
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
@@ -152,13 +152,12 @@ export default tseslint.config(
       ],
     },
   },
-  // Allow Node APIs in CLI, examples, services/node-server, and explicit Node-only core tooling.
+  // Allow Node APIs in CLI, services/node-server, and explicit Node-only core tooling.
   {
     files: [
       'cli/**/*.{ts,tsx}',
       'services/node-server/**/*.{ts,tsx}',
       'services/cloudflare/workbench/*.config.ts',
-      'examples/**/*.{ts,tsx}',
     ],
     rules: {
       'no-restricted-imports': 'off',

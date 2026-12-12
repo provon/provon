@@ -2,8 +2,8 @@
 
 The Playground API manages project-scoped model comparison canvases. A Playground holds durable
 **Agents** (one per comparison column), and each Agent can launch immutable **Executions**. Every
-Agent execution runs model calls through the Gateway; available tools come from the connected MCP
-tool gateway, and executions inherit Gateway routing, guardrails, and trace capture.
+Agent execution runs model calls through the Gateway; executions inherit Gateway routing,
+guardrails, and trace capture.
 
 > [!NOTE]
 > The Playground model traffic uses the same Gateway resolution as production traffic; it does
@@ -157,7 +157,7 @@ the raw Gateway response; set `stream: true` to receive the upstream SSE stream.
 
 ## Instant Agent Execution
 
-For a one-off run with MCP tools, where the tool loop must execute server-side but no Playground,
+For a one-off run with tools, where the tool loop must execute server-side but no Playground,
 Agent, or Execution should be persisted:
 
 | Method | Path                                                           | Purpose                                                |
@@ -187,7 +187,7 @@ final `done` event carries a throwaway execution summary with `status`, `final_o
 
 The Decision trial uses the same stateless pattern for typed decision models. The request envelope
 is `{ model, request }`, where `request` is a System One body: `{ state?, questions }`. The Gateway
-routes it to `/v1/decisions`; see [Decision models](../ai-gateway/decisions.md).
+routes it to `/v1/decisions`.
 
 | Method | Path                                                    | Purpose                                         |
 | ------ | ------------------------------------------------------- | ----------------------------------------------- |

@@ -32,7 +32,7 @@ describe('system map model', () => {
       'mcp',
     ]);
     expect(model.app).toMatchObject({ title: 'Your app', status: 'SDK / agent calls' });
-    expect(model.gateway).toMatchObject({ title: 'AI Gateway', status: 'Enabled' });
+    expect(model.gateway).toMatchObject({ title: 'API', status: 'Enabled' });
     expect(model.guardrails).toMatchObject({
       title: 'Guardrails',
       status: `Enforce · ${formatSystemMapCount(3)} flagged`,

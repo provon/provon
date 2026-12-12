@@ -208,8 +208,8 @@ Then verify the product path:
 6. If enabled, connect GitHub and create one repair work item from a supported Finding.
 7. Restart the process and confirm metadata, telemetry, blobs, and pending work remain available.
 
-Use the [Quickstart](../get-started/quickstart.md), [Tracing quickstart](../tracing/quickstart.md),
-and [Gateway quickstart](../ai-gateway/quickstart.md) for request examples.
+Use the [Quickstart](../get-started/quickstart.md), [Tracing quickstart](../get-started/quickstart.md),
+and the Gateway quickstart for request examples.
 
 ## Troubleshooting
 

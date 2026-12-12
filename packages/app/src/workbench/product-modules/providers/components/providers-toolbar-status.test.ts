@@ -18,7 +18,7 @@ describe('providers toolbar status', () => {
   const toolbar = page.slice(page.indexOf('<PageToolbar'), page.indexOf('</PageToolbar>'));
 
   it('extracts the toolbar region for inspection', () => {
-    expect(toolbar).toContain('AI Gateway');
+    expect(toolbar).toContain('API');
     expect(toolbar.length).toBeGreaterThan(0);
   });
 
@@ -46,7 +46,7 @@ describe('providers toolbar status', () => {
     expect(toolbar).toContain('<Switch');
     expect(toolbar).toContain('checked={gatewaySwitchChecked}');
     expect(toolbar).toContain('disabled={gatewayStatusSubmitting}');
-    expect(toolbar).toContain('aria-label="AI Gateway routing"');
+    expect(toolbar).toContain('aria-label="API routing"');
     expect(toolbar).not.toContain('gatewayStatusValue');
     expect(page).toContain("if (gatewayPaused) {\n      return { label: 'Paused'");
   });

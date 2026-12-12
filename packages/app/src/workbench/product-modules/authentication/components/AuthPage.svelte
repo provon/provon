@@ -643,7 +643,7 @@
               <span class="brand-icon" aria-hidden="true">
                 <img src="/icons/gateway.svg" alt="" />
               </span>
-              <span class="node-title">AI Gateway</span>
+              <span class="node-title">API</span>
             </div>
             <div class="flow-node">
               <span class="brand-icon" aria-hidden="true"><Terminal class="size-4" /></span>

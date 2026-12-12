@@ -135,3 +135,63 @@ the held bytes verbatim rather than inventing a value.
   rates.
 - Apply project telemetry retention to captured prompts and responses; guardrail events themselves
   carry no payload content.
+
+## Block PII and secrets on the model path
+
+The fastest end-to-end check is to enable the two detectors in **Enforce** mode for the Gateway and
+send a chat request containing fake PII and a fake secret. All values below are reserved test
+fixtures.
+
+Apply a profile that blocks `pii` and `secret_leak` with the management API (a key with
+`gateway:manage`):
+
+```bash
+export PROVON_API_BASE_URL="http://127.0.0.1:3000/v1" # managed: https://<api-origin>/v1
+export PROVON_PROJECT_ID="your-project-id"
+export PROVON_API_KEY="your-management-key"
+
+curl -sS "$PROVON_API_BASE_URL/projects/$PROVON_PROJECT_ID/gateway/guardrails" \
+  -H "authorization: Bearer $PROVON_API_KEY" > /tmp/provon-guardrails-backup.json
+
+curl -sS -X PUT "$PROVON_API_BASE_URL/projects/$PROVON_PROJECT_ID/gateway/guardrails" \
+  -H "authorization: Bearer $PROVON_API_KEY" \
+  -H "content-type: application/json" \
+  --data-binary @- <<'JSON'
+{
+  "schema": "provon.guardrails/v1",
+  "mode": "enforce",
+  "rules": [
+    { "rule": "pii", "enabled": true, "action": "block", "params": {} },
+    { "rule": "secret_leak", "enabled": true, "action": "block", "params": {} }
+  ]
+}
+JSON
+```
+
+The PUT replaces the whole profile, so back it up first. Then send a request through the model
+endpoint with a key that has `gateway:invoke` and an enabled chat model:
+
+```bash
+curl -i "$PROVON_GATEWAY_BASE_URL/chat/completions" \
+  -H "authorization: Bearer $PROVON_API_KEY" \
+  -H "content-type: application/json" \
+  -d '{
+    "model": "your-configured-chat-model",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Customer Jane Doe, jane.doe@example.com, phone 555-010-1234. Note: EXAMPLE_API_KEY=sk_test_example_00000000000000000000000000000000 is fake."
+      }
+    ]
+  }'
+```
+
+In Enforce mode the Gateway returns `409` with a guard-triggered error and the request never reaches
+the provider; the match appears in **Guardrails**, **Traces**, and Gateway request views. To inspect
+matches without blocking, set `"mode": "audit"` on the same profile (or use the Workbench
+**Guardrails** page); the request then proceeds and the match is recorded.
+
+Request, token, and cost limits are configured per project or per API key under **API keys →
+Limits**, not as guardrail rules; a rejection returns `429` with `rate_limit_exceeded` or
+`gateway_budget_exceeded`. See [Model endpoint](../connect/model-endpoint.md) for the Gateway call
+contract and [testing and observability](./testing-and-observability.md) for dry-run evaluation.

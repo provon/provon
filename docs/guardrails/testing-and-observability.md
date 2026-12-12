@@ -33,7 +33,7 @@ In the Workbench **Test guardrails** view:
 4. Use the optional `expected: allow | block` field to get a direct match/mismatch signal.
 
 The preview never generates an answer or executes a tool, but configured model reviews are real
-calls. It validates configured rules, not live MCP authorization, upstream resource semantics, or
+calls. It validates configured rules, not live tool authorization, upstream resource semantics, or
 SSE delivery — runtime integration tests verify those execution points.
 
 ## Trace evidence
@@ -142,7 +142,7 @@ Apply controls in this order:
 
 1. Application authentication and authorization for user actions.
 2. Restricted project API-key capabilities and independently rotated keys.
-3. API-key [usage limits](../ai-gateway/limits.md) for hard resource boundaries.
+3. API-key usage limits for hard resource boundaries.
 4. Guardrails for request, response, and tool-shape policy.
 5. Provider keys and model mappings restricted to approved upstream targets.
 6. Trace Capture retaining the evidence needed to audit decisions.

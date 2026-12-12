@@ -3,20 +3,33 @@ import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('./page.svelte', import.meta.url), 'utf8');
 
-describe('onboarding page Connect flow', () => {
+describe('onboarding page guided path', () => {
   it('bounds only Connect to the viewport', () => {
     expect(source).toContain("viewportBound={data.stage === 'connect'}");
   });
 
-  it('keeps Continue and do-later outside the scrolling main, only in Connect', () => {
+  it('sequences Workspace, Connect, Rule and Discover', () => {
+    expect(source).toContain("const steps = ['Workspace', 'Connect', 'Rule', 'Discover'] as const");
+    expect(source).toContain("data.stage === 'rule'");
+    expect(source).toContain('<FirstRuleSetup');
+  });
+
+  it('keeps Continue and do-later outside the scrolling main for Connect and Rule', () => {
     const mainEnd = source.indexOf('</main>');
     const footerStart = source.indexOf('<footer');
     const footerEnd = source.indexOf('</footer>', footerStart);
     const footer = source.slice(footerStart, footerEnd);
     expect(footerStart).toBeGreaterThan(mainEnd);
-    expect(source.slice(mainEnd, footerStart)).toContain("{#if data.stage === 'connect'}");
-    expect(footer).toContain('href={data.discoverHref}');
+    expect(source.slice(mainEnd, footerStart)).toContain(
+      "{#if data.stage === 'connect' || data.stage === 'rule'}",
+    );
+    expect(footer).toContain('data.ruleHref');
+    expect(footer).toContain('data.discoverHref');
     expect(footer).toContain('href={data.homeHref}');
-    expect(footer).toContain('Continue when your first run is complete');
+  });
+
+  it('leads the final step to Traces and Findings', () => {
+    expect(source).toContain('workspaceProjectRoutes.traces(data.project.slug)');
+    expect(source).toContain('workspaceProjectRoutes.findings(data.project.slug)');
   });
 });

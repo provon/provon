@@ -66,7 +66,7 @@ export function buildSystemMapNodes(input: {
     },
     gateway: {
       key: 'gateway',
-      title: 'AI Gateway',
+      title: 'API',
       status:
         configuredProviders === 0 ? 'Not set up' : topology.gatewayEnabled ? 'Enabled' : 'Paused',
       tone: configuredProviders > 0 && topology.gatewayEnabled ? 'healthy' : 'inactive',

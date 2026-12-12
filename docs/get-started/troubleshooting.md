@@ -94,7 +94,7 @@ pnpm dev -- --port 3100
 | `403` from the decision API      | Create a project key with the default capabilities, then re-run `provon setup guard`                  |
 | Agent ignores the hook           | The agent must reload or trust new hook commands; restart it after install                            |
 
-See [Agent hooks](../tracing/agent-hooks.md).
+See [Agent hooks](../connect/agent-hooks.md).
 
 ## OTLP returns `401` or `403`
 
@@ -189,9 +189,9 @@ inspection.
   until the file has been quiet long enough.
 - Inspect the command's `failures` and `warnings` arrays.
 
-## AI Gateway
+## HTTP model endpoint (Gateway)
 
-Use [Gateway troubleshooting](../ai-gateway/troubleshooting.md) for the request-ordered diagnostic path:
+Use Gateway troubleshooting for the request-ordered diagnostic path for the OpenAI-compatible `/gateway/v1/*` endpoint:
 
 1. verify project API-key authentication and capability;
 2. inspect model resolution and project policy;

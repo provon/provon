@@ -162,8 +162,6 @@ model policies, auto-router, guardrails, and observability.
 | `POST`   | `/v1/projects/:projectId/gateway/pause`              | Pause Gateway for the project                                                                                         |
 | `POST`   | `/v1/projects/:projectId/gateway/resume`             | Resume Gateway for the project                                                                                        |
 
-For provider key and model-binding management from service clients, see [Gateway API](./gateway.md).
-
 ## Integrations
 
 Project integrations connect Findings to issue trackers. All routes are session-backed.

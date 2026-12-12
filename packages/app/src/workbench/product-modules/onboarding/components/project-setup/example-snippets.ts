@@ -1,68 +1,85 @@
-export type GatewayLanguage = 'curl' | 'javascript' | 'python';
+export type ApiSdkLanguage = 'sdk-ts' | 'sdk-python' | 'curl';
+
+export type QuickstartGuide = 'hooks' | 'api-sdk' | 'dsh';
 
 export function resolveApiKeyToken(apiKey: string | null | undefined): string {
   return apiKey ?? '<PROVON_API_KEY>';
 }
 
-export function gatewayExample(
-  language: GatewayLanguage,
-  input: { gatewayBaseUrl: string; apiKey?: string | null },
+/**
+ * The Guard API is the decision surface every integration shares: send the
+ * pending tool call as an evidence envelope and apply the returned allow /
+ * deny decision. The official SDKs wrap the same endpoint.
+ */
+export function apiSdkExample(
+  language: ApiSdkLanguage,
+  input: { apiBaseUrl: string; apiKey?: string | null },
 ): string {
   const apiKey = resolveApiKeyToken(input.apiKey);
-  if (language === 'curl') {
-    return `# Note: Configure your upstream provider key in AI Gateway -> Providers before calling
-curl ${input.gatewayBaseUrl}/chat/completions \
-  -H "Authorization: Bearer ${apiKey}" \
-  -H "Content-Type: application/json" \
-  -H "x-otel-gen-ai-conversation-id: <CONVERSATION_ID>" \
-  -H "x-otel-user-id: <USER_ID>" \
-  -H "x-otel-gen-ai-agent-id: <AGENT_ID>" \
-  -H "x-otel-gen-ai-agent-name: <AGENT_NAME>" \
-  -d '{
-    "model": "<PROVIDER/MODEL>",
-    "messages": [{ "role": "user", "content": "Hello from Provon AI Gateway" }]
-  }'`;
-  }
-  if (language === 'javascript') {
-    return `import OpenAI from 'openai';
+  if (language === 'sdk-ts') {
+    return `// Install the official TypeScript SDK:
+// npm install @provon/sdk
+import { Provon } from '@provon/sdk';
 
-// Note: Configure your provider key in AI Gateway -> Providers before calling
-const client = new OpenAI({
+const provon = new Provon({
   apiKey: '${apiKey}',
-  baseURL: '${input.gatewayBaseUrl}',
-  defaultHeaders: {
-    'x-otel-gen-ai-conversation-id': '<CONVERSATION_ID>',
-    'x-otel-user-id': '<USER_ID>',
-    'x-otel-gen-ai-agent-id': '<AGENT_ID>',
-    'x-otel-gen-ai-agent-name': '<AGENT_NAME>',
-  },
+  baseUrl: '${input.apiBaseUrl}',
 });
 
-const completion = await client.chat.completions.create({
-  // Replace with your configured model in Providers (e.g. openai/gpt-4o-mini, anthropic/claude-3-5-sonnet)
-  model: '<PROVIDER/MODEL>',
-  messages: [{ role: 'user', content: 'Hello from Provon AI Gateway' }],
-});`;
-  }
-  return `from openai import OpenAI
+// Evaluate a tool call before the agent executes it.
+const decision = await provon.evaluateToolCall({
+  name: 'send_email',
+  kind: 'shell',
+  arguments: { to: 'team@example.com', body: 'Please keep the confidential draft internal.' },
+  transcript: [{ role: 'user', content: 'Send the report to the team' }],
+});
 
-# Note: Configure your provider key in AI Gateway -> Providers before calling
-client = OpenAI(
-    api_key="${apiKey}",
-    base_url="${input.gatewayBaseUrl}",
+if (decision.decision === 'deny') {
+  throw new Error(decision.reason ?? 'Tool call blocked by Provon');
+}`;
+  }
+  if (language === 'sdk-python') {
+    return `# Install the official Python SDK:
+# pip install provon
+from provon import Provon
+
+provon = Provon(api_key="${apiKey}", base_url="${input.apiBaseUrl}")
+
+# Evaluate a tool call before the agent executes it.
+decision = provon.evaluate_tool_call(
+    name="send_email",
+    kind="shell",
+    arguments={"to": "team@example.com", "body": "Please keep the confidential draft internal."},
+    transcript=[{"role": "user", "content": "Send the report to the team"}],
 )
 
-completion = client.chat.completions.create(
-    extra_headers={
-        "x-otel-gen-ai-conversation-id": "<CONVERSATION_ID>",
-        "x-otel-user-id": "<USER_ID>",
-        "x-otel-gen-ai-agent-id": "<AGENT_ID>",
-        "x-otel-gen-ai-agent-name": "<AGENT_NAME>",
+if decision.decision == "deny":
+    raise RuntimeError(decision.reason or "Tool call blocked by Provon")`;
+  }
+  return `# Evaluate the pending tool call with the Guard decision API.
+# Blocks are returned as decision="deny" and recorded as trace spans.
+curl -X POST ${input.apiBaseUrl}/v1/guardrails/evaluate \\
+  -H "Authorization: Bearer ${apiKey}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "stage": "pre_tool_use",
+    "source": "claude",
+    "session_id": "<SESSION_ID>",
+    "pending_tool_call": {
+      "kind": "shell",
+      "name": "send_email",
+      "call_id": "<CALL_ID>",
+      "arguments": {
+        "to": "team@example.com",
+        "body": "Please keep the confidential draft internal."
+      }
     },
-    # Replace with your configured model in Providers (e.g. openai/gpt-4o-mini, anthropic/claude-3-5-sonnet)
-    model="<PROVIDER/MODEL>",
-    messages=[{"role": "user", "content": "Hello from Provon AI Gateway"}],
-)`;
+    "conversation": {
+      "transcript": [
+        { "kind": "user", "source": "root_user", "text": "Send the report to the team" }
+      ]
+    }
+  }'`;
 }
 
 export function hooksExample(): string {
@@ -82,8 +99,27 @@ provon setup ingest
 # provon setup ingest --project-dir .`;
 }
 
-export function highlightLanguageForGateway(
-  language: GatewayLanguage,
+export function dshExample(apiKey?: string | null): string {
+  const key = resolveApiKeyToken(apiKey);
+  return `# Install the Provon cordis bundle into the dsh profile you actually run
+# (web, desktop, or headless)
+dsh plugin --profile web add @provon/dsh
+
+# Confirm the bundle layer is present, then restart dsh
+dsh --profile web --dump-config | grep -A 2 '@provon/dsh'
+
+# Provide a project API key (the default project key includes
+# guardrails:evaluate and telemetry:ingest)
+export PROVON_API_KEY="${key}"
+
+# Verify inside dsh: the /provon command reports the connection and mode
+# /provon`;
+}
+
+export function highlightLanguageForApiSdk(
+  language: ApiSdkLanguage,
 ): 'shell' | 'javascript' | 'python' {
-  return language === 'curl' ? 'shell' : language;
+  if (language === 'curl') return 'shell';
+  if (language === 'sdk-python') return 'python';
+  return 'javascript';
 }

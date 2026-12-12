@@ -82,6 +82,40 @@ describe('provon CLI', () => {
     expect(help).not.toContain('smoke');
   });
 
+  it('does not register the hidden mcp and gateway command groups', async () => {
+    const chunks: string[] = [];
+    const code = await runCli(['--help'], {
+      stdout: (s) => chunks.push(s),
+      stderr: () => undefined,
+    });
+
+    const help = chunks.join('');
+    expect(code).toBe(0);
+    expect(help).not.toContain('mcp');
+    expect(help).not.toContain('gateway');
+
+    for (const args of [['mcp'], ['gateway']]) {
+      const unknown = await runCli(args, {
+        stdout: () => undefined,
+        stderr: () => undefined,
+      });
+      expect(unknown).toBe(2);
+    }
+
+    // `setup gateway` is no longer a subcommand; the setup action rejects it as
+    // an unknown selection with the shared input-error envelope.
+    const setupGatewayStderr: string[] = [];
+    const setupGatewayCode = await runCli(['setup', 'gateway'], {
+      stdout: () => undefined,
+      stderr: (s) => setupGatewayStderr.push(s),
+    });
+    expect(setupGatewayCode).toBe(6);
+    expect(JSON.parse(setupGatewayStderr.join(''))).toMatchObject({
+      ok: false,
+      error: { code: 'setup.invalid_selection' },
+    });
+  });
+
   it('routes every integration path through provon setup with a shared --agent flag', async () => {
     async function helpFor(args: string[]): Promise<string> {
       const chunks: string[] = [];
@@ -94,12 +128,12 @@ describe('provon CLI', () => {
     }
 
     const setupHelp = await helpFor(['setup']);
-    expect(setupHelp).toContain('gateway');
     expect(setupHelp).toContain('guard');
     expect(setupHelp).toContain('ingest');
+    expect(setupHelp).not.toContain('gateway');
     expect(setupHelp).not.toContain('hooks [options]');
 
-    for (const path of ['gateway', 'guard', 'ingest']) {
+    for (const path of ['guard', 'ingest']) {
       expect(await helpFor(['setup', path])).toContain('--agent');
     }
 

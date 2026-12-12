@@ -195,15 +195,15 @@
       const paused = !data.gatewaySettings?.enabled;
       if (paused) {
         await resumeGateway(apiClient.withProject(data.project.id));
-        toast.success('AI Gateway resumed');
+        toast.success('API resumed');
       } else {
         await pauseGateway(apiClient.withProject(data.project.id));
-        toast.success('AI Gateway paused');
+        toast.success('API paused');
       }
       await invalidateAll();
     } catch (error) {
       gatewaySwitchChecked = gatewayEnabled;
-      toast.error(error instanceof Error ? error.message : 'Could not update AI Gateway status');
+      toast.error(error instanceof Error ? error.message : 'Could not update API status');
     } finally {
       gatewayStatusSubmitting = false;
     }
@@ -214,10 +214,10 @@
     try {
       await deleteGatewaySettings(apiClient.withProject(data.project.id));
       removeDialogOpen = false;
-      toast.success('AI Gateway settings removed');
-      await goto(workspaceProjectRoutes.providers(data.projectSlug));
+      toast.success('API settings removed');
+      await goto(workspaceProjectRoutes.models(data.projectSlug));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not remove AI Gateway settings');
+      toast.error(error instanceof Error ? error.message : 'Could not remove API settings');
     } finally {
       removeSubmitting = false;
     }
@@ -352,7 +352,7 @@
 </script>
 
 <svelte:head>
-  <title>{family === 'decision' ? 'Decision models' : 'Providers'} · Provon</title>
+  <title>{family === 'decision' ? 'Decision models' : 'Models'} · Provon</title>
 </svelte:head>
 
     <!-- Toolbar: provider kind + provider health + gateway controls -->
@@ -378,12 +378,12 @@
 
       {#snippet actionsStart()}
         <div class="mr-1 flex h-7 shrink-0 items-center gap-2 px-1.5 text-label text-muted-foreground">
-          <span class="max-sm:hidden">AI Gateway</span>
+          <span class="max-sm:hidden">API</span>
           <Switch
             checked={gatewaySwitchChecked}
             disabled={gatewayStatusSubmitting}
             size="sm"
-            aria-label="AI Gateway routing"
+            aria-label="API routing"
             aria-busy={gatewayStatusSubmitting}
             onCheckedChange={handleGatewaySwitch}
           />
@@ -411,7 +411,7 @@
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               {#snippet child({ props })}
-                <Button {...props} type="button" variant="ghost" size="icon-lg" class="text-muted-foreground hover:text-foreground data-[state=open]:bg-muted" title="AI Gateway settings">
+                <Button {...props} type="button" variant="ghost" size="icon-lg" class="text-muted-foreground hover:text-foreground data-[state=open]:bg-muted" title="API settings">
                   <MoreHorizontal class="size-3.5" />
                 </Button>
               {/snippet}
@@ -569,10 +569,10 @@
   <AlertDialog.Root bind:open={removeDialogOpen}>
     <AlertDialog.Content class="rounded-md border-border">
       <AlertDialog.Header>
-        <AlertDialog.Title>Remove all AI Gateway settings?</AlertDialog.Title>
+        <AlertDialog.Title>Remove all API settings?</AlertDialog.Title>
         <AlertDialog.Description>
           This permanently deletes every provider connection, encrypted API key, and routing tree for
-          this project. Requests through the AI Gateway will fail until you reconnect a provider. This
+          this project. Requests through the API will fail until you reconnect a provider. This
           action cannot be undone.
         </AlertDialog.Description>
       </AlertDialog.Header>

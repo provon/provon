@@ -62,7 +62,8 @@ describe('Workbench materialization', () => {
     expectRouteFile(workbench.routes, 'organizations/[organizationId]/+layout.svelte');
     expectRouteFile(workbench.routes, 'organizations/[organizationId]/+page.ts');
     expectRouteFile(workbench.routes, 'account/+page.ts');
-    expectRouteFile(workbench.routes, 'projects/[projectId]/providers/+page.ts');
+    expectRouteFile(workbench.routes, 'projects/[projectId]/models/+page.ts');
+    expectRouteFile(workbench.routes, 'projects/[projectId]/providers/[provider]/+page.ts');
     expectRouteFile(workbench.routes, 'projects/[projectId]/dashboard/+page.ts');
     expectRouteFile(workbench.routes, 'projects/[projectId]/dashboard/+page.svelte');
     expectRouteFile(workbench.routes, 'projects/[projectId]/findings/+page.svelte');
@@ -212,7 +213,7 @@ describe('Workbench materialization', () => {
         existsSync(join(workbench.routes, 'projects/[projectId]/mcp/[mcpId]/+page.svelte')),
       ).toBe(true);
       const hostModule = readFileSync(workbench.host, 'utf-8');
-      expect(hostModule).toContain('"mcp": true');
+      expect(hostModule).toContain('"mcp": false');
     }
   });
 
@@ -252,13 +253,13 @@ describe('Workbench materialization', () => {
         "node": {
           "accountSettings": true,
           "authentication": true,
-          "mcp": true,
+          "mcp": false,
           "organizationSettings": true,
         },
         "worker": {
           "accountSettings": true,
           "authentication": true,
-          "mcp": true,
+          "mcp": false,
           "organizationSettings": true,
         },
       }

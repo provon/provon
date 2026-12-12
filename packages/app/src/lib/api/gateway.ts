@@ -99,6 +99,35 @@ export function testGatewayProviderConnection(
   return client.post('/gateway/providers/test-connection', input);
 }
 
+export interface GatewayDecisionServerHealth {
+  status?: string;
+  model?: string;
+  modalities?: readonly string[];
+  maxLen?: number;
+  tokenBudget?: number;
+  maxBatch?: number;
+  batchWaitMs?: number;
+  queued?: number;
+  serving?: unknown;
+}
+
+export interface GatewayProviderHealthResult {
+  ok: boolean;
+  status: number;
+  url: string | null;
+  durationMs: number;
+  health: GatewayDecisionServerHealth | null;
+  error: string | null;
+  errorCategory: string | null;
+}
+
+export function probeGatewayProviderHealth(
+  client: ApiClient,
+  input: { provider: string; baseUrl: string },
+): Promise<GatewayProviderHealthResult> {
+  return client.post<GatewayProviderHealthResult>('/gateway/providers/health', input);
+}
+
 export function updateGatewayProviderKey(
   client: ApiClient,
   keyId: string,
@@ -185,6 +214,10 @@ export function updateGatewayAutoRouter(
   input: { autoRouter: unknown },
 ): Promise<GatewaySettingsRecord> {
   return client.post('/gateway/auto-router', input);
+}
+
+export function getGatewayGuardrailProfile(client: ApiClient): Promise<GuardrailProfile> {
+  return client.get('/gateway/guardrails');
 }
 
 export function updateGatewayGuardrails(

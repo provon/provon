@@ -231,7 +231,7 @@
         <EmptyState
           illustration="api-keys"
           title="No API keys yet"
-          description="Create a key to send AI Gateway requests or traces."
+          description="Create a key to send API requests or traces."
         >
           {#snippet actions()}
             <Button size="sm" disabled={!canManage} onclick={onCreate}>

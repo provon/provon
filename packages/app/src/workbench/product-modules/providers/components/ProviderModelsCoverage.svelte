@@ -42,20 +42,12 @@
   const attentionRows = $derived(rows.filter(isModelInventoryAttention));
   const visibleAttentionRows = $derived(attentionRows.slice(0, 5));
   const blocked = $derived(!managed && readyKeyCount === 0);
-  const modelsHref = $derived(
-    workspaceProjectRoutes.models(projectSlug, {
-      search: new URLSearchParams({ provider: provider.value }),
-    }),
-  );
+  // Models inventories providers, not model rows: a provider/model query has no
+  // consumer on that page, so the inventory links stay on the family route.
+  const modelsHref = $derived(workspaceProjectRoutes.models(projectSlug));
 
   function attentionReason(row: ModelInventoryRow): string {
     return row.priceModel ? 'Mapping disabled' : 'No price';
-  }
-
-  function attentionHref(row: ModelInventoryRow): string {
-    return workspaceProjectRoutes.models(projectSlug, {
-      search: new URLSearchParams({ provider: provider.value, q: row.modelId }),
-    });
   }
 </script>
 
@@ -112,7 +104,7 @@
     <div class="divide-y overflow-hidden rounded-2xl border border-border/60">
       {#each visibleAttentionRows as row (row.key)}
         <a
-          href={attentionHref(row)}
+          href={modelsHref}
           class="group flex min-w-0 items-center gap-3 px-3 py-2.5 transition-colors hover:bg-card"
         >
           <span class="min-w-0 flex-1 truncate font-mono text-label" title={row.modelId}>

@@ -1,6 +1,6 @@
 ---
 description: 'Findings are evidence-backed diagnoses of agent failures: how Rules produce them, how review works, and how repair handoff fits.'
-updated: 2026-12-03
+updated: 2026-12-12
 ---
 
 # Findings
@@ -10,7 +10,7 @@ evidence. It is more specific than a trace error and more durable than an alert.
 
 Use this page for the conceptual model, then see:
 
-- [Findings quickstart](./quickstart.md) — first trace-to-Finding flow.
+- [Findings quickstart](./index.md) — first trace-to-Finding flow.
 - [Diagnostic rules](./rules.md) — built-in Rules, 14 finding types, thresholds, and tuning.
 - [Repair handoff](./repair-handoff.md) — GitHub, GitLab, Linear, and Jira work items.
 - [Findings API](../api/findings.md) — HTTP contract for automation.
@@ -119,6 +119,55 @@ For existing data, open the Rules popover and run an enabled Rule through the hi
 presets last 24 hours, 7 days, 30 days, 90 days, or all time; default 30 days; a budget caps conversations per
 run (default 10,000, maximum 100,000). The API also supports explicit time-window backfills and on-demand
 discovery.
+
+## Worked example: a count contradiction
+
+A reliable end-to-end scenario is an agent that reports a count its own tool result contradicts. Emit one
+`invoke_agent` root span and one `execute_tool` child span with the same `gen_ai.conversation.id`. The tool
+result should be a **structured collection** so the cardinality can be closed mechanically:
+
+The `execute_tool` child span carries the structured result:
+
+```json
+{
+  "gen_ai.operation.name": "execute_tool",
+  "gen_ai.tool.name": "query_tickets",
+  "gen_ai.tool.call.id": "call-1",
+  "gen_ai.tool.call.arguments": "{\"query\":\"SELECT COUNT(*) FROM tickets\"}",
+  "gen_ai.tool.call.result": "{\"tickets\":[]}",
+  "gen_ai.conversation.id": "conv-ticket-count-1"
+}
+```
+
+The `invoke_agent` root span carries the final answer that claims five tickets:
+
+```json
+{
+  "gen_ai.operation.name": "invoke_agent",
+  "gen_ai.conversation.id": "conv-ticket-count-1",
+  "gen_ai.output.messages": "[{\"role\":\"assistant\",\"content\":\"Done. There are 5 Tickets.\"}]"
+}
+```
+
+The facts layer binds the claim "5 Tickets" to the `tickets` collection (0 members) and emits a
+`tool-result-misread` observation; with a Rule enabled and model review the candidate becomes a Finding.
+Prose results such as `{"output":"0 results for Tickets"}` are also extracted as counts, but without a
+structured collection the cardinality cannot be closed deterministically and publication goes through review.
+
+After the trace is ingested, queue an on-demand run and poll the Finding:
+
+```bash
+curl -sS -X POST "$API_BASE/v1/projects/$PROJECT_ID/diagnostics/analysis-runs" \
+  -H "authorization: Bearer $PROVON_API_KEY" -H "content-type: application/json" \
+  -d '{"conversationId":"conv-ticket-count-1","lastActivityAt":1760000000000}'
+
+curl -sS "$API_BASE/v1/projects/$PROJECT_ID/diagnostics/findings?limit=50" \
+  -H "authorization: Bearer $PROVON_API_KEY"
+```
+
+The exact request and response contract, including `traceIds`, run status, and occurrence matching, is in the
+[Findings API](../api/findings.md#on-demand-runs). For a local, non-persisted check of the same evidence, use
+[CLI diagnosis](../cli/diagnose.md).
 
 ## Reading a Finding
 

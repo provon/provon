@@ -1,8 +1,9 @@
 # Workbench onboarding
 
-The first time you open the Provon Workbench you see a three-step onboarding flow:
-**Workspace → Connect → Discover**. This page explains each step and how it maps to the
-[Quickstart](./quickstart.md).
+The first time you open the Provon Workbench you see a four-step onboarding flow:
+**Workspace → Connect → Rule → Discover**. The goal is to connect one agent path, enable one
+simple rule, and see a block become a trace signal. This page explains each step and how it maps
+to the [Quickstart](./quickstart.md).
 
 ## Before you start
 
@@ -28,31 +29,51 @@ immediately — it is shown only once.
 
 ## Step 2: Connect
 
-The recommended card hands a coding agent (Claude Code, Codex, or Cursor) a project-specific setup
-prompt: copy it, and the agent inspects the codebase, chooses the Gateway or hooks, and implements it
-using your repository conventions.
+Pick one integration. The three options speak the same Guard decision contract
+(`POST /v1/guardrails/evaluate`):
 
-Below the card, pick one integration:
+1. **Agent hooks** (recommended for coding agents) — run `provon setup guard` and
+   `provon setup ingest`, or the interactive `provon setup`, to install PreToolUse guard hooks plus
+   PostToolUse/Stop trace hooks for Claude Code, Codex, Cursor, OpenCode, dsh, and Pi. Each tool
+   call is evaluated before it runs.
+2. **HTTP API & SDK** — call the Guard decision API with cURL or the TypeScript/Python/Go SDK and
+   enforce the returned `allow` / `deny` decision in your own runtime. The snippet uses the Guard
+   endpoint, not the OpenAI-compatible model endpoint.
+3. **DSH plugin** — install the native `@provon/dsh` cordis bundle for in-process guard decisions
+   and one trace per DeepSeek Harness turn.
 
-1. **AI Gateway**: copy a curl or OpenAI-compatible client snippet and send one request.
-2. **Hooks**: run `provon setup` and select guard and/or ingest, or run `provon setup guard` and
-   `provon setup ingest` directly, for synchronous guardrails and trace evidence across local
-   Claude Code, Codex, Cursor, OpenCode, dsh, and Pi sessions.
+If you use a coding agent, the **Copy prompt** action under the guides gives it a project-specific
+brief; the agent inspects the repository and installs the hooks using your conventions.
 
-You can also connect later from **API keys**, **Providers**, or **Project settings**. See
-[Choose an integration](./choose-integration.md) for a detailed comparison.
+You can also connect later from the **Connect** popover in the top bar, **API keys**, or
+**Models**. See [Choose an integration](../connect/index.md) for a detailed comparison.
 
-## Step 3: Discover
+## Step 3: Rule
 
-After the first trace arrives, click **Find Findings**. Provon runs the enabled
-diagnostic Rules against the most recent conversation and shows any produced Findings.
+Add the simplest rule: block one custom policy term with the deterministic **Custom policy terms**
+rule. It needs no model or provider key.
 
-Discover is the fastest way to confirm that:
+1. Keep the suggested term or type your own (comma-separated for several terms).
+2. Select **Create & enable rule**. The rule is saved in **Enforce** mode.
+3. The panel immediately runs a sample `send_email` tool call containing the term and shows
+   **blocked**. Use **Test a call** to repeat the check.
 
-- traces are reaching the right project;
-- conversation identity is stable;
-- the trajectory can be reconstructed;
-- Rules produce reviewable output for your workload.
+The full rule catalog, modes (Enforce / Audit / Off), and model-backed checks live on the
+**Guardrails** page; **All rules** links there.
+
+## Step 4: Discover
+
+The final step links directly to the two surfaces the rule feeds:
+
+- **Traces** — agent-hook and DSH runs record every evaluation, including blocks, as trace spans by
+  default, with the rule that fired. A direct HTTP API/SDK integration receives the decision and
+  can ingest the matching span itself.
+- **Findings** — diagnosis clusters repeated, same-kind issues into one Finding with an occurrence
+  count.
+
+Use **Analyze a past conversation → Find Findings** to run the enabled diagnostic Rules against the
+most recent conversation and surface Findings. Discover confirms that traces reach the right
+project, conversation identity is stable, and the trajectory can be reconstructed.
 
 If no Finding appears, that can be correct. Healthy conversations and weak candidates are
 intentionally excluded. See [No Findings appear from automatic diagnosis](./troubleshooting.md#no-findings-appear-from-automatic-diagnosis).
@@ -60,27 +81,30 @@ intentionally excluded. See [No Findings appear from automatic diagnosis](./trou
 ## Success Check
 
 - The organization and project exist and the project API key was copied before leaving the page.
-- At least one trace appears in **Traces** with a stable conversation identifier.
+- The first rule is active and the inline sample returns **blocked**.
+- At least one trace appears in **Traces** with a stable conversation identifier after an agent run.
 - **Find Findings** either lists candidates or returns an empty result on a healthy conversation;
   an empty result is not a failure by itself.
 
 ## Troubleshooting
 
-| Symptom                             | Likely cause                                            | Fix                                                                                                                                |
-| ----------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| No trace after the **Connect** step | Exporter not flushed, or wrong project key              | Re-run one request; verify key matches the project; see [Troubleshooting](./troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
-| **Find Findings** returns empty     | Healthy conversation or thresholds filtering candidates | Expected on healthy sessions; check enabled Rules and thresholds on the **Findings → Rules** popover                               |
-| Connector menu missing a tracker    | Connector not configured for the project                | Enable the tracker with token or OAuth; see [Troubleshooting](./troubleshooting.md#create-repair-issue-fails)                      |
-| Local CLI cannot reach the app      | `PROVON_API_URL` misconfigured                          | Use `https://<your-provon-api-origin>` for managed (no `/v1` suffix); see [Install](./install.md)                                  |
+| Symptom                             | Likely cause                                                  | Fix                                                                                                                                |
+| ----------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Inline test says **allowed**        | The term differs from the sample or the rule is in Audit mode | Use an exact term; the onboarding save switches the rule to Enforce; check the rule on **Guardrails**                              |
+| No trace after the **Connect** step | Exporter not flushed, or wrong project key                    | Re-run one request; verify key matches the project; see [Troubleshooting](./troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
+| **Find Findings** returns empty     | Healthy conversation or thresholds filtering candidates       | Expected on healthy sessions; check enabled Rules and thresholds on the **Findings → Rules** popover                               |
+| Connector menu missing a tracker    | Connector not configured for the project                      | Enable the tracker with token or OAuth; see [Troubleshooting](./troubleshooting.md#create-repair-issue-fails)                      |
+| Local CLI cannot reach the app      | `PROVON_API_URL` misconfigured                                | Use `https://<your-provon-api-origin>` for managed (no `/v1` suffix); see [Install](./install.md)                                  |
 
 ## After onboarding
 
 Once onboarding is complete:
 
-- Open **Traces** to inspect the full trajectory.
-- Open **Rules** on the Findings page and enable at least one Rule so future conversations are analyzed automatically.
+- Open **Traces** to inspect the full trajectory and guard matches.
+- Open **Guardrails** to add model-backed checks or switch rules to Audit mode.
+- Open **Rules** on the Findings page and enable at least one diagnostic Rule so future conversations are analyzed automatically.
 - Open **Findings** to confirm, dismiss, or hand off supported problems.
 - On **Findings**, open the issue tracker menu to link GitHub, GitLab, Linear, or Jira for repair handoff.
 
 Follow the [Quickstart](./quickstart.md) for the complete trace-to-Finding workflow, or continue
-with the [repair loop](./repair-loop.md).
+with the [repair loop](../findings/repair-handoff.md).

@@ -37,7 +37,7 @@
 
   const initialOptions = untrack(() => data.modelOptions);
   const initialProjectSlug = untrack(() => data.projectSlug);
-  const providersHref = workspaceProjectRoutes.providerDecisions(initialProjectSlug);
+  const providersHref = workspaceProjectRoutes.modelsDecision(initialProjectSlug);
 
   const play: DecisionPlaygroundState = createDecisionPlaygroundState(
     () => data.projectId,

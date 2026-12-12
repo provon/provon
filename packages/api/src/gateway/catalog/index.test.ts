@@ -63,6 +63,14 @@ describe('gateway provider catalog', () => {
     expect(defaultGatewayProviderRegistry.normalize('subq-ai')).toBe('subq');
   });
 
+  it('exposes the default endpoint as a usable base URL placeholder', () => {
+    const liquid = buildGatewayProviderCatalog().providers.find(
+      (provider) => provider.value === 'liquid',
+    );
+    expect(liquid?.baseUrlPlaceholder).toBe('https://api.liquid.ai/decisions');
+    expect(() => new URL(liquid!.baseUrlPlaceholder)).not.toThrow();
+  });
+
   it('surfaces decision models only for the decisions endpoint', () => {
     const catalog = buildGatewayProviderCatalog();
     const matrix = buildGatewayCapabilityMatrix();

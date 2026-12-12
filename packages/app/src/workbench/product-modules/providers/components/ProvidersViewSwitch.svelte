@@ -20,8 +20,8 @@
     if (next === family) return;
     void goto(
       next === 'decision'
-        ? workspaceProjectRoutes.providerDecisions(projectSlug)
-        : workspaceProjectRoutes.providers(projectSlug),
+        ? workspaceProjectRoutes.modelsDecision(projectSlug)
+        : workspaceProjectRoutes.models(projectSlug),
     );
   }
 </script>

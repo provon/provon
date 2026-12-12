@@ -32,37 +32,39 @@ The trace remains the unit that records a specific execution.
 A trace view or a Finding only has meaning after the prerequisites below are met. A missing prerequisite shows
 up as an empty or ungrouped view — not as evidence that the system is healthy.
 
-| Prerequisite                             | What it enables                                                                                                                                       | Where to check                                                                        |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Project API key with `telemetry:ingest`  | OTLP and CLI uploads authenticate; without it intake returns `401`/`403`                                                                              | **API keys** in the Workbench; [`provon auth token set`](../cli/authentication.md)    |
-| `guardrails:evaluate` for hook decisions | The PreToolUse endpoint returns `403` without it                                                                                                      | **API keys** in the Workbench; [Agent hooks](./agent-hooks.md)                        |
-| Reachable intake target                  | Exporter must point at the Provon OTLP endpoint, not a local debugger or a third-party collector                                                      | [OpenTelemetry](./opentelemetry.md); [Quickstart](./quickstart.md)                    |
-| Real boundary for guardrail facts        | Gateway guardrail facts need proxied requests; hook guardrail facts need an installed and trusted PreToolUse hook                                     | [AI Gateway quickstart](../ai-gateway/quickstart.md); [Agent hooks](./agent-hooks.md) |
-| Conversation identity                    | Requests share one Conversation when they carry `x-otel-gen-ai-conversation-id` (or an alias); CLI transcripts derive the group from their session id | [Trace model](./trace-model.md)                                                       |
-| Rules enabled and a settled conversation | Automatic Findings need at least one enabled Rule and a conversation idle long enough to be diagnosed                                                 | [Diagnostic rules](../findings/rules.md)                                              |
+| Prerequisite                             | What it enables                                                                                                                                       | Where to check                                                                     |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Project API key with `telemetry:ingest`  | OTLP and CLI uploads authenticate; without it intake returns `401`/`403`                                                                              | **API keys** in the Workbench; [`provon auth token set`](../cli/authentication.md) |
+| `guardrails:evaluate` for hook decisions | The PreToolUse endpoint returns `403` without it                                                                                                      | **API keys** in the Workbench; [Agent hooks](../connect/agent-hooks.md)            |
+| Reachable intake target                  | Exporter must point at the Provon OTLP endpoint, not a local debugger or a third-party collector                                                      | [OpenTelemetry](./opentelemetry.md); [Quickstart](../get-started/quickstart.md)    |
+| Real boundary for guardrail facts        | Model-endpoint guardrail facts need proxied requests; guard API/SDK and hook facts need a decision call or installed trusted PreToolUse hook          | [HTTP API](../connect/guard-api.md); [Agent hooks](../connect/agent-hooks.md)      |
+| Conversation identity                    | Requests share one Conversation when they carry `x-otel-gen-ai-conversation-id` (or an alias); CLI transcripts derive the group from their session id | [Trace model](./trace-model.md)                                                    |
+| Rules enabled and a settled conversation | Automatic Findings need at least one enabled Rule and a conversation idle long enough to be diagnosed                                                 | [Diagnostic rules](../findings/rules.md)                                           |
 
-> Guardrail facts come from Gateway-side decisions on real upstream calls, or from hook-side
-> PreToolUse decisions on real tool calls. A locally generated transcript, a successful mock
-> response, or a closed issue does not prove a guardrail fired, a fix works, or that a
-> regression has been repaired.
+> Guardrail facts come from model-endpoint decisions on real upstream calls, or from guard API/SDK
+> and hook-side PreToolUse decisions on real tool calls. A locally generated transcript, a
+> successful mock response, or a closed issue does not prove a guardrail fired, a fix works, or that
+> a regression has been repaired.
 
 ## Integration paths
 
-Three user-facing entry points put evidence into Provon. All can block at their boundary; each
+Three user-facing entries put evidence into Provon. All can block at their boundary; each
 incoming record keeps its own trace identity and never rewrites another source's id.
 
 ```mermaid
 flowchart LR
-  GW[AI Gateway] -->|proxied requests| In[Provon intake]
+  API[HTTP API and SDKs] -->|proxied model calls + guard decisions| In[Provon intake]
   Hook[Agent hooks] -->|PreToolUse decisions + session events| In
   In --> View[Traces, Sessions, Findings]
 ```
 
-| Entry point             | Typical user                                                 | Prerequisites                                                                                         | Docs                                              |
-| ----------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| AI Gateway              | Any app calling models through the Gateway                   | Gateway base URL and key; capture mode enabled                                                        | [Gateway quickstart](../ai-gateway/quickstart.md) |
-| Agent hooks             | Claude Code, Codex, Cursor, OpenCode, or Pi during a session | `provon setup guard` + `provon setup ingest`; a key with `guardrails:evaluate` and `telemetry:ingest` | [Agent hooks](./agent-hooks.md)                   |
-| DeepSeek Harness plugin | dsh sessions that need guard decisions and complete turns    | `@provon/dsh` installed in the dsh profile; a key with `guardrails:evaluate` and `telemetry:ingest`   | [DeepSeek Harness plugin](./deepseek-harness.md)  |
+| Entry point             | Typical user                                                                   | Prerequisites                                                                                          | Docs                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Guard API & SDK         | Any app or runtime calling the guard API/SDK or models through `/gateway/v1/*` | Project key with `guardrails:evaluate` and/or `gateway:invoke`; capture mode enabled for model traffic | [Guard API](../connect/guard-api.md) · [SDKs](../connect/sdks.md) · [Model endpoint](../connect/model-endpoint.md) |
+| Agent hooks             | Claude Code, Codex, Cursor, OpenCode, or Pi during a session                   | `provon setup guard` + `provon setup ingest`; a key with `guardrails:evaluate` and `telemetry:ingest`  | [Agent hooks](../connect/agent-hooks.md)                                                                           |
+| DeepSeek Harness plugin | dsh sessions that need guard decisions and complete turns                      | `@provon/dsh` installed in the dsh profile; a key with `guardrails:evaluate` and `telemetry:ingest`    | [DeepSeek Harness plugin](../connect/dsh.md)                                                                       |
+
+For the step-by-step first run, follow the [Quickstart](../get-started/quickstart.md).
 
 Application OTLP/HTTP and transcript backfill remain available as [advanced ingest](./opentelemetry.md).
 They add evidence but do not intercept model calls or tool execution.
@@ -118,9 +120,9 @@ See [Explore traces](./explore.md).
 
 | User task                                                   | Start here                                          |
 | ----------------------------------------------------------- | --------------------------------------------------- |
-| Send the first trace and inspect it                         | [Tracing quickstart](./quickstart.md)               |
-| Guard and trace Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](./agent-hooks.md)                     |
-| Guard and trace DeepSeek Harness sessions                   | [DeepSeek Harness plugin](./deepseek-harness.md)    |
+| Send the first trace and inspect it                         | [Tracing quickstart](../get-started/quickstart.md)  |
+| Guard and trace Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](../connect/agent-hooks.md)            |
+| Guard and trace DeepSeek Harness sessions                   | [DeepSeek Harness plugin](../connect/dsh.md)        |
 | Configure an SDK, Collector, or exporter                    | [OpenTelemetry](./opentelemetry.md)                 |
 | Use native Claude Code telemetry                            | [Claude Code](./claude-code.md)                     |
 | Use native Codex telemetry                                  | [Codex](./codex.md)                                 |

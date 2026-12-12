@@ -4,11 +4,8 @@ import type { GatewayProviderKeyManagementRecord } from '@provon/gateway/provide
 import type { ModelPrice } from '@provon/model-pricing/types';
 import {
   buildModelInventory,
-  filterModelInventoryRows,
-  groupModelInventoryRows,
   isModelInventoryAttention,
   modelInventoryCounts,
-  modelInventoryProviderOptions,
 } from './models-inventory-view';
 
 describe('buildModelInventory', () => {
@@ -369,54 +366,6 @@ describe('model inventory attention and counts', () => {
   it('does not flag a catalog model that was never mapped', () => {
     const unmapped = rows.find((row) => row.modelId === 'unmapped');
     expect(unmapped && isModelInventoryAttention(unmapped)).toBe(false);
-  });
-
-  it('filters by provider, view, and search text', () => {
-    expect(
-      filterModelInventoryRows({ rows, search: '', providerFilter: 'openai', view: 'all' }),
-    ).toHaveLength(3);
-    expect(
-      filterModelInventoryRows({ rows, search: '', providerFilter: 'anthropic', view: 'all' }),
-    ).toHaveLength(0);
-    expect(
-      filterModelInventoryRows({ rows, search: '', providerFilter: 'all', view: 'routable' }),
-    ).toHaveLength(2);
-    expect(
-      filterModelInventoryRows({
-        rows,
-        search: 'unpriced',
-        providerFilter: 'all',
-        view: 'attention',
-      }),
-    ).toHaveLength(1);
-    expect(modelInventoryProviderOptions(rows)).toEqual([{ value: 'openai', label: 'OpenAI' }]);
-  });
-
-  it('groups filtered rows by provider label', () => {
-    const groupedRows = buildModelInventory({
-      providers: [
-        providerOption({
-          value: 'openai',
-          label: 'OpenAI',
-          models: [
-            { id: 'gpt-4.1', label: 'GPT-4.1' },
-            { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini' },
-          ],
-        }),
-        providerOption({
-          value: 'anthropic',
-          label: 'Anthropic',
-          models: [{ id: 'claude-sonnet', label: 'Claude Sonnet' }],
-        }),
-      ],
-      models: [],
-      providerKeys: [providerKey({ provider: 'openai' }), providerKey({ provider: 'anthropic' })],
-    });
-
-    const groups = groupModelInventoryRows(groupedRows);
-    expect(groups.map((group) => group.providerLabel)).toEqual(['Anthropic', 'OpenAI']);
-    expect(groups[0]?.rows.map((row) => row.modelId)).toEqual(['claude-sonnet']);
-    expect(groups[1]?.rows).toHaveLength(2);
   });
 });
 

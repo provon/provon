@@ -1,3 +1,4 @@
+import { error } from '@sveltejs/kit';
 import { ApiClient } from '$lib/api/client';
 import {
   getMcpGatewaySettings,
@@ -5,12 +6,17 @@ import {
   listMcpServers,
   listProjectMcpTools,
 } from '$lib/api/mcp';
+import { workbenchHostCapabilities } from '$workbench/host';
 import type { McpAccessPolicy } from '@provon/mcp/policies';
 import type { Load } from '@sveltejs/kit';
 
 export const ssr = false;
 
 export const load = (async ({ fetch, parent }) => {
+  // The MCP module stays in the codebase, but hosts that ship without the
+  // capability must not expose the management route even by direct URL.
+  if (!workbenchHostCapabilities.mcp) throw error(404, 'Not found');
+
   const { projectId, projectSlug, project } = (await parent()) as {
     projectId: string;
     projectSlug: string;

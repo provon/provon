@@ -33,6 +33,7 @@
     deleteGatewayProviderKey,
     deleteGatewayProviderKeyModelBinding,
     reorderGatewayProviderKeys,
+    probeGatewayProviderHealth,
     testGatewayProviderConnection,
     updateGatewayProviderKey,
     updateGatewayProviderKeyEnabled,
@@ -41,6 +42,10 @@
   import { toast } from 'svelte-sonner';
   import { invalidateAll } from '$app/navigation';
   import { targetBelongsToProviderGroup } from '$lib/gateway/provider-target-grouping';
+  import {
+    resolveCustomHealthProbeBaseUrl,
+    resolveHealthProbeBaseUrl,
+  } from '../../../../provider-health-probe';
 
   type ProviderKeyDndRecord = GatewayProviderKeyManagementRecord & {
     [SHADOW_ITEM_MARKER_PROPERTY_NAME]?: boolean;
@@ -170,6 +175,9 @@
   let customResponsesMode = $state<ResponsesMode>('disabled');
   let testingCustomProvider = $state(false);
   let customTestResult = $state<{ ok: boolean; message: string } | null>(null);
+  let checkingHealth = $state(false);
+  let healthResult = $state<{ ok: boolean; message: string } | null>(null);
+
   let inlineFilterModeByKeyId = $state<Record<string, 'all' | 'specific'>>({});
   let editingCapabilityByKeyId = $state<Record<string, string | 'new' | null>>({});
   let capabilityDraftByKeyId = $state<Record<string, CapabilityDraft>>({});
@@ -212,6 +220,9 @@
     providerOption.baseUrlPlaceholder ?? 'Use provider default',
   );
   const canCreateKey = $derived(providerOption.providerKind !== 'custom');
+  const healthProbeSupported = $derived(
+    (providerOption.endpoints ?? []).includes('decisions'),
+  );
   const keysCountLabel = $derived(
     keys.length === 0 ? 'No keys' : `${readyKeyCount}/${keys.length} ready`,
   );
@@ -604,6 +615,8 @@
     customAuthKind = 'bearer';
     customResponsesMode = 'disabled';
     customTestResult = null;
+    healthResult = null;
+    checkingHealth = false;
     createKeyOpen = true;
   }
 
@@ -766,6 +779,54 @@
     }
   }
 
+  async function handleCheckHealth(event: MouseEvent): Promise<void> {
+    const form = (event.currentTarget as HTMLButtonElement | null)?.form;
+    if (!form) return;
+    const baseUrl = createsCustomProvider
+      ? resolveCustomHealthProbeBaseUrl(customEndpointMode, customEndpointUrl())
+      : resolveHealthProbeBaseUrl(formDataValue(form, 'baseUrl'), baseUrlPlaceholder);
+    if (!baseUrl) {
+      healthResult = {
+        ok: false,
+        message: createsCustomProvider
+          ? 'Enter the decision server URL.'
+          : 'Enter the decision server base URL.',
+      };
+      return;
+    }
+    checkingHealth = true;
+    healthResult = null;
+    try {
+      const result = await probeGatewayProviderHealth(apiClient, {
+        provider: providerOption.value,
+        baseUrl,
+      });
+      if (result.ok && result.health) {
+        const parts = [result.health.model ? result.health.model : null];
+        if (result.health.modalities?.length) parts.push(result.health.modalities.join(' + '));
+        const detail = parts.filter(Boolean).join(' · ');
+        healthResult = {
+          ok: true,
+          message: `Healthy in ${result.durationMs} ms${detail ? ` — ${detail}` : ''}.`,
+        };
+      } else if (result.ok) {
+        healthResult = { ok: true, message: `Healthy in ${result.durationMs} ms.` };
+      } else {
+        healthResult = {
+          ok: false,
+          message: result.error || `Health endpoint returned ${result.status}.`,
+        };
+      }
+    } catch (error) {
+      healthResult = {
+        ok: false,
+        message: error instanceof Error ? error.message : 'Health check failed.',
+      };
+    } finally {
+      checkingHealth = false;
+    }
+  }
+
   async function handleUpdateKeySubmit(event: SubmitEvent & { currentTarget: HTMLFormElement }): Promise<void> {
     event.preventDefault();
     const form = event.currentTarget;
@@ -881,7 +942,7 @@
     }
     const gatewayModelId = draft.gatewayModelId.trim();
     if (!gatewayModelId) {
-      toast.error('AI Gateway model is required');
+      toast.error('Model is required');
       return;
     }
     await upsertGatewayProviderKeyModelBinding(apiClient, keyId, {
@@ -1082,6 +1143,7 @@
                 ariaLabel="Endpoint URL style"
                 onValueChange={() => {
                   customTestResult = null;
+                  healthResult = null;
                 }}
               />
             </div>
@@ -1099,7 +1161,10 @@
                   placeholder={createsSystemOneProvider
                     ? 'https://api.example.com'
                     : 'https://api.example.com/v1'}
-                  oninput={() => (customTestResult = null)}
+                  oninput={() => {
+                    customTestResult = null;
+                    healthResult = null;
+                  }}
                 />
                 <p class="text-caption text-muted-foreground">
                   {#if createsSystemOneProvider}
@@ -1128,9 +1193,33 @@
                     if (createsSystemOneProvider) customDecisionsUrl = event.currentTarget.value;
                     else customChatCompletionsUrl = event.currentTarget.value;
                     customTestResult = null;
+                    healthResult = null;
                   }}
                 />
                 <p class="text-caption text-muted-foreground">Called exactly as written.</p>
+              </div>
+            {/if}
+            {#if healthProbeSupported}
+              <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="h-7 rounded-full px-3 text-caption font-medium shadow-none"
+                  onclick={handleCheckHealth}
+                  disabled={checkingHealth}
+                  aria-busy={checkingHealth}
+                >
+                  Check health
+                </Button>
+                {#if healthResult}
+                  <span
+                    class="min-w-0 text-caption {healthResult.ok
+                      ? 'text-success'
+                      : 'text-destructive'}"
+                  >
+                    {healthResult.message}
+                  </span>
+                {/if}
               </div>
             {/if}
             {#if !createsSystemOneProvider}
@@ -1329,10 +1418,34 @@
                 name="baseUrl"
                 class="h-8 font-mono text-label"
                 placeholder={baseUrlPlaceholder}
+                oninput={() => (healthResult = null)}
               />
               <p class="text-caption text-muted-foreground">
                 Empty uses the default {providerOption.label} endpoint.
               </p>
+              {#if healthProbeSupported}
+                <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    class="h-7 rounded-full px-3 text-caption font-medium shadow-none"
+                    onclick={handleCheckHealth}
+                    disabled={checkingHealth}
+                    aria-busy={checkingHealth}
+                  >
+                    Check health
+                  </Button>
+                  {#if healthResult}
+                    <span
+                      class="min-w-0 text-caption {healthResult.ok
+                        ? 'text-success'
+                        : 'text-destructive'}"
+                    >
+                      {healthResult.message}
+                    </span>
+                  {/if}
+                </div>
+              {/if}
             </div>
           </div>
         {/if}
@@ -1560,7 +1673,7 @@
                           : 'Route only the decision models mapped below through this key.'
                         : filterMode(key) === 'all'
                           ? 'Route models through this key without an explicit mapping.'
-                          : 'Route only the AI Gateway models mapped below through this key.'}
+                          : 'Route only the models mapped below through this key.'}
                     </p>
                     </div>
                   <div role="tablist" aria-label="Model mapping mode" class="inline-flex h-8 shrink-0 items-center rounded-md border bg-muted/40 p-0.5 text-label">
@@ -1642,7 +1755,7 @@
 
                       <div class="grid gap-3 sm:grid-cols-2">
                         <div class="space-y-1.5">
-                          <label class="text-caption font-medium text-muted-foreground" for="cap-gateway-model-{key.id}">AI Gateway model</label>
+                          <label class="text-caption font-medium text-muted-foreground" for="cap-gateway-model-{key.id}">Model</label>
                           {#if providerOption.models?.length > 0}
                             <Select.Root
                               type="single"

@@ -20,14 +20,31 @@ describe('Workspace navigation model', () => {
     expect(navigation().navigation.map((item) => item.id)).toEqual([
       'dashboard',
       'guardrails',
+      'models',
       'traces',
       'findings',
-      'providers',
-      'models',
       'mcp',
       'api-keys',
       'playground',
     ]);
+  });
+
+  it('keeps the Providers breadcrumb section for provider connection details', () => {
+    const providersSection = navigation().breadcrumbSections.find(
+      (item) => item.label === 'Providers',
+    );
+    expect(providersSection).toBeDefined();
+    expect(providersSection?.href).toBe('/projects/demo/models');
+    const match = providersSection?.match;
+    expect(typeof match === 'function' && match('/providers/openai')).toBe(true);
+    expect(typeof match === 'function' && match('/models')).toBe(false);
+  });
+
+  it('keeps Models highlighted on provider connection detail pages', () => {
+    const models = navigation().navigation.find((item) => item.id === 'models');
+    expect(models?.match?.('/providers/openai')).toBe(true);
+    expect(models?.match?.('/models')).toBe(true);
+    expect(models?.match?.('/guardrails')).toBe(false);
   });
 
   it('keeps commercial entries out of the neutral public navigation model', () => {

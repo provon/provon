@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { load } from './page';
+
+const host = vi.hoisted(() => ({ mcp: true }));
+vi.mock('$workbench/host', () => ({ workbenchHostCapabilities: host }));
+
+afterEach(() => {
+  host.mcp = true;
+});
 
 /**
  * The project page loads servers, the catalog, and gateway settings. Access
@@ -91,5 +98,23 @@ describe('MCP project page load', () => {
     expect(calls).toContain('/v1/projects/project_1/mcp/tools');
     expect(calls).toContain('/v1/projects/project_1/mcp/settings');
     expect(calls).toContain('/v1/projects/project_1/mcp/policies');
+  });
+
+  it('returns 404 without loading data when the host hides MCP', async () => {
+    host.mcp = false;
+    const fetch = vi.fn(async () => new Response('{}', { status: 200 }));
+
+    await expect(
+      load({
+        fetch,
+        parent: async () => parentData,
+        params: {},
+        url: new URL('https://app/projects/acme/mcp'),
+        route: { id: '/mcp', optional: [] },
+        depends: () => {},
+        parentRouteIds: [],
+      } as Parameters<typeof load>[0]),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

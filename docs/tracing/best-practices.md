@@ -4,7 +4,7 @@ A trace can be valid OpenTelemetry and still be too weak for diagnosis. Provon n
 structured evidence to reconstruct the goal, execution path, failure, recovery, and terminal
 outcome without guessing from raw logs.
 
-Use this guide after [sending your first trace](./quickstart.md). For boundaries, see
+Use this guide after [sending your first trace](../get-started/quickstart.md). For boundaries, see
 [Trace model and instrumentation](./trace-model.md). For the field-level contract, use the
 [Tracing attribute reference](../api/tracing-attributes.md).
 

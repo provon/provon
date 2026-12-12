@@ -50,7 +50,7 @@ The checker sees only what the boundary owns: the current output's text and tool
 assembled conversation context. System and developer instructions and every user message are kept
 whole; the context budget trims only older assistant actions, tool results, and tool names, oldest
 first. Trimmed amounts are recorded as counts on the match evidence — never as content. The semantic
-rule does not control the host's MCP servers, browser, shell, or filesystem.
+rule does not control the host's external tools, browser, shell, or filesystem.
 
 ### Enforcement semantics
 
@@ -99,4 +99,4 @@ replace each other.
 
 `max-completion-tokens` is the only budget rule with a **Transform** action: instead of blocking, it
 rewrites the request's completion parameter down to the configured cap. Hard resource ceilings and
-rate or spend budgets remain usage-limit concerns — see [Gateway limits](../ai-gateway/limits.md).
+rate or spend budgets remain usage-limit concerns — see Gateway limits.

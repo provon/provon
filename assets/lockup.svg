@@ -2,10 +2,10 @@
   <title id="title">Provon — Agent Gateway</title>
   <desc id="desc">The Provon mark drawn as an engineering schematic with an enforcement-boundary callout and dimension lines, beside the Provon wordmark and tagline.</desc>
   <defs>
-    <path id="mark" d="M148 104h260v44H148zM104 148h44v216h-44zM364 148h44v216h-44zM48 234h170v44H48zM294 234h170v44H294zM104 364h260v44H104z"/>
+    <path id="mark" d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z"/>
     <path id="word" d="M0 0h4v1H0zM0 1h1v6H0zM4 1h1v2H4zM1 3h3v1H1zM6 0h4v1H6zM6 1h1v6H6zM10 1h1v2H10zM7 3h3v1H7zM8 4h1v1H8zM9 5h1v1H9zM10 6h1v1H10zM13 0h3v1H13zM12 1h1v5H12zM16 1h1v5H16zM13 6h3v1H13zM18 0h1v5H18zM22 0h1v5H22zM19 5h1v1H19zM21 5h1v1H21zM20 6h1v1H20zM25 0h3v1H25zM24 1h1v5H24zM28 1h1v5H28zM25 6h3v1H25zM30 0h1v7H30zM34 0h1v7H34zM31 1h1v1H31zM32 2h1v1H32zM33 3h1v1H33z"/>
     <clipPath id="card"><rect width="1080" height="486" rx="32"/></clipPath>
-    <linearGradient id="fg" x1="48" y1="104" x2="464" y2="408" gradientUnits="userSpaceOnUse">
+    <linearGradient id="fg" x1="48" y1="100" x2="464" y2="412" gradientUnits="userSpaceOnUse">
       <stop stop-color="#34D399"/>
       <stop offset=".5" stop-color="#10B981"/>
       <stop offset="1" stop-color="#047857"/>
@@ -25,26 +25,26 @@
   </g>
 
   <!-- construction envelope + mark -->
-  <rect x="165.2" y="151.8" width="249.6" height="182.4" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="1" stroke-dasharray="5 5"/>
+  <rect x="165.2" y="149.4" width="249.6" height="187.2" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="1" stroke-dasharray="5 5"/>
   <use href="#mark" transform="translate(136.4 89.4) scale(.6)" fill="url(#fg)" shape-rendering="crispEdges"/>
 
   <!-- width dimension -->
   <g stroke="#fff" stroke-opacity=".4" stroke-width="1">
-    <path d="M165.2 334.2V372M414.8 334.2V372M165.2 362H414.8"/>
+    <path d="M165.2 336.6V372M414.8 336.6V372M165.2 362H414.8"/>
     <path d="M173 358L165.2 362L173 366M406.6 358L414.8 362L406.6 366"/>
   </g>
   <text x="290" y="356" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" letter-spacing="1" fill="#9AA6AB">416</text>
 
   <!-- height dimension -->
   <g stroke="#fff" stroke-opacity=".4" stroke-width="1">
-    <path d="M165.2 151.8H105M165.2 334.2H105M117 151.8V334.2"/>
-    <path d="M113 159.8L117 151.8L121 159.8M113 326.2L117 334.2L121 326.2"/>
+    <path d="M165.2 149.4H105M165.2 336.6H105M117 149.4V336.6"/>
+    <path d="M113 157.4L117 149.4L121 157.4M113 328.6L117 336.6L121 328.6"/>
   </g>
-  <text x="107" y="243" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" letter-spacing="1" fill="#9AA6AB" transform="rotate(-90 107 243)">304</text>
+  <text x="107" y="243" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" letter-spacing="1" fill="#9AA6AB" transform="rotate(-90 107 243)">312</text>
 
   <!-- callout -->
-  <line x1="290" y1="120" x2="290" y2="151.8" stroke="#34D399" stroke-opacity=".7" stroke-width="1"/>
-  <circle cx="290" cy="151.8" r="2.5" fill="#34D399"/>
+  <line x1="290" y1="120" x2="290" y2="149.4" stroke="#34D399" stroke-opacity=".7" stroke-width="1"/>
+  <circle cx="290" cy="149.4" r="2.5" fill="#34D399"/>
   <text x="290" y="112" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.2" fill="#34D399">ENFORCEMENT BOUNDARY</text>
 
   <!-- title block -->

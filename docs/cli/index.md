@@ -41,21 +41,19 @@ provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"
 
 ## Commands By Task
 
-| Task                                                 | Command group    | Guide                                                 |
-| ---------------------------------------------------- | ---------------- | ----------------------------------------------------- |
-| Configure authentication and origins                 | `auth`, `config` | [Authentication](./authentication.md)                 |
-| Browse organizations and projects                    | `workspace`      | [Workspace](./workspace.md)                           |
-| Select the active project                            | `project`        | [Authentication](./authentication.md)                 |
-| Manage project API keys and usage policies           | `api-keys`       | [API keys](./api-keys.md)                             |
-| Query, summarize, and export traces                  | `traces`         | [Traces](./traces.md)                                 |
-| Set up the Gateway, guard hooks, or trace hooks      | `setup`          | [Setup CLI](./install-hooks.md)                       |
-| Backfill persisted transcript directories            | `ingest sync`    | [Ingest sync](./sync.md) — advanced, passive evidence |
-| Diagnose local evidence against diagnostic Rules     | `diagnose`       | [Diagnose](./diagnose.md)                             |
-| Review Findings and create work items                | `findings`       | [Findings](./findings.md)                             |
-| Manage AI Gateway providers, routing, and guardrails | `gateway`        | [Gateway](./gateway.md)                               |
-| Manage connector integrations                        | `connectors`     | [Connectors](./connectors.md)                         |
-| Govern MCP servers, tools, credentials, and policies | `mcp`            | [MCP](./mcp.md)                                       |
-| Check authentication, API reachability, and hooks    | `doctor`         | [Troubleshooting](#troubleshooting)                   |
+| Task                                              | Command group    | Guide                                                 |
+| ------------------------------------------------- | ---------------- | ----------------------------------------------------- |
+| Configure authentication and origins              | `auth`, `config` | [Authentication](./authentication.md)                 |
+| Browse organizations and projects                 | `workspace`      | [Workspace](./workspace.md)                           |
+| Select the active project                         | `project`        | [Authentication](./authentication.md)                 |
+| Manage project API keys and usage policies        | `api-keys`       | [API keys](./api-keys.md)                             |
+| Query, summarize, and export traces               | `traces`         | [Traces](./traces.md)                                 |
+| Set up guard or trace hooks for a coding agent    | `setup`          | [Setup CLI](./install-hooks.md)                       |
+| Backfill persisted transcript directories         | `ingest sync`    | [Ingest sync](./sync.md) — advanced, passive evidence |
+| Diagnose local evidence against diagnostic Rules  | `diagnose`       | [Diagnose](./diagnose.md)                             |
+| Review Findings and create work items             | `findings`       | [Findings](./findings.md)                             |
+| Manage connector integrations                     | `connectors`     | [Connectors](./connectors.md)                         |
+| Check authentication, API reachability, and hooks | `doctor`         | [Troubleshooting](#troubleshooting)                   |
 
 ## Global Options
 

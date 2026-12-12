@@ -1,19 +1,22 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { toast } from 'svelte-sonner';
-  import Bot from '@lucide/svelte/icons/bot';
   import Check from '@lucide/svelte/icons/check';
   import Copy from '@lucide/svelte/icons/copy';
   import KeyRound from '@lucide/svelte/icons/key-round';
-  import Terminal from '@lucide/svelte/icons/terminal';
   import { Button } from '$lib/components/ui/button';
-  import * as Tabs from '$lib/components/ui/tabs';
   import { buildAgentSetupPrompt } from '$lib/project-setup/agent-setup-prompt';
   import ProjectSetupGuide from './project-setup/ProjectSetupGuide.svelte';
 
-  let { projectId, gatewayBaseUrl, apiKey = null } = $props<{
+  let {
+    projectId,
+    gatewayBaseUrl,
+    apiBaseUrl,
+    apiKey = null,
+  } = $props<{
     projectId: string;
     gatewayBaseUrl: string;
+    apiBaseUrl: string;
     apiKey?: string | null;
   }>();
 
@@ -86,54 +89,30 @@
     </div>
   {/if}
 
-  <Tabs.Root value="agent" class="setup-workspace">
-    <Tabs.List class="setup-tabs w-full justify-start" aria-label="Connection method">
-      <Tabs.Trigger value="agent" class="gap-1.5 text-label">
-        <Bot class="size-3.5" />
-        Coding agent
-        <span class="recommendation text-caption text-muted-foreground">Recommended</span>
-      </Tabs.Trigger>
-      <Tabs.Trigger value="manual" class="gap-1.5 text-label">
-        <Terminal class="size-3.5" />
-        Manual setup
-      </Tabs.Trigger>
-    </Tabs.List>
+  <ProjectSetupGuide {projectId} {apiBaseUrl} {apiKey} defaultGuide="hooks" />
 
-    <div class="setup-panels">
-      <Tabs.Content value="agent" class="setup-panel agent-panel">
-        <div class="agent-intro">
-          <div class="flex items-center gap-3">
-            <span class="agent-logo-mosaic" aria-hidden="true">
-              {#each agentLogos as logo (logo)}
-                <img src={logo} alt="" class="size-3.5 object-contain" />
-              {/each}
-            </span>
-            <div class="min-w-0">
-              <h2 class="text-body font-semibold text-foreground">Connect with your coding agent</h2>
-              <p class="mt-1 text-caption text-muted-foreground">Claude Code, Codex, Cursor, and more</p>
-            </div>
-          </div>
-          <ol class="agent-steps text-label text-muted-foreground">
-            <li>Copy the project-specific setup prompt.</li>
-            <li>Paste it into your coding agent and follow its setup instructions.</li>
-            <li>Run your agent once, then continue to Discover.</li>
-          </ol>
-          <Button
-            type="button"
-            variant={copiedPrompt ? 'secondary' : 'default'}
-            class="h-9 w-[140px] gap-1.5 text-label"
-            onclick={() => void copyPrompt()}
-          >
-            {#if copiedPrompt}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
-            {copiedPrompt ? 'Copied' : 'Copy prompt'}
-          </Button>
-        </div>
-      </Tabs.Content>
-      <Tabs.Content value="manual" class="setup-panel manual-panel">
-        <ProjectSetupGuide {projectId} {gatewayBaseUrl} {apiKey} defaultGuide="hooks" />
-      </Tabs.Content>
+  <div class="agent-prompt-row">
+    <span class="agent-logo-mosaic" aria-hidden="true">
+      {#each agentLogos as logo (logo)}
+        <img src={logo} alt="" class="size-3.5 object-contain" />
+      {/each}
+    </span>
+    <div class="min-w-0 flex-1">
+      <p class="text-label font-medium text-foreground">Using Claude Code, Codex, or Cursor?</p>
+      <p class="mt-0.5 text-caption leading-4 text-muted-foreground">
+        Paste a setup prompt and let your coding agent install the hooks itself.
+      </p>
     </div>
-  </Tabs.Root>
+    <Button
+      type="button"
+      variant={copiedPrompt ? 'secondary' : 'outline'}
+      class="h-9 shrink-0 gap-1.5 rounded-md px-3 text-label"
+      onclick={() => void copyPrompt()}
+    >
+      {#if copiedPrompt}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
+      {copiedPrompt ? 'Copied' : 'Copy prompt'}
+    </Button>
+  </div>
 </div>
 
 <style>
@@ -146,6 +125,14 @@
     gap: 12px;
   }
 
+  /* The onboarding card is narrow: wrap long commands instead of clipping. */
+  .connect-setup :global(pre) {
+    max-height: none;
+    overflow: visible;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .api-key-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 80px;
@@ -153,47 +140,14 @@
     gap: 12px;
   }
 
-  :global(.setup-workspace) {
-    flex: 1;
-    min-height: 0;
-    gap: 0;
-    overflow: hidden;
+  .agent-prompt-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     border: 1px solid var(--border);
-    border-radius: 16px;
-    background: var(--muted);
-  }
-
-  :global(.setup-workspace .setup-tabs) {
-    height: 40px;
-    flex-shrink: 0;
-    border-radius: 0;
-    border-bottom: 1px solid var(--border);
-    padding: 4px;
-  }
-
-  .setup-panels {
-    flex: 1;
-    min-height: 0;
-  }
-
-  :global(.setup-workspace .setup-panel) {
-    height: 100%;
-    margin: 0;
-    overflow: auto;
-    scrollbar-gutter: stable;
-    overscroll-behavior: contain;
-  }
-
-  /* The panel owns scrolling, so long code must not create a nested vertical scroller. */
-  :global(.setup-workspace .manual-panel pre) {
-    max-height: none;
-    overflow: visible;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .agent-intro {
-    padding: 24px;
+    border-radius: 14px;
+    background: var(--card);
+    padding: 12px 14px;
   }
 
   .agent-logo-mosaic {
@@ -209,21 +163,9 @@
     background: var(--muted);
   }
 
-  .agent-steps {
-    margin: 24px 0;
-    padding-left: 20px;
-    display: grid;
-    gap: 12px;
-    list-style: decimal;
-  }
-
   @media (max-width: 639.98px) {
-    .agent-intro {
-      padding: 16px;
-    }
-
-    :global(.setup-workspace .recommendation) {
-      display: none;
+    .agent-prompt-row {
+      flex-wrap: wrap;
     }
   }
 </style>

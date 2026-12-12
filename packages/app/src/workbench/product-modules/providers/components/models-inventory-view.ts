@@ -11,7 +11,6 @@ import { getPriceValue, providerKeyReady } from './provider-models-view';
 
 export type ModelRoutingStatus = 'ready' | 'needs_key' | 'not_routed';
 export type ModelBindingState = 'bound' | 'disabled' | 'unbound';
-export type ModelInventoryView = 'routable' | 'attention' | 'all';
 
 export interface ModelInventoryRow {
   key: string;
@@ -45,13 +44,6 @@ export interface ModelInventoryCounts {
   notRouted: number;
   unpriced: number;
   attention: number;
-}
-
-export interface ModelInventoryGroup {
-  provider: string;
-  providerLabel: string;
-  providerIconHref: string;
-  rows: ModelInventoryRow[];
 }
 
 export interface BuildModelInventoryInput {
@@ -137,60 +129,6 @@ export function modelInventoryCounts(rows: readonly ModelInventoryRow[]): ModelI
 export function isModelInventoryAttention(row: ModelInventoryRow): boolean {
   if (row.status === 'ready') return !row.priceModel;
   return row.bindingState === 'disabled';
-}
-
-export function filterModelInventoryRows({
-  rows,
-  search,
-  providerFilter,
-  view,
-}: {
-  rows: readonly ModelInventoryRow[];
-  search: string;
-  providerFilter: string;
-  view: ModelInventoryView;
-}): ModelInventoryRow[] {
-  const query = search.trim().toLowerCase();
-  return rows.filter((row) => {
-    if (providerFilter !== 'all' && row.provider !== providerFilter) return false;
-    if (view === 'routable' && row.status !== 'ready') return false;
-    if (view === 'attention' && !isModelInventoryAttention(row)) return false;
-    if (!query) return true;
-    return `${row.modelId} ${row.label} ${row.providerLabel} ${row.statusLabel}`
-      .toLowerCase()
-      .includes(query);
-  });
-}
-
-/** Group a filtered inventory into provider sections, ordered by provider name. */
-export function groupModelInventoryRows(rows: readonly ModelInventoryRow[]): ModelInventoryGroup[] {
-  const groups = new Map<string, ModelInventoryGroup>();
-  for (const row of rows) {
-    let group = groups.get(row.provider);
-    if (!group) {
-      group = {
-        provider: row.provider,
-        providerLabel: row.providerLabel,
-        providerIconHref: row.providerIconHref,
-        rows: [],
-      };
-      groups.set(row.provider, group);
-    }
-    group.rows.push(row);
-  }
-  return [...groups.values()].sort((left, right) =>
-    left.providerLabel.localeCompare(right.providerLabel),
-  );
-}
-
-export function modelInventoryProviderOptions(
-  rows: readonly ModelInventoryRow[],
-): Array<{ value: string; label: string }> {
-  const providers = new Map<string, string>();
-  for (const row of rows) providers.set(row.provider, row.providerLabel);
-  return [...providers.entries()]
-    .map(([value, label]) => ({ value, label }))
-    .sort((left, right) => left.label.localeCompare(right.label));
 }
 
 export function findModelInventoryRow(

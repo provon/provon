@@ -1,7 +1,7 @@
 # Guardrail Evaluation API
 
 `POST /v1/guardrails/evaluate` returns the synchronous decision for a tool call an agent hook is
-about to execute. Installed [agent hooks](../tracing/agent-hooks.md) call it before a tool runs.
+about to execute. Installed [agent hooks](../connect/agent-hooks.md) call it before a tool runs.
 
 This endpoint is the agent-hook protocol. It does not accept a Gateway request body, does not proxy
 provider payloads, and does not execute or rewrite the pending call. It evaluates a bounded evidence

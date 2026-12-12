@@ -92,7 +92,7 @@ undeclared tool name is flagged when the request carries schema-bearing tool def
   expressions, and unsupported drafts are rejected, never fetched or weakened.
 - Invalid or unsupported schemas produce a `schema_unavailable` decision — Block under enforcement,
   Audit otherwise.
-- MCP invocation validation remains with the MCP server; this rule checks the model-generated call,
+- Tool invocation validation remains with the tool server; this rule checks the model-generated call,
   not the server's acceptance of it.
 
 ## Action authorization
@@ -123,26 +123,26 @@ Treat it as an authorization problem:
 
 - Give the agent only the tools and argument scopes the task needs.
 - Separate read and write capabilities; require an explicit approval path for destructive actions.
-- Use MCP principal policies and publish state to bound what a caller can discover and invoke.
+- Use allowlists and explicit approval for the tools a caller can discover and invoke.
 - Use denylist and argument-validation rules to reject known-dangerous calls, but do not treat them
   as a substitute for least privilege.
 - Record decisions and tool calls so an unexpected action can be traced to the permission that
   allowed it.
 
 The tool governance rules on this page narrow the model-call path. They do not grant permissions,
-and a passing check does not widen an MCP policy.
+and a passing check does not widen any downstream policy.
 
 ## Where the checks run
 
-| Path                             | When denylist conditions apply                                                                       |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Node and Cloudflare MCP gateways | Before hosted, MCP-federated, and OpenAPI tool execution                                             |
-| LLM Gateway                      | Before newly generated calls are delivered; complete calls are buffered when enforcement requires it |
+| Path        | When denylist conditions apply                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| Agent hooks | Before a local tool call executes in the coding agent                                                |
+| LLM Gateway | Before newly generated calls are delivered; complete calls are buffered when enforcement requires it |
 
 Checking request history is not a substitute for execution-time checks. Denylist rules never grant
-access: MCP access permissions are evaluated independently and cannot be widened by a guardrail. The
-MCP tool gateway additionally runs its own deterministic transport scans (argument size, smuggled
-credential keys, output bounds) described in [MCP access control](../mcp/security.md).
+access: execution permissions are evaluated independently and cannot be widened by a guardrail.
+Connected tool layers may additionally run their own deterministic transport scans for argument
+size, smuggled credential keys, and output bounds.
 
 ## Untrusted results
 

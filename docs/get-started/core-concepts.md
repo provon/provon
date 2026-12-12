@@ -7,7 +7,7 @@ repair and evaluation.
 
 ```mermaid
 flowchart LR
-  agent["Agent"] --> capture["Gateway or agent hooks"]
+  agent["Agent"] --> capture["HTTP API, SDK, or agent hooks"]
   capture --> traces["Trace evidence"]
   traces --> findings["Findings"]
   findings --> repair["Repair workflow"]
@@ -41,18 +41,23 @@ off to an issue tracker.
 
 See [Findings](../findings/index.md).
 
-## AI Gateway
+## HTTP API and the Gateway endpoint
 
-The AI Gateway is an OpenAI-compatible model boundary. It resolves model targets, applies routing
-and governance policy, enforces request/response guardrails in Audit or Enforce mode, records
-provider attempts, and emits trace evidence. Guardrails protect the model-call boundary; passing a
-guardrail is not proof that the agent completed the user's goal, and application authorization and
-tool execution remain your responsibility.
+Provon's HTTP API is the API & SDK integration entry. It includes the guard decision endpoint
+`POST /v1/guardrails/evaluate` for tool calls and the OpenAI-compatible model endpoint
+`/gateway/v1/chat/completions` (the implementation historically called the Gateway). The model
+endpoint resolves model targets, applies routing and governance policy, enforces request/response
+guardrails in Audit or Enforce mode, records provider attempts, and emits trace evidence.
+Guardrails protect the model-call boundary; passing a guardrail is not proof that the agent
+completed the user's goal, and application authorization and tool execution remain your
+responsibility.
 
-The Gateway is optional. Applications can continue calling providers directly and export
-OpenTelemetry for passive evidence, but that path cannot block a model call.
+The model endpoint is optional. Applications can continue calling providers directly and export
+OpenTelemetry for passive evidence, but that path cannot block a model call. For tool-call
+decisions from your own runtime, use the guard API or the
+[TypeScript](../connect/typescript-sdk.md)/[Python](../connect/python-sdk.md)/[Go](../connect/go-sdk.md) SDKs.
 
-See [AI Gateway](../ai-gateway/index.md).
+See the [HTTP API overview](../connect/guard-api.md).
 
 ## Agent hooks
 
@@ -60,7 +65,7 @@ Agent hooks are the tool-execution boundary for local coding agents. A synchrono
 asks Provon for an allow/deny decision before a tool runs; asynchronous trace hooks upload the
 session. Audit mode records a would-be block; Enforce mode denies the tool call.
 
-See [Agent hooks](../tracing/agent-hooks.md).
+See [Agent hooks](../connect/agent-hooks.md).
 
 ## Success Check
 
@@ -75,15 +80,14 @@ After your first setup, confirm that:
 
 Conceptual mismatches usually map to one of the concrete failure stages below:
 
-- No trace reaches the project: [integration guidance](./choose-integration.md) and
+- No trace reaches the project: [integration guidance](../connect/index.md) and
   [Troubleshooting](./troubleshooting.md).
-- Traces exist but produce no Findings: [repair loop](./repair-loop.md) and
+- Traces exist but produce no Findings: [repair loop](../findings/repair-handoff.md) and
   [Troubleshooting](./troubleshooting.md#no-findings-appear-from-automatic-diagnosis).
-- Guardrail mode confusion: modes are `off`, `audit`, and `enforce`; see
-  [AI Gateway](../ai-gateway/index.md).
+- Guardrail mode confusion: modes are `off`, `audit`, and `enforce`.
 
 ## Next Steps
 
-- Capture evidence: [Choose an integration](./choose-integration.md).
+- Capture evidence: [Choose an integration](../connect/index.md).
 - Walk the end-to-end flow: [Quickstart](./quickstart.md).
-- Turn Findings into repairs: [Repair loop](./repair-loop.md).
+- Turn Findings into repairs: [Repair loop](../findings/repair-handoff.md).

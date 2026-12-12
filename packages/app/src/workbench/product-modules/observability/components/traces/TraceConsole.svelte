@@ -458,7 +458,7 @@ import {
       <EmptyState
         illustration="traces"
         title="No traces yet"
-        description="Send a Gateway request or install agent hooks to see traces here."
+        description="Send an API request or install agent hooks to see traces here."
       />
     {/if}
   {/snippet}

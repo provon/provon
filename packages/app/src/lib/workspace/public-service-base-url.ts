@@ -2,6 +2,7 @@ export interface HostedPublicServiceRouting {
   workspaceRootHostname: string;
   workspaceHostnameSuffix: string;
   gatewayOrigin: string;
+  guardApiOrigin: string;
   mcpOrigin: string;
   otlpOrigin: string;
 }
@@ -10,6 +11,7 @@ const hostedPublicServiceRouting: HostedPublicServiceRouting = {
   workspaceRootHostname: 'provon.dev',
   workspaceHostnameSuffix: '.provon.dev',
   gatewayOrigin: 'https://gateway.provon.dev',
+  guardApiOrigin: 'https://api.provon.dev',
   mcpOrigin: 'https://mcp.provon.dev',
   otlpOrigin: 'https://otel.provon.dev',
 };
@@ -22,6 +24,21 @@ export function resolveGatewayBaseUrl(
     return `${routing.gatewayOrigin}/v1`;
   }
   return `${requestUrl.origin}/gateway/v1`;
+}
+
+/**
+ * Base for the Guard decision API (`POST /v1/guardrails/evaluate`). On a
+ * single-origin self-hosted deployment the Workbench origin serves `/v1`; the
+ * managed product exposes the dedicated API origin.
+ */
+export function resolveGuardApiBaseUrl(
+  requestUrl: URL,
+  routing: HostedPublicServiceRouting = hostedPublicServiceRouting,
+): string {
+  if (isHostedWorkspaceHost(requestUrl.hostname, routing)) {
+    return routing.guardApiOrigin;
+  }
+  return requestUrl.origin;
 }
 
 export function resolveMcpEndpoint(

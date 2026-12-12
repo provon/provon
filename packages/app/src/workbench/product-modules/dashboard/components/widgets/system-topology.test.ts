@@ -53,7 +53,7 @@ describe('system topology widget', () => {
       },
     }).body;
     expect(html).toContain('Your app');
-    expect(html).toContain('AI Gateway');
+    expect(html).toContain('API');
     expect(html).toContain('Guardrails');
     expect(html).toContain('Audit');
     expect(html).toContain('2/3 ready');

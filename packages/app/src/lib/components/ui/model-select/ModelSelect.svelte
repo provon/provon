@@ -74,7 +74,7 @@
   const resolvedManageHref = $derived(
     manageHref === undefined
       ? (page.params.projectId
-          ? workspaceProjectRoutes.providers(page.params.projectId as string)
+          ? workspaceProjectRoutes.models(page.params.projectId as string)
           : null)
       : manageHref,
   );

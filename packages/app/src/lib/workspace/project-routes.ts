@@ -11,8 +11,7 @@ export type ProjectRoutePath =
   | '/playground'
   | '/playground/decisions'
   | '/models'
-  | '/providers'
-  | '/providers/decision-models'
+  | '/models/decision'
   | `/providers/${string}`
   | '/routing'
   | `/traces/${string}`
@@ -53,10 +52,8 @@ export const workspaceProjectRoutes = {
     projectRouteInternal(projectId, '/playground/decisions', options),
   models: (projectId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, '/models', options),
-  providers: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/providers', options),
-  providerDecisions: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/providers/decision-models', options),
+  modelsDecision: (projectId: string, options?: ProjectRouteOptions): string =>
+    projectRouteInternal(projectId, '/models/decision', options),
   providerDetail: (projectId: string, provider: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/providers/${routeSegment(provider)}`, options),
   trace: (projectId: string, traceId: string, options?: ProjectRouteOptions): string =>

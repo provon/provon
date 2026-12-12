@@ -45,7 +45,7 @@
   );
   const routingStatusLabel = $derived(
     !gatewayEnabled && routingReady
-      ? 'AI Gateway paused'
+      ? 'API paused'
       : routingReady
         ? decisionProvider
           ? 'Decision ready'

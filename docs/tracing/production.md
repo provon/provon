@@ -60,7 +60,7 @@ will be incomplete.
 ### Gateway capture rules
 
 Gateway trace capture is owned by the project's `observability.traceCapture` settings, editable in
-the Providers panel. Missing settings default to `off`; deployments do not maintain a separate
+the Models panel. Missing settings default to `off`; deployments do not maintain a separate
 project allowlist or override the selected mode. Demo seed projects explicitly select `all`.
 This controls customer Gateway request traces, not service-owned diagnostic spans or Cloudflare
 platform observability.

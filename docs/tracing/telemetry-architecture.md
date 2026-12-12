@@ -13,7 +13,7 @@ The wire contract lives in the [OTLP/HTTP API](../api/otlp.md); query surfaces i
 
 ```mermaid
 flowchart LR
-  GW[AI Gateway proxy] --> In[Provon intake]
+  GW[Gateway proxy] --> In[Provon intake]
   OT[OTLP/HTTP exporter] --> In
   CLI[CLI hooks and transcript sync] --> In
   In --> Read[Traces, Sessions, Users, Findings]
@@ -21,7 +21,7 @@ flowchart LR
 
 | Boundary                      | Observes                                                                                                                | Does not observe                                                                | Prerequisites                                                  |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| AI Gateway proxy              | Real upstream calls: request, response, provider attempts, latency, tokens, cost, guardrail decisions, error categories | Internal tool loops, queue steps, verification spans the Gateway never executes | Gateway base URL and key; capture mode enabled                 |
+| Gateway proxy                 | Real upstream calls: request, response, provider attempts, latency, tokens, cost, guardrail decisions, error categories | Internal tool loops, queue steps, verification spans the Gateway never executes | Gateway base URL and key; capture mode enabled                 |
 | OTLP/HTTP exporter            | Whatever the SDK or Collector emits: spans, logs, metrics with recognized attributes                                    | Guardrail decisions; provider attempt details unless the exporter records them  | `telemetry:ingest` key; OTLP/HTTP target                       |
 | CLI hooks and transcript sync | Persisted or streamed agent session events: messages, tool calls, results, usage, session identity                      | Upstream provider response bodies beyond the transcript; guardrail facts        | Authenticated CLI; local transcript files or live hook support |
 

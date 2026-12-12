@@ -23,7 +23,7 @@ export const load = (async ({ fetch, params, parent, url }) => {
   const providerKey = normalizeGatewayProviderKey(providerCatalog, params.provider ?? '');
   const providerOption = getProviderOption(providerCatalog, providerKey);
   if (!providerOption) {
-    error(404, 'AI Gateway provider not found');
+    error(404, 'Provider not found');
   }
 
   if (params.provider !== providerOption.value) {

@@ -5,7 +5,7 @@
     <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
       <path d="m1 1 3 2.5L1 6" stroke="#a1a1aa" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
-    <path id="mark" d="M148 104h260v44H148zM104 148h44v216h-44zM364 148h44v216h-44zM48 234h170v44H48zM294 234h170v44H294zM104 364h260v44H104z"/>
+    <path id="mark" d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z"/>
   </defs>
   <rect width="1120" height="460" rx="24" fill="#fafafa"/>
   <g font-family="Arial, Helvetica, sans-serif">

@@ -1,0 +1,48 @@
+{
+  "name": "@provon/sdk",
+  "version": "0.1.0",
+  "description": "Official TypeScript SDK for Provon guardrails: synchronous allow, deny, and ask decisions for agent tool calls.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "keywords": [
+    "provon",
+    "guardrails",
+    "agents",
+    "ai-security",
+    "tool-calling",
+    "sdk"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/provon/provon",
+    "directory": "sdk/typescript"
+  },
+  "homepage": "https://provon.dev",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -b --force",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

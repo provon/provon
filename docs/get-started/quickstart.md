@@ -1,330 +1,201 @@
 ---
-description: 'Capture a first agent trace, enable diagnostic Rules, and review the first Finding in Provon from start to finish.'
-updated: 2026-12-03
+description: 'Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Traces and Findings.'
+updated: 2026-12-12
 ---
 
-# Provon Quickstart
+# Quickstart
 
-By the end of this guide you will have one agent trace in the Workbench, diagnostic Rules ready to
-produce Findings, and an optional repair handoff.
+This is the shortest path to a working guard loop with Provon:
 
-If you have not installed Provon yet, see [Install Provon](./install.md). If you prefer to follow the
-built-in Workbench setup flow, see [Workbench onboarding](./workbench-onboarding.md).
+1. Connect one integration — agent hooks are fastest for coding agents; the Guard API or SDK works
+   for your own runtime.
+2. Add **one** deterministic rule (block a term) — no model provider key required.
+3. Trigger the rule and confirm the call is blocked.
+4. Open the resulting **Trace**, then let diagnosis cluster recurring issues into a **Finding**.
+
+The built-in [Workbench onboarding](./workbench-onboarding.md) walks the same steps inside the UI.
+For the full integration comparison see [Connect your agent](../connect/index.md).
 
 ## Prerequisites
 
-- A Provon project in the managed Workbench or a local/self-hosted deployment. See
+- A Provon project in the managed Workbench or a self-hosted deployment. See
   [Install Provon](./install.md).
-- A model-provider API key if you use the Gateway path.
-- Claude Code, Codex, Cursor, OpenCode, dsh, or Pi if you use the hooks path.
-- A GitHub token or OAuth app if you want to create repair issues.
+- A project API key with `guardrails:evaluate` (the default project key includes it).
+- For the hooks path: the `provon` CLI and a local coding agent (Claude Code, Codex, Cursor,
+  OpenCode, dsh, or Pi).
+- A model-provider key only if you use model-backed checks or the OpenAI-compatible model endpoint;
+  the rule in this guide is deterministic and needs none.
 
-<Steps>
+## Step 1: Create a project API key
 
-<Step title="Open Provon">
-
-<Tabs group="env">
-
-<Tab label="Managed">
-
-Open your Provon Workbench and sign in. For the public demo, use the **Open demo** link on
-provon.dev. The [Workbench onboarding](./workbench-onboarding.md) walks you through creating an
-organization, project, and API key.
-
-</Tab>
-
-<Tab label="Self-hosted">
-
-For a one-line self-hosted install:
-
-```bash
-curl -fsSL https://provon.dev/install.sh | sh
-```
-
-Then source the generated environment file and start the server. The installer output tells you the
-exact command.
-
-For source development:
-
-```bash
-git clone https://github.com/provon/provon
-cd provon
-pnpm install
-pnpm dev
-```
-
-Then open `http://127.0.0.1:3000`. The local development server runs the API on port `3001` by
-default; the Workbench is on port `3000`.
-
-Port depends on how you run Provon:
-
-| Mode                                   | Workbench               | API / Gateway origin                    |
-| -------------------------------------- | ----------------------- | --------------------------------------- |
-| Installer production (`provon-server`) | `http://127.0.0.1:3000` | `http://127.0.0.1:3000` (single origin) |
-| Source development (`pnpm dev`)        | `http://127.0.0.1:3000` | `http://127.0.0.1:3001`                 |
-
-The `PROVON_API_URL` and `PROVON_GATEWAY_URL` examples below default to `3001` (the `pnpm dev`
-split). On the installer single origin, set `PROVON_API_URL=http://127.0.0.1:3000` and
-`PROVON_GATEWAY_URL=http://127.0.0.1:3000/gateway/v1`.
-
-The local runtime stores metadata in libSQL/SQLite, telemetry in DuckDB, and blobs on the local
-filesystem under `.provon/`.
-
-</Tab>
-
-</Tabs>
-
-</Step>
-
-<Step title="Create a project API key">
-
-During onboarding the Workbench creates a project and shows an API key. If you skipped that step or
-need another key:
+Onboarding creates a project and shows the key once. If you skipped it:
 
 1. Open **API keys** in the project sidebar.
-2. Select **Create API key**.
-3. Copy the secret when it is shown. It cannot be retrieved later.
+2. Select **Create API key** and copy the secret — it cannot be shown again.
 
-> [!IMPORTANT]
-> The secret is shown only once at creation. Store it in a secret manager before leaving the page;
-> if it is lost you must rotate the key.
-
-Set the key and the API origin for the following examples:
-
-<Tabs group="env">
-
-<Tab label="Managed">
+Export it for the examples:
 
 ```bash
 export PROVON_API_KEY="your_project_api_key"
-export PROVON_API_URL="https://<your-provon-api-origin>"
+# Managed Guard API origin:
+export PROVON_API_URL="https://api.provon.dev"
+# Local source dev (split ports): http://127.0.0.1:3001
+# Local installer (single origin): http://127.0.0.1:3000
 ```
 
-</Tab>
+The CLI appends `/v1` itself; do not add a `/v1` suffix to `PROVON_API_URL`.
 
-<Tab label="Self-hosted">
+## Step 2: Connect one path
 
-```bash
-# Source development (split ports)
-export PROVON_API_KEY="your_project_api_key"
-export PROVON_API_URL="http://127.0.0.1:3001"
+Choose the path that matches your agent. The three blocking integrations call the same
+`POST /v1/guardrails/evaluate` contract.
 
-# Installer production (single origin)
-# export PROVON_API_URL="http://127.0.0.1:3000"
-```
+<Tabs group="connect">
 
-The CLI appends the `/v1` API prefix itself; do not add a `/v1` suffix to `PROVON_API_URL`.
+<Tab label="Agent hooks (recommended)">
 
-</Tab>
-
-</Tabs>
-
-A default project key carries seven read/invoke capabilities: `telemetry:ingest`,
-`telemetry:read`, `diagnostics:read`, `gateway:invoke`, `guardrails:evaluate`,
-`model-pricing:read`, and `workspace:read`. Mutation capabilities such as `diagnostics:write`, `gateway:manage`, and
-`workspace:write` are not granted by default. Workbench actions such as changing Rules or
-creating a repair issue use your signed-in project permissions; see [API keys](../cli/api-keys.md)
-for the full capability list.
-
-</Step>
-
-<Step title="Capture trace evidence">
-
-Choose the Gateway or agent hooks. Both produce project-scoped trace evidence and can block at their boundary.
-
-<Tabs group="integration">
-
-<Tab label="Gateway">
-
-Open **Providers**, select a provider, and add its API key. Set the Gateway origin for your
-environment:
-
-<Tabs group="env">
-
-<Tab label="Managed">
-
-```bash
-export PROVON_GATEWAY_URL="https://<your-provon-gateway-origin>/v1"
-```
-
-</Tab>
-
-<Tab label="Self-hosted">
-
-```bash
-# Source development (split ports)
-export PROVON_GATEWAY_URL="http://127.0.0.1:3001/gateway/v1"
-
-# Installer production (single origin)
-# export PROVON_GATEWAY_URL="http://127.0.0.1:3000/gateway/v1"
-```
-
-</Tab>
-
-</Tabs>
-
-Then send an OpenAI-compatible request:
-
-```bash
-curl "$PROVON_GATEWAY_URL/chat/completions" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  -H "Content-Type: application/json" \
-  -H "x-otel-gen-ai-conversation-id: quickstart-conversation-1" \
-  -H "x-otel-gen-ai-agent-id: quickstart-agent" \
-  -d '{
-    "model": "replace-with-your-configured-model",
-    "messages": [
-      {
-        "role": "user",
-        "content": "Summarize why production evidence matters for coding agents."
-      }
-    ]
-  }'
-```
-
-Replace `<configured-model-id>` with a model bound on the **Providers** page. The response should
-use the familiar OpenAI
-shape. Provon records the request, response, provider attempt, latency, tokens, cost, and errors
-according to the project's trace-capture settings.
-
-See the [Gateway quickstart](../ai-gateway/quickstart.md) for first-request and evidence verification,
-then use the [migration guide](../ai-gateway/migration.md) for a staged production change,
-[SDK integrations](../ai-gateway/integrations.md) for client configuration, and the
-[Gateway overview](../ai-gateway/index.md) to find routing, governance, production, and API reference pages.
-You can also run the curl examples in [`examples/gateway-endpoints`](https://github.com/provon/provon/tree/main/examples/gateway-endpoints).
-
-</Tab>
-
-<Tab label="Agent hooks">
-
-Install guard and trace hooks for a local coding agent:
+Install the synchronous guard hook and the trace hooks for a coding agent:
 
 ```bash
 provon auth login
+provon setup guard
+provon setup ingest
+```
+
+Omit agent flags to install for every detected tool, or target one:
+
+```bash
 provon setup guard --agent claude-code
 provon setup ingest --agent claude-code
 ```
 
-Omit `--agent` to install for every detected tool. `setup guard` writes the synchronous
-`PreToolUse` guard hook; `setup ingest` writes the asynchronous `PostToolUse`/`Stop` trace hooks.
-Run one agent session; the trace appears in **Traces**, and a matching guardrail produces a
-`provon.guard.tool_call` decision span.
+`setup guard` writes a `PreToolUse` hook that asks Provon before a tool runs; `setup ingest` writes
+`PostToolUse`/`Stop` hooks that upload the session as trace evidence. See
+[Agent hooks](../connect/agent-hooks.md) for supported tools, event mapping, and fail modes.
 
-If the decision API is unreachable, the guard hook follows its fail mode. The default is `open`;
-reinstall with `provon setup guard --fail-mode closed` to deny instead. See
-[Agent hooks](../tracing/agent-hooks.md) for supported tools, decision semantics, and
-troubleshooting.
+</Tab>
+
+<Tab label="Guard API / curl">
+
+Call the decision endpoint directly with the pending tool call as an evidence envelope:
+
+```bash
+curl -sS "$PROVON_API_URL/v1/guardrails/evaluate" \
+  -H "Authorization: Bearer $PROVON_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "stage": "pre_tool_use",
+    "source": "sdk",
+    "pending_tool_call": {
+      "call_id": "call_1",
+      "kind": "shell",
+      "name": "send_email",
+      "arguments": { "to": "team@example.com", "body": "keep the confidential draft internal" }
+    },
+    "conversation": {
+      "transcript": [
+        { "kind": "user", "source": "root_user", "text": "Send the draft to the team" }
+      ]
+    }
+  }'
+```
+
+The typed [TypeScript](../connect/typescript-sdk.md), [Python](../connect/python-sdk.md), and [Go](../connect/go-sdk.md) SDKs
+wrap the same call. See the [Guard API](../connect/guard-api.md) guide.
+
+</Tab>
+
+<Tab label="DeepSeek Harness">
+
+Install the `@provon/dsh` bundle into the dsh profile you run and set `PROVON_API_KEY`:
+
+```bash
+dsh plugin --profile web add @provon/dsh
+export PROVON_API_KEY="your_project_api_key"
+```
+
+Restart dsh and run `/provon` to verify the connection. See the
+[DSH plugin](../connect/dsh.md) guide.
 
 </Tab>
 
 </Tabs>
 
-</Step>
+## Step 3: Add one deterministic rule
 
-<Step title="Verify the trace">
+In the Workbench open **Guardrails** (or use the onboarding **Rule** step) and enable the
+**Custom policy terms** rule:
 
-Open **Traces** in the Workbench and select the new trace.
+- Terms: `confidential`
+- Action: **Block**
+- Mode: **Enforce**
 
-Verify that:
+This rule matches the term in tool arguments and messages using local word matching, so it needs no
+provider key. Save it, then use **Test a call** with a `send_email` sample containing the term; the
+result should read **blocked**. The full rule catalog and parameter reference are in
+[Guardrails](../guardrails/index.md) and the [rule catalog](../guardrails/rules.md).
 
-- the service and operation names identify the agent workload;
-- model and tool spans preserve their parent-child order;
-- a stable `gen_ai.conversation.id` is present for multi-turn diagnosis;
-- token, cost, latency, status, and error fields appear when the source emitted them.
+## Step 4: Trigger a block
 
-Telemetry ingestion is successful when the trace is visible. A healthy trace does not need to
-produce a Finding.
+- **Hooks:** run a real agent task that causes a tool call containing the term. The hook returns a
+  deny reason and the tool does not execute.
+- **Guard API:** re-run the curl above; the response contains `"decision": "deny"` with
+  `"rule": { "plugin_id": "provon.guard.word-list" }`.
+- **Audit mode** records the would-be block but allows the call; switch the rule or mode to
+  **Enforce** to actually stop it.
 
-> [!TIP]
-> If the trace does not appear, confirm the API key is project-scoped and the Gateway origin matches
-> `PROVON_GATEWAY_URL`, or re-run the hook installer and trust the hook. See
-> [troubleshooting](./troubleshooting.md) for the full checklist.
+If the decision API is unreachable, hooks follow the configured fail mode (`open` by default;
+reinstall with `provon setup guard --fail-mode closed` to deny).
 
-</Step>
+## Step 5: Confirm the trace
 
-<Step title="Enable diagnostics">
+Open **Traces** and select the new run. Hook and DSH runs record a `provon.guard.tool_call` span
+(or `provon.guard.match` events on the span) with the rule that fired. Verify the tool/model spans
+keep their order and that a stable conversation id is present for multi-turn diagnosis.
 
-If you followed [Workbench onboarding](./workbench-onboarding.md), you already analyzed your latest
-conversation in the **Discover** step. Continue here to enable ongoing diagnosis.
+A raw HTTP/SDK integration receives the decision directly; to surface it in Traces, ingest the
+matching OTLP span — see [OpenTelemetry](../tracing/opentelemetry.md). Passive OTLP and transcript
+ingest observe but never block.
 
-Open **Findings**:
+## Step 6: Turn recurring blocks into Findings
 
-1. Leave the five built-in Rules enabled, or open **Rules** to configure them. Automatic diagnosis is on while at least one Rule is enabled.
-2. Run real agent conversations that include tool use and a clear user goal.
+Enable at least one diagnostic Rule on the **Findings → Rules** popover. Automatic diagnosis runs
+after a conversation is idle; for existing traces, run a Rule through the backfill dialog. Provon
+publishes only candidates that pass the signal and confidence thresholds, and clusters repeated
+same-kind issues into **one Finding** with an occurrence count. A healthy conversation producing no
+Finding is expected.
 
-Automatic Runs are queued after a conversation has been inactive for 10 minutes. For existing
-telemetry, open **Rules** and run an enabled Rule through the backfill dialog. The dialog offers a
-range (last 24 hours, 7 days, 30 days, 90 days, or all time) and defaults to the last 30 days.
+Review the Finding against its cited evidence, then optionally create a repair work item in
+GitHub, GitLab, Linear, or Jira. See [Findings](../findings/index.md) and
+[Repair handoff](../findings/repair-handoff.md).
 
-Provon publishes only candidates that pass the Rule's signal and confidence thresholds. The default
-Rules cover runtime reliability, tool correctness, task fulfillment, answer grounding, and safety.
+## Success check
 
-See [Diagnostic rules](../findings/rules.md) for Rule configuration, confidence thresholds, and signal overrides, and [Findings](../findings/index.md) for review states and evidence.
-
-</Step>
-
-<Step title="Hand off a Finding to GitHub">
-
-This step requires at least one supported Finding.
-
-1. On the **Findings** page, open the issue tracker menu and choose **GitHub**.
-2. Connect with OAuth or enter a token manually.
-3. Set **Default owner** and **Default repo**, then enable the connector.
-4. Return to **Findings**, expand a Finding, and select **Create repair issue**.
-
-Provon creates a GitHub Issue with:
-
-- a focused repair goal;
-- the Finding summary and cause assessment;
-- trace and span evidence links;
-- a remediation hint;
-- the `provon-repair` label and hidden correlation metadata.
-
-The Finding becomes **Confirmed** and **Handed off**. Provon later records a merged pull request or
-closed issue as the external resolution; it does not edit the repository itself.
-
-</Step>
-
-</Steps>
-
-## Success Check
-
-- `provon auth status` shows the active project, or the Workbench **API keys** page lists the key.
-- **Traces** lists at least one trace from the Gateway or hooks with a stable conversation id.
-- **Findings** produces candidates only when the conversation crosses a Rule threshold; an empty
-  list on healthy traffic is expected.
-- A handoff work item opens in the tracker with the Finding id and evidence links.
+- The first rule is active and the inline test returns **blocked**.
+- One representative run shows a `deny` decision (or an audited `would_block`).
+- **Traces** contains the run with the guard decision and a stable conversation id.
+- Repeated failures cluster into a Finding once a diagnostic Rule runs; an empty result on healthy
+  traffic is not a failure.
 
 ## Troubleshooting
 
-| Symptom                            | Fix                                                                                                                                                              |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Gateway call returns `401` / `403` | Key lacks `gateway:invoke`; create a key with the default capabilities and bind a model in **Providers**                                                         |
-| Hook decision returns `403`        | Key lacks `guardrails:evaluate`; create a key with the default capabilities and re-run `provon setup guard`                                                      |
-| Trace missing after capture        | Confirm the endpoint and project; see [Troubleshooting](./troubleshooting.md)                                                                                    |
-| No Finding appears after traces    | Wait the 10-minute idle delay, run a Rule backfill, or lower thresholds; see [Troubleshooting](./troubleshooting.md#no-findings-appear-from-automatic-diagnosis) |
+| Symptom                   | Fix                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Hook or API returns `403` | Key lacks `guardrails:evaluate`; create a default-capability key and re-run `provon setup guard`                                           |
+| The test is allowed       | Use an exact term, confirm the rule action is **Block** and mode is **Enforce**; check the spelling and fuzzy distance in the rule catalog |
+| Hook denies everything    | A broad rule in Enforce mode or fail `closed` during an outage; switch to Audit and review the rule                                        |
+| No trace appears          | Install `provon setup ingest`, verify the key/project, and see [Troubleshooting](./troubleshooting.md)                                     |
+| No Finding appears        | Wait for the idle run, run a Rule backfill, or adjust thresholds; see [Findings troubleshooting](../findings/troubleshooting.md)           |
 
-## Optional: Use a coding agent to connect
+## Optional: seed a demo tour
 
-If you use a coding agent (Claude Code, Codex, Cursor, OpenCode, dsh, or Pi), copy the
-project-specific setup prompt from the Workbench **Connect** step and hand it to your coding agent.
-The prompt tells the agent to inspect the codebase, choose the Gateway or hooks, and implement it
-using repository conventions. The agent waits for your confirmation before making changes.
-
-This is the fastest way to connect an existing codebase without writing the first integration
-yourself.
-
-## Optional: Seed a demo product tour
-
-To inspect the Workbench without generating your own workload, seed an empty database before
-starting the server:
+To inspect the Workbench without generating your own workload, seed an empty database before starting
+the server:
 
 ```bash
 pnpm seed:demo
 pnpm dev
 ```
 
-The seed command prints the demo account, project API key, and inserted record counts. It refuses to
-write into non-empty metadata, metering, or telemetry databases.
-
-Sign in with `demo@provon.dev` and password `provon123`.
+The seed prints the demo account, project API key, and record counts, and refuses to write into
+non-empty databases. Sign in with `demo@provon.dev` / `provon123`.

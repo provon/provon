@@ -50,7 +50,7 @@ API key for `provon setup guard` / `provon setup ingest`.
 ## Credential Scope
 
 Project API keys are the automation credential for traces, Findings, Gateway provider keys,
-guardrail profiles, model pricing, MCP servers, and hook installation. They cannot access
+guardrail profiles, model pricing, and hook installation. They cannot access
 workspace-session routes: `api-keys`, `connectors`, `gateway settings`, `gateway routing`,
 `gateway observability`, and workspace mutations return `auth.session_required` even when the key
 has the matching capability. Run `provon auth login` for those commands, or use
@@ -87,10 +87,10 @@ capability list receives the default set:
 | `model-pricing:read`  | Model pricing lookups used by Gateway responses                 |
 | `workspace:read`      | Organization and project read commands                          |
 
-Additional grantable capabilities: `diagnostics:write`, `gateway:manage`, `mcp:invoke`,
-`mcp:manage`, `model-pricing:write`, `workspace:write`, `models:manage`. For example, Finding
+Additional grantable capabilities: `diagnostics:write`, `gateway:manage`,
+`model-pricing:write`, `workspace:write`, `models:manage`. For example, Finding
 review updates and handoffs require `diagnostics:write`; Gateway provider administration
-requires `gateway:manage`; federated MCP tool calls require `mcp:invoke`. See
+requires `gateway:manage`. See
 [API keys](./api-keys.md) for creating keys and usage policies.
 
 ## Project Context

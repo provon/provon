@@ -1,7 +1,11 @@
 import { ApiClient } from '$lib/api/client';
-import { getGatewayProviderCatalog, listGatewayProviderKeys } from '$lib/api/gateway';
+import {
+  getGatewayCapabilityMatrix,
+  getGatewayProviderCatalog,
+  getGatewaySettings,
+  listGatewayProviderKeys,
+} from '$lib/api/gateway';
 import type { Load } from '@sveltejs/kit';
-import { listModelPrices } from '../../../../client/model-pricing';
 
 export const load = (async ({ fetch, parent }) => {
   const { projectId, projectSlug } = (await parent()) as {
@@ -9,17 +13,29 @@ export const load = (async ({ fetch, parent }) => {
     projectSlug: string;
   };
   const client = new ApiClient({ fetch }).withProject(projectId);
-  const [providerCatalog, providerKeys, modelPrices] = await Promise.all([
+  const [gatewaySettings, capabilityMatrix, providerCatalog, providerKeys] = await Promise.all([
+    getGatewaySettings(new ApiClient({ fetch }).withProject(projectId)),
+    getGatewayCapabilityMatrix(client).catch((error: unknown) => ({
+      providers: [],
+      keys: [],
+      endpoints: [],
+      error: error instanceof Error ? error.message : 'Could not load capability matrix',
+    })),
     getGatewayProviderCatalog(client),
-    listGatewayProviderKeys(client).catch(() => ({ keys: [] })),
-    listModelPrices(client),
+    listGatewayProviderKeys(client).catch((error: unknown) => ({
+      keys: [],
+      error: error instanceof Error ? error.message : 'Could not load Provider keys',
+    })),
   ]);
 
   return {
-    projectId,
     projectSlug,
+    gatewaySettings,
+    capabilityMatrix,
     providerCatalog,
-    providerKeys: { keys: providerKeys.keys },
-    models: modelPrices.models,
+    providerKeys: {
+      keys: providerKeys.keys,
+      error: 'error' in providerKeys ? providerKeys.error : undefined,
+    },
   };
 }) satisfies Load<Record<string, string>>;

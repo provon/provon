@@ -16,6 +16,32 @@ Supported issue trackers:
 Configure the issue tracker from the issue tracker menu on the **Findings** page before creating a work item.
 Only one primary work item can exist for a Finding at a time.
 
+## The repair loop
+
+Handoff is the middle of a closed loop, not the end of the work:
+
+1. **Reproduce a representative failure** — run a real agent task with one complete user goal, then
+   open **Traces** and confirm the trajectory carries the prompt, model, tool, result, and final
+   answer evidence.
+2. **Run diagnostics** — enable at least one diagnostic Rule on the **Findings → Rules** popover so
+   future conversations are analyzed automatically; to process existing evidence, run a Rule against
+   a selected window. A completed run does not always produce a Finding: healthy conversations and
+   candidates below the signal or confidence thresholds are intentionally excluded.
+3. **Review the Finding** — confirm it names the failure mechanism (not just a symptom), cites trace
+   or span evidence, carries an appropriate severity and confidence, and gives a repair direction
+   narrow enough to implement and verify. Confirm actionable Findings and dismiss unsupported ones;
+   see [Findings](./index.md) for the full lifecycle.
+4. **Hand off the repair** — create the work item described below. Provon fills in the goal, cause
+   assessment, evidence, remediation direction, and correlation metadata; it never checks out the
+   repository or applies a patch.
+5. **Verify the outcome** — after the change ships, inspect new traces for the same behavior. A
+   later occurrence can reopen a resolved Finding as a regression; the absence of new evidence is
+   not proof the repair worked.
+
+For local or CI-oriented diagnosis without persisting Findings, use
+[CLI diagnosis](../cli/diagnose.md). For a trace-to-Finding walkthrough with a concrete contradiction
+fixture, see the [count contradiction example](./index.md#worked-example-a-count-contradiction).
+
 ## Configure GitHub
 
 GitHub is the only provider that can automatically verify a merged pull request as the resolution.
@@ -200,6 +226,5 @@ bodies.
 ## Other Integrations
 
 This page covers issue-tracker repair handoff only. For trace evidence integrations such as Gateway
-or OTLP, see [OpenTelemetry setup](../tracing/opentelemetry.md) and the
-[AI Gateway overview](../ai-gateway/index.md). For scripted connector management, see
+or OTLP, see [OpenTelemetry setup](../tracing/opentelemetry.md). For scripted connector management, see
 [Connectors CLI](../cli/connectors.md).

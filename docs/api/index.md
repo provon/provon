@@ -1,15 +1,32 @@
 # API Reference
 
-Provon separates model inference, telemetry ingest, and project-scoped control/read APIs. Start
+Provon separates model inference, guard decisions, telemetry ingest, and project-scoped control/read APIs. Start
 here to choose the correct route group, credential capability, and domain reference.
 
+For the integration-oriented overview of the decision surfaces —
+`POST /v1/guardrails/evaluate`, the OpenAI-compatible `/gateway/v1/*` endpoint, and
+`POST /v1/systemone` — see the [Guard API guide](../connect/guard-api.md) and
+[model endpoint](../connect/model-endpoint.md). Typed clients are
+documented under the [TypeScript](../connect/typescript-sdk.md), [Python](../connect/python-sdk.md), and [Go](../connect/go-sdk.md) SDKs.
+
 ## Choose An API
+
+### Guard decisions
+
+<CardGrid columns="2">
+  <Card title="Guardrail Evaluation API" icon="shield-check" href="./guardrail-evaluation.md">
+    Synchronous allow/deny/ask decisions for a pending tool call; used by hooks and SDKs.
+  </Card>
+  <Card title="Guard API guide" icon="radar" href="../connect/guard-api.md">
+    curl example, base URLs, fail modes, and client choice.
+  </Card>
+</CardGrid>
 
 ### Inference and ingest
 
 <CardGrid columns="2">
-  <Card title="Gateway API" icon="radar" href="./gateway.md">
-    Send a model request through Provon.
+  <Card title="Model endpoint" icon="radar" href="../connect/model-endpoint.md">
+    Send model requests through the OpenAI-compatible `/gateway/v1` surface.
   </Card>
   <Card title="OTLP/HTTP API" icon="plug" href="./otlp.md">
     Export OpenTelemetry signals.
@@ -50,12 +67,6 @@ here to choose the correct route group, credential capability, and domain refere
   <Card title="Workspace API" icon="server" href="./workspace.md">
     Manage organizations, projects, and keys.
   </Card>
-  <Card title="MCP API" icon="plug" href="./mcp.md">
-    Govern MCP tools, servers, credentials, and policies.
-  </Card>
-  <Card title="Guardrail Evaluation API" icon="shield-check" href="./guardrail-evaluation.md">
-    Return synchronous guardrail decisions for agent hooks.
-  </Card>
   <Card title="Playground API" icon="flask-conical" href="./playground.md">
     Run model comparison Playgrounds.
   </Card>
@@ -75,7 +86,7 @@ here to choose the correct route group, credential capability, and domain refere
 Set each origin independently. Do not derive the Gateway or OTLP origin by rewriting the API host;
 self-hosted and split Cloudflare deployments can place them on different services.
 
-The `api`, `gateway`, `otel`, `mcp`, and `workbench` placeholders stand for the per-service
+The `api`, `gateway`, `otel`, and `workbench` placeholders stand for the per-service
 origins of your own deployment — for example `https://<your-provon-api-origin>/v1` for the control
 API and `https://<your-provon-workbench-origin>` for the Workbench UI. On a managed deployment the
 per-service origins are listed in the Workbench **Connect** step; on a single-origin self-hosted
@@ -108,8 +119,6 @@ Grant only the capabilities required by the client:
 | `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads       |
 | `gateway:invoke`      | Gateway inference                                               |
 | `gateway:manage`      | Provider Key and model-binding writes                           |
-| `mcp:invoke`          | Connect to the MCP tool gateway and call tools                  |
-| `mcp:manage`          | MCP management reads and writes (servers, tools, policies)      |
 | `model-pricing:read`  | Resolved model price reads and match checks                     |
 | `model-pricing:write` | Project model price overrides                                   |
 | `diagnostics:read`    | Finding and Rule reads                                          |
@@ -153,7 +162,7 @@ documents the project-scoped comparison canvas routes.
   by the platform-wide body middleware (no runtime override), except the OTLP ingest signals
   (`/v1/traces`, `/v1/logs`, `/v1/metrics`) which set their own limits. Larger bodies receive `413
 PAYLOAD_TOO_LARGE`. The Gateway's dedicated `/gateway/v1/*` origin does not sit under this
-  `/v1/` middleware and uses its own larger limits; see [Gateway API](./gateway.md#transport-limits).
+  `/v1/` middleware and uses its own larger limits.
 
 Authentication and common adapter errors use:
 

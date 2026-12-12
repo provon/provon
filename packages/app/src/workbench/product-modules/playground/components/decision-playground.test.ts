@@ -25,6 +25,11 @@ describe('Decision playground', () => {
     expect(routeLoad).toContain("endpoint: 'decisions'");
   });
 
+  it('links provider setup to the decision inventory route', () => {
+    expect(page).toContain('workspaceProjectRoutes.modelsDecision(initialProjectSlug)');
+    expect(page).not.toContain("kind: 'decision'");
+  });
+
   it('groups examples by the answer type they demonstrate', () => {
     expect(examples).toContain("id: 'noul'");
     expect(examples).toContain("id: 'choice'");

@@ -6,13 +6,13 @@ const docsRoot = resolve(repositoryRoot, 'docs');
 // Published documentation sections: each requires an index.md landing page and
 // every Markdown file inside must be indexed by llms.txt.
 const documentationSections = new Set([
-  'ai-gateway',
   'api',
   'cli',
+  'connect',
   'findings',
   'get-started',
   'guardrails',
-  'mcp',
+  'models',
   'self-hosting',
   'tracing',
 ]);

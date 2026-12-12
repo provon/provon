@@ -53,8 +53,6 @@ Additional grantable capabilities:
 | --------------------- | -------------------------------------------------------- |
 | `diagnostics:write`   | Finding review updates, handoffs, rule changes, backfill |
 | `gateway:manage`      | Provider, routing, and guardrail administration          |
-| `mcp:invoke`          | Calling federated MCP tools                              |
-| `mcp:manage`          | MCP server, credential, and policy administration        |
 | `model-pricing:write` | Pricing record writes                                    |
 | `workspace:write`     | Organization and project writes                          |
 | `models:manage`       | Model catalog administration                             |

@@ -8,11 +8,14 @@ import {
   listProjectMcpTools,
 } from '$lib/api/mcp';
 import { mcpBuiltInDefinition, mcpBuiltInOwnsTool } from '../../../../../mcp-view-model';
+import { workbenchHostCapabilities } from '$workbench/host';
 import type { Load } from '@sveltejs/kit';
 
 export const ssr = false;
 
 export const load = (async ({ fetch, params, parent }) => {
+  if (!workbenchHostCapabilities.mcp) throw error(404, 'Not found');
+
   const { projectId, projectSlug, project } = (await parent()) as {
     projectId: string;
     projectSlug: string;

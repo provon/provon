@@ -1,25 +1,27 @@
 <script lang="ts">
-  import { page } from '$app/state';
+  import type { GuardrailProfile } from '@provon/guardrails/profile';
   import { Button } from '$lib/components/ui/button';
   import * as Popover from '$lib/components/ui/popover';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import type { GatewayStatusSummary } from '$lib/workspace/gateway-status';
   import Code from '@lucide/svelte/icons/code';
   import KeyRound from '@lucide/svelte/icons/key-round';
   import ProjectSetupGuide from '../../onboarding/components/project-setup/ProjectSetupGuide.svelte';
+  import FirstRuleSetup from '../../onboarding/components/project-setup/FirstRuleSetup.svelte';
 
   let {
     projectId,
     projectActivatedAt,
-    gatewayBaseUrl,
+    apiBaseUrl,
     maskedApiKey = null,
-    gatewayStatus = null,
+    initialProfile = null,
+    initialLoadError = null,
   }: {
     projectId: string;
     projectActivatedAt: number | null;
-    gatewayBaseUrl: string;
+    apiBaseUrl: string;
     maskedApiKey?: string | null;
-    gatewayStatus?: GatewayStatusSummary | null;
+    initialProfile?: GuardrailProfile | null;
+    initialLoadError?: string | null;
   } = $props();
 
   let open = $state(false);
@@ -66,8 +68,10 @@
           <Code class="size-3.5" />
         </span>
         <div class="min-w-0">
-          <div class="text-subhead font-semibold tracking-tight-title text-foreground">Connect this project</div>
-          <div class="mt-0.5 text-label leading-4 text-muted-foreground">Route model calls through the Gateway, or install agent hooks for tool-call guardrails.</div>
+          <div class="text-subhead font-semibold tracking-tight-title text-foreground">Set up guardrails</div>
+          <div class="mt-0.5 text-label leading-4 text-muted-foreground">
+            Connect your agent with hooks, the Guard API &amp; SDK, or DSH, then add one rule.
+          </div>
         </div>
       </div>
       <Button
@@ -81,13 +85,18 @@
       </Button>
     </div>
 
-    <div class="mt-3.5">
+    <div class="mt-3.5 space-y-3">
       <ProjectSetupGuide
         {projectId}
-        {gatewayBaseUrl}
+        {apiBaseUrl}
         {maskedApiKey}
-        {gatewayStatus}
-        defaultGuide={page.url.pathname.includes('/traces') ? 'hooks' : 'gateway'}
+        defaultGuide="hooks"
+      />
+      <FirstRuleSetup
+        {projectId}
+        compact
+        {initialProfile}
+        {initialLoadError}
       />
     </div>
   </Popover.Content>

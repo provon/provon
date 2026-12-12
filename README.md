@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="./assets/lockup.svg" width="420" alt="Provon — Agent Gateway"/>
+  <img src="./assets/lockup.svg" width="420" alt="Provon — The decision layer for agents"/>
 </p>
 
 <p align="center">
-  <b>Agent Gateway</b><br/>
-  <sub>Guard every call. Diagnose the whole run.</sub>
+  <b>The decision layer for agents</b><br/>
+  <sub>Guard every model call and tool action with rules, decision models, or any LLM.</sub>
 </p>
 
 <p align="center">
@@ -28,30 +28,54 @@
 
 **A successful call doesn't mean a finished task.** An agent can loop on the same tool, overrun its token budget, send sensitive data to the model provider, or call a tool with more access than the task needs.
 
-Provon routes every model call and tool call through one runtime, applies your rules to each, and turns the trace evidence into diagnosed Findings and tracked fixes.
+Provon guards every model call and tool action at the decision layer, applies your rules, decision models, and LLM checks to each, and turns the trace evidence into diagnosed Findings and tracked fixes.
 
 <p align="center">
-  <img src="./assets/security-gateway.svg" width="920" alt="Provon guards model calls through the AI Gateway and tool access through the MCP Gateway, then reviews trace evidence to produce Findings and repair directions"/>
+  <img src="./assets/security-gateway.svg" width="920" alt="Provon is the decision layer for agents: rules, decision models, and any LLM guard model calls and tool actions, then trace evidence produces Findings and repair directions"/>
 </p>
 
-## What is an agent gateway?
+## The decision layer for agents
 
-An agent gateway is the enforcement point between an agent and everything it can touch: model providers, MCP servers, APIs, and tools. It decides whether each action is allowed, holds upstream credentials, and records what was requested, decided, and executed.
+Provon is the enforcement point between an agent and everything it can touch: model providers,
+APIs, and local tools. It decides whether each action is allowed, denied, or needs
+confirmation, holds upstream credentials, and records what was requested, decided, and executed.
 
-Provon is the open-source implementation: one runtime for model and tool calls, with trace evidence linking each blocked action to a Finding and its repair. It is an enforcement point, not a policy authority — rules, categories, and term lists are yours to configure, with no shipped content stance or word list.
+Provon is the open-source implementation: one decision layer for model calls and tool actions, with
+trace evidence linking each blocked action to a Finding and its repair. It is an enforcement point,
+not a policy authority — rules, categories, and term lists are yours to configure, with no shipped
+content stance or word list.
 
-- **Security engineers** get in-path guardrails, MCP principal policy, and audit evidence.
-- **Platform teams** get one OpenAI-compatible endpoint, self-hosted or managed, with no vendor in the request path.
+- **Security and platform teams** get in-path guardrails and audit evidence.
+- **Platform teams** get one OpenAI-compatible endpoint, self-hosted or managed, with no vendor in
+  the request path.
 - **AI engineers** get causal traces and evidence-backed Findings instead of raw request logs.
 
 ## What Provon Does
 
-- **[Guard model calls](./docs/guardrails/index.md).** The OpenAI-compatible AI Gateway protects sensitive data, detects injection, and enforces tool policies, output schemas, and token budgets across requests and streamed responses. Start in **Audit**, then **Enforce**.
-- **[Govern tool access](./docs/mcp/index.md).** The MCP Gateway controls which tools each caller can discover and invoke with principal allow/deny policy, publish state, sealed upstream credentials, OpenAPI import, and bounded audit evidence. Federation tools are default-deny until published and explicitly allowed.
-- **[Diagnose the whole run](./docs/findings/index.md).** Analyze the goal, tool activity, and final answer together. Group supported failures into **Findings** with trace evidence, cause assessments, and repair directions.
-- **[Hand off the fix](./docs/findings/repair-handoff.md).** Send Findings to GitHub, GitLab, Linear, or Jira with evidence and verification context attached. Your team or coding agent implements the repair; new traces help verify it.
+- **Guardrails — rules, decision models, or any LLM.** Evaluate every model call and tool action
+  with deterministic rules, calibrated SystemOne-compatible decision models, or any LLM detector.
+  Guardrails protect sensitive data, detect injection and
+  content-policy violations, enforce tool arguments and output schemas, and cap token budgets across
+  requests and streamed responses. Start in **Audit**, then **Enforce**.
+- **Enforcement — hooks, API, SDKs, and the DSH plugin.** Block at the boundary through
+  [Agent Hooks](./docs/connect/agent-hooks.md) (PreToolUse for Claude Code, Codex, Cursor,
+  OpenCode, and Pi), the [HTTP API](./docs/connect/guard-api.md) and the
+  [TypeScript](./docs/connect/typescript-sdk.md)/[Python](./docs/connect/python-sdk.md) SDKs
+  (`POST /v1/guardrails/evaluate`), the OpenAI-compatible model endpoint
+  (`/gateway/v1/chat/completions`), or the
+  [DeepSeek Harness plugin](./docs/connect/dsh.md).
+- **Observability & findings.** Capture causal traces through the model endpoint,
+  [OpenTelemetry](./docs/tracing/opentelemetry.md), live hooks, or
+  [transcript sync](./docs/tracing/agent-transcripts.md). Analyze the goal, tool activity, and final
+  answer together; group supported failures into **[Findings](./docs/findings/index.md)** with trace
+  evidence, cause assessments, and repair directions.
+- **Hand off the fix.** Send Findings to GitHub, GitLab, Linear, or Jira with evidence and
+  verification context attached. Your team or coding agent implements the repair; new traces help
+  verify it.
 
-Capture traces through the Gateway, [OpenTelemetry](./docs/tracing/opentelemetry.md), [live agent hooks](./docs/cli/install-hooks.md), or [transcript sync](./docs/tracing/agent-transcripts.md). Add application spans to include tool execution and activity outside the Gateway.
+See [Choose an integration](./docs/connect/index.md) for the three entries and
+their capabilities. Add application spans to include tool execution and activity outside the
+request paths.
 
 ## Quickstart
 
@@ -76,35 +100,50 @@ source ~/.provon/env
 ~/.provon/bin/provon-server
 ```
 
-### 2. Connect a model
+### 2. Connect one of three entries
 
-Open the Workbench at `http://127.0.0.1:3000`, create a project, and copy its API key. Under **Providers**, add your provider key and set **Request traces** to **Everything**.
+Open the Workbench at `http://127.0.0.1:3000`, create a project, and copy its API key. Then pick the entry that matches your agent:
 
-Point your OpenAI-compatible client at `http://127.0.0.1:3000/gateway/v1`, or send a test request:
+- **Agent Hooks** — for Claude Code, Codex, Cursor, OpenCode, or Pi, authenticate and install the synchronous guard hook:
 
-```bash
-export PROVON_API_KEY="your_project_api_key"
+  ```bash
+  provon auth login
+  provon setup guard
+  ```
 
-curl -i http://127.0.0.1:3000/gateway/v1/chat/completions \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  -H "Content-Type: application/json" \
-  -H "x-otel-gen-ai-conversation-id: quickstart-conversation-1" \
-  -d '{
-    "model": "your-configured-model",
-    "messages": [{ "role": "user", "content": "What makes an agent safe?" }]
-  }'
-```
+- **API & SDK** — call the guard decision API from your runtime, or use the
+  [TypeScript](./docs/connect/typescript-sdk.md) / [Python](./docs/connect/python-sdk.md) SDK (`npm i @provon/sdk`
+  or `pip install provon`). For model calls, add a provider key under **Providers**, set
+  **Request traces** to **Everything**, and point an OpenAI-compatible client at
+  `http://127.0.0.1:3000/gateway/v1`, or send a test request:
 
-Replace `your-configured-model` with an enabled model. Confirm the response succeeds and the request appears in **Traces**.
+  ```bash
+  export PROVON_API_KEY="your_project_api_key"
+
+  curl -i http://127.0.0.1:3000/gateway/v1/chat/completions \
+    -H "Authorization: Bearer $PROVON_API_KEY" \
+    -H "Content-Type: application/json" \
+    -H "x-otel-gen-ai-conversation-id: quickstart-conversation-1" \
+    -d '{
+      "model": "your-configured-model",
+      "messages": [{ "role": "user", "content": "What makes an agent safe?" }]
+    }'
+  ```
+
+  Replace `your-configured-model` with an enabled model. Confirm the response succeeds and the request appears in **Traces**.
+
+- **DeepSeek Harness plugin** — install `@provon/dsh` into a dsh profile for in-process guard decisions and complete turn traces; see the [DSH guide](./docs/connect/dsh.md).
+
+See [Choose an integration](./docs/connect/index.md) for the full comparison.
 
 ### 3. Enable protection and diagnosis
 
-- **Guardrails** — Review matches in **Audit**, then switch to **Enforce** for the policies you want to apply.
+- **Guardrails** — Review matches in **Audit**, then switch to **Enforce** for the policies you want to apply. Add a SystemOne-compatible decision model or any LLM detector alongside the deterministic rules.
 - **Findings** — Enable diagnostic **Rules** and run an agent task with a clear goal and tool activity. Review Findings and hand off repairs to your issue tracker.
 
 Findings appear when recorded evidence supports a diagnosis; a healthy run may produce none.
 
-[Full quickstart](./docs/get-started/quickstart.md) · [Gateway setup](./docs/ai-gateway/quickstart.md) · [MCP setup](./docs/mcp/quickstart.md)
+[Full quickstart](./docs/get-started/quickstart.md) · [Choose an integration](./docs/connect/index.md) · [HTTP API](./docs/connect/guard-api.md)
 
 ## Self-hosting
 

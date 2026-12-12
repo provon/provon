@@ -97,7 +97,7 @@ Use attributes such as `retry.number=2`, not a span name such as `generate-answe
 
 | Capture path            | Trace ID source                                                                       | Conversation grouping                                          |
 | ----------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| AI Gateway request      | The W3C trace context on the call, or one derived for the request                     | `x-otel-gen-ai-conversation-id` header (or a recognized alias) |
+| Gateway request         | The W3C trace context on the call, or one derived for the request                     | `x-otel-gen-ai-conversation-id` header (or a recognized alias) |
 | OTLP exporter           | The trace ID the SDK/Collector sends                                                  | `gen_ai.conversation.id` attribute or a recognized alias       |
 | Transcript sync / hooks | Stable digest of transcript source plus session id; span IDs digest their event parts | The transcript session id projected as the conversation id     |
 

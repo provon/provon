@@ -42,6 +42,16 @@ export function createWorkspaceNavigation({
       match: (pathname: string) => pathname.startsWith('/guardrails'),
     },
     {
+      id: 'models',
+      label: 'Models',
+      href: projectHref('/models'),
+      icon: Layers,
+      // Provider connection detail pages live under /providers/[provider] but
+      // are part of the Models section, so keep Models highlighted there.
+      match: (pathname: string) =>
+        pathname.startsWith('/models') || pathname.startsWith('/providers'),
+    },
+    {
       id: 'traces',
       label: 'Traces',
       href: projectHref('/traces'),
@@ -57,20 +67,6 @@ export function createWorkspaceNavigation({
       href: projectHref('/findings'),
       icon: Sparkles,
       match: (pathname: string) => pathname.startsWith('/findings'),
-    },
-    {
-      id: 'providers',
-      label: 'Providers',
-      href: projectHref('/providers'),
-      icon: Server,
-      match: (pathname: string) => pathname.startsWith('/providers'),
-    },
-    {
-      id: 'models',
-      label: 'Models',
-      href: projectHref('/models'),
-      icon: Layers,
-      match: (pathname: string) => pathname.startsWith('/models'),
     },
     ...(workbenchHostCapabilities.mcp
       ? [
@@ -90,7 +86,7 @@ export function createWorkspaceNavigation({
       label: 'API keys',
       href: projectHref('/api-keys'),
       icon: KeyRound,
-      description: 'Manage project keys for the AI Gateway, MCP gateway, and agent hooks.',
+      description: 'Manage project keys for the Guard API and agent-hook credentials.',
       match: (pathname: string) => pathname.startsWith('/api-keys'),
     },
     {
@@ -103,7 +99,15 @@ export function createWorkspaceNavigation({
   ];
 
   const breadcrumbSections: BreadcrumbSection[] = [
-    { label: 'Providers', href: projectHref('/providers'), icon: Server },
+    // Provider connection detail pages stay under /providers/[provider]; the
+    // section matches that prefix while its parent link returns to Models, the
+    // single hub that lists every chat and decision connection.
+    {
+      label: 'Providers',
+      href: projectHref('/models'),
+      icon: Server,
+      match: (pathname: string) => pathname.startsWith('/providers'),
+    },
     { label: 'Playground', href: projectHref('/playground'), icon: FlaskConical },
     { label: 'Guardrails', href: projectHref('/guardrails'), icon: ShieldCheck },
     { label: 'API keys', href: projectHref('/api-keys'), icon: KeyRound },

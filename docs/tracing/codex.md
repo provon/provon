@@ -4,14 +4,14 @@ Codex has native OpenTelemetry support. Send its traces to Provon to inspect cod
 conversation diagnosis without a wrapper.
 
 > [!TIP]
-> For real-time tool-call blocking, use [Agent hooks](./agent-hooks.md). The native OTel exporter
+> For real-time tool-call blocking, use [Agent hooks](../connect/agent-hooks.md). The native OTel exporter
 > on this page adds evidence but cannot stop a tool call or a model request.
 
 ## Choose a Codex evidence path
 
 | Path                             | When to use                                                                          | Docs                                            |
 | -------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| Live hooks (recommended)         | Guard tool calls and upload the session while Codex runs                             | [Agent hooks](./agent-hooks.md)                 |
+| Live hooks (recommended)         | Guard tool calls and upload the session while Codex runs                             | [Agent hooks](../connect/agent-hooks.md)        |
 | Native OTel exporter (this page) | Advanced: current Codex CLI release supports `otel.trace_exporter`, without blocking | Configure below                                 |
 | Transcript sync                  | Advanced: backfill existing sessions from `~/.codex/sessions/`                       | [Agent transcript sync](./agent-transcripts.md) |
 

@@ -9,7 +9,9 @@ describe('buildAgentSetupPrompt', () => {
     });
 
     expect(prompt).toContain('Target project: "project_123"');
-    expect(prompt).toContain('AI Gateway base URL: https://gateway.provon.dev/v1');
+    expect(prompt).toContain(
+      'API base URL (OpenAI-compatible endpoint): https://gateway.provon.dev/v1',
+    );
     expect(prompt).toContain('Wait for my confirmation before making any changes');
     expect(prompt).toContain('Do not hard-code it in source files');
     expect(prompt).not.toContain('PROVON_API_KEY=');

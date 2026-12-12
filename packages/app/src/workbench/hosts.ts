@@ -19,7 +19,9 @@ export const workbenchHosts = {
       authentication: true,
       accountSettings: true,
       organizationSettings: true,
-      mcp: true,
+      // MCP is temporarily hidden from the product surfaces while the
+      // capability is not ready for exposure. The module and routes remain.
+      mcp: false,
     },
     slots: workbenchSlots({
       gatewayProvider: 'providers',
@@ -45,7 +47,9 @@ export const workbenchHosts = {
       authentication: true,
       accountSettings: true,
       organizationSettings: true,
-      mcp: true,
+      // MCP is temporarily hidden from the product surfaces while the
+      // capability is not ready for exposure. The module and routes remain.
+      mcp: false,
     },
     slots: workbenchSlots({
       gatewayProvider: 'providers',

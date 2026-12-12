@@ -1,8 +1,8 @@
 // `provon setup` is the single entry point for connecting an agent to Provon.
-// It branches into the AI Gateway, guard hooks, or trace hooks. A bare
-// `provon setup` opens a multi-select prompt and runs the chosen paths in
-// dependency order (Gateway first, then guard, then ingest). Every subcommand
-// selects agents with the same `--agent <id>` option.
+// It branches into guard hooks or trace hooks. A bare `provon setup` opens a
+// multi-select prompt and runs the chosen paths in dependency order (guard
+// first, then ingest). Every subcommand selects agents with the same
+// `--agent <id>` option.
 
 import { emitKeypressEvents, type Key } from 'node:readline';
 import { Command } from 'commander';
@@ -17,30 +17,19 @@ import {
 } from '../agent-hooks/setup-commands.js';
 import { hookInstallationStatuses } from '../agent-hooks/installation-status.js';
 import { resolveReportingConfig } from '../agent-hooks/reporting-config.js';
-import {
-  createGatewaySetupCommand,
-  runGatewaySetup,
-  type GatewaySetupOptions,
-} from '../gateway-setup/register.js';
 
-type SetupChoice = 'gateway' | 'guard' | 'ingest';
+type SetupChoice = 'guard' | 'ingest';
 
-const CHOICE_ORDER: SetupChoice[] = ['gateway', 'guard', 'ingest'];
+const CHOICE_ORDER: SetupChoice[] = ['guard', 'ingest'];
 
 const CHOICE_LABELS: Record<SetupChoice, string> = {
-  gateway: 'AI Gateway — route model calls',
   guard: 'Guard hooks — block tool calls before they run',
   ingest: 'Trace hooks — capture agent sessions',
 };
 
 const PROMPT_HEADER = '? What do you want to set up?';
-const PROMPT_HINT = '↑/↓ move · space toggle · a all · type 1,3 or names · enter confirm';
-const INVALID_SELECTION_HINT =
-  'Unknown selection. Use 1-3, gateway/guard/ingest, commas, or spaces.';
-
-function defaultGatewayOptions(): GatewaySetupOptions {
-  return { agent: [], all: false, dryRun: false, backup: true };
-}
+const PROMPT_HINT = '↑/↓ move · space toggle · a all · type 1,2 or names · enter confirm';
+const INVALID_SELECTION_HINT = 'Unknown selection. Use 1-2, guard/ingest, commas, or spaces.';
 
 function defaultHookOptions(): HookSetupOptions {
   return { agent: [], all: false };
@@ -69,7 +58,7 @@ export function orderedSetupChoices(selected: ReadonlySet<SetupChoice>): SetupCh
 }
 
 /**
- * Parses the non-interactive and typed forms: `1,3`, `gateway,ingest`,
+ * Parses the non-interactive and typed forms: `1,2`, `guard,ingest`,
  * `guard ingest`, or any mix of numbers and names. Returns null when a token is
  * not a known path.
  */
@@ -115,7 +104,7 @@ async function promptSetupChoices(): Promise<SetupChoice[]> {
   if (!stdin.isTTY || !stdout.isTTY) {
     throw new CliCommandInputError(
       'setup.choice_required',
-      'Choose a setup path: provon setup gateway | provon setup guard | provon setup ingest, or pass a selection such as "provon setup 1,3".',
+      'Choose a setup path: provon setup guard | provon setup ingest, or pass a selection such as "provon setup 1,2".',
       { details: { choices: CHOICE_ORDER } },
     );
   }
@@ -243,22 +232,18 @@ async function promptSetupChoices(): Promise<SetupChoice[]> {
 
 export function registerSetupCommands(program: Command, runtime: CliRuntime): void {
   const setup = new Command('setup')
-    .description(
-      'Set up Provon for a coding agent: route model calls through the AI Gateway or install guard/trace hooks.',
-    )
+    .description('Set up Provon for a coding agent: install guard or trace hooks.')
     .argument(
       '[selection]',
-      'paths to set up: 1,3, gateway,ingest, or "guard ingest" (omit for the interactive prompt)',
+      'paths to set up: 1,2, guard,ingest, or "guard ingest" (omit for the interactive prompt)',
     );
 
-  const gateway = createGatewaySetupCommand(runtime);
   const guard = createHookSetupCommand('guard', runtime);
   const ingest = createHookSetupCommand('ingest', runtime);
   const status = new Command('status')
     .description('Show the local guard/trace hook installation status for each agent.')
     .option('--project-dir <path>', 'inspect project-level installs instead of global ones');
 
-  setup.addCommand(gateway);
   setup.addCommand(guard);
   setup.addCommand(ingest);
   setup.addCommand(status);
@@ -270,18 +255,15 @@ export function registerSetupCommands(program: Command, runtime: CliRuntime): vo
       if (!choices) {
         throw new CliCommandInputError(
           'setup.invalid_selection',
-          `Unknown setup selection "${selection ?? ''}". Use 1-3, gateway/guard/ingest, commas, or spaces.`,
+          `Unknown setup selection "${selection ?? ''}". Use 1-2, guard/ingest, commas, or spaces.`,
           { details: { choices: CHOICE_ORDER } },
         );
       }
-      const gatewayResult = choices.includes('gateway')
-        ? await runGatewaySetup(runtime, gateway, defaultGatewayOptions())
-        : undefined;
       if (choices.includes('guard')) {
-        await runHookSetup(runtime, guard, defaultHookOptions(), ['guard'], gatewayResult);
+        await runHookSetup(runtime, guard, defaultHookOptions(), ['guard']);
       }
       if (choices.includes('ingest')) {
-        await runHookSetup(runtime, ingest, defaultHookOptions(), ['trace'], gatewayResult);
+        await runHookSetup(runtime, ingest, defaultHookOptions(), ['trace']);
       }
     });
   });

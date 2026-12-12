@@ -5,57 +5,47 @@
 
   import { apiClient } from '$lib/api/browser-client';
   import { getProjectSetupStatus } from '$lib/api/projects';
-  import { Button } from '$lib/components/ui/button';
   import * as HoverCard from '$lib/components/ui/hover-card';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import {
-    deriveGatewayStatus,
-    type GatewayStatusSummary,
-  } from '$lib/workspace/gateway-status';
   import Check from '@lucide/svelte/icons/check';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Copy from '@lucide/svelte/icons/copy';
   import KeyRound from '@lucide/svelte/icons/key-round';
-  import Server from '@lucide/svelte/icons/server';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
+  import Code from '@lucide/svelte/icons/code';
   import CodeExamplePanel from './CodeExamplePanel.svelte';
   import {
-    gatewayExample,
+    apiSdkExample,
+    dshExample,
     hooksExample,
-    highlightLanguageForGateway,
-    type GatewayLanguage,
+    highlightLanguageForApiSdk,
+    type ApiSdkLanguage,
+    type QuickstartGuide,
   } from './example-snippets';
-
-  type QuickstartGuide = 'gateway' | 'hooks';
 
   let {
     projectId,
-    gatewayBaseUrl,
+    apiBaseUrl,
     apiKey = null,
     maskedApiKey = null,
-    gatewayStatus = null,
-    defaultGuide = 'gateway',
+    defaultGuide = 'hooks',
   }: {
     projectId: string;
-    gatewayBaseUrl: string;
+    apiBaseUrl: string;
     apiKey?: string | null;
     maskedApiKey?: string | null;
-    gatewayStatus?: GatewayStatusSummary | null;
     defaultGuide?: QuickstartGuide;
   } = $props();
 
   let loadedMaskedApiKey = $state<string | null>(null);
-  let loadedGatewayStatus = $state<GatewayStatusSummary | null>(null);
-  let activeGuide = $state<QuickstartGuide>('gateway');
-  let activeGatewayExample = $state<GatewayLanguage>('python');
-  let copiedEndpoint = $state<'gateway' | null>(null);
+  let activeGuide = $state<QuickstartGuide>('hooks');
+  let activeApiLanguage = $state<ApiSdkLanguage>('sdk-ts');
+  let copiedEndpoint = $state<'api' | null>(null);
   let endpointCopyResetTimer: ReturnType<typeof setTimeout> | undefined;
   let statusLoadPromise: Promise<void> | undefined;
 
   const apiKeysHref = $derived(workspaceProjectRoutes.apiKeys(projectId));
-  const providersHref = $derived(workspaceProjectRoutes.providers(projectId));
   const effectiveMaskedApiKey = $derived(maskedApiKey ?? loadedMaskedApiKey);
-  const effectiveGatewayStatus = $derived(gatewayStatus ?? loadedGatewayStatus);
   const apiKeyKnown = $derived(effectiveMaskedApiKey !== null);
   const apiKeyMissing = $derived(effectiveMaskedApiKey === '');
   const apiKeyStatus = $derived(
@@ -68,24 +58,10 @@
         ? 'bg-warning'
         : 'bg-success',
   );
-  const gatewaySetupState = $derived.by(() => {
-    if (!effectiveGatewayStatus || effectiveGatewayStatus.level === 'setup') {
-      return { label: 'Provider needed', dotClass: 'bg-muted-foreground/40' };
-    }
-    if (effectiveGatewayStatus.level === 'paused') {
-      return { label: 'AI Gateway paused', dotClass: 'bg-warning' };
-    }
-    if (effectiveGatewayStatus.level === 'attention') {
-      return { label: 'Needs attention', dotClass: 'bg-destructive' };
-    }
-    return { label: 'AI Gateway live', dotClass: 'bg-success' };
-  });
-  const gatewayNeedsAttention = $derived(gatewaySetupState.label !== 'AI Gateway live');
 
-  const gatewayCode = $derived(
-    gatewayExample(activeGatewayExample, { gatewayBaseUrl, apiKey }),
-  );
+  const apiSdkCode = $derived(apiSdkExample(activeApiLanguage, { apiBaseUrl, apiKey }));
   const hooksCode = $derived(hooksExample());
+  const dshCode = $derived(dshExample(apiKey));
 
   $effect(() => {
     activeGuide = page.url.pathname.includes('/traces') ? 'hooks' : defaultGuide;
@@ -94,13 +70,12 @@
 
   function loadSetupStatus(): Promise<void> {
     if (statusLoadPromise) return statusLoadPromise;
-    if (maskedApiKey !== null && gatewayStatus !== null) {
+    if (maskedApiKey !== null) {
       return Promise.resolve();
     }
     statusLoadPromise = getProjectSetupStatus(apiClient.withProject(projectId))
       .then((status) => {
         loadedMaskedApiKey = status.maskedApiKey;
-        loadedGatewayStatus = deriveGatewayStatus(status.gateway, gatewayBaseUrl);
       })
       .catch(() => {
         // Quickstart status is non-critical and must never block the page.
@@ -119,8 +94,8 @@
     }
 
     try {
-      await navigator.clipboard.writeText(gatewayBaseUrl);
-      copiedEndpoint = 'gateway';
+      await navigator.clipboard.writeText(`${apiBaseUrl}/v1`);
+      copiedEndpoint = 'api';
       if (endpointCopyResetTimer) clearTimeout(endpointCopyResetTimer);
       endpointCopyResetTimer = setTimeout(() => {
         copiedEndpoint = null;
@@ -143,76 +118,16 @@
 
   const guideTabButtonClass =
     'inline-flex h-full min-w-0 items-center gap-1.5 rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60';
+
+  const apiLanguageOptions: Array<{ value: ApiSdkLanguage; label: string; icon: string }> = [
+    { value: 'sdk-ts', label: 'TypeScript', icon: '/icons/javascript.svg' },
+    { value: 'sdk-python', label: 'Python SDK', icon: '/icons/python.svg' },
+    { value: 'curl', label: 'cURL', icon: '/icons/curl.svg' },
+  ];
 </script>
 
 <div class="rounded-md bg-muted/10 p-2.5">
   <div class="flex items-center gap-0.5" role="tablist" aria-label="Quickstart guide">
-    <div class={guideContainerClass('gateway')}>
-      <button
-        id="quickstart-gateway-tab"
-        type="button"
-        role="tab"
-        aria-selected={activeGuide === 'gateway'}
-        aria-controls="quickstart-gateway-panel"
-        class={guideTabButtonClass}
-        onclick={() => (activeGuide = 'gateway')}
-      >
-        <img src="/icons/gateway.svg" alt="" class="size-3.5 shrink-0" />
-        <span class="min-w-0 truncate">AI Gateway</span>
-      </button>
-      <HoverCard.Root openDelay={120} closeDelay={160}>
-        <HoverCard.Trigger
-          class={`block size-1.5 shrink-0 rounded-full ${gatewaySetupState.dotClass}`}
-          aria-label={`AI Gateway status: ${gatewaySetupState.label}`}
-        />
-        <HoverCard.Content
-          side="bottom"
-          align="start"
-          sideOffset={6}
-          class="z-(--z-shell-overlay) w-[min(26rem,calc(100vw-2rem))] rounded-md border-border p-3 shadow-md"
-        >
-          <div class="flex items-center justify-between gap-3">
-            <div class="inline-flex items-center gap-1.5 text-caption font-medium leading-none text-foreground">
-              <span class={`size-1.5 rounded-full ${gatewaySetupState.dotClass}`}></span>
-              {gatewaySetupState.label}
-            </div>
-            <a
-              href={providersHref}
-              class="inline-flex items-center gap-0.5 text-caption font-medium leading-none text-muted-foreground no-underline hover:text-foreground"
-            >
-              Providers
-              <ChevronRight class="size-3" />
-            </a>
-          </div>
-          <div class="mt-2">
-            <div class="flex min-w-0 items-center gap-2 rounded-md bg-muted/20 px-2 py-1.5">
-              <Server class="size-3.5 shrink-0 text-muted-foreground" />
-              <span class="shrink-0 text-caption font-medium text-muted-foreground">
-                Endpoint
-              </span>
-              <code class="min-w-0 flex-1 truncate font-mono text-caption text-foreground"
-                >{gatewayBaseUrl}</code>
-              <button
-                type="button"
-                class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
-                aria-label="Copy AI Gateway endpoint"
-                onclick={() => void copyEndpoint()}
-              >
-                {#if copiedEndpoint === 'gateway'}
-                  <Check class="size-3.5" />
-                {:else}
-                  <Copy class="size-3.5" />
-                {/if}
-              </button>
-            </div>
-          </div>
-        </HoverCard.Content>
-      </HoverCard.Root>
-      {#if gatewayNeedsAttention}
-        <span class="text-muted-foreground">{gatewaySetupState.label}</span>
-      {/if}
-    </div>
-
     <div class={guideContainerClass('hooks')}>
       <button
         id="quickstart-hooks-tab"
@@ -224,7 +139,7 @@
         onclick={() => (activeGuide = 'hooks')}
       >
         <ShieldCheck class="size-3.5 shrink-0" />
-        <span class="min-w-0 truncate">Hooks</span>
+        <span class="min-w-0 truncate">Agent hooks</span>
       </button>
       <HoverCard.Root openDelay={120} closeDelay={160}>
         <HoverCard.Trigger
@@ -258,44 +173,85 @@
         </HoverCard.Content>
       </HoverCard.Root>
     </div>
+
+    <div class={guideContainerClass('api-sdk')}>
+      <button
+        id="quickstart-api-sdk-tab"
+        type="button"
+        role="tab"
+        aria-selected={activeGuide === 'api-sdk'}
+        aria-controls="quickstart-api-sdk-panel"
+        class={guideTabButtonClass}
+        onclick={() => (activeGuide = 'api-sdk')}
+      >
+        <Code class="size-3.5 shrink-0" />
+        <span class="min-w-0 truncate">HTTP API &amp; SDK</span>
+      </button>
+      <HoverCard.Root openDelay={120} closeDelay={160}>
+        <HoverCard.Trigger
+          class={`block size-1.5 shrink-0 rounded-full ${apiKeyDotClass}`}
+          aria-label={`Guard API status: ${apiKeyStatus}`}
+        />
+        <HoverCard.Content
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          class="z-(--z-shell-overlay) w-[min(26rem,calc(100vw-2rem))] rounded-md border-border p-3 shadow-md"
+        >
+          <div class="flex items-center justify-between gap-3">
+            <div class="inline-flex items-center gap-1.5 text-caption font-medium leading-none text-foreground">
+              <span class={`size-1.5 rounded-full ${apiKeyDotClass}`}></span>
+              {apiKeyStatus}
+            </div>
+            <a
+              href={apiKeysHref}
+              class="inline-flex items-center gap-1 text-caption font-medium leading-none text-muted-foreground no-underline hover:text-foreground"
+            >
+              <KeyRound class="size-3" />
+              API key
+              <ChevronRight class="size-3" />
+            </a>
+          </div>
+          <div class="mt-2 flex min-w-0 items-center gap-2 rounded-md bg-muted/20 px-2 py-1.5">
+            <Code class="size-3.5 shrink-0 text-muted-foreground" />
+            <span class="shrink-0 text-caption font-medium text-muted-foreground">Endpoint</span>
+            <code class="min-w-0 flex-1 truncate font-mono text-caption text-foreground"
+              >{apiBaseUrl}/v1</code
+            >
+            <button
+              type="button"
+              class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+              aria-label="Copy Guard API endpoint"
+              onclick={() => void copyEndpoint()}
+            >
+              {#if copiedEndpoint === 'api'}
+                <Check class="size-3" />
+              {:else}
+                <Copy class="size-3" />
+              {/if}
+            </button>
+          </div>
+        </HoverCard.Content>
+      </HoverCard.Root>
+    </div>
+
+    <div class={guideContainerClass('dsh')}>
+      <button
+        id="quickstart-dsh-tab"
+        type="button"
+        role="tab"
+        aria-selected={activeGuide === 'dsh'}
+        aria-controls="quickstart-dsh-panel"
+        class={guideTabButtonClass}
+        onclick={() => (activeGuide = 'dsh')}
+      >
+        <img src="/icons/deepseek.svg" alt="" class="size-3.5 shrink-0" />
+        <span class="min-w-0 truncate">DSH plugin</span>
+      </button>
+    </div>
   </div>
 
-  {#if activeGuide === 'gateway'}
-    <div
-      id="quickstart-gateway-panel"
-      class="mt-3 space-y-2.5"
-      role="tabpanel"
-      aria-labelledby="quickstart-gateway-tab"
-    >
-      {#if gatewayNeedsAttention}
-        <div class="flex items-center justify-between gap-3 rounded-md border border-border/80 bg-muted/30 px-3 py-2 text-caption">
-          <div class="flex items-center gap-2 text-muted-foreground">
-            <span class={`size-1.5 shrink-0 rounded-full ${gatewaySetupState.dotClass}`}></span>
-            <span>Configure an upstream provider key before sending Gateway requests.</span>
-          </div>
-          <a
-            href={providersHref}
-            class="inline-flex shrink-0 items-center gap-0.5 font-medium text-primary no-underline hover:underline"
-          >
-            Add Provider
-            <ChevronRight class="size-3" />
-          </a>
-        </div>
-      {/if}
-      <CodeExamplePanel
-        languages={[
-          { value: 'python', label: 'Python', icon: '/icons/python.svg' },
-          { value: 'javascript', label: 'JS', icon: '/icons/javascript.svg' },
-          { value: 'curl', label: 'cURL', icon: '/icons/curl.svg' },
-        ]}
-        activeLanguage={activeGatewayExample}
-        code={gatewayCode}
-        language={highlightLanguageForGateway(activeGatewayExample)}
-        onLanguageChange={(value) => (activeGatewayExample = value as GatewayLanguage)}
-        ariaLabel="AI Gateway example language"
-      />
-    </div>
-  {:else}
+  {#if activeGuide === 'hooks'}
     <div
       id="quickstart-hooks-panel"
       class="mt-3"
@@ -311,9 +267,53 @@
         ariaLabel="Agent hooks example"
       />
       <p class="mt-2 text-caption leading-4 text-muted-foreground">
-        Runs `provon setup guard` and `provon setup ingest` to install PreToolUse guard hooks plus
-        PostToolUse/Stop trace hooks for detected agents. Each tool call is evaluated against this
-        project's guardrails before it runs; matches are recorded as trace evidence.
+        Runs <code>provon setup guard</code> and <code>provon setup ingest</code> to install
+        PreToolUse guard hooks plus PostToolUse/Stop trace hooks for detected agents. Each tool
+        call is evaluated against this project's guardrails before it runs; matches are recorded as
+        trace evidence.
+      </p>
+    </div>
+  {:else if activeGuide === 'api-sdk'}
+    <div
+      id="quickstart-api-sdk-panel"
+      class="mt-3 space-y-2.5"
+      role="tabpanel"
+      aria-labelledby="quickstart-api-sdk-tab"
+    >
+      <CodeExamplePanel
+        languages={apiLanguageOptions}
+        activeLanguage={activeApiLanguage}
+        code={apiSdkCode}
+        language={highlightLanguageForApiSdk(activeApiLanguage)}
+        onLanguageChange={(value) => (activeApiLanguage = value as ApiSdkLanguage)}
+        ariaLabel="Guard API & SDK example language"
+      />
+      <p class="text-caption leading-4 text-muted-foreground">
+        Send the pending tool call to <code>POST /v1/guardrails/evaluate</code> and enforce the
+        returned decision. Deterministic rules work without a provider key; model checks need one in
+        Models.
+      </p>
+    </div>
+  {:else}
+    <div
+      id="quickstart-dsh-panel"
+      class="mt-3 space-y-2.5"
+      role="tabpanel"
+      aria-labelledby="quickstart-dsh-tab"
+    >
+      <CodeExamplePanel
+        languages={[{ value: 'bash', label: 'Bash', icon: '/icons/terminal.svg' }]}
+        activeLanguage="bash"
+        code={dshCode}
+        language="shell"
+        onLanguageChange={() => {}}
+        ariaLabel="DeepSeek Harness install example"
+      />
+      <p class="text-caption leading-4 text-muted-foreground">
+        The <code>@provon/dsh</code> cordis bundle guards tool calls in-process and records one
+        trace per turn from DeepSeek Harness session events. Set the project API key in Settings →
+        Plugins → Provon (or <code>PROVON_API_KEY</code>), restart dsh, then run
+        <code>/provon</code> to verify the connection.
       </p>
     </div>
   {/if}

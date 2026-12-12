@@ -30,21 +30,15 @@
 
   const provider = $derived(data.providerOption);
   const decisionProvider = $derived(providerIsDecisionOnly(provider));
-  const providersHref = $derived(
-    decisionProvider
-      ? workspaceProjectRoutes.providerDecisions(data.projectSlug)
-      : workspaceProjectRoutes.providers(data.projectSlug),
-  );
   const modelsHref = $derived(
     decisionProvider
-      ? `${page.url.pathname}#models`
-      : workspaceProjectRoutes.models(data.projectSlug, {
-          search: new URLSearchParams({ provider: provider.value }),
-        }),
+      ? workspaceProjectRoutes.modelsDecision(data.projectSlug)
+      : workspaceProjectRoutes.models(data.projectSlug),
   );
   const modelsPlaygroundHref = $derived(
     decisionProvider ? workspaceProjectRoutes.playgroundDecisions(data.projectSlug) : undefined,
   );
+  const backHref = $derived(modelsHref);
   const managed = $derived(provider.managed === true);
   const gatewayEnabled = $derived(data.gatewaySettings?.enabled ?? true);
   const keyCount = $derived(data.providerKeys.keys.length);
@@ -101,7 +95,7 @@
 
 <ProviderSummaryCard
     {provider}
-    {providersHref}
+    providersHref={backHref}
     {gatewayEnabled}
     {keyCount}
     {readyKeyCount}
@@ -111,7 +105,7 @@
     {decisionProvider}
     {modelsHref}
     playgroundHref={modelsPlaygroundHref}
-    backLabel={decisionProvider ? 'Back to decision models' : 'Back to providers'}
+    backLabel="Back to models"
   />
   {#if !managed}
     <ProviderKeysPanel

@@ -5,13 +5,13 @@ const path = new URL('./ConnectSetup.svelte', import.meta.url);
 const source = readFileSync(path, 'utf8');
 
 describe('ConnectSetup', () => {
-  it('defaults to the agent and keeps manual setup in a separate accessible tab', () => {
-    expect(source).toContain('<Tabs.Root value="agent"');
-    expect(source).toContain('<Tabs.Trigger value="agent"');
-    expect(source).toContain('<Tabs.Trigger value="manual"');
-    expect(source).toContain('<Tabs.Content value="agent"');
-    expect(source).toContain('<Tabs.Content value="manual"');
+  it('renders the three integration guides directly with hooks as the default', () => {
+    expect(source).toContain('<ProjectSetupGuide');
     expect(source).toContain('defaultGuide="hooks"');
+    expect(source).toContain('apiBaseUrl');
+    // The old nested agent/manual tab split is gone.
+    expect(source).not.toContain('<Tabs.Root');
+    expect(source).not.toContain('value="manual"');
   });
 
   it('keeps secret copying and prompt generation intact', () => {

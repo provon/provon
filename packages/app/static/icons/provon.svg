@@ -1,32 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="provon-glyph-title" focusable="false">
+  <title id="provon-glyph-title">Provon</title>
   <defs>
     <path
-      id="pi-mark"
-      d="M148 104h260v44H148zM104 148h44v216h-44zM364 148h44v216h-44zM48 234h170v44H48zM294 234h170v44H294zM104 364h260v44H104z"
+      id="provon-glyph-mark"
+      d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z"
     />
-    <clipPath id="pi-clip">
-      <use href="#pi-mark"/>
+    <clipPath id="provon-glyph-clip">
+      <use href="#provon-glyph-mark" />
     </clipPath>
-    <linearGradient id="pi-gradient" x1="104" y1="84" x2="408" y2="428" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#34D399"/>
-      <stop offset=".48" stop-color="#10B981"/>
-      <stop offset="1" stop-color="#047857"/>
-    </linearGradient>
-    <radialGradient
-      id="pi-highlight"
-      cx="0"
-      cy="0"
-      r="1"
+    <linearGradient
+      id="provon-glyph-gradient"
+      x1="100"
+      y1="100"
+      x2="412"
+      y2="412"
       gradientUnits="userSpaceOnUse"
-      gradientTransform="translate(188 128) rotate(49.3987) scale(344.139 305.894)"
     >
-      <stop stop-color="#ECFDF5"/>
-      <stop offset=".36" stop-color="#A7F3D0" stop-opacity=".38"/>
-      <stop offset="1" stop-color="#047857" stop-opacity="0"/>
-    </radialGradient>
+      <stop stop-color="#34D399" />
+      <stop offset=".55" stop-color="#10B981" />
+      <stop offset="1" stop-color="#047857" />
+    </linearGradient>
   </defs>
-  <g clip-path="url(#pi-clip)">
-    <rect width="512" height="512" fill="url(#pi-gradient)"/>
-    <rect width="512" height="512" fill="url(#pi-highlight)" fill-opacity=".36"/>
+  <g clip-path="url(#provon-glyph-clip)">
+    <rect width="512" height="512" fill="url(#provon-glyph-gradient)" />
   </g>
 </svg>
