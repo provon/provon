@@ -287,6 +287,7 @@ export function createDiagnosticsRoutes(options: DiagnosticsRoutesOptions): Hono
     try {
       return c.json(await ruleService.enqueueOnDemandRuns(ctx.projectId, input), 202);
     } catch (error) {
+      if (error instanceof DiagnosticDiscoveryError) return discoveryErrorResponse(error);
       return diagnosticRuleErrorResponse(error);
     }
   });

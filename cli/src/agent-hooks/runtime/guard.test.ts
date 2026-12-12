@@ -206,6 +206,44 @@ describe('guard hook dispatch', () => {
     expect(span.status.code).toBe(2); // OTLP SpanStatusCode.ERROR
     expect(otlpStringAttribute(span, 'provon.guard.decision')).toBe('deny');
     expect(otlpStringAttribute(span, 'error.type')).toBe('provon_guard_denied');
+    // The hook session must reach the trace summary via the GenAI attribute
+    // the OTLP encoder carries; the first-class field alone is dropped.
+    expect(otlpStringAttribute(span, 'gen_ai.conversation.id')).toBe('session_1');
+  });
+
+  it('does not invent a conversation attribute when the hook has no session id', async () => {
+    const hookPayload = payload({ session_id: undefined });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            await guardResponse(
+              {
+                status: 'completed',
+                decision: 'deny',
+                mode: 'enforce',
+                matched: true,
+                would_block: true,
+                would_ask: false,
+                decision_source: 'rule',
+                assessment: null,
+                rule: { plugin_id: 'provon.guard.word-list', action: 'block' },
+                reason: 'blocked',
+                failure: null,
+              },
+              hookPayload,
+            ),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    await dispatchGuard(['claude', 'PreToolUse'], hookPayload);
+
+    expect(upload).toHaveBeenCalledOnce();
+    const span = uploadedOtlpSpan();
+    expect(otlpStringAttribute(span, 'gen_ai.conversation.id')).toBeUndefined();
   });
 
   it('asks through the Claude confirmation flow', async () => {

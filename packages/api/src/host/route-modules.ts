@@ -1,10 +1,12 @@
 import type { ApiRouteModules } from '../deployments/route-modules.js';
 import { ENABLED_OTLP_SIGNALS } from '@provon/observability/ingest/queue';
+import { prepareNormalizedTelemetrySpanForWrite } from '@provon/observability/telemetry-span-write';
 import { WorkspaceSessionUserResolver } from '../workspace/session-user-resolver.js';
 import type { CreateApiHostAssemblyOptions } from './options.js';
 import type { ApiHostResources } from './resources.js';
 import { FindingsDashboardQueryService } from '../dashboards/findings-query-service.js';
 import { ViewRoutingDashboardQueryService } from '../dashboards/view-routing-query-service.js';
+import { commitGatewayTelemetryRecords } from '../gateway/telemetry-commit.js';
 
 export function createApiHostRouteModules(
   opts: CreateApiHostAssemblyOptions,
@@ -72,6 +74,26 @@ export function createApiHostRouteModules(
             authResolver: routeAuthResolver,
             settings: gatewayManagement.gatewayToolCheckSettingsStore,
             ...(resources.modelInvoker ? { modelClient: resources.modelInvoker } : {}),
+            writeModelReviewTrace: async (input) => {
+              await commitGatewayTelemetryRecords({
+                origin: 'internal',
+                organizationId: input.organizationId,
+                projectId: input.projectId,
+                traceId: input.traceId,
+                startedAtMs: input.startedAtMs,
+                activatedAtMs: input.endedAtMs,
+                preparedSpans: input.spans.map(prepareNormalizedTelemetrySpanForWrite),
+                meteredSpans: input.spans,
+                traceStore: observability.traceStore,
+                ...(projectActivationStore ? { projectActivationStore } : {}),
+                ...(observabilityAssembly.traceSummaryMaterializationQueue
+                  ? {
+                      traceSummaryMaterializationQueue:
+                        observabilityAssembly.traceSummaryMaterializationQueue,
+                    }
+                  : {}),
+              });
+            },
           },
         }
       : {}),
@@ -181,7 +203,7 @@ export function createApiHostRouteModules(
           },
         }
       : {}),
-    ...(resources.mcpManagementService
+    ...(opts.includeMcpManagement !== false && resources.mcpManagementService
       ? {
           mcpManagement: {
             authResolver: routeAuthResolver,

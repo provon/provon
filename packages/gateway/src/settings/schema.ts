@@ -157,18 +157,24 @@ function normalizeGatewayObservabilityConfig(value: unknown): GatewayObservabili
 
 function normalizeGatewayTraceCaptureConfig(value: unknown): GatewayTraceCaptureConfig {
   const record = isRecord(value) ? value : {};
+  const defaults = defaultGatewayTraceCaptureConfig();
   const mode: GatewayTraceCaptureMode =
     record.mode === 'off' || record.mode === 'all' || record.mode === 'filtered'
       ? record.mode
-      : defaultGatewayTraceCaptureConfig().mode;
+      : defaults.mode;
   const filters = Array.isArray(record.filters)
     ? record.filters.flatMap(normalizeGatewayTraceCaptureFilter)
     : [];
+  const includeModelReviews =
+    typeof record.includeModelReviews === 'boolean'
+      ? record.includeModelReviews
+      : (defaults.includeModelReviews ?? true);
   return {
     mode,
     ...(mode === 'filtered'
       ? { filters: filters.length > 0 ? filters : [...DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS] }
       : {}),
+    includeModelReviews,
   };
 }
 

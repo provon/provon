@@ -55,6 +55,13 @@ export function buildGatewayModelSelectionManifest(
 ): GatewayModelSelectionManifest {
   const endpoint = input.endpoint ?? null;
   const features = [...new Set(input.features ?? [])];
+  // Provider-manifest endpoint capabilities are the transport baseline (e.g.
+  // OpenAI-compatible chat endpoints always stream). An explicit binding may
+  // declare a narrower model feature set, but it should not strip transport
+  // capabilities the provider endpoint demonstrably supports; the runtime gates
+  // those on the manifest, so the picker must agree. Synthetic matrices without
+  // provider entries contribute no baseline and keep strict binding semantics.
+  const baselineFeatures = buildBaselineFeatures(input.matrix.providers);
   const readyKeysByProvider = new Map(
     input.catalog.providers.map((provider) => [
       provider.value,
@@ -63,7 +70,12 @@ export function buildGatewayModelSelectionManifest(
           key.provider === provider.value &&
           key.enabled &&
           key.enabledCredentialCount > 0 &&
-          keyEndpointSupports(key, endpoint, features),
+          keyEndpointSupports(
+            key,
+            endpoint,
+            features,
+            baselineFeatures.get(`${key.provider}\u0000${endpoint ?? ''}`) ?? [],
+          ),
       ),
     ]),
   );
@@ -79,6 +91,7 @@ export function buildGatewayModelSelectionManifest(
       readyKeysByProvider,
       endpoint,
       features,
+      baselineFeatures,
     );
     upsertOption(options, {
       value: 'auto',
@@ -107,7 +120,14 @@ export function buildGatewayModelSelectionManifest(
     if (provider.managed === true) {
       appendManagedProviderOptions(options, provider, input.matrix, endpoint, features);
     } else if (providerReady) {
-      appendReadyProviderOptions(options, provider, readyKeys, endpoint, features);
+      appendReadyProviderOptions(
+        options,
+        provider,
+        readyKeys,
+        endpoint,
+        features,
+        baselineFeatures,
+      );
     } else {
       appendSetupProviderOptions(options, provider, endpoint);
     }
@@ -171,6 +191,7 @@ function appendReadyProviderOptions(
   readyKeys: GatewayCapabilityMatrix['keys'],
   endpoint: GatewayProviderEndpoint | null,
   features: readonly GatewayProviderFeature[],
+  baselineFeatures: Map<string, readonly GatewayProviderFeature[]>,
 ): void {
   const keysWithBindings = readyKeys.filter((key) =>
     key.modelBindings.some((binding) => binding.enabled),
@@ -183,7 +204,10 @@ function appendReadyProviderOptions(
     for (const key of keysWithBindings) {
       for (const binding of key.modelBindings) {
         if (!binding.enabled || !binding.gatewayModelId.trim()) continue;
-        if (!bindingSupports(binding, bindingEndpointForKey(key, endpoint), features)) continue;
+        const resolvedEndpoint = bindingEndpointForKey(key, endpoint);
+        const baseline =
+          baselineFeatures.get(`${key.provider}\u0000${resolvedEndpoint ?? ''}`) ?? [];
+        if (!bindingSupports(binding, resolvedEndpoint, features, baseline)) continue;
         const model = modelCatalogEntry(provider, binding.gatewayModelId);
         upsertOption(options, {
           ...modelOption(
@@ -328,12 +352,14 @@ function keyEndpointSupports(
   key: GatewayCapabilityMatrix['keys'][number],
   endpoint: GatewayProviderEndpoint | null,
   features: readonly GatewayProviderFeature[],
+  baselineFeatures: readonly GatewayProviderFeature[] = [],
 ): boolean {
   if (!endpoint) return true;
   const cell = key.endpoints.find((entry) => entry.endpoint === endpoint);
   if (!cell || cell.status === 'disabled' || cell.status === 'unsupported') return false;
   if (features.length === 0) return true;
-  return features.every((feature) => cell.features.includes(feature));
+  const supported = new Set([...cell.features, ...baselineFeatures]);
+  return features.every((feature) => supported.has(feature));
 }
 
 function bindingSupports(
@@ -343,15 +369,33 @@ function bindingSupports(
   },
   endpoint: GatewayProviderEndpoint | null,
   features: readonly GatewayProviderFeature[],
+  baselineFeatures: readonly GatewayProviderFeature[] = [],
 ): boolean {
   const endpointMatches =
     endpoint === null ||
     binding.endpointTypes.length === 0 ||
     binding.endpointTypes.includes(endpoint);
+  // An empty feature list means "no restriction". An explicit list is refined by
+  // the provider endpoint manifest baseline so transport features the provider
+  // universally supports (streaming, etc.) are not dropped by a narrow binding.
   const featureMatches =
     binding.features.length === 0 ||
-    features.every((feature) => binding.features.includes(feature));
+    features.every(
+      (feature) => binding.features.includes(feature) || baselineFeatures.includes(feature),
+    );
   return endpointMatches && featureMatches;
+}
+
+function buildBaselineFeatures(
+  providers: GatewayCapabilityMatrix['providers'],
+): Map<string, readonly GatewayProviderFeature[]> {
+  const map = new Map<string, readonly GatewayProviderFeature[]>();
+  for (const provider of providers) {
+    for (const cell of provider.endpoints) {
+      map.set(`${provider.provider}\u0000${cell.endpoint}`, cell.features);
+    }
+  }
+  return map;
 }
 
 function bindingEndpointForKey(
@@ -373,15 +417,17 @@ function autoRouterReady(
   readyKeysByProvider: Map<string, GatewayCapabilityMatrix['keys']>,
   endpoint: GatewayProviderEndpoint | null,
   features: readonly GatewayProviderFeature[],
+  baselineFeatures: Map<string, readonly GatewayProviderFeature[]>,
 ): boolean {
   if (!runtimeSnapshot?.enabled || !runtimeSnapshot.config.autoRouter?.enabled) return false;
   const providerKeyReady = [...readyKeysByProvider.values()].some((keys) =>
     keys.some((key) =>
-      key.modelBindings.some(
-        (binding) =>
-          binding.enabled &&
-          bindingSupports(binding, bindingEndpointForKey(key, endpoint), features),
-      ),
+      key.modelBindings.some((binding) => {
+        const resolvedEndpoint = bindingEndpointForKey(key, endpoint);
+        const baseline =
+          baselineFeatures.get(`${key.provider}\u0000${resolvedEndpoint ?? ''}`) ?? [];
+        return binding.enabled && bindingSupports(binding, resolvedEndpoint, features, baseline);
+      }),
     ),
   );
   return providerKeyReady;

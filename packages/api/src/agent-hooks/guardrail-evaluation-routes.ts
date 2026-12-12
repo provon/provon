@@ -17,6 +17,7 @@ import type {
   GatewayToolCheckSettingsStore,
 } from '@provon/meta-store/gateway/tool-check-settings';
 import type { GatewayModelClient } from '../host-adapters/gateway-model-client.js';
+import type { OTelSpan } from '@provon/telemetry-schema';
 import { guardrailModelCapabilities } from '../host-adapters/guardrail-model-invoker.js';
 import { parseGuardrailEvaluationRequest } from './guardrail-evaluation-request.js';
 import {
@@ -35,9 +36,24 @@ export interface AgentHookGuardrailEvaluationRoutesOptions {
   authResolver?: AuthResolver;
   settings: GatewayToolCheckSettingsStore;
   modelClient?: GatewayModelClient;
+  /**
+   * Persists model-review spans under the hook's own trace. The hook supplies
+   * `x-otel-trace-id` and `x-otel-parent-span-id`; without both, review spans
+   * are not written at all instead of becoming standalone traces.
+   */
+  writeModelReviewTrace?: (input: AgentHookModelReviewTrace) => Promise<void>;
   maxBodyBytes?: number;
   now?: () => number;
   newReviewId?: () => string;
+}
+
+export interface AgentHookModelReviewTrace {
+  organizationId: string;
+  projectId: string;
+  traceId: string;
+  spans: readonly OTelSpan[];
+  startedAtMs: number;
+  endedAtMs: number;
 }
 
 /**
@@ -74,6 +90,11 @@ export function createAgentHookGuardrailEvaluationRoutes(
     const reviewId = newReviewId();
     const hash = await actionHash(evidence.pendingToolCall);
     const callId = evidence.pendingToolCall.callId ?? hash;
+    const reviewTrace = hookTraceContext(
+      c.req.header('x-otel-trace-id'),
+      c.req.header('x-otel-parent-span-id'),
+    );
+    const reviewSpans: OTelSpan[] = [];
 
     let policy: GatewayToolCheckConfig;
     try {
@@ -109,6 +130,16 @@ export function createAgentHookGuardrailEvaluationRoutes(
           ...guardrailModelCapabilities({
             ...(opts.modelClient ? { modelClient: opts.modelClient } : {}),
             requestContext: () => requestModelContext(requestContext),
+            ...(reviewTrace
+              ? {
+                  trace: {
+                    traceId: reviewTrace.traceId,
+                    parentSpanId: reviewTrace.parentSpanId,
+                    purpose: 'guardrail' as const,
+                  },
+                }
+              : {}),
+            onTraceSpans: (spans) => reviewSpans.push(...spans),
           }),
           verdictCache: guardrailVerdictCache(
             `${requestContext.organizationId}:${requestContext.projectId}`,
@@ -126,21 +157,53 @@ export function createAgentHookGuardrailEvaluationRoutes(
       clearTimeout(timer);
     }
 
-    return c.json<GuardrailEvaluationResponseBody>(
-      toolCallDecision({
-        mode: policy.config.mode,
-        reviewId,
-        callId,
-        actionHash: hash,
-        durationMs: Math.max(0, now() - startedAt),
-        decisions: result?.decisions ?? [],
-        checks: result?.checks ?? [],
-        failure,
-        onEvaluationFailure,
-        timedOut,
-        aborted: c.req.raw.signal.aborted,
-      }),
-    );
+    const responseBody = toolCallDecision({
+      mode: policy.config.mode,
+      reviewId,
+      callId,
+      actionHash: hash,
+      durationMs: Math.max(0, now() - startedAt),
+      decisions: result?.decisions ?? [],
+      checks: result?.checks ?? [],
+      failure,
+      onEvaluationFailure,
+      timedOut,
+      aborted: c.req.raw.signal.aborted,
+    });
+    // Only blocked and ask decisions keep the reviewer call record; an allowed
+    // call has no evidence to explain and must not create trace noise.
+    if (
+      opts.writeModelReviewTrace &&
+      reviewTrace &&
+      reviewSpans.length > 0 &&
+      (responseBody.decision === 'deny' || responseBody.decision === 'ask')
+    ) {
+      // Trace persistence is evidence, not the decision. Schedule it without
+      // awaiting so a slow/degraded trace store cannot push the response past
+      // the hook client timeout (CLI 9s vs the 7s review budget). Workers keep
+      // the task alive with waitUntil; Node detaches it. Failures are logged.
+      const write = opts.writeModelReviewTrace({
+        organizationId: requestContext.organizationId,
+        projectId: requestContext.projectId,
+        traceId: reviewTrace.traceId,
+        spans: reviewSpans,
+        startedAtMs: startedAt,
+        endedAtMs: now(),
+      });
+      const tracked = write.catch((error: unknown) => {
+        console.error('[guardrail] model review trace write failed', error);
+      });
+      try {
+        const executionCtx = c.executionCtx;
+        if (executionCtx && typeof executionCtx.waitUntil === 'function') {
+          executionCtx.waitUntil(tracked);
+        }
+      } catch {
+        // Node has no execution context; `tracked` is already detached and
+        // handles its own rejection.
+      }
+    }
+    return c.json<GuardrailEvaluationResponseBody>(responseBody);
   });
 
   return route;
@@ -148,6 +211,17 @@ export function createAgentHookGuardrailEvaluationRoutes(
 
 function defaultReviewId(): string {
   return `rev_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
+}
+
+/** The guard span a hook already owns; invalid or partial ids are ignored. */
+function hookTraceContext(
+  traceId: string | undefined,
+  parentSpanId: string | undefined,
+): { traceId: string; parentSpanId: string } | null {
+  const trace = traceId?.trim() ?? '';
+  const parent = parentSpanId?.trim() ?? '';
+  if (!/^[0-9a-f]{32}$/i.test(trace) || !/^[0-9a-f]{16}$/i.test(parent)) return null;
+  return { traceId: trace.toLowerCase(), parentSpanId: parent.toLowerCase() };
 }
 
 function requestModelContext(requestContext: RequestContext): RequestContext {

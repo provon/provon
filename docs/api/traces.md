@@ -121,9 +121,10 @@ curl --get "$PROVON_API_URL/traces/stats" \
 GET /v1/traces/guardrail-stats
 ```
 
-Aggregate guardrail-hit counts for a set of guardrail plugin IDs. The required `pluginId` query
-parameter is a comma-separated list of 1 to 100 valid plugin IDs; it also accepts `range`. A
-malformed or out-of-range `pluginId` returns `400`.
+Aggregate guardrail-hit counts for guardrail plugin IDs. The optional `pluginId` query parameter
+narrows the result to a comma-separated list of at most 100 valid plugin IDs; omitting it aggregates
+every rule in the guardrail catalog. The endpoint also accepts `range`. A malformed or out-of-range
+`pluginId` returns `400`.
 
 ## Trace Detail Subject
 

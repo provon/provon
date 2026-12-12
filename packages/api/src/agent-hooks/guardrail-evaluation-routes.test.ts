@@ -512,4 +512,199 @@ describe('agent hook guardrail evaluation route', () => {
     const response = await responsePromise;
     await expect(response.json()).resolves.toMatchObject({ status: 'aborted' });
   });
+
+  it('attaches deny review spans to the hook trace supplied in headers', async () => {
+    const traceId = 'a'.repeat(32);
+    const parentSpanId = 'b'.repeat(16);
+    const writeModelReviewTrace = vi.fn(async () => undefined);
+    const span = {
+      user_id: null,
+      conversation_id: null,
+      trace_id: traceId,
+      span_id: 'c'.repeat(16),
+      parent_span_id: parentSpanId,
+      name: 'decision',
+      kind: 'CLIENT' as const,
+      start_ms: 0,
+      end_ms: 1,
+      status: 'OK' as const,
+      attributes: {},
+      resource_attributes: {},
+      scope_name: null,
+      events: [],
+      user: null,
+      gen_ai: null,
+    };
+    const modelClient = {
+      chat: async () => Promise.reject(new Error('unused')),
+      decide: async () => ({
+        content: JSON.stringify({
+          p_deny: 90,
+          risk_level: 'high',
+          user_authorization: 'none',
+          rationale: 'Not authorized.',
+        }),
+        modelName: 'checker',
+        requestId: 'req_1',
+        raw: '',
+        traceSpans: [span],
+      }),
+      resolveDefaultDecisionModel: async () => 'checker',
+    } as unknown as GatewayModelClient;
+    const route = createAgentHookGuardrailEvaluationRoutes({
+      authResolver: authResolver(['guardrails:evaluate']),
+      settings: settings({ config: { mode: 'enforce' }, rules: [authorizationRule] }),
+      modelClient,
+      writeModelReviewTrace,
+      newReviewId: () => 'rev_test',
+      now: () => 1_000,
+    });
+
+    const response = await route.request(
+      routePath,
+      request(envelope(), {
+        'x-otel-trace-id': traceId,
+        'x-otel-parent-span-id': parentSpanId,
+      }),
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ decision: 'deny' });
+    expect(writeModelReviewTrace).toHaveBeenCalledOnce();
+    expect(writeModelReviewTrace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 'org_1',
+        projectId,
+        traceId,
+        spans: [span],
+      }),
+    );
+  });
+
+  it('does not write review traces when the hook supplied no trace context', async () => {
+    const writeModelReviewTrace = vi.fn(async () => undefined);
+    const modelClient = reviewer(90);
+    const route = createAgentHookGuardrailEvaluationRoutes({
+      authResolver: authResolver(['guardrails:evaluate']),
+      settings: settings({ config: { mode: 'enforce' }, rules: [authorizationRule] }),
+      modelClient,
+      writeModelReviewTrace,
+      newReviewId: () => 'rev_test',
+      now: () => 1_000,
+    });
+    const response = await route.request(routePath, request(envelope()));
+    expect(response.status).toBe(200);
+    expect(writeModelReviewTrace).not.toHaveBeenCalled();
+  });
+
+  it('does not wait for a slow trace write before returning the decision', async () => {
+    const traceId = 'a'.repeat(32);
+    const parentSpanId = 'b'.repeat(16);
+    let releaseWrite: () => void = () => undefined;
+    const writeModelReviewTrace = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseWrite = resolve;
+        }),
+    );
+    const span = {
+      user_id: null,
+      conversation_id: null,
+      trace_id: traceId,
+      span_id: 'c'.repeat(16),
+      parent_span_id: parentSpanId,
+      name: 'decision',
+      kind: 'CLIENT' as const,
+      start_ms: 0,
+      end_ms: 1,
+      status: 'OK' as const,
+      attributes: {},
+      resource_attributes: {},
+      scope_name: null,
+      events: [],
+      user: null,
+      gen_ai: null,
+    };
+    const modelClient = {
+      chat: async () => Promise.reject(new Error('unused')),
+      decide: async () => ({
+        content: JSON.stringify({
+          p_deny: 90,
+          risk_level: 'high',
+          user_authorization: 'none',
+          rationale: 'Not authorized.',
+        }),
+        modelName: 'checker',
+        requestId: 'req_1',
+        raw: '',
+        traceSpans: [span],
+      }),
+      resolveDefaultDecisionModel: async () => 'checker',
+    } as unknown as GatewayModelClient;
+    const route = createAgentHookGuardrailEvaluationRoutes({
+      authResolver: authResolver(['guardrails:evaluate']),
+      settings: settings({ config: { mode: 'enforce' }, rules: [authorizationRule] }),
+      modelClient,
+      writeModelReviewTrace,
+      newReviewId: () => 'rev_test',
+      now: () => 1_000,
+    });
+
+    // The write never resolves; the response must still come back promptly.
+    const response = await route.request(
+      routePath,
+      request(envelope(), {
+        'x-otel-trace-id': traceId,
+        'x-otel-parent-span-id': parentSpanId,
+      }),
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ decision: 'deny' });
+    expect(writeModelReviewTrace).toHaveBeenCalledOnce();
+    releaseWrite();
+  });
+
+  it('still returns the decision when the trace write rejects', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const writeModelReviewTrace = vi.fn(async () => {
+      throw new Error('telemetry store locked');
+    });
+    const span = { span_id: 'c'.repeat(16) };
+    const modelClient = {
+      chat: async () => Promise.reject(new Error('unused')),
+      decide: async () => ({
+        content: JSON.stringify({
+          p_deny: 90,
+          risk_level: 'high',
+          user_authorization: 'none',
+          rationale: 'Not authorized.',
+        }),
+        modelName: 'checker',
+        requestId: 'req_1',
+        raw: '',
+        traceSpans: [span],
+      }),
+      resolveDefaultDecisionModel: async () => 'checker',
+    } as unknown as GatewayModelClient;
+    const route = createAgentHookGuardrailEvaluationRoutes({
+      authResolver: authResolver(['guardrails:evaluate']),
+      settings: settings({ config: { mode: 'enforce' }, rules: [authorizationRule] }),
+      modelClient,
+      writeModelReviewTrace,
+      newReviewId: () => 'rev_test',
+      now: () => 1_000,
+    });
+    const response = await route.request(
+      routePath,
+      request(envelope(), {
+        'x-otel-trace-id': 'a'.repeat(32),
+        'x-otel-parent-span-id': 'b'.repeat(16),
+      }),
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ decision: 'deny' });
+    expect(writeModelReviewTrace).toHaveBeenCalledOnce();
+    // Let the detached rejection handler run before restoring the spy.
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalled());
+    errorSpy.mockRestore();
+  });
 });

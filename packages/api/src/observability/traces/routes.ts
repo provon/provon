@@ -1,4 +1,5 @@
 import { isGuardrailPluginId } from '@provon/observability/guardrails/hits';
+import { GUARDRAIL_PLUGIN_IDS } from '@provon/guardrails/catalog';
 import type { GuardrailQueryService } from '@provon/observability/guardrails/query-service';
 import { Hono, type Context } from 'hono';
 import { defaultAuthResolver, type AuthResolver } from '@provon/auth/resolver';
@@ -215,13 +216,16 @@ export function createTraceRoutes(opts: TraceRoutesOptions): Hono {
     return async (c: Context) => {
       const requestContext = await resolveTraceRequestContext(c, scope);
       if (isResponse(requestContext)) return requestContext;
-      const pluginIds = (c.req.query('pluginId') ?? '').split(',').filter(Boolean);
-      if (
-        pluginIds.length === 0 ||
-        pluginIds.length > 100 ||
-        pluginIds.some((id) => !isGuardrailPluginId(id))
-      ) {
-        return c.json({ error: 'pluginId must contain 1 to 100 valid guardrail plugin ids' }, 400);
+      const requestedPluginIds = (c.req.query('pluginId') ?? '').split(',').filter(Boolean);
+      // Omitting `pluginId` aggregates every catalog rule, so a client that only
+      // wants an overview does not have to enumerate rule ids first.
+      const pluginIds =
+        requestedPluginIds.length > 0 ? requestedPluginIds : Object.values(GUARDRAIL_PLUGIN_IDS);
+      if (pluginIds.length > 100 || pluginIds.some((id) => !isGuardrailPluginId(id))) {
+        return c.json(
+          { error: 'pluginId must contain at most 100 valid guardrail plugin ids' },
+          400,
+        );
       }
       return c.json(
         await opts.summaryQueryService.getGuardrailStats(requestContext.projectId, {

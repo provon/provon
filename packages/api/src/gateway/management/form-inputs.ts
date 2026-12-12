@@ -157,12 +157,17 @@ export function normalizeGatewayObservabilityFromJson(
         isRecord(filter) && typeof filter.type === 'string' ? true : false,
       )
     : [];
+  const includeModelReviews =
+    typeof traceCapture.includeModelReviews === 'boolean'
+      ? traceCapture.includeModelReviews
+      : (defaultGatewayTraceCaptureConfig().includeModelReviews ?? true);
   return {
     traceCapture: {
       mode,
       ...(mode === 'filtered'
         ? { filters: filters.length > 0 ? filters : [...DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS] }
         : {}),
+      includeModelReviews,
     },
   };
 }
@@ -259,6 +264,7 @@ export function normalizeGatewayObservability(
       ...(mode === 'filtered'
         ? { filters: filters.length > 0 ? filters : [...DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS] }
         : {}),
+      includeModelReviews: formData.get('traceCaptureIncludeModelReviews') !== 'false',
     },
   };
 }

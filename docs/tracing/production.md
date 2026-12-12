@@ -60,16 +60,25 @@ will be incomplete.
 ### Gateway capture rules
 
 Gateway trace capture is owned by the project's `observability.traceCapture` settings, editable in
-the Models panel. Missing settings default to `off`; deployments do not maintain a separate
-project allowlist or override the selected mode. Demo seed projects explicitly select `all`.
-This controls customer Gateway request traces, not service-owned diagnostic spans or Cloudflare
-platform observability.
+the Models panel. New projects start in `filtered` mode with **Blocked** and **Failed** selected, so
+the first trace shows a guardrail block or a failed exchange instead of storing every successful
+call. Deployments do not maintain a separate project allowlist or override the selected mode. Demo
+seed projects explicitly select `all`. This controls customer Gateway request traces, not
+service-owned diagnostic spans or Cloudflare platform observability. Agent-hook, SDK and DSH
+integrations upload their own traces and are not governed by this Gateway setting.
 
-| Mode            | Meaning                                                  |
-| --------------- | -------------------------------------------------------- |
-| `all`           | Capture every proxied request                            |
-| `off` (default) | Capture no request traces                                |
-| `filtered`      | Capture only requests matching at least one enabled rule |
+| Mode                 | Meaning                                                  |
+| -------------------- | -------------------------------------------------------- |
+| `all`                | Capture every proxied request                            |
+| `filtered` (default) | Capture only requests matching at least one enabled rule |
+| `off`                | Capture no request traces                                |
+
+**Model review calls.** When a request trace is retained, model-review calls made while serving it
+(the semantic checker, action-authorization, and output guardrail reviews) are attached as child
+spans of that request instead of becoming standalone traces. Turn **Review** off in the trace panel
+to keep the request trace without reviewer spans. Review calls with no retained source request are
+not written as traces; this includes background diagnostics findings reviews, which are recorded on
+the diagnostic run telemetry rather than a request trace.
 
 Filtered rules, with their Workbench labels:
 
@@ -84,9 +93,14 @@ Filtered rules, with their Workbench labels:
 | Status codes            | `status_code`             | Exact codes or inclusive ranges (for example `4xx`, `5xx`, `429`)     |
 | Provider error category | `provider_error_category` | One of the classified upstream error categories                       |
 
-A `filtered` configuration with no rules selected falls back to the three safety defaults: failed, blocked,
-and recovered. `filtered` supports request-level Gateway investigation; it is not conversation-consistent
+A `filtered` configuration with no rules selected falls back to the two safety defaults: failed and
+blocked. `filtered` supports request-level Gateway investigation; it is not conversation-consistent
 sampling and can drop the healthy or earlier turns that diagnostic Rules need.
+
+A blocked exchange returns HTTP `409`, so its trace has an error status and the conversation counts
+as a failed session. That is deliberate: the caller's request did fail. Use the Guardrails issue
+filter or `GET /v1/traces/guardrail-stats` to separate policy blocks from runtime failures when
+reviewing the dashboard.
 
 ## Context Propagation
 

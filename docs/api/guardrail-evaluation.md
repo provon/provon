@@ -11,6 +11,14 @@ envelope and returns one decision: `allow`, `deny`, or `ask`.
 
 Use a project API key with the `guardrails:evaluate` capability. The default project key includes it.
 
+## Trace context
+
+A hook that records its own guard span may send `x-otel-trace-id` (32 hex characters) and
+`x-otel-parent-span-id` (16 hex characters). When both are present, model-review calls made for a
+`deny` or `ask` decision are written under that trace and parented to the hook's guard span. An
+`allow` decision, or a request without both headers, writes no reviewer trace; review calls never
+become standalone traces.
+
 ## Request
 
 The request is a JSON object, limited to 512 KiB.

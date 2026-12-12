@@ -122,7 +122,7 @@ export function createGatewayRuntimeServices(
     return {
       modelInvoker: new GatewayModelInvoker(requestInvokeDeps),
       executionClient: {
-        execute: (input) => invokeGateway(requestInvokeDeps, input),
+        execute: (input) => invokeGateway(requestInvokeDeps, { ...input, storeTrace: true }),
       },
     };
   };
@@ -131,7 +131,7 @@ export function createGatewayRuntimeServices(
     routes,
     modelInvoker: new GatewayModelInvoker(invokeDeps),
     executionClient: {
-      execute: (input) => invokeGateway(invokeDeps, input),
+      execute: (input) => invokeGateway(invokeDeps, { ...input, storeTrace: true }),
     },
     createRequestScope,
   };

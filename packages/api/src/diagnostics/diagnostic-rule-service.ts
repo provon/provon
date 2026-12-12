@@ -347,6 +347,18 @@ export class DiagnosticRuleEnqueuer {
     if (!Number.isFinite(input.lastActivityAt)) {
       throw new DiagnosticRuleValidationError('Conversation activity time is invalid.');
     }
+    // On-demand runs are accepted only for conversations with observed evidence;
+    // otherwise the request queues work that can never produce a result.
+    const activity = await this.opts.conversationEvidence.conversationActivity(
+      projectId,
+      conversationId,
+    );
+    if (!activity) {
+      throw new DiagnosticDiscoveryError(
+        'conversation_not_found',
+        'No traces were found for this conversation yet. Run the agent, then try again.',
+      );
+    }
     await this.opts.store.ensureProject(projectId);
     const rules = await this.opts.store.listEnabledRules(projectId);
     if (rules.length === 0)

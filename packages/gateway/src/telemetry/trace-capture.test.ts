@@ -3,6 +3,8 @@ import type { OTelSpan } from '@provon/telemetry-schema';
 import type { GatewayRequestSummary, GatewayResponseSummary } from './types.js';
 import {
   decideGatewayTraceCaptureBeforeResponseBody,
+  defaultGatewayTraceCaptureConfig,
+  gatewayTraceCaptureIncludesModelReviews,
   shouldCaptureGatewayTrace,
 } from './trace-capture.js';
 
@@ -26,10 +28,10 @@ describe('gateway trace capture pre-body decision', () => {
     ).toBe('capture');
   });
 
-  it('captures recovered requests from attempt spans without waiting for the body', () => {
+  it('captures recovered requests when the recovered rule is selected', () => {
     expect(
       decideGatewayTraceCaptureBeforeResponseBody({
-        traceCapture: { mode: 'filtered', filters: [] },
+        traceCapture: { mode: 'filtered', filters: [{ type: 'recovered_request' }] },
         request: requestSummary(),
         response: responseSummary({ status: 200 }),
         attemptSpans: [attemptSpan({ status: 'ERROR' })],
@@ -71,16 +73,38 @@ describe('gateway trace capture pre-body decision', () => {
     ).toBe('skip');
   });
 
-  it('requires explicit opt-in for full capture and shares the default with final evaluation', () => {
+  it('captures blocked and failed requests by default, and all requests only on request', () => {
     for (const status of [200, 500]) {
       const input = { request: requestSummary(), response: responseSummary({ status }) };
-      expect(decideGatewayTraceCaptureBeforeResponseBody(input)).toBe('skip');
-      expect(shouldCaptureGatewayTrace(input)).toBe(false);
+      const expected = status >= 400 ? 'capture' : 'skip';
+      expect(decideGatewayTraceCaptureBeforeResponseBody(input)).toBe(expected);
+      expect(shouldCaptureGatewayTrace(input)).toBe(status >= 400);
       expect(
         decideGatewayTraceCaptureBeforeResponseBody({ ...input, traceCapture: { mode: 'all' } }),
       ).toBe('capture');
       expect(shouldCaptureGatewayTrace({ ...input, traceCapture: { mode: 'all' } })).toBe(true);
     }
+  });
+
+  it('captures a blocked request by default', () => {
+    const req = requestSummary();
+    req.guardrailDecisions = [
+      { pluginId: 'provon.guard.word-list', action: 'block', direction: 'input' },
+    ];
+    expect(
+      shouldCaptureGatewayTrace({
+        request: req,
+        response: responseSummary({ status: 409 }),
+      }),
+    ).toBe(true);
+  });
+
+  it('keeps model reviews in the retained trace unless disabled', () => {
+    expect(gatewayTraceCaptureIncludesModelReviews(defaultGatewayTraceCaptureConfig())).toBe(true);
+    expect(gatewayTraceCaptureIncludesModelReviews(undefined)).toBe(true);
+    expect(
+      gatewayTraceCaptureIncludesModelReviews({ mode: 'all', includeModelReviews: false }),
+    ).toBe(false);
   });
 
   it('uses outcome filters when filtered config omits or empties its filters', () => {

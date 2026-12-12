@@ -8,6 +8,8 @@ import {
   compatibleDisplayOptions,
   setWidgetDisplay,
   setWidgetMetric,
+  formatValue,
+  formatUsd,
 } from './widget-config';
 
 function widget(): QueryWidgetDefinition {
@@ -106,5 +108,20 @@ describe('widget-config', () => {
     setWidgetMetric(w, 'p95_latency');
     expect(w.config.presentation.display).toBe('horizontal_bar');
     expect(w.config.query.dimensions).toEqual(['model']);
+  });
+});
+
+describe('formatUsd / formatValue currency precision', () => {
+  it('keeps zero and normal amounts on standard cents', () => {
+    expect(formatUsd(0)).toBe('$0.00');
+    expect(formatUsd(5)).toBe('$5.00');
+    expect(formatUsd(1234.5)).toBe('$1,235');
+    expect(formatValue(0, 'total_cost')).toBe('$0.00');
+  });
+
+  it('reveals sub-cent spend instead of rounding non-zero cost to $0.00', () => {
+    expect(formatUsd(0.0002)).toBe('$0.0002');
+    expect(formatValue(0.0001107, 'total_cost')).toBe('$0.0001');
+    expect(formatUsd(0.0000123)).toBe('$0.000012');
   });
 });

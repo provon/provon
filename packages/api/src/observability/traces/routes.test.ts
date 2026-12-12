@@ -6,6 +6,7 @@ import type {
   TraceSummary,
 } from '@provon/observability/trace-summary/query-service';
 import type { TraceStore } from '@provon/observability/trace/store';
+import { GUARDRAIL_PLUGIN_IDS } from '@provon/guardrails/catalog';
 import { createTraceRoutes } from './routes.js';
 
 const TEST_ORGANIZATION_ID = 'orgtest';
@@ -181,5 +182,29 @@ describe('trace list routes', () => {
       pluginIds: ['provon.guard.pii'],
     });
     expect(await response.json()).toMatchObject({ rules: [{ hitCount: 3, traceCount: 2 }] });
+  });
+
+  it('aggregates every catalog rule when pluginId is omitted', async () => {
+    const getGuardrailStats = vi.fn(async (_projectId, opts) => ({
+      range: opts.range,
+      rules: [],
+    }));
+    const app = createTraceRoutes({
+      traceStore: {} as TraceStore,
+      summaryQueryService: { getGuardrailStats } as unknown as TelemetrySummaryQueryService &
+        GuardrailQueryService,
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+    });
+    const response = await app.request(
+      `/v1/projects/${TEST_PROJECT_ID}/traces/guardrail-stats?range=0-200`,
+    );
+    expect(response.status).toBe(200);
+    expect(getGuardrailStats).toHaveBeenCalledWith(TEST_PROJECT_ID, {
+      range: { startMs: 0, endMs: 200 },
+      pluginIds: Object.values(GUARDRAIL_PLUGIN_IDS),
+    });
   });
 });

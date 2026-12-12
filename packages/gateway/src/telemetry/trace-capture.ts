@@ -25,19 +25,39 @@ export type GatewayTraceCaptureFilter =
 export interface GatewayTraceCaptureConfig {
   mode: GatewayTraceCaptureMode;
   filters?: GatewayTraceCaptureFilter[];
+  /**
+   * Whether model-review calls made while serving a retained request are
+   * included as child spans of that request's trace. Defaults to true: a trace
+   * kept for a block or failure should show the decision it relied on.
+   */
+  includeModelReviews?: boolean;
 }
 
 export const DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS: readonly GatewayTraceCaptureFilter[] = [
-  { type: 'failed_response' },
   { type: 'blocked_request' },
-  { type: 'recovered_request' },
+  { type: 'failed_response' },
 ];
 
-/** Customer Gateway traces are opt-in through the project's capture settings. */
+/**
+ * New projects retain the requests that carry evidence — guardrail blocks and
+ * failed exchanges — instead of every successful call. This keeps the first
+ * trace a new user sees meaningful without storing all model traffic. Hooks,
+ * the SDK and the DSH plugin upload their own traces and are not governed by
+ * this Gateway setting.
+ */
 export function defaultGatewayTraceCaptureConfig(): GatewayTraceCaptureConfig {
   return {
-    mode: 'off',
+    mode: 'filtered',
+    filters: [{ type: 'blocked_request' }, { type: 'failed_response' }],
+    includeModelReviews: true,
   };
+}
+
+/** Model-review spans accompany the retained trace unless explicitly disabled. */
+export function gatewayTraceCaptureIncludesModelReviews(
+  config: GatewayTraceCaptureConfig | null | undefined,
+): boolean {
+  return config?.includeModelReviews !== false;
 }
 
 export interface GatewayTraceCaptureEvaluationInput {

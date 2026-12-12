@@ -226,6 +226,13 @@ export class SessionTrace {
     return true;
   }
 
+  /** The active turn's trace boundary, if a turn is open. */
+  activeTurnTrace(): { traceId: string; parentSpanId: string } | null {
+    if (this.disposed || this.currentTurn === undefined) return null;
+    const turn = this.turns.get(this.currentTurn);
+    return turn ? { traceId: turn.traceId, parentSpanId: turn.rootSpanId } : null;
+  }
+
   /** A model request through the Provon Gateway records usage on the Gateway trace. */
   noteGatewayModelCall(): void {
     if (this.currentTurn === undefined) return;

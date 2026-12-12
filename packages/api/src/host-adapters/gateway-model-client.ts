@@ -1,4 +1,5 @@
 import type { RequestContext } from '@provon/auth/request-context';
+import type { OTelSpan } from '@provon/telemetry-schema';
 import type { GuardrailDecisionRequest } from '@provon/guardrails/model-call';
 
 /**
@@ -10,6 +11,18 @@ export interface GatewayModelMessage {
   content: string;
 }
 
+/**
+ * The trace a model-review call belongs to. When present, the Gateway collects
+ * the call's spans for the caller to attach to that trace instead of storing a
+ * standalone trace; `parentSpanId` is the span the review ran under.
+ */
+export interface GatewayModelTraceContext {
+  traceId: string;
+  parentSpanId: string;
+  /** Stable purpose recorded on the collected spans. */
+  purpose: 'guardrail';
+}
+
 export interface GatewayModelChatInput {
   requestContext: RequestContext;
   messages: readonly GatewayModelMessage[];
@@ -18,6 +31,7 @@ export interface GatewayModelChatInput {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  trace?: GatewayModelTraceContext;
 }
 
 export interface GatewayModelChatResult {
@@ -25,6 +39,8 @@ export interface GatewayModelChatResult {
   modelName: string | null;
   requestId: string;
   raw: string;
+  /** Spans collected when {@link GatewayModelChatInput.trace} was provided. */
+  traceSpans?: readonly OTelSpan[];
 }
 
 /** How a checker call projects a decision model's named answers into `content`. */

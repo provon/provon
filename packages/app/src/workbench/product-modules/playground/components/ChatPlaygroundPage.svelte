@@ -19,6 +19,7 @@
       projectId: string;
       projectSlug: string;
       modelOptions: GatewayModelOption[];
+      connectedProviderCount?: number;
       tools: AgentToolSnapshot[];
       catalog: McpCatalogToolView[];
       gatewayEnabled: boolean;
@@ -57,6 +58,10 @@
 
   const hasRunnableModels = $derived(
     play.modelOptions.some((option) => option.status === 'ready'),
+  );
+  const hasConnectedProvider = $derived(
+    (data.connectedProviderCount ?? 0) > 0 ||
+      play.modelOptions.some((option) => option.source === 'provider-key-binding'),
   );
 
   onMount(() => {
@@ -104,7 +109,13 @@
         class="flex flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border"
       >
         <p class="text-body text-muted-foreground">
-          {hasRunnableModels ? 'Add a model to start comparing' : 'Connect a provider to start comparing'}
+          {#if hasRunnableModels}
+            Add a model to start comparing
+          {:else if hasConnectedProvider}
+            Add a chat model with streaming to start comparing
+          {:else}
+            Connect a provider to start comparing
+          {/if}
         </p>
         {#if hasRunnableModels && play.canAddColumn}
           <AddModelPopover
@@ -113,9 +124,9 @@
             triggerClass="h-9 gap-1.5 rounded-full px-4"
             onAdd={addModel}
           />
-        {:else if !hasRunnableModels}
+        {:else}
           <Button size="sm" href={providersHref}>
-            Connect a provider
+            {hasConnectedProvider ? 'Add a model' : 'Connect a provider'}
           </Button>
         {/if}
       </div>

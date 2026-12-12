@@ -344,6 +344,7 @@ export function createCloudflareApiHostRuntime(
     // rejects unsupported modules at construction time.
     includeOtlp: false,
     includeMcpProxy: false,
+    includeMcpManagement: false,
     ...(mcpStores && env.PROVON_MCP
       ? {
           mcpStores,

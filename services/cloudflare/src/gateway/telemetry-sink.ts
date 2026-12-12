@@ -87,7 +87,10 @@ async function externalizeGatewaySpans(
   input: GatewayTelemetrySinkWrite,
   blobStore: BlobStore,
 ): Promise<OTelSpan[]> {
-  const spans = gatewayTraceSpanInputs(input.telemetry, input.attemptSpans);
+  const spans = [
+    ...gatewayTraceSpanInputs(input.telemetry, input.attemptSpans),
+    ...(input.extraSpans ?? []),
+  ];
   const externalizer = new TraceAttachmentExternalizer({ blobStore });
   try {
     return await Promise.all(

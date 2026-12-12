@@ -26,11 +26,15 @@ export interface WriteGatewayTelemetryInput {
 
 export async function writeGatewayTelemetry(input: WriteGatewayTelemetryInput): Promise<void> {
   const projectId = input.write.telemetry.request.project;
-  const spans = await prepareGatewayTraceSpans({
+  const requestSpans = await prepareGatewayTraceSpans({
     telemetry: input.write.telemetry,
     attemptSpans: input.write.attemptSpans,
     ...(input.blobStore ? { blobStore: input.blobStore } : {}),
   });
+  const spans =
+    input.write.extraSpans && input.write.extraSpans.length > 0
+      ? [...requestSpans, ...input.write.extraSpans]
+      : requestSpans;
   const normalizedTraceTelemetry = gatewayNormalizedTraceTelemetry({
     projectId,
     requestId: input.write.telemetry.request.id,

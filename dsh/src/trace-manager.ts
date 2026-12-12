@@ -103,6 +103,12 @@ export class TraceManager {
     this.sessions.get(sessionId)?.noteGatewayModelCall();
   }
 
+  /** The active turn's trace boundary, when the session has an open turn. */
+  activeTurnTrace(sessionId: string | undefined): { traceId: string; parentSpanId: string } | null {
+    if (!sessionId) return null;
+    return this.sessions.get(sessionId)?.activeTurnTrace() ?? null;
+  }
+
   conversationFor(sessionId: string | undefined): string | undefined {
     if (!sessionId) return undefined;
     return this.conversationBySession.get(sessionId) ?? sessionId;

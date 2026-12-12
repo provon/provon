@@ -3,7 +3,6 @@ import type { GuardrailStats } from '@provon/observability/guardrails/query-serv
 import { encodeCustomTimeRange } from '@provon/observability/time-range';
 import { writeTraceQueryState } from '$lib/observability/trace-query-state';
 import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-import { guardrailPluginIds } from './guardrail-rules';
 
 export const GUARDRAIL_HITS_RANGE = '7d';
 
@@ -14,7 +13,6 @@ export function loadGuardrailHits(input: {
 }): Promise<GuardrailStats> {
   return input.client.get<GuardrailStats>('/traces/guardrail-stats', {
     range: input.range,
-    pluginId: Object.values(guardrailPluginIds).join(','),
   });
 }
 

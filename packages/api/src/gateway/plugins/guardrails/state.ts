@@ -9,6 +9,7 @@ import { requiresPseudonymizationKey } from '@provon/guardrails/sensitive/redact
 import type { GatewayPluginConfig } from '@provon/gateway/settings/schema';
 import { guardrailDescriptor } from '@provon/guardrails/catalog';
 import type { GatewayRequestSummary } from '@provon/gateway/telemetry/types';
+import type { OTelSpan } from '@provon/telemetry-schema';
 import type { GatewayServiceRequestInput } from '../../proxy/service-dependencies.js';
 import { stateValue } from '../state.js';
 
@@ -64,6 +65,12 @@ export const GUARDRAIL_STATE = {
    * surfaced onto the request SERVER span for latency/alert analysis.
    */
   parallelChecks: 'gateway.guardrail_parallel_checks',
+  /**
+   * Spans collected from model-review (checker) calls made for this request.
+   * They are attached to this request's trace instead of becoming standalone
+   * traces, and only when the trace itself is retained.
+   */
+  modelReviewSpans: 'gateway.guardrail_model_review_spans',
 } as const;
 
 export interface GuardrailParallelChecksState {
@@ -225,4 +232,39 @@ export async function valueReplacerFor(
   }
   ctx.state.set(VALUE_REPLACER_STATE, factory);
   return factory;
+}
+
+/**
+ * Returns the request-scoped review-span list, creating and storing it on first
+ * use. The telemetry settle phase snapshots this reference before late
+ * (streaming/background) review appends run; a missing key must not produce an
+ * orphan array that later appends never mutate.
+ */
+export function ensureModelReviewSpans(ctx: GatewayPipelineContext): OTelSpan[] {
+  const existing = stateValue<OTelSpan[]>(ctx, GUARDRAIL_STATE.modelReviewSpans);
+  if (existing) return existing;
+  const list: OTelSpan[] = [];
+  ctx.state.set(GUARDRAIL_STATE.modelReviewSpans, list);
+  return list;
+}
+
+/**
+ * Collects spans from one model-review call for attachment to the request
+ * trace. The cap is a safety bound; a single exchange normally has one or two
+ * checker calls.
+ */
+export function appendModelReviewSpans(
+  ctx: GatewayPipelineContext,
+  spans: readonly OTelSpan[],
+): void {
+  if (spans.length === 0) return;
+  const list = ensureModelReviewSpans(ctx);
+  for (const span of spans) {
+    if (list.length >= 64) break;
+    list.push(span);
+  }
+}
+
+export function modelReviewSpansOf(ctx: GatewayPipelineContext): OTelSpan[] {
+  return stateValue<OTelSpan[]>(ctx, GUARDRAIL_STATE.modelReviewSpans) ?? [];
 }

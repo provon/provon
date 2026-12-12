@@ -54,6 +54,12 @@ interface GuardDecision {
   reason: string | null;
   response: GuardApiResponse | null;
   failed: boolean;
+  /**
+   * Trace the server review ran under. The uploaded guard span reuses it so the
+   * reviewer call and the hook decision land in one trace.
+   */
+  traceId: string;
+  spanId: string;
 }
 
 interface GuardReport {
@@ -132,6 +138,8 @@ async function evaluateTarget(
     transcriptPath?: string;
   },
 ): Promise<GuardDecision> {
+  const traceId = randomBytes(16).toString('hex');
+  const spanId = randomBytes(8).toString('hex');
   if (!target.apiKey) {
     return {
       decision: 'deny',
@@ -139,6 +147,8 @@ async function evaluateTarget(
         'Provon guard has no project API key. Run `provon auth login` and reinstall the hooks.',
       response: null,
       failed: true,
+      traceId,
+      spanId,
     };
   }
   try {
@@ -147,6 +157,8 @@ async function evaluateTarget(
       headers: {
         authorization: `Bearer ${target.apiKey}`,
         'content-type': 'application/json',
+        'x-otel-trace-id': traceId,
+        'x-otel-parent-span-id': spanId,
       },
       body: JSON.stringify(buildGuardEvaluationRequest(input)),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -159,6 +171,8 @@ async function evaluateTarget(
           'Provon guard rejected the project API key. Create a key with guardrails:evaluate and reinstall the hooks.',
         response: null,
         failed: true,
+        traceId,
+        spanId,
       };
     }
     if (response.status === 413) {
@@ -168,11 +182,18 @@ async function evaluateTarget(
         reason: 'Tool call is too large for guardrail evaluation.',
         response: null,
         failed: true,
+        traceId,
+        spanId,
       };
     }
     if (!response.ok) {
       debugLog(`guard: ${response.status} from ${target.apiUrl}`);
-      return failDecision(target, `Provon guard returned HTTP ${response.status}.`);
+      return failDecision(
+        target,
+        `Provon guard returned HTTP ${response.status}.`,
+        traceId,
+        spanId,
+      );
     }
     const body = (await response.json()) as GuardApiResponse;
     // The action hash is the server's echo of what it reviewed. A mismatch
@@ -183,6 +204,8 @@ async function evaluateTarget(
         reason: 'Provon guard returned a decision for a different action.',
         response: body,
         failed: true,
+        traceId,
+        spanId,
       };
     }
     // A failed review carries the project's own failure policy, which is more
@@ -194,10 +217,12 @@ async function evaluateTarget(
       reason: body.reason,
       response: body,
       failed,
+      traceId,
+      spanId,
     };
   } catch (error) {
     debugLog(`guard: ${error instanceof Error ? error.message : String(error)}`);
-    return failDecision(target, 'Provon guard could not be reached.');
+    return failDecision(target, 'Provon guard could not be reached.', traceId, spanId);
   }
 }
 
@@ -221,12 +246,19 @@ function actionForHash(input: {
   };
 }
 
-function failDecision(target: ResolvedTraceTarget, reason: string): GuardDecision {
+function failDecision(
+  target: ResolvedTraceTarget,
+  reason: string,
+  traceId: string,
+  spanId: string,
+): GuardDecision {
   return {
     decision: target.guardFailMode === 'closed' ? 'deny' : 'allow',
     reason: target.guardFailMode === 'closed' ? reason : null,
     response: null,
     failed: true,
+    traceId,
+    spanId,
   };
 }
 
@@ -267,8 +299,8 @@ async function writeStdout(text: string): Promise<void> {
 
 async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): Promise<void> {
   const span: OTelSpan = {
-    trace_id: randomBytes(16).toString('hex'),
-    span_id: randomBytes(8).toString('hex'),
+    trace_id: report.decision.traceId,
+    span_id: report.decision.spanId,
     parent_span_id: null,
     name: 'provon.guard.tool_call',
     kind: 'INTERNAL',
@@ -280,6 +312,10 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
     conversation_id: report.sessionId ?? null,
     user_id: null,
     attributes: {
+      // The OTLP encoder serializes attributes only; the first-class
+      // conversation_id field is dropped on the wire, so mirror it onto the
+      // GenAI attribute the ingest normalizer projects onto the trace summary.
+      ...(report.sessionId ? { 'gen_ai.conversation.id': report.sessionId } : {}),
       'provon.source': report.source,
       'provon.hook': report.hook,
       'provon.tool.name': report.toolName,

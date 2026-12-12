@@ -257,6 +257,80 @@ describe('gateway provider catalog', () => {
     expect(auto?.disabledReason).toContain('chat capabilities');
   });
 
+  it('inherits provider endpoint transport features for a narrow binding', () => {
+    // A binding that only declares a model-specific feature must not hide the
+    // model from a streaming playground when the provider chat endpoint
+    // manifest baseline advertises streaming.
+    const catalog = buildGatewayProviderCatalog();
+    const matrix = {
+      generatedAt: 1,
+      endpoints: [],
+      providers: [
+        {
+          provider: 'openai',
+          displayName: 'OpenAI',
+          priority: 1,
+          openAICompatible: true,
+          customBaseUrl: false,
+          requiresBaseUrl: false,
+          modelPatterns: [],
+          features: ['streaming'],
+          endpoints: [
+            {
+              endpoint: 'chat-completions',
+              status: 'native',
+              paths: ['/chat/completions'],
+              features: ['streaming', 'tool-calling'],
+              translated: false,
+              bridgesTo: null,
+              nativeEndpoint: null,
+              requestShape: null,
+              responseShape: null,
+            },
+          ],
+        },
+      ],
+      keys: [
+        {
+          id: 'key-1',
+          provider: 'openai',
+          driverId: 'openai',
+          enabled: true,
+          enabledCredentialCount: 1,
+          endpoints: [
+            {
+              endpoint: 'chat-completions',
+              status: 'native',
+              features: ['reasoning'],
+            },
+          ],
+          modelBindings: [
+            {
+              gatewayModelId: 'gpt-test',
+              upstreamModelId: 'gpt-test',
+              enabled: true,
+              endpointTypes: ['chat-completions'],
+              features: ['reasoning'],
+            },
+          ],
+        },
+      ],
+    } as unknown as GatewayCapabilityMatrix;
+
+    const manifest = buildGatewayModelSelectionManifest({
+      catalog,
+      matrix,
+      endpoint: 'chat-completions',
+      features: ['streaming'],
+    });
+
+    expect(manifest.options.find((option) => option.value === 'openai/gpt-test')).toMatchObject({
+      status: 'ready',
+      available: true,
+      source: 'provider-key-binding',
+    });
+  });
+
   it('exposes Chat Completions model bindings through a configured Responses bridge', () => {
     const catalog = addCustomProvidersToCatalog(buildGatewayProviderCatalog(), [
       {

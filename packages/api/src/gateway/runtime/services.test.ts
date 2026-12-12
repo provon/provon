@@ -89,6 +89,110 @@ describe('createGatewayRuntimeServices', () => {
     );
   });
 
+  it('does not persist a trace for an internal model review without a parent trace', async () => {
+    const writes = vi.fn(async () => undefined);
+    const backgroundTasks: Promise<void>[] = [];
+    const runtime = createGatewayRuntimeServices({
+      metaDb: {} as never,
+      observability: {},
+      management: {
+        gatewayProjectRuntimeResolver: async () => ({
+          organizationId: 'o',
+          projectId: 'p',
+          enabled: true,
+          config: { providers: [], observability: { traceCapture: { mode: 'all' } } },
+          observability: { traceCapture: { mode: 'all' } },
+          plugins: [],
+          targets: [],
+          usagePolicies: [],
+          updatedAt: null,
+        }),
+      },
+      adapters: {
+        createGatewayUpstreamResolver: () => () => ({
+          provider: 'openai',
+          authType: 'byok',
+          apiKey: 'sk-test',
+          baseUrl: 'https://upstream.test/v1',
+        }),
+      },
+      gatewayTelemetrySink: { write: writes },
+      gatewayFetchImpl: async () =>
+        Response.json({
+          choices: [{ message: { role: 'assistant', content: 'ok' } }],
+          usage: { prompt_tokens: 1, completion_tokens: 1 },
+        }),
+      runBackgroundTask: (task) => {
+        backgroundTasks.push(task);
+      },
+    });
+    if (!runtime) throw new Error('runtime unavailable');
+    await runtime.modelInvoker.chat({
+      requestContext: { organizationId: 'o', projectId: 'p', actor: { type: 'system' } },
+      model: 'gpt-4.1',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    await Promise.all(backgroundTasks);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('returns the model answer when trace span collection fails instead of hanging', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const backgroundTasks: Promise<void>[] = [];
+    const runtime = createGatewayRuntimeServices({
+      metaDb: {} as never,
+      observability: {},
+      management: {
+        gatewayProjectRuntimeResolver: async () => ({
+          organizationId: 'o',
+          projectId: 'p',
+          enabled: true,
+          config: { providers: [], observability: { traceCapture: { mode: 'all' } } },
+          observability: { traceCapture: { mode: 'all' } },
+          plugins: [],
+          targets: [],
+          usagePolicies: [],
+          updatedAt: null,
+        }),
+        // The pricing read inside span collection rejects (store degraded).
+        modelPricingStore: {
+          list: vi.fn(async () => {
+            throw new Error('pricing db unavailable');
+          }),
+        } as never,
+      },
+      adapters: {
+        createGatewayUpstreamResolver: () => () => ({
+          provider: 'openai',
+          authType: 'byok',
+          apiKey: 'sk-test',
+          baseUrl: 'https://upstream.test/v1',
+        }),
+      },
+      gatewayFetchImpl: async () =>
+        Response.json({
+          choices: [{ message: { role: 'assistant', content: 'ok' } }],
+          usage: { prompt_tokens: 1, completion_tokens: 1 },
+        }),
+      runBackgroundTask: (task) => {
+        backgroundTasks.push(task);
+      },
+    });
+    if (!runtime) throw new Error('runtime unavailable');
+    // The trace context routes the call through span collection; a rejection
+    // there must settle traceSpans to [] rather than pend forever.
+    const result = await runtime.modelInvoker.chat({
+      requestContext: { organizationId: 'o', projectId: 'p', actor: { type: 'system' } },
+      model: 'gpt-4.1',
+      messages: [{ role: 'user', content: 'hi' }],
+      trace: { traceId: 'a'.repeat(32), parentSpanId: 'b'.repeat(16), purpose: 'guardrail' },
+    });
+    expect(result.content).toBe('ok');
+    expect(result.traceSpans).toBeUndefined();
+    await Promise.allSettled(backgroundTasks);
+    errorSpy.mockRestore();
+  });
+
   it('forwards the gateway base URL policy onto the service routes', () => {
     const baseUrlPolicy = { resolveHostname: async () => ['203.0.113.10'] };
     const runtime = createGatewayRuntimeServices({

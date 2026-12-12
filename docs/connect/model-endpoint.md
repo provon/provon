@@ -47,6 +47,10 @@ Use `PROVON_GATEWAY_URL="https://<your-provon-gateway-origin>"` for managed and
 provider-compatible response and an `x-provon-request-id` header; the attempt appears in
 **Traces**.
 
+The gateway forwards the provider's response body unchanged, so the response `model` is the
+upstream model id even when the request used a routing alias. The trace records the requested model
+separately as `gateway.request.model`; use `x-provon-request-id` to correlate the two.
+
 The endpoint applies the same guardrails, usage limits, routing, retries, and trace capture as the
 gateway. Connect a provider key first in **Models**.
 

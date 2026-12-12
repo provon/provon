@@ -1,4 +1,4 @@
-import type { JsonValue } from '@provon/telemetry-schema';
+import type { JsonValue, OTelSpan } from '@provon/telemetry-schema';
 import type { RequestContext } from '@provon/auth/request-context';
 import type { GuardrailDecisionRequest } from '@provon/guardrails/model-call';
 import type { GatewayProviderRegistry } from '@provon/gateway/providers/registry';
@@ -37,6 +37,7 @@ export class GatewayModelInvoker implements GatewayModelClient {
       requestContext: input.requestContext,
       path: '/chat/completions',
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.trace ? { trace: input.trace } : {}),
       body,
     });
     input.signal?.throwIfAborted();
@@ -47,6 +48,7 @@ export class GatewayModelInvoker implements GatewayModelClient {
         `Gateway model invocation HTTP ${result.response.status}: ${raw.slice(0, 300)}`,
       );
     }
+    const traceSpans = await awaitModelTraceSpans(result.traceSpans, input.signal);
 
     const parsed = parseGatewayChatCompletionResponse(raw);
     return {
@@ -54,6 +56,7 @@ export class GatewayModelInvoker implements GatewayModelClient {
       modelName: parsed.modelName ?? body.model,
       requestId: result.requestId,
       raw,
+      ...(traceSpans.length > 0 ? { traceSpans } : {}),
     };
   }
 
@@ -121,6 +124,7 @@ export class GatewayModelInvoker implements GatewayModelClient {
       requestContext: input.requestContext,
       path: '/decisions',
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.trace ? { trace: input.trace } : {}),
       body,
     });
     const raw = await result.response.text();
@@ -129,6 +133,7 @@ export class GatewayModelInvoker implements GatewayModelClient {
         `Gateway decision invocation HTTP ${result.response.status}: ${raw.slice(0, 300)}`,
       );
     }
+    const traceSpans = await awaitModelTraceSpans(result.traceSpans, input.signal);
     const answers = decisionAnswers(raw);
     return {
       // The guardrail contract projects the verdict/category answer keys; a
@@ -138,8 +143,39 @@ export class GatewayModelInvoker implements GatewayModelClient {
       modelName: decisionResponseModel(raw) ?? input.model,
       requestId: result.requestId,
       raw,
+      ...(traceSpans.length > 0 ? { traceSpans } : {}),
     };
   }
+}
+
+/**
+ * Waits for auxiliary review spans without letting evidence collection delay
+ * the model decision. The gateway already settles `traceSpans` (resolving to an
+ * empty list on collection failure); a caller deadline abort additionally stops
+ * waiting for a slow collection so the already-parsed answer is returned on
+ * time. Spans that finish later are simply not attached to this result.
+ */
+export function awaitModelTraceSpans(
+  traceSpans: Promise<readonly OTelSpan[]>,
+  signal?: AbortSignal,
+): Promise<readonly OTelSpan[]> {
+  const settled = traceSpans.then(
+    (spans) => spans,
+    () => [] as readonly OTelSpan[],
+  );
+  if (!signal) return settled;
+  if (signal.aborted) return Promise.resolve([]);
+  return new Promise<readonly OTelSpan[]>((resolve) => {
+    const onAbort = () => {
+      signal.removeEventListener('abort', onAbort);
+      resolve([]);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    void settled.then((spans) => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(spans);
+    });
+  });
 }
 
 export function buildGatewayChatCompletionBody(input: {

@@ -64,8 +64,13 @@ If another local server is already running, either stop it or choose isolated
 development resources:
 
 ```bash
-pnpm dev -- --port 3001 --telemetry-db duckdb:.provon/data/telemetry-3001.duckdb
+pnpm dev -- --port 3001 --data-dir .provon/isolated
 ```
+
+`--data-dir` derives the metadata, metering, jobs, telemetry and blob locations from one directory,
+so a second stack never shares background queues or billing state with the first. Individual
+resources can still be overridden with `--db`, `--metering-db`, `--jobs-db`, `--telemetry-db`, and
+`--blob-dir`.
 
 Self-hosted Provon Node stores blob payloads in `PROVON_BLOBS_DIR` by default, which
 is the local equivalent of the Worker `PROVON_R2` binding.
@@ -77,6 +82,7 @@ Repository development uses root scripts, not a `provon` CLI subcommand.
 ```bash
 pnpm dev                    # Node app with API + Workspace on :3000
 pnpm dev -- --port 3001     # same stack on another HTTP port
+pnpm dev -- --data-dir .provon/isolated   # fully isolated second stack
 pnpm dev -- --telemetry-db duckdb:.provon/data/telemetry-alt.duckdb
 pnpm dev:once               # build once, then run the Node server
 pnpm dev:cf                 # preview the Cloudflare backend Worker stack

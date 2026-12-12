@@ -80,7 +80,9 @@ describe('seedProjectCapabilities', () => {
       const config = normalizeGatewayConfig(row!.configJson);
       // The stale `observability: { otelEnabled: true }` shape is gone; the
       // current model is `observability.traceCapture`.
-      expect(config.observability).toEqual({ traceCapture: { mode: 'all' } });
+      expect(config.observability).toEqual({
+        traceCapture: { mode: 'all', includeModelReviews: true },
+      });
       expect(config.guardrails).toEqual({ mode: 'enforce' });
       expect(config.providers.map((provider) => provider.provider)).toEqual([
         'openai',

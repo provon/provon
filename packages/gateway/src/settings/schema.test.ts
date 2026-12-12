@@ -133,8 +133,13 @@ describe('Gateway settings secrets', () => {
     });
   });
 
-  it('normalizes gateway trace capture settings with capture off by default', () => {
-    expect(defaultGatewayTraceCaptureConfig()).toEqual({ mode: 'off' });
+  it('defaults trace capture to blocked and failed requests with model reviews', () => {
+    const defaults = defaultGatewayTraceCaptureConfig();
+    expect(defaults).toEqual({
+      mode: 'filtered',
+      filters: [{ type: 'blocked_request' }, { type: 'failed_response' }],
+      includeModelReviews: true,
+    });
     for (const config of [
       undefined,
       {},
@@ -142,19 +147,19 @@ describe('Gateway settings secrets', () => {
       { observability: { traceCapture: { mode: 'invalid' } } },
     ]) {
       expect(normalizeGatewayConfig(config).observability).toEqual({
-        traceCapture: { mode: 'off' },
+        traceCapture: defaults,
       });
     }
     expect(normalizeGatewayConfig({ providers: [] }).observability).toEqual({
-      traceCapture: defaultGatewayTraceCaptureConfig(),
+      traceCapture: defaults,
     });
     expect(
       normalizeGatewayConfig({
-        observability: { traceCapture: { mode: 'all' } },
+        observability: { traceCapture: { mode: 'all', includeModelReviews: false } },
         providers: [],
       }).observability,
     ).toEqual({
-      traceCapture: { mode: 'all' },
+      traceCapture: { mode: 'all', includeModelReviews: false },
     });
     expect(
       normalizeGatewayConfig({
@@ -176,6 +181,7 @@ describe('Gateway settings secrets', () => {
           { type: 'duration_ms', op: 'gte', value: 10_000 },
           { type: 'status_code', codes: [429], ranges: [{ from: 500, to: 599 }] },
         ],
+        includeModelReviews: true,
       },
     });
   });

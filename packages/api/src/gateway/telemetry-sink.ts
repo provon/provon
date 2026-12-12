@@ -7,6 +7,8 @@ export interface GatewayTelemetrySinkWrite {
   organizationId: string;
   telemetry: GatewayTelemetryInput;
   attemptSpans: OTelSpan[];
+  /** Already-normalized spans appended to the request trace (model reviews). */
+  extraSpans?: readonly OTelSpan[];
 }
 
 export interface GatewayTelemetrySink {

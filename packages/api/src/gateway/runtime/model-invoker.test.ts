@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GatewayProjectRuntimeSnapshot } from '@provon/gateway/routing/types';
 import { defaultGatewayProviderRegistry } from '@provon/gateway/providers/registry';
 import {
+  awaitModelTraceSpans,
   decisionAnswers,
   decisionContent,
   defaultDecisionModel,
@@ -205,5 +206,40 @@ describe('decision answer projection', () => {
         undefined,
       ),
     ).toThrow(/verdict/);
+  });
+});
+
+describe('awaitModelTraceSpans', () => {
+  it('returns collected spans on success', async () => {
+    const spans = [{ span_id: 's1' }] as never;
+    await expect(awaitModelTraceSpans(Promise.resolve(spans))).resolves.toBe(spans);
+  });
+
+  it('resolves to an empty list instead of rejecting when collection fails', async () => {
+    await expect(
+      awaitModelTraceSpans(Promise.reject(new Error('pricing store down'))),
+    ).resolves.toEqual([]);
+  });
+
+  it('stops waiting when the caller signal aborts while collection is pending', async () => {
+    const controller = new AbortController();
+    let release: (spans: unknown[]) => void = () => undefined;
+    const pending = new Promise<unknown[]>((resolve) => {
+      release = resolve;
+    });
+    const wait = awaitModelTraceSpans(pending as Promise<never>, controller.signal);
+    controller.abort();
+    await expect(wait).resolves.toEqual([]);
+    // The late collection must not produce an unhandled rejection or alter the
+    // already-settled wait.
+    release([{ span_id: 'late' }]);
+    await Promise.resolve();
+  });
+
+  it('returns immediately for an already-aborted signal', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const pending = new Promise<never>(() => undefined);
+    await expect(awaitModelTraceSpans(pending, controller.signal)).resolves.toEqual([]);
   });
 });

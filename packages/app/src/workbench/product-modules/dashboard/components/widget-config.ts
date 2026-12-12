@@ -338,11 +338,7 @@ export function formatValue(value: unknown, metric: string): string {
     return `${numericValue.toFixed(1)}%`;
   }
   if (format === 'currency_usd') {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: numericValue >= 100 ? 0 : 2,
-    }).format(numericValue);
+    return formatUsd(numericValue);
   }
   if (format === 'duration_ms') {
     return new Intl.NumberFormat('en-US', {
@@ -353,4 +349,38 @@ export function formatValue(value: unknown, metric: string): string {
     }).format(numericValue);
   }
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(numericValue);
+}
+
+/**
+ * Format USD with enough precision to keep sub-cent usage meaningful. A typical
+ * agent run costs a fraction of a cent, so a flat two-decimal format renders a
+ * non-zero spend as "$0.00" and looks like cost attribution is broken.
+ */
+export function formatUsd(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  if (value === 0) return '$0.00';
+  const abs = Math.abs(value);
+  // Keep standard cents for normal amounts; reveal 4–6 decimals only for tiny
+  // per-run costs. Large amounts round to whole dollars as before.
+  let minimumFractionDigits: number;
+  let maximumFractionDigits: number;
+  if (abs >= 100) {
+    minimumFractionDigits = 0;
+    maximumFractionDigits = 0;
+  } else if (abs >= 0.01) {
+    minimumFractionDigits = 2;
+    maximumFractionDigits = 2;
+  } else if (abs >= 0.0001) {
+    minimumFractionDigits = 0;
+    maximumFractionDigits = 4;
+  } else {
+    minimumFractionDigits = 0;
+    maximumFractionDigits = 6;
+  }
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits,
+    maximumFractionDigits,
+  }).format(value);
 }

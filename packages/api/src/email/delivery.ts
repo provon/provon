@@ -35,7 +35,13 @@ class ApiWebhookEmailDelivery implements AuthEmailDeliveryAdapter {
 
 class ApiLoggedEmailDelivery implements AuthEmailDeliveryAdapter {
   async deliver(email: AuthEmailDelivery) {
+    // The local/no-channel transport is the development inbox: the Workbench
+    // tells users the verification link is logged to the server console, so the
+    // link itself must be printed, not only the subject.
     console.info(`[Provon auth email] ${email.subject} for ${email.to}`);
+    if (email.url) {
+      console.info(`[Provon auth email] link: ${email.url}`);
+    }
     return { ...email, delivery: 'logged' };
   }
 }

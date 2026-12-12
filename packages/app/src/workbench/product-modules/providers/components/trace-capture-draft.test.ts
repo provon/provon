@@ -24,6 +24,7 @@ import {
 function emptyDraft(overrides: Partial<TraceCaptureDraft> = {}): TraceCaptureDraft {
   return {
     captureAll: false,
+    includeModelReviews: true,
     failedResponse: false,
     blockedRequest: false,
     recoveredRequest: false,
@@ -130,6 +131,42 @@ describe('traceCaptureDraftFromConfig', () => {
     },
   ])('round-trips $mode through the draft unchanged', (config) => {
     expect(traceCaptureConfigFromDraft(traceCaptureDraftFromConfig(config))).toEqual(config);
+  });
+});
+
+describe('model review calls follow the retained trace', () => {
+  it('keeps reviewer calls on by default and omits the default from the config', () => {
+    expect(traceCaptureDraftFromConfig({ mode: 'all' }).includeModelReviews).toBe(true);
+    expect(traceCaptureConfigFromDraft(emptyDraft({ captureAll: true }))).toEqual({ mode: 'all' });
+  });
+
+  it('persists an explicit opt-out in every mode', () => {
+    expect(traceCaptureConfigFromDraft(emptyDraft({ includeModelReviews: false }))).toEqual({
+      mode: 'off',
+      includeModelReviews: false,
+    });
+    expect(
+      traceCaptureConfigFromDraft(emptyDraft({ captureAll: true, includeModelReviews: false })),
+    ).toEqual({ mode: 'all', includeModelReviews: false });
+    expect(
+      traceCaptureConfigFromDraft(emptyDraft({ failedResponse: true, includeModelReviews: false })),
+    ).toEqual({
+      mode: 'filtered',
+      filters: [{ type: 'failed_response' }],
+      includeModelReviews: false,
+    });
+  });
+
+  it('reads the saved opt-out back and treats it as a draft difference', () => {
+    expect(traceCaptureDraftFromConfig({ mode: 'all', includeModelReviews: false })).toMatchObject({
+      includeModelReviews: false,
+    });
+    expect(
+      traceCaptureDraftsEqual(
+        emptyDraft({ includeModelReviews: true }),
+        emptyDraft({ includeModelReviews: false }),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -391,6 +428,6 @@ describe('traceCaptureSummary', () => {
   });
 
   it('falls back to the default count the server would apply for empty filters', () => {
-    expect(traceCaptureSummary({ mode: 'filtered', filters: [] }).badge).toBe('3');
+    expect(traceCaptureSummary({ mode: 'filtered', filters: [] }).badge).toBe('2');
   });
 });

@@ -71,7 +71,7 @@ describe('createGatewayObservabilityConfigPlugin', () => {
     expect(ctx.state.get(GUARDRAIL_STATE.mode)).toBe('off');
   });
 
-  it('normalizes an unconfigured project to capture off', async () => {
+  it('normalizes an unconfigured project to blocked and failed capture', async () => {
     const config = normalizeGatewayConfig({ providers: [] });
     const ctx = makePluginContext({
       runtimeSnapshot: makeRuntimeSnapshot({
@@ -81,7 +81,11 @@ describe('createGatewayObservabilityConfigPlugin', () => {
     });
     await createGatewayObservabilityConfigPlugin().phases.preflight!(ctx);
     expect(ctx.state.get(GATEWAY_PLUGIN_STATE.observability)).toEqual({
-      traceCapture: { mode: 'off' },
+      traceCapture: {
+        mode: 'filtered',
+        filters: [{ type: 'blocked_request' }, { type: 'failed_response' }],
+        includeModelReviews: true,
+      },
     });
   });
 

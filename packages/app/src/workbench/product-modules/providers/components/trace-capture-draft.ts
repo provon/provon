@@ -20,6 +20,11 @@ import {
 export interface TraceCaptureDraft {
   /** Capture everything, bypassing the rules below. Selecting it is what `all` means. */
   captureAll: boolean;
+  /**
+   * Include model-review spans under a retained request trace. On by default:
+   * a kept block or failure should show the decision it relied on.
+   */
+  includeModelReviews: boolean;
   /** Outcome rules carry no parameter, so they stay plain toggles. */
   failedResponse: boolean;
   blockedRequest: boolean;
@@ -38,6 +43,7 @@ export interface TraceCaptureDraft {
 /** Nothing selected, which reads as `off`. */
 const EMPTY_DRAFT: TraceCaptureDraft = {
   captureAll: false,
+  includeModelReviews: true,
   failedResponse: false,
   blockedRequest: false,
   recoveredRequest: false,
@@ -202,8 +208,9 @@ function threshold(
  * `off` rather than inventing a selection.
  */
 export function traceCaptureDraftFromConfig(config: GatewayTraceCaptureConfig): TraceCaptureDraft {
+  const includeModelReviews = config.includeModelReviews !== false;
   if (config.mode !== 'filtered') {
-    return { ...EMPTY_DRAFT, captureAll: config.mode === 'all' };
+    return { ...EMPTY_DRAFT, includeModelReviews, captureAll: config.mode === 'all' };
   }
 
   const filters: readonly GatewayTraceCaptureFilter[] =
@@ -216,6 +223,7 @@ export function traceCaptureDraftFromConfig(config: GatewayTraceCaptureConfig): 
 
   return {
     captureAll: false,
+    includeModelReviews,
     failedResponse: Boolean(findFilter(filters, 'failed_response')),
     blockedRequest: Boolean(findFilter(filters, 'blocked_request')),
     recoveredRequest: Boolean(findFilter(filters, 'recovered_request')),
@@ -280,7 +288,8 @@ export const TRACE_CAPTURE_RULE_KEYS: readonly TraceCaptureRuleKey[] = [
  */
 export function traceCaptureConfigFromDraft(draft: TraceCaptureDraft): GatewayTraceCaptureConfig {
   const mode = traceCaptureDraftMode(draft);
-  if (mode !== 'filtered') return { mode };
+  const modelReviews = draft.includeModelReviews ? {} : { includeModelReviews: false };
+  if (mode !== 'filtered') return { mode, ...modelReviews };
 
   const filters: GatewayTraceCaptureFilter[] = [];
   if (draft.failedResponse) filters.push({ type: 'failed_response' });
@@ -315,12 +324,13 @@ export function traceCaptureConfigFromDraft(draft: TraceCaptureDraft): GatewayTr
 
   // `mode === 'filtered'` means at least one rule is active, so this is unreachable; it is kept as
   // an explicit guard because sending empty filters would silently become the server's defaults.
-  if (filters.length === 0) return { mode: 'off' };
-  return { mode: 'filtered', filters };
+  if (filters.length === 0) return { mode: 'off', ...modelReviews };
+  return { mode: 'filtered', filters, ...modelReviews };
 }
 
 /** Structural equality used to suppress redundant writes. */
 export function traceCaptureDraftsEqual(a: TraceCaptureDraft, b: TraceCaptureDraft): boolean {
+  if (a.includeModelReviews !== b.includeModelReviews) return false;
   const mode = traceCaptureDraftMode(a);
   if (mode !== traceCaptureDraftMode(b)) return false;
   // Under `all` and `off` no rule reaches the config, so rule differences are not real changes.

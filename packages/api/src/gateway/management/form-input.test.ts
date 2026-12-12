@@ -10,7 +10,11 @@ import {
 describe('Gateway workspace input', () => {
   it('normalizes gateway observability form input', () => {
     expect(normalizeGatewayObservability(new FormData())).toEqual({
-      traceCapture: { mode: 'off' },
+      traceCapture: {
+        mode: 'filtered',
+        filters: [{ type: 'blocked_request' }, { type: 'failed_response' }],
+        includeModelReviews: true,
+      },
     });
 
     const filtered = new FormData();
@@ -22,21 +26,26 @@ describe('Gateway workspace input', () => {
       traceCapture: {
         mode: 'filtered',
         filters: [{ type: 'failed_response' }, { type: 'duration_ms', op: 'gte', value: 12_000 }],
+        includeModelReviews: true,
       },
     });
 
     const disabled = new FormData();
     disabled.append('traceCaptureMode', 'off');
     expect(normalizeGatewayObservability(disabled)).toEqual({
-      traceCapture: { mode: 'off' },
+      traceCapture: { mode: 'off', includeModelReviews: true },
     });
   });
 
   it.each([undefined, null, {}, { traceCapture: {} }, { traceCapture: { mode: 'invalid' } }])(
-    'defaults absent or invalid JSON capture settings to off: %j',
+    'defaults absent or invalid JSON capture settings to blocked and failed: %j',
     (input) => {
       expect(normalizeGatewayObservabilityFromJson(input)).toEqual({
-        traceCapture: { mode: 'off' },
+        traceCapture: {
+          mode: 'filtered',
+          filters: [{ type: 'blocked_request' }, { type: 'failed_response' }],
+          includeModelReviews: true,
+        },
       });
     },
   );

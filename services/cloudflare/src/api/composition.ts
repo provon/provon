@@ -77,6 +77,9 @@ export function getApiRuntime(env: ApiEnv): ApiHostAssembly {
     mcpConnectionPool,
     mcpToolGateway,
     includeMcpProxy: false,
+    // MCP is not exposed to users yet; the management surface is hidden too
+    // even though stores are wired for the internal tool gateway.
+    includeMcpManagement: false,
     authRateLimiter: new CloudflareAuthRateLimiter({
       identity: env.PROVON_AUTH_IDENTITY_RATE_LIMITER,
       client: env.PROVON_AUTH_CLIENT_RATE_LIMITER,

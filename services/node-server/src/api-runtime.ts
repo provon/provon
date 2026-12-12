@@ -137,6 +137,11 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
     mcpStores,
     mcpConnectionPool: opts.resources.mcpConnectionPool,
     mcpToolGateway,
+    // MCP is not exposed to users yet (mirrors workbenchHosts.*.capabilities.mcp
+    // = false). Keep the stores/tool gateway wired for internal playground agent
+    // execution, but do not mount the management API or the /mcp/v1 ingress.
+    includeMcpManagement: false,
+    includeMcpProxy: false,
     ...(opts.config.managedProvider
       ? { managedProvider: opts.config.managedProvider.project }
       : {}),

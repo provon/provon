@@ -767,6 +767,7 @@ describe('Workspace protocol routes', () => {
                 { type: 'failed_response' },
                 { type: 'duration_ms', op: 'gte', value: 12_000 },
               ],
+              includeModelReviews: true,
             },
           },
         }),

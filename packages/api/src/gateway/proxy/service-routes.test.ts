@@ -1612,65 +1612,62 @@ describe('createGatewayServiceRoutes', () => {
     expect(new TextDecoder().decode(requestAttachmentBody as Uint8Array)).toContain('gpt-4o-mini');
   });
 
-  it.each([200, 500])(
-    'does not capture status %i responses without project opt-in',
-    async (status) => {
-      const { store: traceStore, appendSpans } = gatewayTraceStoreStub();
-      const backgroundTasks: Promise<void>[] = [];
-      const modelPricingStore = {
-        list: vi.fn(async () => []),
-        upsert: vi.fn(),
-        delete: vi.fn(),
-        reset: vi.fn(),
-      };
-      const fetchImpl = vi.fn(
-        async () =>
-          new Response(JSON.stringify({ id: 'chatcmpl_success', choices: [] }), {
-            status,
-            headers: { 'content-type': 'application/json' },
-          }),
-      );
-      const app = createGatewayTestApp({
-        traceStore,
-        authResolver: new SingleTenantAuthResolver({
-          organizationId: TEST_ORGANIZATION_ID,
-          projectId: TEST_PROJECT_ID,
+  it('does not capture successful responses without a matching capture rule', async () => {
+    const { store: traceStore, appendSpans } = gatewayTraceStoreStub();
+    const backgroundTasks: Promise<void>[] = [];
+    const modelPricingStore = {
+      list: vi.fn(async () => []),
+      upsert: vi.fn(),
+      delete: vi.fn(),
+      reset: vi.fn(),
+    };
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ id: 'chatcmpl_success', choices: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
         }),
-        fetchImpl,
-        modelPricingStore,
-        generateRequestId: () => 'req_default_off_success',
-        runBackgroundTask: (task) => {
-          backgroundTasks.push(task);
-        },
-        upstreamResolver: () => ({
-          provider: 'openai',
-          apiKey: 'sk-test',
-          authType: 'byok' as const,
-          baseUrl: 'https://example.test/v1',
-        }),
-      });
+    );
+    const app = createGatewayTestApp({
+      traceStore,
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+      fetchImpl,
+      modelPricingStore,
+      generateRequestId: () => 'req_default_off_success',
+      runBackgroundTask: (task) => {
+        backgroundTasks.push(task);
+      },
+      upstreamResolver: () => ({
+        provider: 'openai',
+        apiKey: 'sk-test',
+        authType: 'byok' as const,
+        baseUrl: 'https://example.test/v1',
+      }),
+    });
 
-      const res = await app.request('/gateway/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          authorization: 'Bearer provon',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'gpt-4o-mini',
-          messages: [{ role: 'user', content: 'hi' }],
-        }),
-      });
+    const res = await app.request('/gateway/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer provon',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [{ role: 'user', content: 'hi' }],
+      }),
+    });
 
-      expect(res.status).toBe(status);
-      await expect(res.json()).resolves.toMatchObject({ id: 'chatcmpl_success' });
-      await Promise.all(backgroundTasks);
-      expect(backgroundTasks).toHaveLength(0);
-      expect(modelPricingStore.list).not.toHaveBeenCalled();
-      expect(appendSpans).not.toHaveBeenCalled();
-      expect(recordedTraceSpans(appendSpans, 'req_default_off_success')).toHaveLength(0);
-    },
-  );
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ id: 'chatcmpl_success' });
+    await Promise.all(backgroundTasks);
+    expect(backgroundTasks).toHaveLength(0);
+    expect(modelPricingStore.list).not.toHaveBeenCalled();
+    expect(appendSpans).not.toHaveBeenCalled();
+    expect(recordedTraceSpans(appendSpans, 'req_default_off_success')).toHaveLength(0);
+  });
 
   it('proxies OpenAI-compatible responses requests and captures response telemetry', async () => {
     const { store: traceStore, appendSpans } = gatewayTraceStoreStub();

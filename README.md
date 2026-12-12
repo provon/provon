@@ -114,8 +114,9 @@ Open the Workbench at `http://127.0.0.1:3000`, create a project, and copy its AP
 - **API & SDK** — call the guard decision API from your runtime, or use the
   [TypeScript](./docs/connect/typescript-sdk.md) / [Python](./docs/connect/python-sdk.md) SDK (`npm i @provon/sdk`
   or `pip install provon`). For model calls, add a provider key under **Providers**, set
-  **Request traces** to **Everything**, and point an OpenAI-compatible client at
-  `http://127.0.0.1:3000/gateway/v1`, or send a test request:
+  **Request traces** to **Everything** (new projects capture blocked and failed requests by
+  default), and point an OpenAI-compatible client at `http://127.0.0.1:3000/gateway/v1`, or send a
+  test request:
 
   ```bash
   export PROVON_API_KEY="your_project_api_key"

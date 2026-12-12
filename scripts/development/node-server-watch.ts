@@ -26,9 +26,12 @@ interface DevOptions {
   port?: string;
   apiPort?: string;
   host?: string;
+  dataDir?: string;
   dbUrl?: string;
   dbAuthToken?: string;
   telemetryDbUrl?: string;
+  jobsDbUrl?: string;
+  meteringDbUrl?: string;
   blobDir?: string;
 }
 
@@ -56,6 +59,10 @@ interface DuckDbModule {
   };
 }
 
+const expectedExits = new WeakSet<ChildProcess>();
+const UNEXPECTED_EXIT_WINDOW_MS = 60_000;
+const MAX_UNEXPECTED_RESTARTS = 5;
+let unexpectedExits: number[] = [];
 let compiler: ChildProcess | undefined;
 let server: ChildProcess | undefined;
 let workbench: ChildProcess | undefined;
@@ -116,6 +123,9 @@ function parseDevArgs(args: readonly string[]): DevOptions {
       case '--host':
         options.host = value;
         break;
+      case '--data-dir':
+        options.dataDir = value;
+        break;
       case '--db':
         options.dbUrl = value;
         break;
@@ -124,6 +134,12 @@ function parseDevArgs(args: readonly string[]): DevOptions {
         break;
       case '--telemetry-db':
         options.telemetryDbUrl = value;
+        break;
+      case '--jobs-db':
+        options.jobsDbUrl = value;
+        break;
+      case '--metering-db':
+        options.meteringDbUrl = value;
         break;
       case '--blob-dir':
         options.blobDir = value;
@@ -158,26 +174,42 @@ function resolveDevConfig(options: DevOptions, forcedPorts?: ForcedPorts): DevCo
   const workbenchOrigins = configuredWorkbenchOrigins
     ? `${configuredWorkbenchOrigins},${workbenchOrigin}`
     : workbenchOrigin;
+  // One directory isolates every local database and blob. Without it, a second
+  // `pnpm dev` stack shares jobs and metering with the first, and background
+  // workers process records against the wrong metadata database.
+  const dataDir = options.dataDir ? resolve(rootDir, options.dataDir) : null;
+  const dataUrl = (scheme: 'libsql' | 'duckdb', file: string): string =>
+    `${scheme}:${join(dataDir!, file)}`;
+  const resolvedMetaDbUrl =
+    options.dbUrl ??
+    (dataDir ? dataUrl('libsql', 'meta.db') : (process.env.PROVON_META_DB_URL ?? defaultMetaDbUrl));
+  const resolvedMeteringDbUrl =
+    options.meteringDbUrl ??
+    (dataDir
+      ? dataUrl('libsql', 'metering.db')
+      : (process.env.PROVON_METERING_DB_URL ?? defaultMeteringDbUrl));
+  const resolvedTelemetryDbUrl =
+    options.telemetryDbUrl ??
+    (dataDir
+      ? dataUrl('duckdb', 'telemetry.duckdb')
+      : (process.env.PROVON_TELEMETRY_DB_URL ?? defaultTelemetryDbUrl));
+  const resolvedJobsDbUrl =
+    options.jobsDbUrl ?? (dataDir ? dataUrl('libsql', 'jobs.db') : process.env.PROVON_JOBS_DB_URL);
+  const resolvedBlobDir =
+    options.blobDir ??
+    (dataDir ? join(dataDir, 'blobs') : (process.env.PROVON_BLOBS_DIR ?? defaultBlobDir));
   const baseEnv = {
     ...process.env,
-    PROVON_META_DB_URL: normalizeRootRelativeUrlPath(
-      options.dbUrl ?? process.env.PROVON_META_DB_URL ?? defaultMetaDbUrl,
-      'libsql:',
-    ),
-    PROVON_METERING_DB_URL: normalizeRootRelativeUrlPath(
-      process.env.PROVON_METERING_DB_URL ?? defaultMeteringDbUrl,
-      'libsql:',
-    ),
+    PROVON_META_DB_URL: normalizeRootRelativeUrlPath(resolvedMetaDbUrl, 'libsql:'),
+    PROVON_METERING_DB_URL: normalizeRootRelativeUrlPath(resolvedMeteringDbUrl, 'libsql:'),
     ...(options.dbAuthToken !== undefined
       ? { PROVON_META_DB_AUTH_TOKEN: options.dbAuthToken }
       : {}),
-    PROVON_TELEMETRY_DB_URL: normalizeRootRelativeUrlPath(
-      options.telemetryDbUrl ?? process.env.PROVON_TELEMETRY_DB_URL ?? defaultTelemetryDbUrl,
-      'duckdb:',
-    ),
-    PROVON_BLOBS_DIR: normalizeRootRelativePath(
-      options.blobDir ?? process.env.PROVON_BLOBS_DIR ?? defaultBlobDir,
-    ),
+    PROVON_TELEMETRY_DB_URL: normalizeRootRelativeUrlPath(resolvedTelemetryDbUrl, 'duckdb:'),
+    PROVON_BLOBS_DIR: normalizeRootRelativePath(resolvedBlobDir),
+    ...(resolvedJobsDbUrl
+      ? { PROVON_JOBS_DB_URL: normalizeRootRelativeUrlPath(resolvedJobsDbUrl, 'libsql:') }
+      : {}),
   };
 
   return {
@@ -506,7 +538,19 @@ function startServer(): void {
   const child = server;
   child.once('exit', (code, signal) => {
     if (server === child) server = undefined;
-    if (!shuttingDown) log(`API server exited with ${signal ?? code}`);
+    if (shuttingDown) return;
+    log(`API server exited with ${signal ?? code}`);
+    // A crash must not leave the stack without an API. Restarts requested by the
+    // watcher itself are recorded in `expectedExits` and must not loop.
+    if (expectedExits.has(child)) return;
+    const now = Date.now();
+    unexpectedExits = unexpectedExits.filter((at) => now - at < UNEXPECTED_EXIT_WINDOW_MS);
+    unexpectedExits.push(now);
+    if (unexpectedExits.length > MAX_UNEXPECTED_RESTARTS) {
+      log('API server keeps exiting; automatic restarts are paused until you rerun `pnpm dev`');
+      return;
+    }
+    scheduleServerRestart('an unexpected API server exit');
   });
 }
 
@@ -558,6 +602,7 @@ function killChild(
   signal: NodeJS.Signals = 'SIGTERM',
 ): Promise<void> {
   if (!child || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  expectedExits.add(child);
   return new Promise<void>((resolvePromise) => {
     const timeout = setTimeout(() => child.kill('SIGKILL'), 3_000);
     child.once('exit', () => {

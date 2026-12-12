@@ -144,6 +144,10 @@ export class ProvonRuntime {
     return this.trace.conversationForReview(sessionId);
   }
 
+  guardTrace(sessionId?: string): { traceId: string; parentSpanId: string } | null {
+    return this.trace.activeTurnTrace(sessionId);
+  }
+
   /**
    * Feeds one session event into the review window and, when tracing is on,
    * into the trace projector. Guarding must keep working with tracing disabled.

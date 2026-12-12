@@ -5,6 +5,7 @@
   import CircleEqual from '@lucide/svelte/icons/circle-equal';
   import CircleGauge from '@lucide/svelte/icons/circle-gauge';
   import Ban from '@lucide/svelte/icons/ban';
+  import Bot from '@lucide/svelte/icons/bot';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -120,7 +121,11 @@
   function toggleCaptureAll() {
     draft = draft.captureAll
       ? { ...draft, captureAll: false }
-      : { ...traceCaptureDraftFromConfig({ mode: 'off' }), captureAll: true };
+      : {
+          ...traceCaptureDraftFromConfig({ mode: 'off' }),
+          includeModelReviews: draft.includeModelReviews,
+          captureAll: true,
+        };
     void apply();
   }
 
@@ -131,6 +136,12 @@
 
   function toggleOutcome(key: (typeof TRACE_CAPTURE_TOGGLE_RULES)[number]['key']) {
     draft = withRules({ [key]: !draft[key] });
+    void apply();
+  }
+
+  /** Reviewer evidence follows the retained trace; this switch can still omit it. */
+  function toggleModelReviews() {
+    draft = { ...draft, includeModelReviews: !draft.includeModelReviews };
     void apply();
   }
 
@@ -237,6 +248,24 @@
             onclick={toggleCaptureAll}
           >
             {draft.captureAll ? 'Capturing all' : 'Capture all'}
+          </button>
+        </div>
+
+        <div class={ROW}>
+          <span class="{LABEL} {draft.includeModelReviews ? 'text-foreground' : 'text-muted-foreground'}">
+            <Bot class={GLYPH} />
+            Review
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={draft.includeModelReviews}
+            aria-label="Model review calls"
+            title="Attach model-review calls under the retained request trace"
+            class="{CHIP} {draft.includeModelReviews ? CHIP_ON : CHIP_OFF}"
+            onclick={toggleModelReviews}
+          >
+            {draft.includeModelReviews ? 'On' : 'Off'}
           </button>
         </div>
 

@@ -41,7 +41,6 @@ curl -sS "$PROVON_API_URL/v1/guardrails/evaluate" \
   -H "Content-Type: application/json" \
   -d '{
     "stage": "pre_tool_use",
-    "source": "sdk",
     "pending_tool_call": {
       "call_id": "call_1",
       "kind": "shell",

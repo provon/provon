@@ -2,6 +2,7 @@ import type { BlobStore } from '@provon/observability/blob-store';
 import type { GatewayPlugin, GatewayPipelineContext } from '@provon/gateway/request/pipeline';
 import {
   decideGatewayTraceCaptureBeforeResponseBody,
+  gatewayTraceCaptureIncludesModelReviews,
   type GatewayTraceCapturePreBodyDecision,
 } from '@provon/gateway/telemetry/trace-capture';
 import type { GatewayTraceCaptureConfig } from '@provon/gateway/telemetry/trace-capture';
@@ -37,6 +38,7 @@ import { isGatewayEventStreamResponse, parseContentLength } from './http-body.js
 import { GATEWAY_PLUGIN_STATE, stateValue } from './state.js';
 import {
   GUARDRAIL_STATE,
+  ensureModelReviewSpans,
   guardrailChecksOf,
   guardrailDecisionsOf,
   guardrailParallelChecksOf,
@@ -98,6 +100,11 @@ export function createGatewayTelemetryPlugin(input: GatewayServiceRequestInput):
           telemetry,
           ctx.response,
         );
+        // Ensure the list is the one stored in state: late (streaming/
+        // background) review appends mutate this same reference after settle.
+        const modelReviewSpans = gatewayTraceCaptureIncludesModelReviews(telemetry.traceCapture)
+          ? ensureModelReviewSpans(ctx)
+          : [];
         const needsSettlement = needsGatewayTelemetrySettlement(telemetry);
         if (traceCaptureDecision === 'skip' && !needsSettlement) {
           if (unmask) {
@@ -149,6 +156,7 @@ export function createGatewayTelemetryPlugin(input: GatewayServiceRequestInput):
             telemetry,
             usageOverride,
             waitObservations,
+            extraSpans: modelReviewSpans,
             startedAtMs: ctx.startedAtMs,
             ...(unmask
               ? {
@@ -174,6 +182,7 @@ export function createGatewayTelemetryPlugin(input: GatewayServiceRequestInput):
             blobStore: input.opts.blobStore,
             organizationId: telemetry.organizationId,
             traceCapture: telemetry.traceCapture,
+            extraSpans: modelReviewSpans,
             requestSummary,
             response: responseWithoutBody(ctx.response),
             responseShape: telemetry.responseShape,
@@ -332,6 +341,7 @@ async function captureGatewayTelemetry(input: GatewayTelemetryCaptureInput): Pro
     blobStore: input.blobStore,
     traceCapture: input.traceCapture,
     organizationId: input.organizationId,
+    extraSpans: input.extraSpans,
     requestSummary: input.requestSummary,
     response: input.response,
     responseShape: input.responseShape,
@@ -388,6 +398,8 @@ interface GatewayTelemetryCaptureInput {
   traceCapture?: GatewayTraceCaptureConfig;
   organizationId: string;
   requestSummary: GatewayRequestSummary;
+  /** Normalized model-review spans attached under this request trace. */
+  extraSpans?: readonly OTelSpan[];
   response: Response;
   responseShape: string;
   attemptSpans: OTelSpan[];
@@ -418,6 +430,7 @@ function responseWithGatewayTelemetrySampling(args: {
   telemetry: GatewayResponseTelemetryState;
   usageOverride?: GatewayUsage;
   waitObservations?: () => Promise<void>;
+  extraSpans?: readonly OTelSpan[];
   startedAtMs: number;
   clientChunkTransform?: (chunk: Uint8Array) => Uint8Array;
   clientChunkFlush?: () => Uint8Array | null;
@@ -444,6 +457,7 @@ function responseWithGatewayTelemetrySampling(args: {
         blobStore: args.routeInput.opts.blobStore,
         traceCapture: args.telemetry.traceCapture,
         organizationId: args.telemetry.organizationId,
+        extraSpans: args.extraSpans,
         requestSummary: args.requestSummary,
         response: responseWithoutBody(args.response),
         responseShape: args.telemetry.responseShape,

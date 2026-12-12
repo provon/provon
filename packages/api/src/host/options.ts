@@ -104,4 +104,12 @@ export interface CreateApiHostAssemblyOptions {
    * (like `includeOtlp` and the OTLP Worker).
    */
   includeMcpProxy?: boolean;
+  /**
+   * Whether the project MCP management API (`/v1/projects/:id/mcp/*`) is
+   * mounted in this process. Defaults to `true`. Hosts that have not exposed
+   * the MCP capability to users set this to `false` so the management surface
+   * is absent (404) even when the MCP stores/services are wired for internal
+   * use (e.g. playground agent execution).
+   */
+  includeMcpManagement?: boolean;
 }

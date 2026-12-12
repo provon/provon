@@ -19,6 +19,18 @@ describe('createApiEmailDelivery', () => {
     expect(result.delivery).toBe('logged');
   });
 
+  it('logs the action link so local sign-up can be completed from the console', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    try {
+      const delivery = createApiEmailDelivery();
+      await delivery.deliver(sample);
+      const output = info.mock.calls.map((call) => call.join(' ')).join('\n');
+      expect(output).toContain(sample.url);
+    } finally {
+      info.mockRestore();
+    }
+  });
+
   it('raises EMAIL_DELIVERY_UNAVAILABLE on a non-2xx webhook response instead of a fake success', async () => {
     vi.stubGlobal(
       'fetch',

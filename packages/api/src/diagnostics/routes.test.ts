@@ -741,6 +741,24 @@ describe('createDiagnosticsRoutes', () => {
     });
   });
 
+  it('maps an unknown conversation to HTTP 404 before queueing an on-demand run', async () => {
+    const enqueueOnDemandRuns = vi.fn(async () => {
+      throw new DiagnosticDiscoveryError('conversation_not_found', 'No traces were found.');
+    });
+    const app = createRoutes({}, { enqueueOnDemandRuns });
+
+    const response = await app.request(`${DEFAULT_PROJECT_API_PATH}/diagnostics/analysis-runs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ conversationId: 'missing', lastActivityAt: 2000 }),
+    });
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'DISCOVERY_CONVERSATION_NOT_FOUND' },
+    });
+  });
+
   it('submits latest conversation diagnostics and returns 202 with a queryable revision', async () => {
     const submission = {
       conversationId: 'conv-1',

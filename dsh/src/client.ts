@@ -38,6 +38,11 @@ export interface GuardRequest {
   cwd?: string;
   /** Bounded conversation window; omitted when nothing has been observed yet. */
   conversation?: ReviewConversation | null;
+  /**
+   * The turn trace the guard decision belongs to. Sending it lets the server
+   * attach its model-review spans to that trace instead of creating a trace.
+   */
+  trace?: { traceId: string; parentSpanId: string };
   /** Caller cancellation; aborts the decision with the tool call. */
   signal?: AbortSignal;
 }
@@ -102,7 +107,16 @@ export class ProvonClient {
     const pending = pendingToolCall(input);
     const response = await fetch(guardEndpoint(this.options.apiOrigin), {
       method: 'POST',
-      headers: { ...this.headers(), 'content-type': 'application/json' },
+      headers: {
+        ...this.headers(),
+        'content-type': 'application/json',
+        ...(input.trace
+          ? {
+              'x-otel-trace-id': input.trace.traceId,
+              'x-otel-parent-span-id': input.trace.parentSpanId,
+            }
+          : {}),
+      },
       body: JSON.stringify({
         stage: 'pre_tool_use',
         source: 'dsh',

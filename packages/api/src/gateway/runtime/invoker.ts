@@ -83,6 +83,22 @@ export interface GatewayInvokeInput {
   /** Caller context forwarded into trace boundaries and span attributes. */
   headers?: HeadersInit;
   signal?: AbortSignal;
+  /**
+   * Trace a model review belongs to. When set, the call joins this trace and
+   * returns its spans for the caller to attach instead of storing a standalone
+   * trace. Internal model reviews use this so evidence stays with the request
+   * that triggered it.
+   */
+  trace?: {
+    traceId: string;
+    parentSpanId: string;
+    purpose: 'guardrail';
+  };
+  /**
+   * Persist this execution as its own trace. Playground and other preview entry
+   * points that are real user actions set this; internal model reviews never do.
+   */
+  storeTrace?: boolean;
 }
 
 export interface GatewayInvokeResult {
@@ -90,6 +106,11 @@ export interface GatewayInvokeResult {
   response: Response;
   /** Captured request/trace id (equals the rerun trace id once spans land). */
   requestId: string;
+  /**
+   * Spans collected for the caller when {@link GatewayInvokeInput.trace} was
+   * set; empty otherwise. Resolves after the response body is sampled.
+   */
+  traceSpans: Promise<readonly OTelSpan[]>;
 }
 
 /**
@@ -117,6 +138,7 @@ export async function invokeGateway(
   const requestBodyText = JSON.stringify(input.body);
   const headers = new Headers(input.headers);
   headers.set('content-type', 'application/json');
+  if (input.trace) headers.set('x-otel-trace-id', input.trace.traceId);
   const request = new Request(`https://invoke.local/gateway/v1${path}`, {
     method: 'POST',
     headers,
@@ -239,7 +261,7 @@ export async function invokeGateway(
     bodySizeBytes: utf8Size(requestBodyText),
     bodyPreview: previewText(requestBodyText, previewBytes),
     bodyAttachment:
-      (deps.gatewayTelemetrySink || deps.traceStore) && requestBodyText.length > 0
+      !input.trace && (deps.gatewayTelemetrySink || deps.traceStore) && requestBodyText.length > 0
         ? {
             contentType: 'application/json',
             content: requestBodyText,
@@ -252,37 +274,139 @@ export async function invokeGateway(
     guardrailMode: 'off',
   };
 
+  let resolveTraceSpans!: (spans: readonly OTelSpan[]) => void;
+  const traceSpans = new Promise<readonly OTelSpan[]>((resolve) => {
+    resolveTraceSpans = resolve;
+  });
   const responseForClient = responseWithGatewayTelemetrySampling({
     response: execution.response,
     requestId,
     maxBytes: maxResponseCaptureBytes,
     now,
     runBackgroundTask: deps.runBackgroundTask,
-    onFinished: (bodyRead) =>
-      writeGatewayTelemetry({
-        origin: 'internal',
-        traceStore: deps.traceStore,
-        gatewayTelemetrySink: deps.gatewayTelemetrySink,
-        traceSummaryMaterializationQueue: deps.traceSummaryMaterializationQueue,
-        projectActivationStore: deps.projectActivationStore,
-        blobStore: deps.blobStore,
-        organizationId: input.requestContext.organizationId,
-        requestSummary,
-        response: responseWithoutBody(execution.response),
-        bodyRead,
-        responseShape: execution.responseShape,
-        attemptSpans: execution.attemptSpans,
-        startedAtMs,
-        now,
-        previewBytes,
-        maxResponseCaptureBytes,
-        loadPricingModels,
-        // Service-owned diagnostic traces are independent of customer capture settings.
-        traceCapture: { mode: 'all' },
-      }),
+    onFinished: async (bodyRead) => {
+      try {
+        if (input.trace) {
+          const spans = await collectGatewayTraceSpans({
+            requestSummary,
+            response: execution.response,
+            responseShape: execution.responseShape,
+            attemptSpans: execution.attemptSpans,
+            startedAtMs,
+            previewBytes,
+            bodyRead,
+            loadPricingModels,
+          });
+          resolveTraceSpans(reparentCollectedReviewSpans(spans, input.trace, requestId));
+          return;
+        }
+        if (input.storeTrace) {
+          await writeGatewayTelemetry({
+            origin: 'internal',
+            traceStore: deps.traceStore,
+            gatewayTelemetrySink: deps.gatewayTelemetrySink,
+            traceSummaryMaterializationQueue: deps.traceSummaryMaterializationQueue,
+            projectActivationStore: deps.projectActivationStore,
+            blobStore: deps.blobStore,
+            organizationId: input.requestContext.organizationId,
+            requestSummary,
+            response: responseWithoutBody(execution.response),
+            bodyRead,
+            responseShape: execution.responseShape,
+            attemptSpans: execution.attemptSpans,
+            startedAtMs,
+            now,
+            previewBytes,
+            maxResponseCaptureBytes,
+            loadPricingModels,
+            // Preview runs are explicit user actions; keep their trace independent
+            // of the background request-capture filter.
+            traceCapture: { mode: 'all' },
+          });
+        }
+        // Internal review calls without a source trace are not user traffic and
+        // never persist a standalone trace.
+        resolveTraceSpans([]);
+      } catch (error) {
+        // Span collection/persistence is evidence, never the decision. A failure
+        // here must resolve (not leave traceSpans pending) so callers awaiting
+        // the spans still receive the model conclusion; the default background
+        // runner would otherwise only log the rejection and hang the await.
+        console.error('[gateway-invoke] trace span collection failed', error);
+        resolveTraceSpans([]);
+      }
+    },
   });
 
-  return { response: responseForClient, requestId };
+  return {
+    response: responseForClient,
+    requestId,
+    traceSpans,
+  };
+}
+
+/**
+ * Builds the spans for an internal review call without persisting them. The
+ * caller attaches them to the request trace that triggered the review.
+ */
+async function collectGatewayTraceSpans(input: {
+  requestSummary: GatewayRequestSummary;
+  response: Response;
+  responseShape: string;
+  attemptSpans: OTelSpan[];
+  startedAtMs: number;
+  previewBytes: number;
+  bodyRead: GatewayResponseBodyRead;
+  loadPricingModels: () => Promise<readonly ModelPrice[] | undefined>;
+}): Promise<OTelSpan[]> {
+  const responseSummaryBase = buildGatewayResponseSummary({
+    response: input.response,
+    bodyRead: input.bodyRead,
+    requestSummary: input.requestSummary,
+    responseShape: input.responseShape,
+    startedAtMs: input.startedAtMs,
+    previewBytes: input.previewBytes,
+  });
+  const pricingModels = await input.loadPricingModels();
+  const cost = gatewayCost({
+    requestSummary: input.requestSummary,
+    responseSummary: responseSummaryBase,
+    pricingModels,
+  });
+  return prepareGatewayTraceSpans({
+    telemetry: {
+      request: input.requestSummary,
+      // Review prompts and outputs are not copied into the source trace; the
+      // spans keep model, tokens, latency and cost.
+      response: { ...responseSummaryBase, bodyAttachment: null },
+      startedAtMs: input.startedAtMs,
+      endedAtMs: input.bodyRead.endedAtMs,
+      cost,
+    },
+    attemptSpans: input.attemptSpans,
+  });
+}
+
+/**
+ * Re-parents a collected review trace under the request that triggered it.
+ * The synthesized per-request root is dropped: the source trace already has a
+ * root, and the review SERVER span becomes a child of the source request span.
+ */
+function reparentCollectedReviewSpans(
+  spans: readonly OTelSpan[],
+  trace: NonNullable<GatewayInvokeInput['trace']>,
+  requestId: string,
+): OTelSpan[] {
+  return spans
+    .filter((span) => span.attributes['provon.trace.root'] !== true)
+    .map((span) => ({
+      ...span,
+      parent_span_id: span.span_id === requestId ? trace.parentSpanId : span.parent_span_id,
+      attributes: {
+        ...span.attributes,
+        'provon.internal.model_review': trace.purpose,
+      },
+    }));
 }
 
 async function gatewayPricingModels(
@@ -566,6 +690,8 @@ export async function writeGatewayTelemetry(input: {
   response: Response;
   responseShape: string;
   attemptSpans: OTelSpan[];
+  /** Already-normalized spans to append to this request's trace (model reviews). */
+  extraSpans?: readonly OTelSpan[];
   startedAtMs: number;
   now: () => number;
   previewBytes: number;
@@ -647,17 +773,22 @@ export async function writeGatewayTelemetry(input: {
       organizationId: input.organizationId,
       telemetry,
       attemptSpans: input.attemptSpans,
+      ...(input.extraSpans && input.extraSpans.length > 0 ? { extraSpans: input.extraSpans } : {}),
     });
     return;
   }
 
   const traceStore = input.traceStore;
   if (!traceStore) return;
-  const spans = await prepareGatewayTraceSpans({
+  const requestSpans = await prepareGatewayTraceSpans({
     telemetry,
     attemptSpans: input.attemptSpans,
     ...(input.blobStore ? { blobStore: input.blobStore } : {}),
   });
+  const spans =
+    input.extraSpans && input.extraSpans.length > 0
+      ? [...requestSpans, ...input.extraSpans]
+      : requestSpans;
   const normalizedTraceTelemetry = gatewayNormalizedTraceTelemetry({
     projectId: input.requestSummary.project,
     requestId: input.requestSummary.id,

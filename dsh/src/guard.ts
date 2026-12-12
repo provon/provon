@@ -28,6 +28,8 @@ export interface GuardHost {
   sessionCwd(sessionId?: string): string | undefined;
   /** Bounded conversation window for the session, or null when nothing is known. */
   conversationFor?(sessionId?: string): ReviewConversation | null;
+  /** Active turn trace for the session, when a turn is open. */
+  guardTrace?(sessionId?: string): { traceId: string; parentSpanId: string } | null;
   markInvalidKey(): void;
 }
 
@@ -64,6 +66,7 @@ export class ToolGuard {
 
     const startedAt = Date.now();
     const cwd = this.resolveCwd(exec);
+    const guardTrace = this.host.guardTrace?.(exec.agent?.id) ?? null;
     const request: GuardRequest = {
       toolName: exec.name,
       arguments: exec.arguments,
@@ -71,6 +74,7 @@ export class ToolGuard {
       ...(exec.signal ? { signal: exec.signal } : {}),
       conversation: this.host.conversationFor?.(exec.agent?.id) ?? null,
       cwd,
+      ...(guardTrace ? { trace: guardTrace } : {}),
     };
 
     const task = this.evaluate(exec, request, startedAt, cwd);

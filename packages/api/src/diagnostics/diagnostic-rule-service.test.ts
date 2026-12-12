@@ -414,6 +414,26 @@ describe('DiagnosticRuleService', () => {
       );
       expect(diagnose).not.toHaveBeenCalled();
     });
+
+    it('rejects an on-demand run for a conversation without observed evidence', async () => {
+      const dispatch = vi.fn(async (_job: DiagnosticTask) => ({ scheduled: true }));
+      const service = createService({
+        dispatch,
+        conversationActivity: vi.fn(async () => null),
+      });
+
+      await expect(
+        service.enqueueOnDemandRuns(projectId, {
+          conversationId: 'missing-conversation',
+          lastActivityAt: 200,
+        }),
+      ).rejects.toEqual(
+        expect.objectContaining<Partial<DiagnosticDiscoveryError>>({
+          code: 'conversation_not_found',
+        }),
+      );
+      expect(dispatch).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -514,7 +534,9 @@ describe('DiagnosticRuleEnqueuer run query', () => {
         listEnabledRules: async () => [rule],
         getRule: async () => rule,
       } as unknown as DiagnosticRuleStore,
-      conversationEvidence: {} as ConversationEvidenceQueryService,
+      conversationEvidence: {
+        conversationActivity: async () => conversationActivity(),
+      } as unknown as ConversationEvidenceQueryService,
       jobDispatcher: { dispatch, status: async () => null },
       analysisRunHistory: {
         listAnalysisRuns,
@@ -812,7 +834,8 @@ function createService(
         conversationRefsForTraces: input.conversationRefsForTraces ?? vi.fn(async () => []),
         listConversationActivities:
           input.listConversationActivities ?? vi.fn(async () => ({ items: [], nextCursor: null })),
-        conversationActivity: input.conversationActivity ?? vi.fn(),
+        conversationActivity:
+          input.conversationActivity ?? vi.fn(async () => conversationActivity()),
         conversationTrajectoryEvidence: vi.fn(async () => [trajectory()]),
       } as unknown as ConversationEvidenceQueryService),
     ...(input.evidenceSnapshots ? { evidenceSnapshots: input.evidenceSnapshots } : {}),

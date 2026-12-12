@@ -1,6 +1,7 @@
 import type { RequestContext } from '@provon/auth/request-context';
 import type { InvokeGuardrailModel } from '@provon/guardrails/model-call';
-import type { GatewayModelClient } from './gateway-model-client.js';
+import type { OTelSpan } from '@provon/telemetry-schema';
+import type { GatewayModelClient, GatewayModelTraceContext } from './gateway-model-client.js';
 
 export interface GuardrailModelCapabilities {
   invokeModel?: InvokeGuardrailModel;
@@ -15,13 +16,26 @@ export interface GuardrailModelCapabilities {
 export function guardrailModelCapabilities(input: {
   modelClient?: GatewayModelClient;
   requestContext: () => RequestContext;
+  /** The trace this evaluation belongs to, when the caller supplied one. */
+  trace?: GatewayModelTraceContext;
+  /** Receives collected review spans for the caller to attach. */
+  onTraceSpans?: (spans: readonly OTelSpan[]) => void;
 }): GuardrailModelCapabilities {
   const client = input.modelClient;
   if (!client) return {};
   let defaultModel: Promise<string | null> | undefined;
   return {
-    invokeModel: async (request) =>
-      (await client.decide({ ...request, requestContext: input.requestContext() })).content,
+    invokeModel: async (request) => {
+      const result = await client.decide({
+        ...request,
+        requestContext: input.requestContext(),
+        ...(input.trace ? { trace: input.trace } : {}),
+      });
+      if (result.traceSpans && result.traceSpans.length > 0) {
+        input.onTraceSpans?.(result.traceSpans);
+      }
+      return result.content;
+    },
     resolveDefaultModel: () => {
       defaultModel ??= client.resolveDefaultDecisionModel(input.requestContext()).catch(() => null);
       return defaultModel;
