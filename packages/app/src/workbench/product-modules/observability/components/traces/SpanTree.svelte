@@ -8,6 +8,7 @@
   import { formatMoney } from '$lib/utils/format';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import Layers from '@lucide/svelte/icons/layers';
   import SpanHoverSummary from './SpanHoverSummary.svelte';
   import { formatTokenCount, spanDuration, spanUsageInfo } from './span-display';
   import {
@@ -16,6 +17,7 @@
     getSpanVisualInfo,
     isEditableKeyboardTarget,
     spanKey,
+    traceOrderById,
     treeColumnCenterRem,
     treeGuideVerticals,
     TREE_DOT_RADIUS_REM,
@@ -68,6 +70,8 @@
   const treeSpanCountLabel = $derived(
     `${spans.length} ${spans.length === 1 ? 'span' : 'spans'}`,
   );
+  const traceOrder = $derived(traceOrderById(spans));
+  const multiTrace = $derived(traceOrder.size > 1);
 
   $effect(() => {
     const viewport = treeViewportRef;
@@ -180,6 +184,16 @@
 
 <svelte:window onkeydown={handleTreeArrowKey} />
 
+{#if multiTrace}
+  <div
+    class="flex shrink-0 items-center gap-1.5 border-b border-border/60 bg-muted/40 px-3 py-1.5 text-micro text-muted-foreground"
+    title="The tree now includes spans from every trace in this conversation. Each trace root is labelled."
+  >
+    <Layers class="size-3 shrink-0" />
+    <span class="truncate">{traceOrder.size} traces in this conversation</span>
+  </div>
+{/if}
+
 <ScrollArea bind:viewportRef={treeViewportRef} class="min-h-0 flex-1 overflow-hidden" style="flex: 1 1 0;">
   <div class="p-2">
     {#if loading}
@@ -275,7 +289,7 @@
                           <img
                             src={visualInfo.iconHref}
                             alt=""
-                            class="size-full object-cover"
+                            class="size-full object-contain"
                             aria-label={visualInfo.label}
                           />
                         {:else}
@@ -287,11 +301,18 @@
                           <span class="min-w-0 shrink truncate text-label font-medium leading-tight {isSelectedRow ? 'text-primary' : 'text-foreground'}">
                             {node.span.name}
                           </span>
+                          {#if multiTrace && isRoot}
+                            <span
+                              class="shrink-0 rounded border border-border bg-muted px-1 py-0.5 text-micro font-semibold leading-none text-muted-foreground"
+                              title={`Trace ${traceOrder.get(node.span.trace_id)} · ${node.span.trace_id}`}
+                              aria-label={`Trace ${traceOrder.get(node.span.trace_id)}: ${node.span.trace_id}`}
+                            >T{traceOrder.get(node.span.trace_id)}</span>
+                          {/if}
                           {#if node.span.status === 'ERROR'}
                             <div class="size-1.5 shrink-0 rounded-full bg-destructive" aria-label="Error"></div>
                           {/if}
                           {#if usageInfo.totalTokens !== null || usageInfo.costUsd !== null}
-                            <div class="trace-tree-meta flex min-w-0 shrink items-center gap-1 overflow-hidden whitespace-nowrap text-micro leading-none">
+                            <div class="trace-tree-meta flex shrink-0 items-center gap-1 whitespace-nowrap text-micro leading-none">
                               {#if usageInfo.totalTokens !== null}
                                 <span
                                   class="trace-tree-token-meta inline-flex h-5 shrink-0 items-center gap-1 font-mono tabular-nums leading-none text-info-muted-foreground"

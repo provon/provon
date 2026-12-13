@@ -90,3 +90,16 @@ describe('Gateway deployment Auto and official Provider assembly', () => {
     expect((await resolve('provon/auto')).attempts).toEqual([]);
   });
 });
+
+describe('Meta Store deployment model discovery wiring', () => {
+  it('exposes the shared discovery factory with discover/enable operations', () => {
+    const adapters = createMetaStoreGatewayDeploymentAdapters({
+      credentialSecretKey: 'deployment-test-secret',
+    });
+
+    const discovery = adapters.createGatewayProviderModelDiscovery?.({ metaDb: {} as never });
+    expect(discovery).toBeDefined();
+    expect(typeof discovery?.discoverByKey).toBe('function');
+    expect(typeof discovery?.enableModels).toBe('function');
+  });
+});

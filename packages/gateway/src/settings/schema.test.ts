@@ -133,13 +133,9 @@ describe('Gateway settings secrets', () => {
     });
   });
 
-  it('defaults trace capture to blocked and failed requests with model reviews', () => {
+  it('defaults observability trace capture to filtered with no diagnostic filters', () => {
     const defaults = defaultGatewayTraceCaptureConfig();
-    expect(defaults).toEqual({
-      mode: 'filtered',
-      filters: [{ type: 'blocked_request' }, { type: 'failed_response' }],
-      includeModelReviews: true,
-    });
+    expect(defaults).toEqual({ mode: 'filtered', filters: [] });
     for (const config of [
       undefined,
       {},
@@ -147,11 +143,11 @@ describe('Gateway settings secrets', () => {
       { observability: { traceCapture: { mode: 'invalid' } } },
     ]) {
       expect(normalizeGatewayConfig(config).observability).toEqual({
-        traceCapture: defaults,
+        traceCapture: { mode: 'filtered', filters: [] },
       });
     }
     expect(normalizeGatewayConfig({ providers: [] }).observability).toEqual({
-      traceCapture: defaults,
+      traceCapture: { mode: 'filtered', filters: [] },
     });
     expect(
       normalizeGatewayConfig({
@@ -159,7 +155,7 @@ describe('Gateway settings secrets', () => {
         providers: [],
       }).observability,
     ).toEqual({
-      traceCapture: { mode: 'all', includeModelReviews: false },
+      traceCapture: { mode: 'all' },
     });
     expect(
       normalizeGatewayConfig({
@@ -181,8 +177,28 @@ describe('Gateway settings secrets', () => {
           { type: 'duration_ms', op: 'gte', value: 10_000 },
           { type: 'status_code', codes: [429], ranges: [{ from: 500, to: 599 }] },
         ],
-        includeModelReviews: true,
       },
+    });
+  });
+
+  it('rejects guardrail evidence fields from the observability slice', () => {
+    const normalized = normalizeGatewayConfig({
+      observability: {
+        traceCapture: {
+          mode: 'filtered',
+          includeModelReviews: false,
+          filters: [
+            { type: 'blocked_request' },
+            { type: 'guardrail_audit' },
+            { type: 'failed_response' },
+            { type: 'guardrail_action', actions: ['block'] },
+            { type: 'recovered_request' },
+          ],
+        },
+      },
+    });
+    expect(normalized.observability).toEqual({
+      traceCapture: { mode: 'filtered', filters: [{ type: 'recovered_request' }] },
     });
   });
 

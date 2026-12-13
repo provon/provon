@@ -13,6 +13,7 @@ import type { DiagnosticsRoutesOptions } from '../diagnostics/routes.js';
 import type { McpManagementRoutesOptions } from '../mcp/management/routes.js';
 import type { McpProxyRoutesOptions } from '../mcp/proxy/routes.js';
 import type { AgentHookGuardrailEvaluationRoutesOptions } from '../agent-hooks/guardrail-evaluation-routes.js';
+import type { WebhookRoutesOptions } from '../webhooks/routes.js';
 
 /**
  * Route-module contracts shared by every deployable API composition.
@@ -47,6 +48,8 @@ export interface ApiRouteModules {
    * itself is runtime-agnostic: it only sees the injected tool gateway.
    */
   mcpProxy?: McpProxyRoutesOptions;
+  /** Project-scoped Finding webhook subscriptions and delivery history. */
+  webhooks?: WebhookRoutesOptions;
 }
 
 export type ApiRouteCapability = keyof ApiRouteModules;

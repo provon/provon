@@ -1,9 +1,8 @@
 # Self-host Provon
 
-Run Provon on infrastructure you control: the Workbench, API, Gateway, OTLP ingest,
-diagnostics, and background jobs ship as one deployment. Metadata, trace evidence, and
-stored credentials stay in your own stores; no hosted Provon management service is required
-to operate the instance.
+Run Provon on infrastructure you control: the Workbench, API, OTLP ingest, diagnostics, and
+background jobs ship as one deployment. Metadata, trace evidence, and stored credentials stay in
+your own stores; no hosted Provon management service is required to operate the instance.
 
 <CardGrid columns="3">
   <Card title="Choose a runtime" icon="server" href="./node.md">
@@ -28,13 +27,12 @@ to operate the instance.
 
 ## Choose A Runtime
 
-Both runtimes share the same project, API-key, Gateway, trace, Rule, Run, and Finding
-semantics. The choice changes deployment topology and storage responsibilities, not the
-product model.
+Both runtimes share the same project, API-key, trace, Rule, Run, and Finding semantics. The
+choice changes deployment topology and storage responsibilities, not the product model.
 
 | Runtime                       | Choose it when                                                                                   | Operational shape                                                                                               |
 | ----------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| [Node](./node.md)             | You want the shortest path to a private VM, container, or single server                          | One process serves the Workbench, API, Gateway, OTLP ingest, and local background loops                         |
+| [Node](./node.md)             | You want the shortest path to a private VM, container, or single server                          | One process serves the Workbench, API, OTLP ingest, and local background loops                                  |
 | [Cloudflare](./cloudflare.md) | You want independently scalable Workers and managed queues/stores in your own Cloudflare account | Pages, Workers, Queues, D1, KV, R2, Basin SQL, Basin Catalog, Durable Objects, and a Container-backed warehouse |
 
 ```mermaid
@@ -55,7 +53,7 @@ local jobs or queues highly available.
 
 ### Cloudflare: split managed deployment
 
-Use [Cloudflare self-hosting](./cloudflare.md) when Gateway and OTLP traffic must scale
+Use [Cloudflare self-hosting](./cloudflare.md) when ingest and model workloads must scale
 independently from the Workbench, asynchronous ingest and diagnostics should run on managed
 queues and cron triggers, or telemetry should land in Basin Catalog with Basin SQL reads.
 Every resource belongs to your own Cloudflare account; the demo deployment uses isolated
@@ -94,7 +92,6 @@ For a product walkthrough before self-hosting, use the [Quickstart](../get-start
 > Do not send production evidence until: every public endpoint uses HTTPS; `PROVON_AUTH_SECRET` is
 > explicit, stable, backed up, and loaded from a secret manager; metadata, telemetry, blobs,
 > and runtime state are on durable storage; backup and restore have been exercised; payload
-> capture and retention match the data classification; sign-in, project API keys, Gateway,
-> OTLP, diagnostics, and repair handoff are verified separately; queue and background-job
-> failures are monitored; and the previous application version plus a rollback procedure are
-> available.
+> capture and retention match the data classification; sign-in, project API keys, OTLP,
+> diagnostics, and repair handoff are verified separately; queue and background-job failures are
+> monitored; and the previous application version plus a rollback procedure are available.

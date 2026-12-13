@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   runUsageReceiptPruneScheduledTick: vi.fn(async () => ({ deleted: 0 })),
   runUsageRecoveryScheduledTick: vi.fn(async () => ({ delivered: 0 })),
   runFindingWorkItemSyncScheduledTick: vi.fn(async () => undefined),
+  runWebhookDeliveryScheduledTick: vi.fn(async () => ({ processed: 0 })),
 }));
 
 vi.mock('./composition.js', () => ({
@@ -17,6 +18,8 @@ vi.mock('./jobs.js', () => ({
   runUsageReceiptPruneScheduledTick: mocks.runUsageReceiptPruneScheduledTick,
   runUsageRecoveryScheduledTick: mocks.runUsageRecoveryScheduledTick,
   runFindingWorkItemSyncScheduledTick: mocks.runFindingWorkItemSyncScheduledTick,
+  runWebhookDeliveryScheduledTick: mocks.runWebhookDeliveryScheduledTick,
+  WEBHOOK_DELIVERY_CRON: '*/1 * * * *',
 }));
 
 describe('handleMaintenance', () => {
@@ -74,5 +77,28 @@ describe('handleMaintenance', () => {
     await expect(
       handleMaintenance({ cron: '0 */6 * * *' } as ScheduledController, {} as never),
     ).resolves.toBeUndefined();
+  });
+
+  it('runs only webhook delivery for the per-minute webhook cron', async () => {
+    await handleMaintenance({ cron: '*/1 * * * *' } as ScheduledController, {} as never);
+
+    expect(mocks.runWebhookDeliveryScheduledTick).toHaveBeenCalledOnce();
+    expect(mocks.runMetaStoreMaintenanceScheduledTick).not.toHaveBeenCalled();
+    expect(mocks.runUsageRecoveryScheduledTick).not.toHaveBeenCalled();
+    expect(mocks.runFindingWorkItemSyncScheduledTick).not.toHaveBeenCalled();
+  });
+
+  it('includes webhook delivery as a safety net on the full six-hour cron', async () => {
+    await handleMaintenance({ cron: '0 */6 * * *' } as ScheduledController, {} as never);
+
+    expect(mocks.runWebhookDeliveryScheduledTick).toHaveBeenCalledOnce();
+  });
+
+  it('surfaces webhook delivery failures on the per-minute cron', async () => {
+    mocks.runWebhookDeliveryScheduledTick.mockRejectedValueOnce(new Error('d1 unavailable'));
+
+    await expect(
+      handleMaintenance({ cron: '*/1 * * * *' } as ScheduledController, {} as never),
+    ).rejects.toMatchObject({ name: 'AggregateError' });
   });
 });

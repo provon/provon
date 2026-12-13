@@ -15,6 +15,7 @@
   import SidebarWorkspaceSwitcher from './components/SidebarWorkspaceSwitcher.svelte';
   import {
     projectRouteOrFallback,
+    workspaceProjectRoutes,
     type ProjectRoutePath,
   } from '$lib/workspace/project-routes';
   import { workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
@@ -199,7 +200,11 @@
 
   const routeScope = $derived(workspaceRouteScope($page.url.pathname));
 
-  const profileContext = $derived({ projectHref });
+  const profileContext = $derived({
+    projectHref,
+    modelsSettingsHref: () =>
+      $activeProject?.slug ? workspaceProjectRoutes.models($activeProject.slug) : '#',
+  });
   const workspaceNavigation = $derived(createWorkspaceNavigation(profileContext));
   const navigation = $derived(workspaceNavigation.navigation satisfies NavItem[]);
   const navigationExtension = $derived(

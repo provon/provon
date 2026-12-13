@@ -26,7 +26,6 @@
 - [Python SDK](./connect/python-sdk.md): install `provon`, `evaluate_tool_call` and raw `evaluate`, decisions, errors, and timeouts.
 - [Go SDK](./connect/go-sdk.md): install `github.com/provon/provon/sdk/go`, `EvaluateToolCall` and raw `Evaluate`, decisions, contexts, errors, and timeouts.
 - [DeepSeek Harness plugin](./connect/dsh.md): native `@provon/dsh` cordis bundle for in-process guard decisions and per-turn traces.
-- [Model endpoint](./connect/model-endpoint.md): the OpenAI-compatible `/gateway/v1` chat endpoint and SystemOne decision models for model traffic.
 
 ## Guardrails
 
@@ -46,7 +45,7 @@
 - [Diagnosis-ready tracing](./tracing/best-practices.md): evidence quality guidance.
 - [Multi-agent tracing](./tracing/multi-agent.md): participants, handoffs, and distributed context.
 - [Production tracing](./tracing/production.md): sampling, batching, privacy, and retention.
-- [Telemetry ingestion boundaries](./tracing/telemetry-architecture.md): Gateway, OTLP, and CLI intake boundaries; accepted signals and retention.
+- [Telemetry ingestion boundaries](./tracing/telemetry-architecture.md): OTLP and CLI intake boundaries; accepted signals and retention.
 - [OpenTelemetry for agent traces](./tracing/opentelemetry.md): SDK, Collector, and OTLP/HTTP configuration.
 - [Agent transcripts](./tracing/agent-transcripts.md): sync Claude Code, Codex, Pi, and generic JSON/JSONL sessions into normalized spans.
 - [Claude Code native telemetry](./tracing/claude-code.md): native Claude Code trace export.
@@ -73,7 +72,7 @@
 ## CLI
 
 - [CLI overview](./cli/index.md): installation, command groups, and output contract.
-- [Setup CLI](./cli/install-hooks.md): `provon setup` for gateway, guard hooks, and trace hooks; command reference.
+- [Setup CLI](./cli/install-hooks.md): `provon setup` for guard hooks and trace hooks; command reference.
 - [CLI authentication](./cli/authentication.md): profiles, credentials, projects, and origins.
 - [Workspace CLI](./cli/workspace.md): organizations, projects, members, and invitations.
 - [API keys CLI](./cli/api-keys.md): project API keys and usage policies.
@@ -95,7 +94,7 @@
 - [Tracing attributes](./api/tracing-attributes.md): normalized OTel and GenAI evidence fields.
 - [Findings API](./api/findings.md): Rules, Runs, Findings, backfills, and handoff.
 - [Dashboards API](./api/dashboards.md): dashboard definitions and streaming queries.
-- [Workspace API](./api/workspace.md): organizations, projects, API keys, gateway settings, and integrations.
+- [Workspace API](./api/workspace.md): organizations, projects, API keys, model settings, and integrations.
 - [Model Pricing API](./api/model-pricing.md): price matching, tiers, and overrides.
 - [Playground API](./api/playground.md): comparison canvases where Agents are columns and Executions are immutable runs.
 

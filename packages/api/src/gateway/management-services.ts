@@ -9,6 +9,7 @@ import type { ApiAssemblyAdapters } from '../host-adapters/assembly-adapters.js'
 import type { ObservabilityServices } from '../host-adapters/observability-adapters.js';
 import type { GatewayFactoryInput } from '../host-adapters/gateway-adapters.js';
 import type { MetaDatabase } from '../host-adapters/meta-database.js';
+import type { ProviderModelDiscoveryService } from './management/provider-model-discovery.js';
 
 export interface GatewayManagementServicesOptions {
   metaDb: MetaDatabase;
@@ -18,6 +19,7 @@ export interface GatewayManagementServicesOptions {
     | 'createGatewayProjectRuntimeResolver'
     | 'createGatewayCapabilityMatrixResolver'
     | 'createGatewayProviderKeyManager'
+    | 'createGatewayProviderModelDiscovery'
     | 'createModelPricingStore'
     | 'createGatewayModelUsageHook'
     | 'createGatewayUsageLimitStore'
@@ -29,6 +31,7 @@ export interface GatewayManagementServices {
   gatewayProjectRuntimeResolver?: GatewayProjectRuntimeResolver;
   gatewayCapabilityMatrixResolver?: GatewayCapabilityMatrixResolver;
   gatewayProviderKeyManager?: GatewayProviderKeyManagementStore;
+  gatewayProviderModelDiscovery?: ProviderModelDiscoveryService;
   modelPricingStore?: ModelPricingStore;
   /** Neutral model-inference usage hook injected by the deployment. */
   gatewayModelUsageHook?: GatewayModelUsageHook;
@@ -44,6 +47,7 @@ export function createGatewayManagementServices(
   const gatewayCapabilityMatrixResolver =
     opts.adapters.createGatewayCapabilityMatrixResolver?.(input);
   const gatewayProviderKeyManager = opts.adapters.createGatewayProviderKeyManager?.(input);
+  const gatewayProviderModelDiscovery = opts.adapters.createGatewayProviderModelDiscovery?.(input);
   const modelPricingStore = opts.adapters.createModelPricingStore?.(input);
   const gatewayModelUsageHook = opts.adapters.createGatewayModelUsageHook?.(input);
   const gatewayUsageLimitStore = opts.adapters.createGatewayUsageLimitStore?.(input);
@@ -53,6 +57,7 @@ export function createGatewayManagementServices(
     ...(gatewayProjectRuntimeResolver ? { gatewayProjectRuntimeResolver } : {}),
     ...(gatewayCapabilityMatrixResolver ? { gatewayCapabilityMatrixResolver } : {}),
     ...(gatewayProviderKeyManager ? { gatewayProviderKeyManager } : {}),
+    ...(gatewayProviderModelDiscovery ? { gatewayProviderModelDiscovery } : {}),
     ...(modelPricingStore ? { modelPricingStore } : {}),
     ...(gatewayModelUsageHook ? { gatewayModelUsageHook } : {}),
     ...(gatewayUsageLimitStore ? { gatewayUsageLimitStore } : {}),

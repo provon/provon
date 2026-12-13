@@ -1,3 +1,4 @@
+import type { GatewayBaseUrlPolicy } from '@provon/gateway/providers/base-url-policy';
 import { GatewayProviderManifestRegistry } from '@provon/gateway/providers/manifest-registry';
 import {
   createGatewayUsageLimitStore,
@@ -46,6 +47,7 @@ import {
 } from '../gateway/runtime/cache.js';
 import { FindingHandoffService } from '@provon/diagnostics/work-items';
 import { FindingWorkItemSyncService } from '@provon/diagnostics/work-items';
+import { createProviderModelDiscoveryAdapter } from './provider-model-discovery-adapter.js';
 import { GitHubFindingWorkItemAdapter } from '../diagnostics/issue-trackers/github.js';
 import { GitLabFindingWorkItemAdapter } from '../diagnostics/issue-trackers/gitlab.js';
 import { LinearFindingWorkItemAdapter } from '../diagnostics/issue-trackers/linear.js';
@@ -62,6 +64,7 @@ export interface CreateMetaStoreApiAssemblyAdaptersOptions {
   readonly createTraceSummaryMaterializationQueue?: ApiAssemblyAdapters['createTraceSummaryMaterializationQueue'];
   readonly createGatewayProjectRuntimeResolver?: ApiAssemblyAdapters['createGatewayProjectRuntimeResolver'];
   readonly gatewayProviderRegistry?: GatewayProviderManifestRegistry;
+  readonly gatewayBaseUrlPolicy?: GatewayBaseUrlPolicy;
   readonly gatewayUsageRuntimeState?: GatewayUsageRuntimeStateStore;
   /** Neutral usage hook supplied by the deployment for request lifecycle events. */
   readonly gatewayModelUsageHook?: GatewayModelUsageHook;
@@ -140,7 +143,7 @@ export function createMetaStoreApiAssemblyAdapters(
     createAnalysisStores: (input) => {
       const { metaDb } = input;
       const diagnosticRuleStore = new DrizzleDiagnosticRuleStore(metaDb as MetaDb);
-      const findingStore = new DrizzleFindingStore(metaDb as MetaDb);
+      const findingStore = new DrizzleFindingStore(metaDb as MetaDb, input.findingChangeObserver);
       const findingWorkItemStore = new DrizzleFindingWorkItemStore(metaDb as MetaDb);
       const diagnosticBackfillStore = new DrizzleDiagnosticBackfillStore(metaDb as MetaDb);
       const projectConnectorsStore = createDrizzleProjectConnectorsStore({
@@ -229,6 +232,12 @@ export function createMetaStoreApiAssemblyAdapters(
         ),
       };
     },
+    createGatewayProviderModelDiscovery: createProviderModelDiscoveryAdapter({
+      credentialSecretKey: options.credentialSecretKey,
+      ...(options.gatewayBaseUrlPolicy
+        ? { gatewayBaseUrlPolicy: options.gatewayBaseUrlPolicy }
+        : {}),
+    }),
     createModelPricingStore: ({ metaDb }) =>
       createDrizzleModelPricingStore({ db: metaDb as MetaDb }),
     ...(options.gatewayModelUsageHook

@@ -95,10 +95,16 @@ function nextDraftId(prefix: string): string {
 export function createDecisionPlaygroundState(
   getProjectId: () => string,
   modelOptions: GatewayModelOption[],
+  initialModel?: string | null,
 ): DecisionPlaygroundState {
   const options = [...modelOptions];
   const initialExample = DECISION_EXAMPLES[0]!;
-  let model = $state(defaultModel(options));
+  const requestedModel = initialModel?.trim();
+  let model = $state(
+    requestedModel && isGatewayModelSelectionReady(options, requestedModel)
+      ? requestedModel
+      : defaultModel(options),
+  );
   let selectedExampleId = $state<string | null>(initialExample.id);
   let stateText = $state(formatState(initialExample.request.state));
   let questions = $state<DecisionQuestionDraft[]>(draftsForRequest(initialExample.request).drafts);

@@ -179,6 +179,6 @@ except ProvonNetworkError:
 
 The SDK is a synchronous wrapper around `POST /v1/guardrails/evaluate` with
 `Authorization: Bearer <api_key>`. Every call can be reproduced with curl as shown in the
-[HTTP API overview](./guard-api.md). For model-call guarding, use the
-[OpenAI-compatible model endpoint](./model-endpoint.md#openai-compatible-chat-completions) with the
-OpenAI Python SDK or any compatible client.
+[HTTP API overview](./guard-api.md). The SDK is a guard-decision client and does not proxy model
+traffic; model-backed checks run server-side from the model configured in Workbench
+**Settings → Models**.

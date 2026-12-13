@@ -32,6 +32,7 @@ export function createApiAssemblyAdapters(
     environment: process.env,
     allowPrivateIntegrationUrls: true,
     gatewayProviderRegistry: options.gatewayProviderRegistry,
+    ...(options.gatewayBaseUrlPolicy ? { gatewayBaseUrlPolicy: options.gatewayBaseUrlPolicy } : {}),
     createIngestQueue: () => options.stateBackends.createIngestQueue(),
     createTraceSummaryMaterializationQueue: () =>
       options.stateBackends.createTraceSummaryMaterializationQueue(),

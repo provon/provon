@@ -70,6 +70,8 @@ export const traceListItemAdapter = {
       providers: summary.providerName ? [summary.providerName] : [],
       userId: summary.userId,
       conversationId: summary.conversationId,
+      inputPreview: summary.inputPreview ?? null,
+      outputPreview: summary.outputPreview ?? null,
     });
   },
 

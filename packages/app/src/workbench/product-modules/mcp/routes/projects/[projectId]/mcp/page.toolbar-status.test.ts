@@ -7,9 +7,9 @@ const page = readFileSync(PAGE_PATH, 'utf8');
 
 /**
  * The MCP header states the project's exposure as published/total tools and
- * keeps the gateway switch plus the single add entry. Transport health
- * ("live MCPs") is a precondition, not the product promise, and it is
- * deliberately absent from the header.
+ * keeps the single add entry. Transport health ("live MCPs") is a precondition,
+ * not the product promise, and it is deliberately absent from the header. The
+ * project-wide gateway pause switch is not exposed in the product UI.
  */
 describe('mcp toolbar status', () => {
   const toolbar = page.slice(page.indexOf('<header'), page.indexOf('</header>'));
@@ -43,8 +43,9 @@ describe('mcp toolbar status', () => {
     expect(page).not.toContain("href: '/icons/mcp.svg'");
   });
 
-  it('keeps the gateway switch and no view switch', () => {
-    expect(toolbar).toContain('<Switch');
+  it('keeps no gateway switch and no view switch', () => {
+    expect(toolbar).not.toContain('<Switch');
+    expect(toolbar).not.toContain('aria-label="MCP gateway"');
     expect(toolbar).not.toContain('<Segmented');
   });
 });

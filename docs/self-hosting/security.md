@@ -25,19 +25,15 @@ applications, and model-provider credentials.
 
 ### Inbound
 
-- Terminate TLS before every public Workbench, API, Gateway, MCP, and OTLP endpoint.
+- Terminate TLS before every public Workbench, API, and OTLP endpoint.
 - Keep Node bound to loopback or a private interface behind the ingress.
 - Expose Cloudflare pipeline, diagnostics, maintenance, and warehouse routes only through
   platform triggers, Queues, and Service Bindings.
 - Apply request-size limits at the ingress that are at least compatible with
   `PROVON_OTLP_MAX_BYTES`.
 - Preserve streaming and WebSocket upgrades only on paths that require them.
-- Rate-limit login, API, Gateway, MCP, and OTLP paths by their distinct traffic
-  characteristics.
+- Rate-limit login, API, and OTLP paths by their distinct traffic characteristics.
 - Restrict administrative access with network or identity-aware policy where practical.
-
-The MCP endpoint governs only tools published through it; it does not control independent
-browser activity, local tools, or other MCP servers the agent calls outside Provon.
 
 ### Forwarded Hosts
 
@@ -69,8 +65,8 @@ Keep these credentials separate:
 | -------------------- | ------------------------------------- | ------------------------------------------- |
 | `PROVON_AUTH_SECRET` | Sessions and stored-secret encryption | Secret manager plus protected recovery copy |
 | User session         | Workbench browser                     | Secure, HTTP-only cookie policy             |
-| Project API key      | Gateway, OTLP, and API clients        | Workload secret store                       |
-| Provider credential  | Gateway upstream request              | Encrypted project metadata                  |
+| Project API key      | OTLP and API clients                  | Workload secret store                       |
+| Provider credential  | Server-side model requests            | Encrypted project metadata                  |
 | Connector credential | OAuth and external actions            | Encrypted project metadata                  |
 | Deployment API token | Cloud or infrastructure provisioning  | CI or operator secret store                 |
 | Storage credential   | Basin SQL or Basin Catalog access     | Runtime-specific secret binding             |
@@ -118,9 +114,9 @@ the sole configured policy. Include it in access reviews and incident procedures
 Use one project API key per application and environment, and grant only required
 capabilities:
 
-- Gateway invocation for model traffic;
 - telemetry ingest for exporters;
 - telemetry or workspace read access only for clients that query it;
+- `guardrails:evaluate` for hook and SDK decision calls;
 - provider-management capabilities only for administrative automation.
 
 Rotate workload keys independently from provider and Connector credentials. The secret is
@@ -148,7 +144,7 @@ Minimize evidence before relying on retention:
 5. Set project retention for telemetry and raw payloads.
 6. Verify deletion in telemetry, blobs, exports, and external repair systems.
 
-Filtered Gateway capture can reduce volume but may remove the causal context required for
+Filtered model-request capture can reduce volume but may remove the causal context required for
 conversation diagnosis. Choose capture based on the diagnostic contract, then control
 exposure with redaction, authorization, and retention.
 

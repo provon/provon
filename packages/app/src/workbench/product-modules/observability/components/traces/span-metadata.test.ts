@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OTelSpanSchema } from '@provon/telemetry-schema';
-import { formattedMetadataFields, metadataFromSpan } from './span-metadata';
+import { epochMillisMetadata, formattedMetadataFields, metadataFromSpan } from './span-metadata';
 
 describe('span metadata projection', () => {
   it('keeps raw span fields while removing content presented by Input and Output', () => {
@@ -80,5 +80,14 @@ describe('span metadata projection', () => {
       { path: 'profile.email', value: null },
       { path: 'profile.settings', value: {} },
     ]);
+  });
+
+  it('recognizes epoch millisecond time fields only on time-shaped paths', () => {
+    const epochMs = 1_797_089_657_971;
+    expect(epochMillisMetadata('start_ms', epochMs)).toBe(epochMs);
+    expect(epochMillisMetadata('events[0].time_ms', epochMs)).toBe(epochMs);
+    expect(epochMillisMetadata('end_ms', 200)).toBeNull();
+    expect(epochMillisMetadata('duration_ms', epochMs)).toBeNull();
+    expect(epochMillisMetadata('start_ms', '1797089657971')).toBeNull();
   });
 });

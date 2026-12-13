@@ -160,7 +160,7 @@ const gatewayGuardrailPlugins: GatewayPluginConfig[] = [
  */
 function gatewayIntegrationConfig(): Record<string, unknown> {
   return {
-    observability: { traceCapture: { mode: 'all', includeModelReviews: true } },
+    observability: { traceCapture: { mode: 'all' } },
     guardrails: { mode: 'enforce' },
     plugins: gatewayGuardrailPlugins,
     providers: [

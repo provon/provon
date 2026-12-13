@@ -11,16 +11,16 @@ natural-language policy with its own model, directions, categories, and failure 
 
 ### Policy fields
 
-| Field            | Purpose                                                                                                                                     |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`             | Unique policy id; stored as the match category and required to be non-empty and distinct                                                    |
-| `action`         | `audit` or `block`; `transform` is rejected with `400` because a check needs the whole candidate                                            |
-| `model`          | Any text or decision Gateway model route; empty uses the project's default decision model. Checker calls skip guardrails and cannot recurse |
-| `policy`         | The admin-written policy text the checker checks against, handed over verbatim                                                              |
-| `directions`     | `input`, `output`, or both (default both)                                                                                                   |
-| `categories`     | Closed category list handed to the checker                                                                                                  |
-| `toolPatterns`   | Optional local tool-call scope: `*` glob patterns matched case-insensitively against tool names; empty checks every tool call               |
-| `onCheckerError` | `closed` (default) blocks on checker failure; `open` records the failure and allows                                                         |
+| Field            | Purpose                                                                                                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | Unique policy id; stored as the match category and required to be non-empty and distinct                                                                                      |
+| `action`         | `audit` or `block`; `transform` is rejected with `400` because a check needs the whole candidate                                                                              |
+| `model`          | Any text or decision model route configured in Workbench Settings → Models; empty uses the project's default decision model. Checker calls skip guardrails and cannot recurse |
+| `policy`         | The admin-written policy text the checker checks against, handed over verbatim                                                                                                |
+| `directions`     | `input`, `output`, or both (default both)                                                                                                                                     |
+| `categories`     | Closed category list handed to the checker                                                                                                                                    |
+| `toolPatterns`   | Optional local tool-call scope: `*` glob patterns matched case-insensitively against tool names; empty checks every tool call                                                 |
+| `onCheckerError` | `closed` (default) blocks on checker failure; `open` records the failure and allows                                                                                           |
 
 Off mode yields an empty policy list and the plugin no-ops. A non-empty array is required in audit
 and enforce; every other structural problem fails at settings write time with `semantic_misconfigured`.
@@ -99,4 +99,5 @@ replace each other.
 
 `max-completion-tokens` is the only budget rule with a **Transform** action: instead of blocking, it
 rewrites the request's completion parameter down to the configured cap. Hard resource ceilings and
-rate or spend budgets remain usage-limit concerns — see Gateway limits.
+rate or spend budgets remain usage-policy concerns configured under **API keys → Limits**; see the
+[API keys CLI](../cli/api-keys.md#usage-policies).

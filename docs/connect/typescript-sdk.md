@@ -185,6 +185,6 @@ try {
 
 The SDK is a thin client: it posts to `{baseUrl}/v1/guardrails/evaluate` with
 `Authorization: Bearer <apiKey>` and maps the snake_case response to camelCase. You can replicate
-every call with curl; see the [HTTP API overview](./guard-api.md). The SDK does not proxy model
-traffic — for the OpenAI-compatible `/gateway/v1/chat/completions` endpoint use the OpenAI SDK or
-any compatible client as described in the Gateway quickstart.
+every call with curl; see the [HTTP API overview](./guard-api.md). The SDK is a guard-decision
+client and does not proxy model traffic; model-backed checks run server-side from the model
+configured in Workbench **Settings → Models**.

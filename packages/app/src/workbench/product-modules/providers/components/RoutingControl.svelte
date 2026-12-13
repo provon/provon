@@ -25,6 +25,13 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
   import { apiClient } from '$lib/api/browser-client';
   import { updateGatewayAutoRouter, updateGatewayModelPolicies } from '$lib/api/gateway';
   import { iconSrc, providerConfig } from './provider-models-view';
+  import {
+    buildRoutingTargetOptions,
+    gatewayModelIdMatches,
+    routingTargetCapabilityLabel,
+    type RoutingTargetCapability,
+    type RoutingTargetOption,
+  } from './routing-control-view';
   import { toast } from 'svelte-sonner';
 
   let {
@@ -46,17 +53,6 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
 
   type ProviderRow = { value: string; label: string; iconHref?: string };
 
-  type TargetOption = {
-    value: string;
-    provider: string;
-    targetId?: string;
-    label: string;
-    caption: string;
-    ready: boolean;
-    /** Gateway model ids the target binds; used to keep fallbacks same-model. */
-    gatewayModelIds: string[];
-  };
-
   type EditableRule = {
     id: string;
     modelPattern: string;
@@ -77,7 +73,14 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
 
   const hasConnectedProviders = $derived(configuredProviderRows.length > 0);
 
-  const targetOptions = $derived(buildTargetOptions());
+  const providerLabelById = $derived(new Map(providerRows.map((p) => [p.value, p.label])));
+
+  // One project-wide target tree: chat and decision bindings are both listed,
+  // each tagged with the endpoint families it can serve. The resolver applies
+  // the same capability filter per request.
+  const targetOptions = $derived(
+    buildRoutingTargetOptions({ keys: providerKeys.keys, providerLabels: providerLabelById }),
+  );
 
   const targetOptionByValue = $derived(
     new Map(targetOptions.map((option) => [option.value, option])),
@@ -177,53 +180,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
     }
   }
 
-  // ── Target option builders ─────────────────────────────────────────────
-
-  function buildTargetOptions(): TargetOption[] {
-    const options: TargetOption[] = [];
-    const providerLabels = new Map(providerRows.map((p) => [p.value, p.label]));
-
-    for (const key of providerKeys.keys) {
-      if (!key.enabled) continue;
-      const models = key.modelBindings
-        .filter((b) => b.enabled)
-        .map((b) => b.gatewayModelId.trim())
-        .filter(Boolean);
-      const providerLabel = providerLabels.get(key.provider) ?? key.provider;
-      const ready = key.credentials.some((c) => c.enabled);
-      options.push({
-        value: `target:${key.id}`,
-        provider: key.provider,
-        targetId: key.id,
-        label: key.displayName || providerLabel,
-        caption: `${providerLabel}${models.length > 0 ? ` · ${models.length} models` : ' · no model list'}`,
-        ready,
-        gatewayModelIds: models,
-      });
-    }
-
-    for (const provider of providerRows) {
-      const keys = providerKeys.keys.filter(
-        (key) => key.enabled && key.provider === provider.value,
-      );
-      if (keys.length === 0) continue;
-      options.push({
-        value: `provider:${provider.value}`,
-        provider: provider.value,
-        label: `${provider.label} default`,
-        caption: 'Provider-level fallback',
-        ready: true,
-        gatewayModelIds: keys.flatMap((key) =>
-          key.modelBindings
-            .filter((binding) => binding.enabled)
-            .map((binding) => binding.gatewayModelId.trim())
-            .filter(Boolean),
-        ),
-      });
-    }
-
-    return options;
-  }
+  // ── Target helpers ─────────────────────────────────────────────────────
 
   function targetFromValue(value: string): GatewayModelPolicyTarget | null {
     const option = targetOptionByValue.get(value);
@@ -241,6 +198,10 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
 
   function targetLabel(value: string): string {
     return targetOptionByValue.get(value)?.label ?? 'Select target';
+  }
+
+  function targetCapability(value: string): RoutingTargetCapability | null {
+    return targetOptionByValue.get(value)?.capability ?? null;
   }
 
   // ── Rule (de)serialization ─────────────────────────────────────────────
@@ -337,7 +298,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
    * targets binding that Gateway model id. A wildcard rule names no concrete
    * model until request time, so every other target stays selectable.
    */
-  function availableFallbackTargets(rule: EditableRule): TargetOption[] {
+  function availableFallbackTargets(rule: EditableRule): RoutingTargetOption[] {
     const pattern = rule.modelPattern.trim().toLowerCase();
     const sameModelId = pattern && !pattern.includes('*') ? pattern : '';
     return targetOptions.filter((option) => {
@@ -347,17 +308,20 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
     });
   }
 
-  /** Mirrors the gateway resolver: compare the id and its provider-prefix suffix. */
-  function gatewayModelIdMatches(candidate: string, modelId: string): boolean {
-    const normalized = modelId.trim().toLowerCase();
-    const accepted = new Set([normalized, normalized.slice(normalized.indexOf('/') + 1)]);
-    return accepted.has(candidate.trim().toLowerCase());
-  }
-
   // ── Auto Router helpers ────────────────────────────────────────────────
 
-  function computeMatchedModels(): Array<{ provider: string; model: string }> {
-    const entries: Array<{ provider: string; model: string }> = [];
+  function computeMatchedModels(): Array<{
+    provider: string;
+    model: string;
+    displayModel: string;
+    decisionOnly: boolean;
+  }> {
+    const entries: Array<{
+      provider: string;
+      model: string;
+      displayModel: string;
+      decisionOnly: boolean;
+    }> = [];
     const seen = new Set<string>();
     for (const key of providerKeys.keys) {
       if (!key.enabled || key.credentials.length === 0) continue;
@@ -369,7 +333,20 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
         const mapKey = `${key.provider}:${gatewayModelId.toLowerCase()}`;
         if (seen.has(mapKey)) continue;
         seen.add(mapKey);
-        entries.push({ provider: key.provider, model: gatewayModelId });
+        // Decision bindings keep the namespaced `provider/model` id while chat
+        // bindings usually store the bare model id; avoid a doubled prefix.
+        const providerPrefix = `${key.provider}/`;
+        const displayModel = gatewayModelId.startsWith(providerPrefix)
+          ? gatewayModelId.slice(providerPrefix.length)
+          : gatewayModelId;
+        entries.push({
+          provider: key.provider,
+          model: gatewayModelId,
+          displayModel,
+          decisionOnly:
+            binding.endpointTypes.length > 0 &&
+            binding.endpointTypes.every((endpoint) => endpoint === 'decisions'),
+        });
       }
     }
     return entries;
@@ -430,6 +407,18 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
 
   const GLYPH = 'size-3.5 shrink-0';
 </script>
+
+{#snippet capabilityTag(capability: RoutingTargetCapability | null)}
+  {#if capability}
+    <span
+      class="shrink-0 rounded px-1 py-px text-micro font-medium leading-tight {capability === 'decision'
+        ? 'bg-primary/10 text-primary'
+        : 'bg-muted text-muted-foreground'}"
+    >
+      {routingTargetCapabilityLabel(capability)}
+    </span>
+  {/if}
+{/snippet}
 
 <Tooltip.Provider delayDuration={200}>
 <Popover.Root bind:open={externalOpen} {onOpenChange}>
@@ -497,6 +486,9 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
                 <span class="shrink-0 text-caption font-medium text-background">Auto</span>
                 <span class="text-micro text-background/60">Provon picks</span>
               </div>
+              <p class="border-t border-white/10 pt-1.5 text-micro leading-relaxed text-background/60">
+                Rules match model names for both Chat and Decision requests; a target only serves the endpoint families its models support.
+              </p>
             </Tooltip.Content>
           </Tooltip.Root>
           <ChevronDown class="{GLYPH} text-muted-foreground" />
@@ -567,7 +559,10 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
                         <Select.Content class="rounded-md border-border">
                           {#each targetOptions as option}
                             <Select.Item value={option.value} class="text-label">
-                              {option.label}
+                              <span class="flex min-w-0 items-center gap-2">
+                                <span class="truncate">{option.label}</span>
+                                {@render capabilityTag(option.capability)}
+                              </span>
                             </Select.Item>
                           {/each}
                         </Select.Content>
@@ -584,7 +579,10 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
                           <Select.Item value="" class="text-label text-muted-foreground">None</Select.Item>
                           {#each availableFallbackTargets(rule) as option}
                             <Select.Item value={option.value} class="text-label">
-                              {option.label}
+                              <span class="flex min-w-0 items-center gap-2">
+                                <span class="truncate">{option.label}</span>
+                                {@render capabilityTag(option.capability)}
+                              </span>
                             </Select.Item>
                           {/each}
                         </Select.Content>
@@ -634,9 +632,11 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
                       </code>
                       <span class="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-caption text-muted-foreground">
                         <span class="min-w-0 break-words">{targetLabel(rule.primaryTarget)}</span>
+                        {@render capabilityTag(targetCapability(rule.primaryTarget))}
                         {#if rule.fallbackTarget}
                           <ArrowRight class="size-3 shrink-0" />
                           <span class="min-w-0 break-words">{targetLabel(rule.fallbackTarget)}</span>
+                          {@render capabilityTag(targetCapability(rule.fallbackTarget))}
                         {/if}
                       </span>
                     </span>
@@ -684,12 +684,15 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
             {#each autoRouterMatchedModels.slice(0, autoRouterModelsExpanded ? undefined : 6) as m}
               <span
                 class="inline-flex max-w-full items-center gap-1 rounded-md bg-card px-1.5 py-0.5"
-                title={`${m.provider}/${m.model}`}
+                title={`${m.provider}/${m.displayModel}`}
               >
                 {#if providerIconSrc(m.provider)}
                   <img src={providerIconSrc(m.provider)} alt="" class="size-3.5 shrink-0 object-contain" />
                 {/if}
-                <span class="min-w-0 break-all font-mono text-caption">{m.provider}/{m.model}</span>
+                <span class="min-w-0 break-all font-mono text-caption">{m.provider}/{m.displayModel}</span>
+                {#if m.decisionOnly}
+                  <span class="shrink-0 rounded bg-primary/10 px-1 py-px text-micro font-medium leading-tight text-primary">Decision</span>
+                {/if}
               </span>
             {/each}
             {#if autoRouterMatchedModels.length > 6}

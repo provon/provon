@@ -9,6 +9,8 @@ import {
   runMetaStoreMaintenanceScheduledTick,
   runUsageReceiptPruneScheduledTick,
   runUsageRecoveryScheduledTick,
+  runWebhookDeliveryScheduledTick,
+  WEBHOOK_DELIVERY_CRON,
   type FindingWorkItemSyncTickResult,
 } from './jobs.js';
 
@@ -20,6 +22,16 @@ export async function handleMaintenance(
   const runtime = await getMaintenanceRuntime(env, options);
   const failures: ScheduledTaskFailure[] = [];
 
+  // The per-minute webhook cron runs only delivery draining; the heavier
+  // six-hour maintenance tasks stay on the full cron path.
+  if (event.cron === WEBHOOK_DELIVERY_CRON) {
+    await runScheduledTask('webhook-delivery', failures, () =>
+      runWebhookDeliveryScheduledTick(runtime),
+    );
+    throwScheduledFailures(failures);
+    return;
+  }
+
   await runScheduledTask('data-retention', failures, () => runtime.runDataRetentionOnce());
   await runScheduledTask('meta-store-maintenance', failures, () =>
     runMetaStoreMaintenanceScheduledTick(env),
@@ -30,6 +42,11 @@ export async function handleMaintenance(
   );
   await runScheduledTask('finding-work-item-sync', failures, () =>
     runFindingWorkItemSyncScheduledTick(runtime),
+  );
+  // Safety net for the six-hour invocation; the per-minute cron normally
+  // drains deliveries well before this point.
+  await runScheduledTask('webhook-delivery', failures, () =>
+    runWebhookDeliveryScheduledTick(runtime),
   );
 
   for (const task of runtime.extraScheduledTasks ?? []) {

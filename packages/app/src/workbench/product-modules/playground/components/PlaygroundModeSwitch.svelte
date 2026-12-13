@@ -6,9 +6,12 @@
   let {
     projectSlug,
     mode,
+    onModeChange,
   }: {
     projectSlug: string;
     mode: 'chat' | 'decision';
+    /** In-overlay embedding: switch mode without navigating away from the Settings modal. */
+    onModeChange?: (mode: 'chat' | 'decision') => void;
   } = $props();
 
   const options: ReadonlyArray<{ value: 'chat' | 'decision'; label: string }> = [
@@ -18,6 +21,10 @@
 
   function handleValueChange(next: 'chat' | 'decision'): void {
     if (next === mode) return;
+    if (onModeChange) {
+      onModeChange(next);
+      return;
+    }
     void goto(
       next === 'decision'
         ? workspaceProjectRoutes.playgroundDecisions(projectSlug)

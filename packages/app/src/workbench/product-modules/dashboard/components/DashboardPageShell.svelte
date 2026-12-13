@@ -579,9 +579,17 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
   }
 </script>
 
+<!--
+  Native fullscreen promotes this shell to the top layer, so the ancestor
+  PageStack gutter no longer applies. The fullscreen branch mirrors its
+  responsive rhythm (24px / 32px sides, 16px / 24px top, 24px / 32px bottom);
+  the top inset also clears the notch safe area on fullscreen displays.
+-->
 <div
   bind:this={dashboardShellElement}
-  class="w-full bg-background {dashboardMode === 'interactive' ? 'flex flex-col gap-6 overflow-visible' : 'flex h-svh min-h-0 flex-1 flex-col gap-6 overflow-hidden'}"
+  class="dashboard-fullscreen-shell w-full bg-background {dashboardMode === 'interactive'
+    ? 'flex flex-col gap-6 overflow-visible'
+    : 'flex h-svh min-h-0 flex-1 flex-col gap-6 overflow-hidden px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-6 lg:px-8 lg:pt-[max(1.5rem,env(safe-area-inset-top))] lg:pb-8'}"
 >
   {#if stream.streamStatus.active}
     <div class="fixed left-0 right-0 top-0 z-(--z-progress) h-1 animate-pulse bg-gradient-to-r from-success via-primary to-info transition-all duration-300"></div>

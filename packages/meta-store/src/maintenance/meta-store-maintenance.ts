@@ -18,6 +18,7 @@ import {
   playgroundAgents,
   playgrounds,
   projects,
+  webhookDeliveries,
 } from '../schema/index.js';
 
 export interface MetaStoreMaintenanceResult {
@@ -30,6 +31,7 @@ export interface MetaStoreMaintenanceResult {
   findingObservationRelations: number;
   playgroundAgents: number;
   playgrounds: number;
+  webhookDeliveries: number;
   projectChildRows: number;
   projects: number;
 }
@@ -153,6 +155,19 @@ export async function runMetaStoreMaintenance(
     batchSize,
   );
 
+  // Delivery rows are a queue log: terminal rows are pruned by age, while
+  // pending rows are live retry state (a disabled endpoint postpones them
+  // indefinitely) and must survive regardless of how old their last attempt is.
+  const webhookDeliveryCount = await deleteBatch(
+    db,
+    webhookDeliveries,
+    and(
+      inArray(webhookDeliveries.status, ['succeeded', 'failed']),
+      lt(webhookDeliveries.updatedAt, shortHistoryCutoff),
+    ),
+    batchSize,
+  );
+
   // After a long soft-delete grace window, before deleting a project parent,
   // drain the high-volume descendants in bounded batches so a single statement
   // never inherits an unbounded cascade. Low-volume descendants remain
@@ -193,6 +208,7 @@ export async function runMetaStoreMaintenance(
     findingObservationRelations: staleObservationRelationCount,
     playgroundAgents: playgroundAgentCount,
     playgrounds: playgroundCount,
+    webhookDeliveries: webhookDeliveryCount,
     projectChildRows,
     projects: projectCount,
   };

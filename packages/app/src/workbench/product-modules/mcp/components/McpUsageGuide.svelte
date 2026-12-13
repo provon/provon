@@ -72,7 +72,7 @@
   const activeReady = $derived(activeTarget ? activeTarget.toolCount > 0 : ready);
   const activeWarning = $derived(
     gatewayPaused
-      ? 'The MCP gateway is off. Turn it on before connecting an agent.'
+      ? 'The MCP gateway is off for this project, so no tools can run.'
       : activeTarget?.access === 'discover_only'
         ? 'Only discovery is allowed. The agent will see tools but calls will be denied.'
         : activeTarget?.access === 'none'

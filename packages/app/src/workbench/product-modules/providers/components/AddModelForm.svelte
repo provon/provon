@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import { apiClient } from '$lib/api/browser-client';
-  import * as Sheet from '$lib/components/ui/sheet';
   import { Button } from '$lib/components/ui/button';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import { Input } from '$lib/components/ui/input';
@@ -31,7 +31,6 @@
   } from './provider-models-view';
 
   let {
-    open,
     projectId,
     projectSlug,
     providers,
@@ -43,7 +42,6 @@
     onClose,
     onSaved,
   }: {
-    open: boolean;
     projectId: string;
     projectSlug: string;
     providers: readonly GatewayProviderOption[];
@@ -53,7 +51,7 @@
     initialProvider?: string | null;
     lockProvider?: boolean;
     onClose: () => void;
-    onSaved: () => void;
+    onSaved?: () => void | Promise<void>;
   } = $props();
 
   let providerValue = $state('');
@@ -70,7 +68,6 @@
   let suggestionsDismissed = $state(false);
   let submitting = $state(false);
   let error = $state<string | null>(null);
-  let wasOpen = false;
 
   const provider = $derived(providers.find((option) => option.value === providerValue) ?? null);
   const providerKeys = $derived(
@@ -156,9 +153,8 @@
       .slice(0, 6);
   });
 
-  $effect(() => {
-    if (open && !wasOpen) resetForOpen();
-    wasOpen = open;
+  onMount(() => {
+    resetForOpen();
   });
 
   $effect(() => {
@@ -315,7 +311,7 @@
       }
       await invalidateAll();
       toast.success('Model added');
-      onSaved();
+      await onSaved?.();
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not add model';
     } finally {
@@ -324,17 +320,8 @@
   }
 </script>
 
-<Sheet.Root {open} onOpenChange={(next) => { if (!next) onClose(); }}>
-  <Sheet.Content side="right" class="flex w-full flex-col gap-0 p-0 sm:max-w-[460px]">
-    <Sheet.Header class="px-5 pb-2 pt-5">
-      <Sheet.Title class="text-title-lg font-medium">Add model</Sheet.Title>
-      <p class="mt-1 text-label text-muted-foreground">
-        Price or route a model this project can use.
-      </p>
-    </Sheet.Header>
-
-    <form onsubmit={handleSubmit} class="flex min-h-0 flex-1 flex-col">
-      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5">
+<form onsubmit={handleSubmit} class="flex min-h-0 flex-1 flex-col">
+      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
         <div class="space-y-1.5">
           <label class="text-label font-medium" for="add-model-provider">Provider</label>
           {#if lockProvider && provider}
@@ -523,13 +510,13 @@
         </section>
 
         {#if error}
-          <p class="rounded-md border border-destructive/20 bg-destructive/10 px-2.5 py-2 text-caption text-destructive" role="status">
+          <p class="rounded-md border border-destructive/20 bg-destructive/10 px-2.5 py-2 text-caption text-destructive [overflow-wrap:anywhere]" role="status">
             {error}
           </p>
         {/if}
       </div>
 
-      <div class="flex items-center justify-between gap-3 border-t border-border/40 px-5 py-3">
+      <div class="flex shrink-0 items-center justify-between gap-3 border-t border-border/40 px-6 py-4">
         <p class="min-w-0 text-caption text-muted-foreground">
           {#if !trimmedModelId}
             Enter a model id.
@@ -555,6 +542,4 @@
           </Button>
         </div>
       </div>
-    </form>
-  </Sheet.Content>
-</Sheet.Root>
+</form>

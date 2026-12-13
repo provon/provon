@@ -55,3 +55,25 @@ export function formattedMetadataFields(value: unknown, parentPath = ''): Format
 
   return [{ path: parentPath, value }];
 }
+
+/**
+ * Epoch-millisecond metadata fields that should render as human timestamps in
+ * the formatted view. The raw number stays the JSON/copy value; only the
+ * presentation summary changes. The magnitude guard avoids misreading unrelated
+ * numeric fields that happen to share a suffix.
+ */
+const EPOCH_MS_FIELD_NAMES = new Set(['start_ms', 'end_ms', 'time_ms']);
+const EPOCH_MS_MIN = 946_684_800_000; // 2000-01-01T00:00:00Z
+const EPOCH_MS_MAX = 4_102_444_800_000; // 2100-01-01T00:00:00Z
+
+export function epochMillisMetadata(path: string, value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const leaf =
+    path
+      .split('.')
+      .pop()
+      ?.replace(/\[\d+\]$/, '') ?? '';
+  if (!EPOCH_MS_FIELD_NAMES.has(leaf)) return null;
+  if (value < EPOCH_MS_MIN || value > EPOCH_MS_MAX) return null;
+  return value;
+}

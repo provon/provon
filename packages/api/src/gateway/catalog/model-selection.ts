@@ -50,6 +50,14 @@ const GROUP_LABELS: Record<GatewayModelSelectionGroupId, string> = {
   unsupported: 'Unavailable here',
 };
 
+/** Endpoints a catalog category natively serves; empty means generic text. */
+export function catalogEndpointsForModelCategory(
+  category: GatewayModelCategory | undefined,
+): GatewayProviderEndpoint[] {
+  if (!category) return ['chat-completions', 'responses', 'messages'];
+  return CATEGORY_ENDPOINTS[category] ?? [];
+}
+
 export function buildGatewayModelSelectionManifest(
   input: BuildGatewayModelSelectionManifestInput,
 ): GatewayModelSelectionManifest {

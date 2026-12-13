@@ -29,6 +29,15 @@ export interface TraceOverviewSummary {
   spanType: string | null;
   userId: string | null;
   conversationId: string | null;
+  /**
+   * Trace-anchored I/O previews selected by the shared trace IO rule (last
+   * meaningful user message / last meaningful assistant reply), capped to the
+   * preview retention budget. They answer "what did the user ask and what did
+   * they get back" even when the root workflow span carries no payload of its
+   * own; the full reply stays on the terminal model span.
+   */
+  inputPreview: string | null;
+  outputPreview: string | null;
 }
 
 /**

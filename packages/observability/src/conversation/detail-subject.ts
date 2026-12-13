@@ -320,6 +320,8 @@ function traceOverviewSummaryFromRow(row: TraceSummary): TraceOverviewSummary {
     spanType: row.types[0] ?? null,
     userId: row.user_id,
     conversationId: row.conversation_id,
+    inputPreview: row.input_preview,
+    outputPreview: row.output_preview,
   };
 }
 

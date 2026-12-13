@@ -12,43 +12,63 @@ describe('Gateway workspace input', () => {
     expect(normalizeGatewayObservability(new FormData())).toEqual({
       traceCapture: {
         mode: 'filtered',
-        filters: [{ type: 'blocked_request' }, { type: 'failed_response' }],
-        includeModelReviews: true,
+        filters: [],
       },
     });
 
     const filtered = new FormData();
     filtered.append('traceCaptureMode', 'filtered');
-    filtered.append('traceCaptureFilter', 'failed_response');
+    filtered.append('traceCaptureFilter', 'recovered_request');
     filtered.append('traceCaptureFilter', 'duration_ms');
     filtered.append('traceDurationMs', '12000');
     expect(normalizeGatewayObservability(filtered)).toEqual({
       traceCapture: {
         mode: 'filtered',
-        filters: [{ type: 'failed_response' }, { type: 'duration_ms', op: 'gte', value: 12_000 }],
-        includeModelReviews: true,
+        filters: [{ type: 'recovered_request' }, { type: 'duration_ms', op: 'gte', value: 12_000 }],
       },
     });
 
     const disabled = new FormData();
     disabled.append('traceCaptureMode', 'off');
     expect(normalizeGatewayObservability(disabled)).toEqual({
-      traceCapture: { mode: 'off', includeModelReviews: true },
+      traceCapture: { mode: 'off' },
     });
   });
 
   it.each([undefined, null, {}, { traceCapture: {} }, { traceCapture: { mode: 'invalid' } }])(
-    'defaults absent or invalid JSON capture settings to blocked and failed: %j',
+    'defaults absent or invalid JSON capture settings to filtered with no diagnostic filters: %j',
     (input) => {
       expect(normalizeGatewayObservabilityFromJson(input)).toEqual({
         traceCapture: {
           mode: 'filtered',
-          filters: [{ type: 'blocked_request' }, { type: 'failed_response' }],
-          includeModelReviews: true,
+          filters: [],
         },
       });
     },
   );
+
+  it('drops guardrail evidence fields posted to the observability slice', () => {
+    expect(
+      normalizeGatewayObservabilityFromJson({
+        traceCapture: {
+          mode: 'filtered',
+          includeModelReviews: false,
+          filters: [
+            { type: 'blocked_request' },
+            { type: 'guardrail_audit' },
+            { type: 'failed_response' },
+            { type: 'guardrail_action', actions: ['block'] },
+            { type: 'recovered_request' },
+          ],
+        },
+      }),
+    ).toEqual({
+      traceCapture: {
+        mode: 'filtered',
+        filters: [{ type: 'recovered_request' }],
+      },
+    });
+  });
 
   it.each(['off', 'all', 'filtered'] as const)(
     'keeps JSON and form %s settings aligned',

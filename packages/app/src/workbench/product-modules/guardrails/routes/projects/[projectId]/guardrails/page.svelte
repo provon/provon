@@ -2,6 +2,7 @@
   import { slide } from 'svelte/transition';
   import { goto } from '$app/navigation';
   import GuardrailTestPanel from '../../../../components/GuardrailTestPanel.svelte';
+  import GuardrailEvidencePanel from '../../../../components/GuardrailEvidencePanel.svelte';
   import GuardrailCatalogSheet from '../../../../components/GuardrailCatalogSheet.svelte';
   import GuardrailImportDialog from '../../../../components/GuardrailImportDialog.svelte';
   import GuardrailRuleConfig from '../../../../components/GuardrailRuleConfig.svelte';
@@ -21,6 +22,7 @@
     serializeSemanticPolicyDrafts,
     type SemanticPolicyDraft,
   } from '../../../../semantic-guardrail-params';
+  import { computeGuardrailModelCoverage } from '../../../../guardrail-model-coverage';
   import {
     guardrailTemplates,
     type GuardrailTemplate,
@@ -47,6 +49,7 @@
   import FileUp from '@lucide/svelte/icons/file-up';
   import FileDown from '@lucide/svelte/icons/file-down';
   import Copy from '@lucide/svelte/icons/copy';
+  import Funnel from '@lucide/svelte/icons/funnel';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { untrack } from 'svelte';
   import type { GuardrailConfig, GuardrailMode } from '@provon/guardrails/types';
@@ -58,6 +61,13 @@
   import { toast } from 'svelte-sonner';
   import { apiClient } from '$lib/api/browser-client';
   import { updateGatewayGuardrails } from '$lib/api/gateway';
+  import {
+    normalizeGuardrailEvidenceCapture,
+    type GuardrailEvidenceCaptureConfig,
+  } from '@provon/guardrails/evidence-capture';
+  import type { GatewayTraceCaptureMode } from '@provon/gateway/telemetry/trace-capture';
+  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { openSettings } from '../../../../../settings/settings-url';
   import {
     GUARDRAIL_HITS_RANGE,
     loadGuardrailHits,
@@ -83,10 +93,12 @@
       initialHitStats: GuardrailStats | null;
       initialHitsError: string | null;
       modelOptions: GatewayModelOption[];
+      modelSelectionLoaded: boolean;
+      defaultCheckerModel: string;
     };
   }>();
 
-  type ActiveSheet = 'add' | 'test' | null;
+  type ActiveSheet = 'add' | 'test' | 'evidence' | null;
 
   const {
     guardrailGroupOrder,
@@ -109,6 +121,47 @@
 
   function gatewayGuardrails(record: GatewaySettingsRecord | null): GuardrailConfig {
     return gatewayConfig(record).guardrails ?? { mode: 'enforce' };
+  }
+
+  // Guardrail evidence capture is a slice of the guardrails profile and saves
+  // through the same serialized guardrails write as mode/rules. Seeded from the
+  // page load; normalize supplies the safe block+audit defaults for untouched
+  // projects. The global capture mode stays owned by observability and only
+  // drives the badge/notice here.
+  let evidenceCapture = $state<GuardrailEvidenceCaptureConfig>(
+    untrack(() =>
+      normalizeGuardrailEvidenceCapture(gatewayGuardrails(data.integration).evidenceCapture),
+    ),
+  );
+  const captureMode = $derived<GatewayTraceCaptureMode>(
+    gatewayConfig(data.integration).observability?.traceCapture?.mode ?? 'filtered',
+  );
+  const captureSummary = $derived.by(() => {
+    if (captureMode === 'off') {
+      return {
+        badge: 'Off',
+        ariaLabel: 'Guardrail evidence capture: global capture is off',
+        tone: 'off' as const,
+      };
+    }
+    if (captureMode === 'all') {
+      return {
+        badge: 'All',
+        ariaLabel: 'Guardrail evidence capture: global capture is all requests',
+        tone: 'all' as const,
+      };
+    }
+    const count = evidenceCapture.actions.length + (evidenceCapture.includeFailed ? 1 : 0);
+    return {
+      badge: String(count),
+      ariaLabel: `Guardrail evidence capture: ${count} ${count === 1 ? 'signal' : 'signals'}`,
+      tone: count === 0 ? ('off' as const) : ('filtered' as const),
+    };
+  });
+
+  async function handleSaveEvidence(next: GuardrailEvidenceCaptureConfig): Promise<void> {
+    evidenceCapture = next;
+    await submitGuardrails('config');
   }
 
   function ruleConfig(rule: GuardrailRuleId): GatewayPluginConfig | undefined {
@@ -282,6 +335,66 @@
       .filter((group) => group.rules.length > 0),
   );
 
+  const modelCoverage = $derived(
+    computeGuardrailModelCoverage({
+      options: data.modelOptions,
+      manifestsLoaded: data.modelSelectionLoaded,
+      defaultCheckerModel: data.defaultCheckerModel,
+      ruleStates: ruleState,
+      semanticPolicies: semanticPolicyDrafts,
+    }),
+  );
+
+  const modelButtonGap = $derived(modelCoverage.status === 'gap');
+  const modelButtonLabel = $derived(modelButtonGap ? 'Set up models' : 'Guardrail models');
+
+  const modelTooltip = $derived.by(() => {
+    const coverage = modelCoverage;
+    const modelNoun = coverage.readyModelCount === 1 ? 'model' : 'models';
+    if (coverage.status === 'gap') {
+      const names = coverage.gapRuleIds.map(
+        (id) => guardrailRules.find((rule) => rule.rule === id)?.label ?? id,
+      );
+      const ruleNoun = coverage.gapRuleIds.length === 1 ? 'check' : 'checks';
+      return {
+        title: `${coverage.gapRuleIds.length} model ${ruleNoun} need attention`,
+        lines: [
+          `${names.join(', ')} ${names.length === 1 ? 'needs' : 'need'} a working checker model.`,
+          `${coverage.readyModelCount} ready ${modelNoun} configured.`,
+        ],
+      };
+    }
+    if (coverage.status === 'no-demand') {
+      return {
+        title: 'No model checks running',
+        lines: [`All enabled guardrails run locally. ${coverage.readyModelCount} ready ${modelNoun} available.`],
+      };
+    }
+    if (coverage.status === 'unknown') {
+      const ruleNoun = coverage.demandRuleCount === 1 ? 'guardrail' : 'guardrails';
+      return {
+        title: 'Model availability unverified',
+        lines: [
+          `${coverage.demandRuleCount} model-powered ${ruleNoun} enabled; some checker models could not be verified.`,
+        ],
+      };
+    }
+    const ruleNoun = coverage.demandRuleCount === 1 ? 'guardrail' : 'guardrails';
+    return {
+      title: 'Model checks covered',
+      lines: [
+        `${coverage.readyModelCount} ready ${modelNoun} · ${coverage.demandRuleCount} model-powered ${ruleNoun} covered.`,
+        ...(coverage.defaultModelLabel ? [`Default checker: ${coverage.defaultModelLabel}.`] : []),
+      ],
+    };
+  });
+
+  const modelButtonAriaLabel = $derived(
+    modelButtonGap
+      ? `Set up guardrail models: ${modelCoverage.gapRuleIds.length} need attention, ${modelCoverage.readyModelCount} available`
+      : `Guardrail models: ${modelCoverage.readyModelCount} available, ${modelCoverage.demandRuleCount} model-powered guardrails enabled`,
+  );
+
   const guardrailModeOptions: ReadonlyArray<{
     value: GuardrailMode;
     label: string;
@@ -306,6 +419,7 @@
       mode: guardrailMode,
       ...(parallelChecksEnabled ? { parallelChecks: true } : {}),
       ...(onEvaluationFailure ? { onEvaluationFailure } : {}),
+      evidenceCapture,
       rules: guardrailRules
         .filter((rule) => configuredRules.has(rule.rule))
         .map((rule) => {
@@ -406,6 +520,7 @@
     guardrailMode = profile.mode;
     parallelChecksEnabled = profile.parallelChecks === true;
     onEvaluationFailure = profile.onEvaluationFailure;
+    evidenceCapture = normalizeGuardrailEvidenceCapture(profile.evidenceCapture);
     configuredRules = new Set(profile.rules.map((entry) => entry.rule));
     expandedRules = new Set();
   }
@@ -654,6 +769,79 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="h-8 gap-1.5 rounded-full px-3.5 text-label font-medium shadow-none"
+          aria-haspopup="dialog"
+          aria-expanded={activeSheet === 'evidence'}
+          onclick={() => (activeSheet = 'evidence')}
+        >
+          <Funnel class="size-3.5" />
+          Capture
+          <span
+            class={cn(
+              'inline-flex min-w-5 items-center justify-center rounded px-1 py-px text-caption font-medium tabular-nums',
+              captureSummary.tone === 'off'
+                ? 'bg-warning-muted text-warning-muted-foreground'
+                : 'bg-muted text-muted-foreground',
+            )}
+            aria-label={captureSummary.ariaLabel}
+          >
+            {captureSummary.badge}
+          </span>
+        </Button>
+        <Tooltip.Provider delayDuration={200}>
+        <Tooltip.Root>
+          <Tooltip.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                type="button"
+                variant="outline"
+                size="sm"
+                class={cn(
+                  'h-8 gap-1.5 rounded-full px-3.5 text-label font-medium shadow-none',
+                  modelButtonGap &&
+                    'border-warning/40 bg-warning-muted text-warning-muted-foreground hover:bg-warning-muted/80 hover:text-warning-muted-foreground',
+                )}
+                aria-label={modelButtonAriaLabel}
+                onclick={() => openSettings(workspaceProjectRoutes.models(data.projectSlug))}
+              >
+                {#if modelButtonGap}
+                  <CircleAlert class="size-3.5 shrink-0 text-warning" />
+                {:else}
+                  <span
+                    class={cn(
+                      'size-1.5 shrink-0 rounded-full',
+                      modelCoverage.status === 'covered' ? 'bg-success' : 'bg-muted-foreground/40',
+                    )}
+                  ></span>
+                {/if}
+                {modelButtonLabel}
+                <span
+                  class={cn(
+                    'inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-micro font-semibold tabular-nums',
+                    modelButtonGap
+                      ? 'bg-warning/15 text-warning-muted-foreground'
+                      : 'bg-muted text-muted-foreground',
+                  )}
+                >
+                  {modelCoverage.readyModelCount}
+                </span>
+              </Button>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Tooltip.Content side="bottom" sideOffset={6} class="max-w-72">
+            <span class="flex flex-col gap-0.5">
+              <span class="font-medium">{modelTooltip.title}</span>
+              {#each modelTooltip.lines as line}
+                <span>{line}</span>
+              {/each}
+            </span>
+          </Tooltip.Content>
+        </Tooltip.Root>
         <Tooltip.Root>
           <Tooltip.Trigger>
             {#snippet child({ props })}
@@ -664,6 +852,7 @@
           </Tooltip.Trigger>
           <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">Test guardrails</Tooltip.Content>
         </Tooltip.Root>
+        </Tooltip.Provider>
 
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
@@ -708,6 +897,7 @@
               {@const RuleIcon = rule.icon}
               {@const isExpanded = isRuleExpanded(rule.rule)}
               {@const hits = ruleHitCount(rule.rule)}
+              {@const modelStatus = modelCoverage.byRule[rule.rule]}
               <div
                 class={cn(
                   'rounded-2xl border border-border/60 transition-colors hover:bg-card',
@@ -755,10 +945,28 @@
                           </span>
                         {/if}
                       </span>
-                      <span class="mt-0.5 block truncate text-label text-muted-foreground">
-                        {ruleActionDescription(rule, state.action)}
+                      <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-label text-muted-foreground">
+                        <span class="min-w-0 truncate">{ruleActionDescription(rule, state.action)}</span>
+                        {#if modelStatus?.chipLabel}
+                          <span
+                            class={cn(
+                              'inline-flex max-w-44 shrink-0 items-center gap-1 rounded-md border px-1.5 py-px text-micro font-medium leading-4',
+                              modelStatus.chipTone === 'warn' &&
+                                'border-warning/30 bg-warning-muted text-warning-muted-foreground',
+                              modelStatus.chipTone === 'ok' &&
+                                'border-success/25 bg-success-muted text-success-muted-foreground',
+                              modelStatus.chipTone === 'neutral' && 'border-border bg-muted text-muted-foreground',
+                            )}
+                            title={modelStatus.detail}
+                          >
+                            {#if modelStatus.chipTone === 'warn'}
+                              <CircleAlert class="size-2.5 shrink-0" />
+                            {/if}
+                            <span class="truncate">{modelStatus.chipLabel}</span>
+                          </span>
+                        {/if}
                         {#if state.enabled && hitStats && !hitsError && hits > 0}
-                          · {numberFormat.format(hits)} {hits === 1 ? 'match' : 'matches'}
+                          <span class="shrink-0">· {numberFormat.format(hits)} {hits === 1 ? 'match' : 'matches'}</span>
                         {/if}
                       </span>
                     </span>
@@ -908,6 +1116,27 @@
         <GuardrailTestPanel
           projectId={data.project.id}
           draft={currentProfile()}
+          onClose={() => (activeSheet = null)}
+        />
+      </aside>
+    {/if}
+
+    {#if activeSheet === 'evidence'}
+      <button
+        type="button"
+        aria-label="Close capture drawer"
+        class="fixed inset-0 z-40 bg-foreground/20 lg:hidden"
+        onclick={() => (activeSheet = null)}
+      ></button>
+      <aside
+        aria-label="Guardrail evidence capture"
+        class="sticky top-0 h-[calc(100svh-3.5rem)] w-[min(92vw,440px)] shrink-0 self-start overflow-hidden rounded-2xl border border-border/60 bg-card max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:h-full max-lg:w-[min(100vw,440px)] max-lg:rounded-none max-lg:border-y-0 max-lg:border-r-0"
+      >
+        <GuardrailEvidencePanel
+          value={evidenceCapture}
+          globalMode={captureMode}
+          submitting={guardrailsSubmitting}
+          onSave={handleSaveEvidence}
           onClose={() => (activeSheet = null)}
         />
       </aside>

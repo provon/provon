@@ -29,14 +29,15 @@ describe('providers page toolbar popovers', () => {
     expect(components(ast, 'RoutingControl')).toHaveLength(1);
   });
 
-  it('keeps rich controls in the single cluster visible at both toolbar widths', () => {
+  it('keeps routing in the single toolbar cluster and has moved trace capture out', () => {
     const cluster = nodesOfType(ast, 'SnippetBlock').find(
       (node) => node.expression?.name === 'actionsStart',
     );
     expect(cluster).toBeDefined();
     expect(components(cluster, 'RoutingControl')).toHaveLength(1);
-    expect(components(cluster, 'TraceCaptureControl')).toHaveLength(1);
-    expect(components(ast, 'TraceCaptureControl')).toHaveLength(1);
+    // Trace capture now lives in Guardrails; Models only owns provider/routing controls.
+    expect(components(cluster, 'TraceCaptureControl')).toHaveLength(0);
+    expect(components(ast, 'TraceCaptureControl')).toHaveLength(0);
   });
 
   it('retains one open binding for the toolbar and the panel deep link', () => {
@@ -46,13 +47,42 @@ describe('providers page toolbar popovers', () => {
     expect(source).toContain("page.url.searchParams.get('panel') === 'routing'");
   });
 
-  it('switches provider inventories without duplicating the toolbar controls', () => {
+  it('shares one persistent toolbar across chat and decision inventories', () => {
     expect(components(ast, 'ProvidersViewSwitch')).toHaveLength(1);
-    expect(source).toContain('<ProvidersViewSwitch projectSlug={data.projectSlug} {family} />');
-    expect(source).toContain("{#if family === 'chat'}\n          <RoutingControl");
+    expect(source).toContain(
+      '<ProvidersViewSwitch projectSlug={data.projectSlug} {family} {onFamilyChange} />',
+    );
+    // Routing is one project-wide policy tree: the single instance must receive
+    // every key (not the active family slice) and must not be family-gated.
+    const routing = components(ast, 'RoutingControl')[0];
+    const routingMarkup = source.slice(routing.start as number, routing.end as number);
+    expect(routingMarkup).toContain('keys: data.providerKeys.keys');
+    expect(routingMarkup).not.toContain('familyManagedKeys');
+    // No family branching may remain inside the shared toolbar chrome, so both
+    // tabs render Routing and the overflow action identically.
+    const toolbar = source.slice(source.indexOf('<PageToolbar'), source.indexOf('</PageToolbar>'));
+    expect(toolbar).not.toContain("family === 'chat'");
+    expect(toolbar).toContain('<RoutingControl');
+    expect(toolbar).not.toContain('TraceCaptureControl');
+    expect(toolbar).toContain('<DropdownMenu.Root>');
+    // No search/filter group precedes the secondary actions, so the shared
+    // toolbar hairline between Routing and the overflow menu stays hidden.
+    expect(toolbar).toContain('showActionsSeparator={false}');
   });
 
-  it('keeps gateway state in the right cluster', () => {
+  it('keeps the remove-all confirmation available for every family', () => {
+    expect(source).toContain(
+      'const canRemoveGatewaySettings = $derived(Boolean(data.gatewaySettings));',
+    );
+    const dialog = source.slice(
+      source.indexOf('<!-- Remove all settings confirmation'),
+      source.indexOf('</AlertDialog.Root>'),
+    );
+    expect(dialog).not.toContain("{#if family === 'chat'}");
+    expect(dialog).toContain('{allConfiguredProviderCount}');
+  });
+
+  it('keeps no gateway pause switch in the right cluster', () => {
     const snippets = nodesOfType(ast, 'SnippetBlock');
     const leading = snippets.find((node) => node.expression?.name === 'leading');
     const actionsStart = snippets.find((node) => node.expression?.name === 'actionsStart');
@@ -60,7 +90,8 @@ describe('providers page toolbar popovers', () => {
     expect(actionsStart).toBeDefined();
     expect(components(leading, 'Segmented')).toHaveLength(0);
     expect(components(actionsStart, 'Segmented')).toHaveLength(0);
-    expect(components(actionsStart, 'Switch')).toHaveLength(1);
+    expect(components(actionsStart, 'Switch')).toHaveLength(0);
+    expect(components(ast, 'Switch')).toHaveLength(0);
   });
 
   it('keeps the settings menu and disables its only item until a record exists', () => {

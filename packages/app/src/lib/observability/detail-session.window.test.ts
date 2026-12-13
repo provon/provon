@@ -87,6 +87,8 @@ function subject(): TraceDetailSubjectWire {
       spanType: 'chat',
       userId: null,
       conversationId: 'conv-1',
+      inputPreview: null,
+      outputPreview: null,
     },
     traceGroups: [
       {

@@ -5,6 +5,8 @@ import {
   runFindingWorkItemSyncScheduledTick,
   runUsageReceiptPruneScheduledTick,
   runUsageRecoveryScheduledTick,
+  runWebhookDeliveryScheduledTick,
+  WEBHOOK_DELIVERY_BATCH,
 } from './jobs.js';
 
 function syncResult(partial: Partial<FindingWorkItemSyncResult> = {}): FindingWorkItemSyncResult {
@@ -98,4 +100,21 @@ describe('runUsageReceiptPruneScheduledTick', () => {
 
 it('skips receipt recovery when the metering binding is absent', async () => {
   await expect(runUsageRecoveryScheduledTick({} as never)).resolves.toEqual({ delivered: 0 });
+});
+
+describe('runWebhookDeliveryScheduledTick', () => {
+  it('is a no-op when the webhook service is absent', async () => {
+    await expect(
+      runWebhookDeliveryScheduledTick({} as unknown as MaintenanceRuntime),
+    ).resolves.toEqual({ processed: 0 });
+  });
+
+  it('drains due deliveries with the worker batch cap', async () => {
+    const processDue = vi.fn(async () => ({ processed: 3 }));
+    const runtime = { webhookDelivery: { processDue } } as unknown as MaintenanceRuntime;
+
+    await expect(runWebhookDeliveryScheduledTick(runtime)).resolves.toEqual({ processed: 3 });
+    expect(processDue).toHaveBeenCalledWith(WEBHOOK_DELIVERY_BATCH);
+    expect(WEBHOOK_DELIVERY_BATCH).toBeGreaterThan(0);
+  });
 });

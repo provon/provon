@@ -362,6 +362,69 @@ describe('gateway guardrail profile', () => {
     ]);
   });
 
+  it('persists the guardrail evidence capture policy in the guardrails slice', async () => {
+    const { app, saveSettingsForProject } = createApp();
+
+    const response = await app.request(`${PROJECT_PATH}/guardrails`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        schema: 'provon.guardrails/v1',
+        mode: 'enforce',
+        evidenceCapture: {
+          actions: ['transform', 'block', 'block', 'nope'],
+          includeFailed: false,
+        },
+        rules: [],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    const call = saveSettingsForProject.mock.calls[0] as unknown as [
+      string,
+      { config: { guardrails: unknown } },
+    ];
+    expect(call[1].config.guardrails).toEqual({
+      mode: 'enforce',
+      evidenceCapture: {
+        actions: ['block', 'transform'],
+        includeFailed: false,
+        includeModelReviews: true,
+      },
+    });
+  });
+
+  it('returns evidenceCapture in the guardrail profile read', async () => {
+    const { app } = createApp({
+      getSettingsForProject: async () => ({
+        ...record(),
+        config: {
+          providers: [],
+          guardrails: {
+            mode: 'enforce',
+            evidenceCapture: {
+              actions: ['ask', 'block'],
+              includeFailed: true,
+              includeModelReviews: false,
+            },
+          },
+          plugins: [],
+        },
+      }),
+    });
+
+    const response = await app.request(`${PROJECT_PATH}/guardrails`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      mode: 'enforce',
+      evidenceCapture: {
+        actions: ['ask', 'block'],
+        includeFailed: true,
+        includeModelReviews: false,
+      },
+    });
+  });
+
   it('rejects a profile without mode and reports the failing path', async () => {
     const { app, saveSettingsForProject } = createApp();
 

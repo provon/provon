@@ -1,4 +1,6 @@
 import { GUARDRAIL_CATALOG, GUARDRAIL_PLUGIN_IDS, type GuardrailRuleId } from './catalog.js';
+import { normalizeGuardrailEvidenceCapture } from './evidence-capture.js';
+import type { GuardrailEvidenceCaptureConfig } from './evidence-capture.js';
 import {
   GUARDRAIL_ACTIONS,
   type GuardrailAction,
@@ -22,6 +24,8 @@ export interface GuardrailProfile {
   parallelChecks?: boolean;
   /** Host action when an agent-hook review fails; the boundary defaults to `ask`. */
   onEvaluationFailure?: GuardrailFailureDecision;
+  /** Guardrail evidence retention policy (which decisions are captured). */
+  evidenceCapture?: GuardrailEvidenceCaptureConfig;
   rules: GuardrailProfileEntry[];
 }
 
@@ -84,6 +88,11 @@ export function parseGuardrailProfile(value: unknown): GuardrailProfile {
     throw new GuardrailProfileError('rules', 'must be an array');
   }
 
+  const evidenceCapture =
+    value.evidenceCapture === undefined
+      ? undefined
+      : normalizeGuardrailEvidenceCapture(value.evidenceCapture);
+
   const seen = new Set<GuardrailRuleId>();
   const rules: GuardrailProfileEntry[] = [];
   value.rules.forEach((entry, index) => {
@@ -129,6 +138,7 @@ export function parseGuardrailProfile(value: unknown): GuardrailProfile {
     mode: value.mode as GuardrailMode,
     ...(value.parallelChecks === undefined ? {} : { parallelChecks: value.parallelChecks }),
     ...(onEvaluationFailure === undefined ? {} : { onEvaluationFailure }),
+    ...(evidenceCapture === undefined ? {} : { evidenceCapture }),
     rules: orderGuardrailProfileEntries(rules),
   };
 }
@@ -143,6 +153,9 @@ export function serializeGuardrailProfile(profile: GuardrailProfile): string {
       ...(profile.onEvaluationFailure === undefined
         ? {}
         : { onEvaluationFailure: profile.onEvaluationFailure }),
+      ...(profile.evidenceCapture === undefined
+        ? {}
+        : { evidenceCapture: profile.evidenceCapture }),
       rules: orderGuardrailProfileEntries(profile.rules).map((entry) => ({
         rule: entry.rule,
         enabled: entry.enabled,

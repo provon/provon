@@ -148,6 +148,7 @@
     projectId,
     readyKeyCount = 0,
     capabilityScope = 'chat',
+    onChanged,
   } = $props<{
     keys: GatewayProviderKeyManagementRecord[];
     providerOption: GatewayProviderOption;
@@ -155,6 +156,8 @@
     readyKeyCount?: number;
     /** Decision providers expose one endpoint; only the model mapping remains configurable. */
     capabilityScope?: 'chat' | 'decision';
+    /** Called after a mutation when the panel is embedded outside route data (Settings overlay). */
+    onChanged?: () => void | Promise<void>;
   }>();
 
   const decisionCapability = $derived(capabilityScope === 'decision');
@@ -650,6 +653,7 @@
 
   async function refreshAfterMutation(message?: string): Promise<void> {
     await invalidateAll();
+    await onChanged?.();
     if (message) toast.success(message);
   }
 

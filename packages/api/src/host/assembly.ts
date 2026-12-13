@@ -21,6 +21,7 @@ import { createApiHostResources } from './resources.js';
 import { createApiAssembly, type ApiAssembly } from './assembly-core.js';
 import type { CreateApiHostAssemblyOptions } from './options.js';
 import type { GatewayManagementServices } from '../gateway/management-services.js';
+import type { WebhookService } from '../webhooks/service.js';
 
 export {
   createApiAssembly,
@@ -59,6 +60,8 @@ export interface ApiHostAssembly extends ApiAssembly {
   traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
   /** Maintenance hook for releasing stale Gateway usage reservations. */
   gatewayUsageMaintenance?: GatewayUsageMaintenance;
+  /** Drains due Finding webhook deliveries; consumed by the Node loop. */
+  webhookDeliveryProcessor?: Pick<WebhookService, 'processDue'>;
   /** Gateway management resolvers composed for this host (project runtime, capability matrix, usage). */
   gatewayManagement: GatewayManagementServices;
 }
@@ -77,6 +80,7 @@ export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHo
     cookieSessionAuthResolver,
     routeAuthResolver,
     workspaceReadModel,
+    webhookService,
   } = resources;
   const routes = createApiHostRouteModules(opts, resources);
   const runtime = createApiAssembly({
@@ -124,6 +128,7 @@ export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHo
       ? { findingWorkItemSyncService: analysisStores.findingWorkItemSyncService }
       : {}),
     ...(diagnosticRuleService ? { diagnosticRuleService } : {}),
+    ...(webhookService ? { webhookDeliveryProcessor: webhookService } : {}),
     ...(workspaceReadModel ? { workspaceReadModel } : {}),
     ...(platformServicesOptions?.metaDatabase
       ? { metaDatabase: platformServicesOptions.metaDatabase }

@@ -9,10 +9,8 @@
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
   import { Segmented } from '$lib/components/ui/segmented';
-  import { Switch } from '$lib/components/ui/switch';
   import { toast } from 'svelte-sonner';
   import FileCode2 from '@lucide/svelte/icons/file-code-2';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Plus from '@lucide/svelte/icons/plus';
   import UploadCloud from '@lucide/svelte/icons/upload-cloud';
   import Wrench from '@lucide/svelte/icons/wrench';
@@ -23,8 +21,6 @@
     createMcpServer,
     deleteMcpServer,
     importMcpOpenApi,
-    pauseMcpGateway,
-    resumeMcpGateway,
     syncMcpServerCatalog,
     testMcpServer,
     updateMcpServer,
@@ -48,7 +44,6 @@
   let { data }: { data: PageData } = $props();
 
   const gatewayPaused = $derived(!data.gatewaySettings?.enabled);
-  let gatewayStatusSubmitting = $state(false);
   const canManage = $derived(data.project.role === 'OWNER' || data.project.role === 'ADMIN');
   const policiesAvailable = $derived(data.policies.error === null);
   const exposure = $derived(mcpCatalogExposureSummary(data.tools));
@@ -203,31 +198,6 @@
     const url = new URL(page.url);
     url.searchParams.delete('attention');
     void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
-  }
-
-  async function handleGatewayStatus(checked: boolean): Promise<void> {
-    if (gatewayStatusSubmitting) return;
-    if (checked === !gatewayPaused) return;
-    gatewayStatusSubmitting = true;
-    try {
-      const client = apiClient.withProject(data.project.id);
-      if (checked) {
-        await resumeMcpGateway(client);
-        toast.success('MCP gateway resumed');
-      } else {
-        await pauseMcpGateway(client);
-        toast.success('MCP gateway paused');
-      }
-      await invalidateAll();
-    } catch (error) {
-      const friendly = mcpFriendlyOperationError(error);
-      toast.error(
-        friendly.title,
-        friendly.description ? { description: friendly.description } : undefined,
-      );
-    } finally {
-      gatewayStatusSubmitting = false;
-    }
   }
 
   async function handleServerAction(
@@ -390,22 +360,9 @@
           {attentionCount} {attentionCount === 1 ? 'needs' : 'need'} attention
         </Button>
       {/if}
-      {#if gatewayStatusSubmitting}
-        <LoaderCircle class="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-label="Saving MCP gateway" />
-      {/if}
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <label class="flex items-center gap-2 text-label text-muted-foreground">
-        <span class="max-sm:hidden">MCP gateway</span>
-        <Switch
-          checked={!gatewayPaused}
-          disabled={gatewayStatusSubmitting || !canManage}
-          size="sm"
-          aria-label="MCP gateway"
-          onCheckedChange={(checked) => void handleGatewayStatus(checked)}
-        />
-      </label>
       <McpUsageGuide
         projectSlug={data.projectSlug}
         mcpLabel={connectTargets[0]?.label ?? 'an MCP target'}

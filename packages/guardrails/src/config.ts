@@ -1,4 +1,5 @@
 import { isRecord } from './json.js';
+import { normalizeGuardrailEvidenceCapture } from './evidence-capture.js';
 import type { GuardrailConfig, GuardrailFailureDecision, GuardrailMode } from './types.js';
 
 export function normalizeGuardrailConfig(value: unknown): GuardrailConfig {
@@ -14,6 +15,9 @@ export function normalizeGuardrailConfig(value: unknown): GuardrailConfig {
     mode,
     ...(parallelChecks === undefined ? {} : { parallelChecks }),
     ...(onEvaluationFailure === undefined ? {} : { onEvaluationFailure }),
+    ...(record.evidenceCapture === undefined
+      ? {}
+      : { evidenceCapture: normalizeGuardrailEvidenceCapture(record.evidenceCapture) }),
   };
 }
 

@@ -18,7 +18,6 @@ describe('providers toolbar status', () => {
   const toolbar = page.slice(page.indexOf('<PageToolbar'), page.indexOf('</PageToolbar>'));
 
   it('extracts the toolbar region for inspection', () => {
-    expect(toolbar).toContain('API');
     expect(toolbar.length).toBeGreaterThan(0);
   });
 
@@ -41,13 +40,11 @@ describe('providers toolbar status', () => {
     expect(page).not.toContain('providersNeedingAttention');
   });
 
-  it('drives the gateway state from the switch in the right cluster', () => {
-    // Per-provider badges keep their own operational status wording when routing is disabled.
-    expect(toolbar).toContain('<Switch');
-    expect(toolbar).toContain('checked={gatewaySwitchChecked}');
-    expect(toolbar).toContain('disabled={gatewayStatusSubmitting}');
-    expect(toolbar).toContain('aria-label="API routing"');
-    expect(toolbar).not.toContain('gatewayStatusValue');
+  it('does not expose a gateway pause switch in the toolbar', () => {
+    // The gateway is not publicly released, so the toolbar carries no pause
+    // control; a paused project still reports its paused status on the rows.
+    expect(toolbar).not.toContain('<Switch');
+    expect(toolbar).not.toContain('aria-label="API routing"');
     expect(page).toContain("if (gatewayPaused) {\n      return { label: 'Paused'");
   });
 

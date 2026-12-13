@@ -9,25 +9,23 @@ For application instrumentation, start with [Tracing](./index.md) and [OpenTelem
 The wire contract lives in the [OTLP/HTTP API](../api/otlp.md); query surfaces in the
 [Trace read API](../api/traces.md) and [Telemetry Read API](../api/telemetry.md).
 
-## Three ingestion boundaries
+## Ingestion boundaries
 
 ```mermaid
 flowchart LR
-  GW[Gateway proxy] --> In[Provon intake]
-  OT[OTLP/HTTP exporter] --> In
+  OT[OTLP/HTTP exporter] --> In[Provon intake]
   CLI[CLI hooks and transcript sync] --> In
   In --> Read[Traces, Sessions, Users, Findings]
 ```
 
-| Boundary                      | Observes                                                                                                                | Does not observe                                                                | Prerequisites                                                  |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Gateway proxy                 | Real upstream calls: request, response, provider attempts, latency, tokens, cost, guardrail decisions, error categories | Internal tool loops, queue steps, verification spans the Gateway never executes | Gateway base URL and key; capture mode enabled                 |
-| OTLP/HTTP exporter            | Whatever the SDK or Collector emits: spans, logs, metrics with recognized attributes                                    | Guardrail decisions; provider attempt details unless the exporter records them  | `telemetry:ingest` key; OTLP/HTTP target                       |
-| CLI hooks and transcript sync | Persisted or streamed agent session events: messages, tool calls, results, usage, session identity                      | Upstream provider response bodies beyond the transcript; guardrail facts        | Authenticated CLI; local transcript files or live hook support |
+| Boundary                      | Observes                                                                                           | Does not observe                                                               | Prerequisites                                                  |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| OTLP/HTTP exporter            | Whatever the SDK or Collector emits: spans, logs, metrics with recognized attributes               | Guardrail decisions; provider attempt details unless the exporter records them | `telemetry:ingest` key; OTLP/HTTP target                       |
+| CLI hooks and transcript sync | Persisted or streamed agent session events: messages, tool calls, results, usage, session identity | Upstream provider response bodies beyond the transcript; guardrail facts       | Authenticated CLI; local transcript files or live hook support |
 
-All three converge on the same project-scoped trace records, but each boundary's evidence differs. A Finding
-based on a transcript record cannot claim a Gateway guardrail fired, and a Gateway-only trace cannot show an
-internal tool step.
+Both converge on the same project-scoped trace records, but each boundary's evidence differs. A Finding
+based on a transcript record cannot claim a guardrail fired on a model call, and an OTLP-only
+trace cannot show an internal tool step the exporter did not emit.
 
 ## Accepted signals and endpoints
 
@@ -121,7 +119,7 @@ Two independent decisions control what survives:
 
 - This page states user-visible boundaries, not storage internals; deployment-specific storage and queue
   bindings belong to the self-hosting and operator documentation.
-- Boundary coverage is additive: combining Gateway, hooks, OTLP, and CLI records does not fill gaps each source left
+- Boundary coverage is additive: combining hooks, OTLP, and CLI records does not fill gaps each source left
   empty.
 - Read budgets are safety limits, not a guarantee that a single long session should be treated as one trace;
   keep turns bounded per the [trace model](./trace-model.md).

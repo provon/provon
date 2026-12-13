@@ -227,6 +227,6 @@ if err != nil {
 
 The SDK is a thin client: it posts to `{baseUrl}/v1/guardrails/evaluate` with
 `Authorization: Bearer <apiKey>` and decodes the snake_case response into typed Go structs. You
-can replicate every call with curl; see the [HTTP API overview](./guard-api.md). The SDK does not
-proxy model traffic — for the OpenAI-compatible `/gateway/v1/chat/completions` endpoint use any
-OpenAI-compatible Go client as described in the model endpoint guide.
+can replicate every call with curl; see the [HTTP API overview](./guard-api.md). The SDK is a
+guard-decision client and does not proxy model traffic; model-backed checks run server-side from
+the model configured in Workbench **Settings → Models**.

@@ -85,8 +85,9 @@ less important than preventing unguarded execution during an outage.
 
 The hook calls `POST /v1/guardrails/evaluate` with a `pre_tool_use` envelope: the exact pending tool
 call plus a bounded evidence pack (transcript, runtime posture, workspace facts, and project
-instructions). The request is not a Gateway request body and does not contain the pending call inside
-the transcript. See [Guardrail Evaluation API](../api/guardrail-evaluation.md) for the full contract.
+instructions). The request is not an OpenAI chat request body and does not contain the pending call
+inside the transcript. See [Guardrail Evaluation API](../api/guardrail-evaluation.md) for the full
+contract.
 
 | Case                                  | Hook result                                                                                              |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -98,7 +99,7 @@ the transcript. See [Guardrail Evaluation API](../api/guardrail-evaluation.md) f
 
 The following rules are evaluated before execution: tool-call denylist, PII, secret leak, word list,
 semantic policy, and action authorization. Rules that require request bodies or complete output (for
-example structured output contracts) remain Gateway-only.
+example structured output contracts) are available only on the full model-request evaluation path.
 
 ## Evidence
 

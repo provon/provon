@@ -31,6 +31,7 @@
   import {
     buildSpanTreeIndex,
     flattenSpanTree,
+    findTerminalAnswerSpan,
     isEditableKeyboardTarget,
     spanKey,
     traceSpanNodeToDisplaySpan,
@@ -181,6 +182,13 @@
       ? selectedSpan ?? treeIndex.spanById.get(selectedTreeKey) ?? null
       : null,
   );
+  // Structural route to the trace's final model reply, used by the Output pane
+  // when the selected span (typically the workflow root) carries no payload.
+  const terminalAnswer = $derived(findTerminalAnswerSpan(spans, effectiveTraceId));
+  function openTerminalAnswer(): void {
+    if (!terminalAnswer) return;
+    onSelectSpan?.(terminalAnswer.spanId, terminalAnswer.traceId);
+  }
 
   let expandedSpanIds = $state<Set<string>>(new Set());
   let initializedForestSig: string | null = $state(null);
@@ -630,6 +638,8 @@
         traceHref={detailHref}
         loading={loadingSubject}
         {onClose}
+        terminalAnswerSpanId={terminalAnswer?.spanId ?? null}
+        onOpenTerminalAnswer={openTerminalAnswer}
       />
     </Resizable.Pane>
   </Resizable.PaneGroup>

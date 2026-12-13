@@ -126,6 +126,8 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
     authSecret: opts.authSecret,
     authRateLimiter: new InMemoryAuthRateLimiter(),
     env: opts.authEnv,
+    webhookHostnameResolver: async (hostname) =>
+      (await lookup(hostname, { all: true })).map((entry) => entry.address),
     trustedBrowserOrigins: parseWorkbenchOrigins(opts.authEnv.PROVON_WORKBENCH_ORIGINS),
     gatewayConnectionTester: testGatewayProviderConnection,
     ...(opts.resources.stateBackends.conversationDiagnosticTasks

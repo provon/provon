@@ -137,8 +137,8 @@ describe('writeGatewayTelemetry capture gate vs usage settlement', () => {
   });
 
   it('capture filtered: a healthy 200 with no matching filter meters zero, while a 4xx failed_response is captured', async () => {
-    // Healthy success with default filters (failed_response/blocked/recovered):
-    // no signal matches → telemetry port must stay 0 even though origin is gateway.
+    // Healthy success with no active filter: no signal matches → the telemetry
+    // port must stay 0 even though origin is gateway.
     const okCommit = vi.fn(async () => ({ committed: true, factsCommitted: 1 }));
     const okRecorder = new TelemetryMeteringRecorder({ commit: okCommit } as never);
     const okRecordSpans = vi.spyOn(okRecorder, 'recordSpans');
@@ -164,7 +164,7 @@ describe('writeGatewayTelemetry capture gate vs usage settlement', () => {
     expect(okRecordSpans).not.toHaveBeenCalled();
     expect(okCommit).not.toHaveBeenCalled();
 
-    // A 4xx response matches the default failed_response filter → captured.
+    // A 4xx response matches the projected failed_response evidence filter → captured.
     const badCommit = vi.fn(async () => ({ committed: true, factsCommitted: 1 }));
     const badRecorder = new TelemetryMeteringRecorder({ commit: badCommit } as never);
     const badRecordSpans = vi.spyOn(badRecorder, 'recordSpans');
@@ -183,7 +183,7 @@ describe('writeGatewayTelemetry capture gate vs usage settlement', () => {
       now: () => 2_100,
       previewBytes: 0,
       maxResponseCaptureBytes: 1_000_000,
-      traceCapture: { mode: 'filtered' },
+      traceCapture: { mode: 'filtered', filters: [{ type: 'failed_response' }] },
       onResponseSummary: vi.fn(async () => undefined),
     });
     expect(badStore.appendSpans).toHaveBeenCalledOnce();

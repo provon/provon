@@ -4,6 +4,7 @@ import {
   getGatewayProviderCatalog,
   listGatewayProviderKeys,
   getGatewaySettings,
+  getGatewayModelSelectionManifest,
 } from '$lib/api/gateway';
 import { filterGatewayModelPricesForProvider } from '@provon/gateway/models/filters';
 import { getProviderOption, normalizeGatewayProviderKey } from '$lib/gateway/provider-catalog';
@@ -30,12 +31,16 @@ export const load = (async ({ fetch, params, parent, url }) => {
     throw redirect(303, workspaceProjectRoutes.providerDetail(projectSlug, providerOption.value));
   }
 
-  const [gatewaySettings, allProviderKeys, modelPrices] = await Promise.all([
+  const [gatewaySettings, allProviderKeys, modelPrices, modelManifest] = await Promise.all([
     getGatewaySettings(new ApiClient({ fetch }).withProject(projectId)),
     listGatewayProviderKeys(client).catch(() => ({
       keys: [],
     })),
     listModelPrices(client),
+    getGatewayModelSelectionManifest(client, {
+      endpoint: 'chat-completions',
+      features: ['streaming'],
+    }).catch(() => null),
   ]);
 
   return {
@@ -50,5 +55,6 @@ export const load = (async ({ fetch, params, parent, url }) => {
     providerCatalog,
     providerOption,
     models: filterGatewayModelPricesForProvider(providerOption.value, modelPrices.models),
+    modelOptions: modelManifest?.options ?? [],
   };
 }) satisfies Load<Record<string, string>>;

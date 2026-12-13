@@ -156,13 +156,13 @@
   </ul>
 {/snippet}
 
-<section class="flex min-h-[320px] min-w-0 flex-col rounded-lg border border-border bg-card lg:min-h-0">
+<section class="flex min-h-[320px] min-w-0 flex-col rounded-lg border border-border bg-card @[46rem]:min-h-0">
   <div class="flex h-10 shrink-0 items-center justify-between gap-2 px-3">
     <h2 class="text-label font-medium">Result</h2>
     <Segmented bind:value={view} options={viewOptions} ariaLabel="Result view" />
   </div>
 
-  <div class="flex-1 overflow-visible p-3 lg:min-h-0 lg:overflow-y-auto" aria-live="polite">
+  <div class="flex-1 overflow-visible p-3 @[46rem]:min-h-0 @[46rem]:overflow-y-auto" aria-live="polite">
     {#if error}
       <div class="rounded-lg border border-destructive/30 bg-destructive/[0.04] p-3" role="alert">
         <p class="text-label font-medium text-destructive">Decision failed</p>

@@ -291,7 +291,7 @@
       <p class="text-caption leading-4 text-muted-foreground">
         Send the pending tool call to <code>POST /v1/guardrails/evaluate</code> and enforce the
         returned decision. Deterministic rules work without a provider key; model checks need one in
-        Models.
+        Settings → Models.
       </p>
     </div>
   {:else}

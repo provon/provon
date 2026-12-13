@@ -1,7 +1,7 @@
 # Self-host Provon With Node
 
 Get one Provon process running on a VM, bare-metal host, or container platform. The same
-process serves the Workbench, API, Gateway, OTLP ingest, MCP endpoint, and background loops.
+process serves the Workbench, API, OTLP ingest, and background loops.
 
 Read [Architecture](./architecture.md) before adding replicas: default queues and runtime
 state are local to one data directory.
@@ -158,19 +158,17 @@ storage or scale independently from the application process.
 
 ## Reverse Proxy
 
-Keep Workbench, API, Gateway, OTLP, and the MCP endpoint on one public origin:
+Keep Workbench, API, and OTLP on one public origin:
 
 ```text
 https://provon.example.com/
 https://provon.example.com/auth/*
 https://provon.example.com/v1/*
-https://provon.example.com/gateway/v1/*
-https://provon.example.com/mcp/v1
 ```
 
-The proxy must terminate HTTPS, preserve request bodies and streaming responses, support
-WebSocket upgrades for realtime Gateway paths, allow the configured OTLP body ceiling, and use
-timeouts suitable for long model responses. Forwarded header handling on Node:
+The proxy must terminate HTTPS, preserve request bodies and streaming responses, allow the
+configured OTLP body ceiling, and use timeouts suitable for long model responses. Forwarded header
+handling on Node:
 
 - set `PROVON_TRUST_PROXY_HEADERS=true` when a trusted proxy writes `X-Forwarded-Proto`,
   `X-Forwarded-Host`, and `X-Forwarded-Port`; the runtime otherwise strips client-supplied
@@ -203,13 +201,13 @@ Then verify the product path:
 1. Sign in and create an organization and project.
 2. Create a project API key.
 3. Send one OTLP trace and confirm it appears in **Traces**.
-4. Send one Gateway request and confirm both the response and the provider-attempt trace.
+4. Send one Guard API decision request and confirm the returned decision.
 5. Run one diagnostic Rule and inspect its Run.
 6. If enabled, connect GitHub and create one repair work item from a supported Finding.
 7. Restart the process and confirm metadata, telemetry, blobs, and pending work remain available.
 
-Use the [Quickstart](../get-started/quickstart.md), [Tracing quickstart](../get-started/quickstart.md),
-and the Gateway quickstart for request examples.
+Use the [Quickstart](../get-started/quickstart.md) and the [Guard API guide](../connect/guard-api.md)
+for request examples.
 
 ## Troubleshooting
 

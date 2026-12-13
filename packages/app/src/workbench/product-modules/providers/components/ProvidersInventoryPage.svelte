@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import type { Snippet } from 'svelte';
   import type { GatewayProviderCatalog, GatewayProviderOption } from '$lib/gateway/provider-catalog';
   import PageToolbar from '$lib/components/shell/PageToolbar.svelte';
   import ToolbarScrollTrack from '$lib/components/shell/ToolbarScrollTrack.svelte';
@@ -7,12 +7,9 @@
   import { Button } from '$lib/components/ui/button';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import { Segmented } from '$lib/components/ui/segmented';
-  import { Switch } from '$lib/components/ui/switch';
-  import TraceCaptureControl from './TraceCaptureControl.svelte';
   import RoutingControl from './RoutingControl.svelte';
   import ProvidersViewSwitch from './ProvidersViewSwitch.svelte';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import { setPageBreadcrumb } from '$lib/workspace/breadcrumbs';
   import StatusCount from '$lib/components/shell/StatusCount.svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
@@ -20,13 +17,10 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import type { GatewayCapabilityMatrix, GatewayProviderKeyCapabilityMatrixEntry } from '@provon/gateway/providers/capabilities';
   import type { GatewayProviderKeyManagementRecord } from '@provon/gateway/providers/keys';
-  import { defaultGatewayTraceCaptureConfig } from '@provon/gateway/telemetry/trace-capture';
-  import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/gateway/settings/schema';
-  import type { GatewayTraceCaptureConfig } from '@provon/gateway/telemetry/trace-capture';
   import { toast } from 'svelte-sonner';
   import { apiClient } from '$lib/api/browser-client';
-  import { deleteGatewaySettings, pauseGateway, resumeGateway, updateGatewayObservability } from '$lib/api/gateway';
-  import { goto, invalidateAll } from '$app/navigation';
+  import { deleteGatewaySettings } from '$lib/api/gateway';
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
     providerBelongsToFamily,
@@ -34,22 +28,22 @@
     type GatewayProviderFamily,
   } from '../provider-family';
   import { buildDecisionModelRows } from './decision-models-view';
-
-  type ProvidersInventoryData = {
-    project: { id: string; name: string; role: string };
-    projectSlug: string;
-    gatewaySettings: GatewaySettingsRecord | null;
-    capabilityMatrix: GatewayCapabilityMatrix;
-    providerCatalog: GatewayProviderCatalog;
-    providerKeys: { keys: GatewayProviderKeyManagementRecord[]; error?: string };
-  };
+  import type { ProvidersInventoryData } from '../inventory-data';
 
   let {
     data,
     family,
+    onFamilyChange,
+    onOpenProvider,
+    topSnippet,
   }: {
     data: ProvidersInventoryData;
     family: GatewayProviderFamily;
+    onFamilyChange?: (family: GatewayProviderFamily) => void;
+    /** In-overlay drill-in: open the provider detail inside the Settings overlay. */
+    onOpenProvider?: (provider: GatewayProviderOption) => void;
+    /** Content rendered directly under the toolbar (e.g. the ready-model table). */
+    topSnippet?: Snippet;
   } = $props();
 
   type MatrixKey = GatewayProviderKeyCapabilityMatrixEntry;
@@ -63,7 +57,7 @@
   const gatewayPaused = $derived(!gatewayEnabled);
   // The overflow menu only holds "Remove all settings": the trigger stays in the
   // toolbar, but the item is inert until a stored record exists to remove.
-  const canRemoveGatewaySettings = $derived(family === 'chat' && Boolean(data.gatewaySettings));
+  const canRemoveGatewaySettings = $derived(Boolean(data.gatewaySettings));
 
   // Chat and decision inventories share the provider object but not the
   // configuration surface, so each view only receives the providers whose
@@ -96,27 +90,23 @@
   let configuredView = $state<'providers' | 'keys'>('providers');
   let routingPopoverOpen = $state(false);
   $effect(() => {
-    if (family === 'chat' && page.url.searchParams.get('panel') === 'routing') {
+    if (page.url.searchParams.get('panel') === 'routing') {
       routingPopoverOpen = true;
     }
   });
   let removeDialogOpen = $state(false);
   let removeSubmitting = $state(false);
-  let observabilitySubmitting = $state(false);
-  let gatewayStatusSubmitting = $state(false);
-  // The switch reflects the click immediately; the loaded record re-syncs it.
-  let gatewaySwitchChecked = $state(untrack(() => gatewayEnabled));
-  $effect(() => {
-    gatewaySwitchChecked = gatewayEnabled;
-  });
-
-  onMount(() => {
-    if (family !== 'decision') return;
-    setPageBreadcrumb({ label: 'Decision models', pathname: page.url.pathname });
-    return () => setPageBreadcrumb(null);
-  });
 
   const configuredProviderRows = $derived(providerRows.filter((provider) => providerHasConnection(provider)));
+
+  // The remove-all action deletes the project-wide settings record, so its
+  // confirmation count spans both families rather than the active filter.
+  const allConfiguredProviderCount = $derived(
+    providerOptions.filter(
+      (provider) =>
+        provider.managed || matrixKeys.some((key) => key.provider === provider.value),
+    ).length,
+  );
 
   const liveProviderRows = $derived(
     gatewayEnabled
@@ -136,98 +126,24 @@
     { value: 'keys' as const, label: `Keys ${familyMatrixKeys.length}` },
   ]);
 
-  function gatewayConfig(record: GatewaySettingsRecord | null): GatewayIntegrationConfig {
-    return (record?.config as GatewayIntegrationConfig | undefined) ?? { providers: [] };
-  }
-
-  /**
-   * The trace-capture config as the server last confirmed it.
-   *
-   * Seeded from the page load and then advanced by each successful write, using the record the POST
-   * returns. That response is already the normalized, persisted state, so `invalidateAll()` would
-   * only refetch what we are holding — at the cost of tearing down and rebuilding the whole page,
-   * which is visible as a flash inside the open popover on every click.
-   */
-  let confirmedTraceCapture = $state<GatewayTraceCaptureConfig | null>(null);
-  // A fresh page load is authoritative, so drop the override whenever the loaded record changes;
-  // otherwise a stale local value would shadow what the server just sent.
-  let lastLoadedGatewaySettings: GatewaySettingsRecord | null = null;
-  $effect(() => {
-    const record = data.gatewaySettings;
-    if (record !== lastLoadedGatewaySettings) {
-      lastLoadedGatewaySettings = record;
-      confirmedTraceCapture = null;
-    }
-  });
-
-  async function handleUpdateTraceCapture(next: GatewayTraceCaptureConfig): Promise<boolean> {
-    observabilitySubmitting = true;
-    try {
-      const record = await updateGatewayObservability(apiClient.withProject(data.project.id), {
-        traceCapture: next,
-      });
-      // Read back what the server stored rather than assuming `next` survived normalization.
-      confirmedTraceCapture =
-        gatewayConfig(record).observability?.traceCapture ?? defaultGatewayTraceCaptureConfig();
-      // Edits apply as they are made, so success stays quiet; only failures need to interrupt.
-      return true;
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Could not update request trace settings',
-      );
-      return false;
-    } finally {
-      observabilitySubmitting = false;
-    }
-  }
-
-  function handleGatewaySwitch(enabled: boolean): void {
-    if (gatewayStatusSubmitting) return;
-    // No-op when the switch already matches the server-side state.
-    if (enabled === gatewayEnabled) return;
-    gatewaySwitchChecked = enabled;
-    void handleToggleGatewayStatus();
-  }
-
-  async function handleToggleGatewayStatus(): Promise<void> {
-    gatewayStatusSubmitting = true;
-    try {
-      const paused = !data.gatewaySettings?.enabled;
-      if (paused) {
-        await resumeGateway(apiClient.withProject(data.project.id));
-        toast.success('API resumed');
-      } else {
-        await pauseGateway(apiClient.withProject(data.project.id));
-        toast.success('API paused');
-      }
-      await invalidateAll();
-    } catch (error) {
-      gatewaySwitchChecked = gatewayEnabled;
-      toast.error(error instanceof Error ? error.message : 'Could not update API status');
-    } finally {
-      gatewayStatusSubmitting = false;
-    }
-  }
-
   async function handleDeleteGateway(): Promise<void> {
     removeSubmitting = true;
     try {
       await deleteGatewaySettings(apiClient.withProject(data.project.id));
       removeDialogOpen = false;
       toast.success('API settings removed');
-      await goto(workspaceProjectRoutes.models(data.projectSlug));
+      await goto(
+        family === 'decision'
+          ? workspaceProjectRoutes.modelsDecision(data.projectSlug)
+          : workspaceProjectRoutes.models(data.projectSlug),
+        { invalidateAll: true },
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not remove API settings');
     } finally {
       removeSubmitting = false;
     }
   }
-
-  const savedTraceCapture: GatewayTraceCaptureConfig = $derived(
-    confirmedTraceCapture ??
-      gatewayConfig(data.gatewaySettings).observability?.traceCapture ??
-      defaultGatewayTraceCaptureConfig(),
-  );
 
   function providerHasConnection(provider: ProviderRow): boolean {
     if (provider.managed) return true;
@@ -240,6 +156,13 @@
 
   function providerHref(provider: string): string {
     return workspaceProjectRoutes.providerDetail(data.projectSlug, provider);
+  }
+
+  function handleProviderOpen(provider: GatewayProviderOption, event: MouseEvent): void {
+    if (!onOpenProvider) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onOpenProvider(provider);
   }
 
   function providerStatus(provider: ProviderRow) {
@@ -355,16 +278,18 @@
   <title>{family === 'decision' ? 'Decision models' : 'Models'} · Provon</title>
 </svelte:head>
 
-    <!-- Toolbar: provider kind + provider health + gateway controls -->
+    <!-- Toolbar: provider kind + provider health + gateway controls.
+         The shared action hairline is hidden: with no search/filter controls
+         it would only sit between Routing and the overflow menu. -->
     <PageToolbar
       showSearch={false}
       showFiltersToggle={false}
-      showOverflowMenu={family === 'chat'}
+      showActionsSeparator={false}
     >
       {#snippet leading()}
         <ToolbarScrollTrack>
           <div class="flex h-9 min-w-max items-center gap-2">
-            <ProvidersViewSwitch projectSlug={data.projectSlug} {family} />
+            <ProvidersViewSwitch projectSlug={data.projectSlug} {family} {onFamilyChange} />
 
             <StatusCount
               icon={Server}
@@ -377,68 +302,49 @@
       {/snippet}
 
       {#snippet actionsStart()}
-        <div class="mr-1 flex h-7 shrink-0 items-center gap-2 px-1.5 text-label text-muted-foreground">
-          <span class="max-sm:hidden">API</span>
-          <Switch
-            checked={gatewaySwitchChecked}
-            disabled={gatewayStatusSubmitting}
-            size="sm"
-            aria-label="API routing"
-            aria-busy={gatewayStatusSubmitting}
-            onCheckedChange={handleGatewaySwitch}
-          />
-        </div>
-
-        <!-- One instance at every width: hidden duplicates still portal their open content. -->
-        {#if family === 'chat'}
-          <RoutingControl
-            bind:open={routingPopoverOpen}
-            projectId={data.project.id}
-            gatewaySettings={data.gatewaySettings}
-            providerCatalog={data.providerCatalog}
-            providerKeys={{ keys: familyManagedKeys, error: data.providerKeys.error }}
-          />
-        {/if}
-        <TraceCaptureControl
-          config={savedTraceCapture}
-          submitting={observabilitySubmitting}
-          onSave={handleUpdateTraceCapture}
+        <!-- One persistent instance for both families: routing is one project-wide
+             policy tree, so the bar must not remount or change when family flips. -->
+        <RoutingControl
+          bind:open={routingPopoverOpen}
+          projectId={data.project.id}
+          gatewaySettings={data.gatewaySettings}
+          providerCatalog={data.providerCatalog}
+          providerKeys={{ keys: data.providerKeys.keys, error: data.providerKeys.error }}
         />
       {/snippet}
 
       {#snippet actions()}
-        {#if family === 'chat'}
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger>
-              {#snippet child({ props })}
-                <Button {...props} type="button" variant="ghost" size="icon-lg" class="text-muted-foreground hover:text-foreground data-[state=open]:bg-muted" title="API settings">
-                  <MoreHorizontal class="size-3.5" />
-                </Button>
-              {/snippet}
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end" class="w-48 rounded-md border-border">
-              <DropdownMenu.Group>
-                <DropdownMenu.Item variant="destructive" disabled={!canRemoveGatewaySettings} onclick={() => (removeDialogOpen = true)} class="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-label text-destructive hover:bg-accent hover:text-destructive focus:bg-accent! focus:text-destructive! focus:**:text-destructive!">
-                  <Trash2 class="size-3.5" />
-                  <span>Remove all settings</span>
-                </DropdownMenu.Item>
-              </DropdownMenu.Group>
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-        {/if}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Button {...props} type="button" variant="ghost" size="icon-lg" class="text-muted-foreground hover:text-foreground data-[state=open]:bg-muted" title="API settings">
+                <MoreHorizontal class="size-3.5" />
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="z-(--z-popover) w-48 rounded-md border-border">
+            <DropdownMenu.Group>
+              <DropdownMenu.Item variant="destructive" disabled={!canRemoveGatewaySettings} onclick={() => (removeDialogOpen = true)} class="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-label text-destructive hover:bg-accent hover:text-destructive focus:bg-accent! focus:text-destructive! focus:**:text-destructive!">
+                <Trash2 class="size-3.5" />
+                <span>Remove all settings</span>
+              </DropdownMenu.Item>
+            </DropdownMenu.Group>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
       {/snippet}
 
       {#snippet menuItems()}
-        {#if family === 'chat'}
-          <DropdownMenu.Item variant="destructive" disabled={!canRemoveGatewaySettings} onclick={() => (removeDialogOpen = true)} class="cursor-pointer gap-2 text-label text-destructive">
-            <Trash2 class="size-3.5" />
-            <span>Remove all settings</span>
-          </DropdownMenu.Item>
-        {/if}
+        <DropdownMenu.Item variant="destructive" disabled={!canRemoveGatewaySettings} onclick={() => (removeDialogOpen = true)} class="cursor-pointer gap-2 text-label text-destructive">
+          <Trash2 class="size-3.5" />
+          <span>Remove all settings</span>
+        </DropdownMenu.Item>
       {/snippet}
     </PageToolbar>
 
     <div class="space-y-6">
+      {#if topSnippet}
+        {@render topSnippet()}
+      {/if}
 
       {#if configuredGroup.length > 0}
         <section>
@@ -462,6 +368,10 @@
                 <a
                   href={providerHref(key.provider)}
                   class="group flex min-w-0 items-center gap-3 px-3 py-2.5 transition-colors hover:bg-card"
+                  onclick={(event) => {
+                    const option = providerOptionsByValue.get(key.provider);
+                    if (option) handleProviderOpen(option, event);
+                  }}
                 >
                   <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
                     <span class="truncate text-subhead font-medium">{key.displayName}</span>
@@ -499,6 +409,7 @@
                 <a
                   href={providerHref(provider.value)}
                   class="group flex w-full min-w-0 items-center gap-3 rounded-2xl border border-border/60 p-2.5 pl-3 text-left transition-colors hover:bg-card"
+                  onclick={(event) => handleProviderOpen(provider, event)}
                 >
                   <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted dark:bg-white">
                     <img class="size-5" src={provider.iconHref} alt="" aria-hidden="true" />
@@ -543,6 +454,7 @@
               <a
                 href={providerHref(provider.value)}
                 class="group flex w-full min-w-0 items-center gap-3 rounded-2xl border border-border/60 p-2.5 pl-3 text-left transition-colors hover:bg-card"
+                onclick={(event) => handleProviderOpen(provider, event)}
               >
                 <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted dark:bg-white">
                   <img class="size-5" src={provider.iconHref} alt="" aria-hidden="true" />
@@ -564,10 +476,9 @@
 
     </div>
 
-{#if family === 'chat'}
-  <!-- Remove all settings confirmation -->
+  <!-- Remove all settings confirmation (project-wide, shared by both families) -->
   <AlertDialog.Root bind:open={removeDialogOpen}>
-    <AlertDialog.Content class="rounded-md border-border">
+    <AlertDialog.Content class="z-(--z-popover) rounded-md border-border">
       <AlertDialog.Header>
         <AlertDialog.Title>Remove all API settings?</AlertDialog.Title>
         <AlertDialog.Description>
@@ -579,7 +490,7 @@
       <div class="rounded-lg border border-border bg-muted/40 p-4 text-label text-muted-foreground">
         <div>
           Configured providers:
-          <span class="text-foreground">{configuredProviderRows.length}</span>
+          <span class="text-foreground">{allConfiguredProviderCount}</span>
         </div>
       </div>
       <AlertDialog.Footer>
@@ -596,4 +507,3 @@
       </AlertDialog.Footer>
     </AlertDialog.Content>
   </AlertDialog.Root>
-{/if}

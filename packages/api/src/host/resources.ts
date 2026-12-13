@@ -19,6 +19,10 @@ import { createDiagnosticsEnqueuers } from '../diagnostics/enqueuers.js';
 import type { PlatformServicesOptions } from './types.js';
 import type { CreateApiHostAssemblyOptions } from './options.js';
 import { createMcpManagementService } from '../mcp/management/service.js';
+import { DrizzleWebhookStore } from '@provon/meta-store/webhooks/webhook-store';
+import type { MetaDb } from '@provon/meta-store/db/meta-db';
+import { WebhookFindingObserver, WebhookService } from '../webhooks/service.js';
+import { resolveWebhookUrlPolicy } from '../webhooks/url.js';
 import {
   allowAllOperationPolicy,
   noopWorkspaceLifecycleHooks,
@@ -58,6 +62,22 @@ export function createApiHostResources(opts: CreateApiHostAssemblyOptions) {
     ...(opts.managedProvider ? { managedProvider: opts.managedProvider } : {}),
   });
   const modelInvoker = opts.modelInvoker ?? gatewayRuntime?.modelInvoker;
+  const webhookService = opts.authSecret
+    ? new WebhookService({
+        store: new DrizzleWebhookStore(opts.metaDb as MetaDb),
+        secretKey: opts.authSecret,
+        urlPolicy: resolveWebhookUrlPolicy({
+          allowPrivateSetting: opts.env?.PROVON_WEBHOOK_ALLOW_PRIVATE_URLS,
+          deploymentTarget: opts.deploymentTarget,
+          ...(opts.webhookHostnameResolver
+            ? { resolveHostname: opts.webhookHostnameResolver }
+            : {}),
+        }),
+      })
+    : undefined;
+  const findingChangeObserver = webhookService
+    ? new WebhookFindingObserver(webhookService)
+    : undefined;
   const analysisStores = opts.adapters.createAnalysisStores({
     metaDb: opts.metaDb,
     traceStore: observability.traceStore,
@@ -65,6 +85,7 @@ export function createApiHostResources(opts: CreateApiHostAssemblyOptions) {
     metricStore: observability.metricStore,
     summaryQueryService: observability.summaryQueryService,
     ...(modelInvoker ? { modelInvoker } : {}),
+    ...(findingChangeObserver ? { findingChangeObserver } : {}),
   });
   const platformStores = opts.adapters.createPlatformStores({
     metaDb: opts.metaDb,
@@ -156,6 +177,7 @@ export function createApiHostResources(opts: CreateApiHostAssemblyOptions) {
     : undefined;
   return {
     ...(mcpManagementService ? { mcpManagementService } : {}),
+    ...(webhookService ? { webhookService } : {}),
     observabilityAssembly,
     observability,
     gatewayManagement,

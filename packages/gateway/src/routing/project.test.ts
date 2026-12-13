@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGatewaySnapshotRoutingResolver, isAutoRouterReference } from './project.js';
-import { createGatewaySnapshotUpstreamResolver } from './targets.js';
+import { createGatewaySnapshotUpstreamResolver, gatewayModelBindingSupports } from './targets.js';
 import { resolveGatewayRequest } from './resolve.js';
 import type { GatewayProjectRuntimeSnapshot } from './types.js';
 import type { GatewayProviderKeyRuntimeTargetProjection } from '../providers/keys.js';
@@ -234,5 +234,142 @@ describe('snapshot routing', () => {
       runtimeSnapshot: snapshot,
     };
     expect(await createGatewaySnapshotRoutingResolver()(input)).toEqual([]);
+  });
+});
+
+/**
+ * Chat and decision models share one routing tree. These tests pin the
+ * endpoint-agnostic contract: policies match model names for every endpoint,
+ * while capability filtering keeps a decision-only binding out of chat
+ * requests and vice versa.
+ */
+describe('chat/decision routing parity', () => {
+  function decisionTarget(): GatewayProviderKeyRuntimeTargetProjection {
+    const dec = target('liquid-key', 'liquid', 'liquid', 'd1.2-upstream', 'liquid/d1.2');
+    dec.endpointConfig = {
+      mode: 'exact-url',
+      endpointUrls: { decisions: 'https://api.liquid.ai/decisions' },
+    };
+    const binding = dec.modelBindings[0]!;
+    binding.endpointTypes = ['decisions'];
+    binding.features = [];
+    return dec;
+  }
+
+  function decisionSnapshot(config: GatewayProjectRuntimeSnapshot['config']) {
+    return {
+      ...context,
+      enabled: true,
+      targets: [decisionTarget()],
+      config,
+      observability: { traceCapture: { mode: 'off' } },
+      plugins: [],
+      usagePolicies: [],
+      updatedAt: 1,
+    } satisfies GatewayProjectRuntimeSnapshot;
+  }
+
+  const upstreamResolver = () =>
+    createGatewaySnapshotUpstreamResolver({
+      resolveCredential: () => ({ apiKey: 'key' }),
+    });
+
+  it('filters bindings by the request endpoint family', () => {
+    const decisionBinding = {
+      enabled: true,
+      endpointTypes: ['decisions'] as const,
+      features: [] as const,
+    };
+    expect(
+      gatewayModelBindingSupports(decisionBinding, {
+        endpoint: 'decisions',
+        model: null,
+        features: [],
+      }),
+    ).toBe(true);
+    expect(
+      gatewayModelBindingSupports(decisionBinding, {
+        endpoint: 'chat-completions',
+        model: null,
+        features: [],
+      }),
+    ).toBe(false);
+  });
+
+  it('applies model policies to unqualified decision requests', async () => {
+    const snapshotWithPolicy = decisionSnapshot({
+      providers: [],
+      modelPolicies: [
+        {
+          id: 'decision-policy',
+          modelPattern: 'd1.2',
+          primary: { provider: 'liquid', targetId: 'liquid-key' },
+        },
+      ],
+    });
+    const result = await resolveGatewayRequest({
+      requestContext: context,
+      request: new Request('https://gateway.test/decisions'),
+      requestBodyText: JSON.stringify({ model: 'd1.2' }),
+      path: '/decisions',
+      runtimeSnapshot: snapshotWithPolicy,
+      routingResolver: createGatewaySnapshotRoutingResolver(),
+      upstreamResolver: upstreamResolver(),
+    });
+    expect(result.attempts).toHaveLength(1);
+    expect(result.attempts[0]).toMatchObject({
+      provider: 'liquid',
+      path: '/decisions',
+      upstreamModel: 'd1.2-upstream',
+    });
+  });
+
+  it('does not route a decision-only provider target to chat requests', async () => {
+    const snapshotWithPolicy = decisionSnapshot({
+      providers: [],
+      modelPolicies: [
+        {
+          id: 'decision-policy',
+          modelPattern: 'd1.2',
+          primary: { provider: 'liquid', targetId: 'liquid-key' },
+        },
+      ],
+    });
+    const result = await resolveGatewayRequest({
+      requestContext: context,
+      request: new Request('https://gateway.test/chat/completions'),
+      requestBodyText: JSON.stringify({ model: 'd1.2', messages: [] }),
+      path: '/chat/completions',
+      runtimeSnapshot: snapshotWithPolicy,
+      routingResolver: createGatewaySnapshotRoutingResolver(),
+      upstreamResolver: upstreamResolver(),
+    });
+    expect(result.attempts).toEqual([]);
+  });
+
+  it('lets Auto Router select decision bindings only for decision requests', async () => {
+    const autoSnapshot = decisionSnapshot({ providers: [], autoRouter: { enabled: true } });
+
+    const decisions = await resolveGatewayRequest({
+      requestContext: context,
+      request: new Request('https://gateway.test/decisions'),
+      requestBodyText: JSON.stringify({ model: 'auto' }),
+      path: '/decisions',
+      runtimeSnapshot: autoSnapshot,
+      routingResolver: createGatewaySnapshotRoutingResolver(),
+      upstreamResolver: upstreamResolver(),
+    });
+    expect(decisions.attempts.map((attempt) => attempt.provider)).toEqual(['liquid']);
+
+    const chat = await resolveGatewayRequest({
+      requestContext: context,
+      request: new Request('https://gateway.test/chat/completions'),
+      requestBodyText: JSON.stringify({ model: 'auto', messages: [] }),
+      path: '/chat/completions',
+      runtimeSnapshot: autoSnapshot,
+      routingResolver: createGatewaySnapshotRoutingResolver(),
+      upstreamResolver: upstreamResolver(),
+    });
+    expect(chat.attempts).toEqual([]);
   });
 });

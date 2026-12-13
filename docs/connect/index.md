@@ -26,7 +26,6 @@ choice — see [Workbench onboarding](../get-started/workbench-onboarding.md).
 | I use Claude Code, Codex, Cursor, OpenCode, or Pi and want blocks before tools run   | [Agent Hooks](./agent-hooks.md)                                                                                                 |
 | I want to call guard decisions from my own code                                      | [TypeScript SDK](./typescript-sdk.md) · [Python SDK](./python-sdk.md) · [Go SDK](./go-sdk.md) · [Guard API](./guard-api.md)     |
 | I run DeepSeek Harness                                                               | [DSH plugin](./dsh.md)                                                                                                          |
-| I want an OpenAI-compatible endpoint that guards model calls                         | [Model endpoint](./model-endpoint.md)                                                                                           |
 | I already have OTLP instrumentation or historical transcripts and only want evidence | [OpenTelemetry](../tracing/opentelemetry.md) · [Agent transcripts](../tracing/agent-transcripts.md) (observe only, no blocking) |
 
 ## The three blocking paths
@@ -62,13 +61,13 @@ and records one trace per turn, with `observe`/`protect` modes. See the
 [DSH plugin](./dsh.md) for install and configuration. Do not run it together with the generated dsh
 hooks.
 
-## Model-call traffic is a separate boundary
+## Model-backed checks run server-side
 
-The [OpenAI-compatible model endpoint](./model-endpoint.md) (`/gateway/v1/chat/completions`)
-guards **model requests** — routing, providers, usage, and guardrails on the chat path. It cannot
-see local tool execution that never crosses the model boundary, so pair it with hooks or the Guard
-API when agents run tools locally. SystemOne decision models (`/v1/systemone`) provide typed
-calibrated decisions.
+Model-backed guardrails (semantic policies, content review, and decision models) call the model
+you configure in Workbench **Settings → Models** through Provon's server-side model invoker. They
+run as part of a Guard API/SDK evaluation or a hook decision; they are not a separate client
+endpoint and cannot see local tool execution that never enters the evaluation envelope. Pair hooks
+or the Guard API with model-backed checks when agents run tools locally.
 
 ## After you connect
 

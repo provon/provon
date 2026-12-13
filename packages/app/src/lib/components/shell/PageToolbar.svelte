@@ -94,6 +94,8 @@
     overflowBusy = false,
     /** Set false when this page has no narrow overflow entries at all. */
     showOverflowMenu = true,
+    /** Wide-only hairline before the secondary action group (columns/actions/refresh). */
+    showActionsSeparator = true,
     // Snippets
     leading,
     actionsStart,
@@ -132,6 +134,8 @@
     refreshLabel?: string;
     overflowBusy?: boolean;
     showOverflowMenu?: boolean;
+    /** Hide the wide-only hairline separating query controls from secondary actions. */
+    showActionsSeparator?: boolean;
     leading?: Snippet;
     actionsStart?: Snippet;
     actions?: Snippet;
@@ -346,7 +350,7 @@
                hairline separates the query controls (range, filters) from the
                dashboard/page operations that follow. -->
           <div class="hidden items-center gap-1 lg:flex">
-            {#if columns || rowHeight !== undefined || actions || onRefresh}
+            {#if showActionsSeparator && (columns || rowHeight !== undefined || actions || onRefresh)}
               <span class="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true"></span>
             {/if}
             {#if columns}
@@ -425,7 +429,7 @@
                     </Button>
                   {/snippet}
                 </DropdownMenu.Trigger>
-                <DropdownMenu.Content align="end" class="w-52 rounded-md border-border">
+                <DropdownMenu.Content align="end" class="z-(--z-popover) w-52 rounded-md border-border">
                   {#if menuItems}
                     {@render menuItems()}
                   {/if}

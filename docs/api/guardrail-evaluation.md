@@ -3,9 +3,9 @@
 `POST /v1/guardrails/evaluate` returns the synchronous decision for a tool call an agent hook is
 about to execute. Installed [agent hooks](../connect/agent-hooks.md) call it before a tool runs.
 
-This endpoint is the agent-hook protocol. It does not accept a Gateway request body, does not proxy
-provider payloads, and does not execute or rewrite the pending call. It evaluates a bounded evidence
-envelope and returns one decision: `allow`, `deny`, or `ask`.
+This endpoint is the agent-hook protocol. It does not accept an OpenAI chat request body, does not
+proxy provider payloads, and does not execute or rewrite the pending call. It evaluates a bounded
+evidence envelope and returns one decision: `allow`, `deny`, or `ask`.
 
 ## Authentication
 

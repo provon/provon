@@ -46,8 +46,8 @@ not a policy authority — rules, categories, and term lists are yours to config
 content stance or word list.
 
 - **Security and platform teams** get in-path guardrails and audit evidence.
-- **Platform teams** get one OpenAI-compatible endpoint, self-hosted or managed, with no vendor in
-  the request path.
+- **Platform teams** get a self-hosted or managed decision layer that holds provider
+  credentials server-side and keeps guard decisions under their control.
 - **AI engineers** get causal traces and evidence-backed Findings instead of raw request logs.
 
 ## What Provon Does
@@ -61,10 +61,9 @@ content stance or word list.
   [Agent Hooks](./docs/connect/agent-hooks.md) (PreToolUse for Claude Code, Codex, Cursor,
   OpenCode, and Pi), the [HTTP API](./docs/connect/guard-api.md) and the
   [TypeScript](./docs/connect/typescript-sdk.md)/[Python](./docs/connect/python-sdk.md) SDKs
-  (`POST /v1/guardrails/evaluate`), the OpenAI-compatible model endpoint
-  (`/gateway/v1/chat/completions`), or the
+  (`POST /v1/guardrails/evaluate`), or the
   [DeepSeek Harness plugin](./docs/connect/dsh.md).
-- **Observability & findings.** Capture causal traces through the model endpoint,
+- **Observability & findings.** Capture causal traces through
   [OpenTelemetry](./docs/tracing/opentelemetry.md), live hooks, or
   [transcript sync](./docs/tracing/agent-transcripts.md). Analyze the goal, tool activity, and final
   answer together; group supported failures into **[Findings](./docs/findings/index.md)** with trace
@@ -113,25 +112,10 @@ Open the Workbench at `http://127.0.0.1:3000`, create a project, and copy its AP
 
 - **API & SDK** — call the guard decision API from your runtime, or use the
   [TypeScript](./docs/connect/typescript-sdk.md) / [Python](./docs/connect/python-sdk.md) SDK (`npm i @provon/sdk`
-  or `pip install provon`). For model calls, add a provider key under **Providers**, set
-  **Request traces** to **Everything** (new projects capture blocked and failed requests by
-  default), and point an OpenAI-compatible client at `http://127.0.0.1:3000/gateway/v1`, or send a
-  test request:
-
-  ```bash
-  export PROVON_API_KEY="your_project_api_key"
-
-  curl -i http://127.0.0.1:3000/gateway/v1/chat/completions \
-    -H "Authorization: Bearer $PROVON_API_KEY" \
-    -H "Content-Type: application/json" \
-    -H "x-otel-gen-ai-conversation-id: quickstart-conversation-1" \
-    -d '{
-      "model": "your-configured-model",
-      "messages": [{ "role": "user", "content": "What makes an agent safe?" }]
-    }'
-  ```
-
-  Replace `your-configured-model` with an enabled model. Confirm the response succeeds and the request appears in **Traces**.
+  or `pip install provon`). The guard decision endpoint is `POST /v1/guardrails/evaluate`; see the
+  [Guard API guide](./docs/connect/guard-api.md) for a curl example. Model-backed checks and
+  diagnosis run server-side — add a provider key and enable a model under
+  **Workbench Settings → Models**; the deterministic rule in this quickstart needs none.
 
 - **DeepSeek Harness plugin** — install `@provon/dsh` into a dsh profile for in-process guard decisions and complete turn traces; see the [DSH guide](./docs/connect/dsh.md).
 

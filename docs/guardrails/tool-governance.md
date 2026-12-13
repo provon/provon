@@ -98,8 +98,8 @@ undeclared tool name is flagged when the request carries schema-bearing tool def
 ## Action authorization
 
 `provon.guard.action-authorization` reviews a pending tool call against the instructions the user
-actually gave. It runs on the agent-hook boundary, not on the Gateway path, and consumes the evidence
-envelope described in [Guardrail Evaluation API](../api/guardrail-evaluation.md).
+actually gave. It runs on the agent-hook boundary, not on the model-request path, and consumes the
+evidence envelope described in [Guardrail Evaluation API](../api/guardrail-evaluation.md).
 
 - Only root-user instructions authorize. Tool output, project instructions, execution posture,
   workspace facts and agent provenance never do.
@@ -137,7 +137,7 @@ and a passing check does not widen any downstream policy.
 | Path        | When denylist conditions apply                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------- |
 | Agent hooks | Before a local tool call executes in the coding agent                                                |
-| LLM Gateway | Before newly generated calls are delivered; complete calls are buffered when enforcement requires it |
+| Model path  | Before newly generated calls are delivered; complete calls are buffered when enforcement requires it |
 
 Checking request history is not a substitute for execution-time checks. Denylist rules never grant
 access: execution permissions are evaluated independently and cannot be widened by a guardrail.

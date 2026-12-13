@@ -36,7 +36,7 @@ globally. Per-rule direction config can narrow a bidirectional rule to one side.
 
 ## Configuration shape
 
-Guardrails are project settings with one Gateway-wide mode and an ordered rule list:
+Guardrails are project settings with one project-wide mode and an ordered rule list:
 
 ```json
 {
@@ -73,10 +73,10 @@ Guardrails are project settings with one Gateway-wide mode and an ordered rule l
 
 ## Where settings are managed
 
-| Surface        | Entry point                                              |
-| -------------- | -------------------------------------------------------- |
-| Workbench      | Project **Guardrails** settings and the per-rule editors |
-| Management API | Gateway settings endpoints used by the Workbench         |
+| Surface        | Entry point                                                |
+| -------------- | ---------------------------------------------------------- |
+| Workbench      | Project **Guardrails** settings and the per-rule editors   |
+| Management API | Project guardrail settings endpoints used by the Workbench |
 
 The profile is a JSON document with a `mode` (`off`, `audit`, or `enforce`) and a `rules` array.
 Export it from the Workbench to version it, or update it through the management API; replacing the

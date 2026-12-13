@@ -79,3 +79,24 @@ function formatProjectSyncError(error: unknown): string {
   if (error instanceof Error) return `${error.name}: ${error.message}`;
   return String(error);
 }
+
+/**
+ * Frequent cron that drains due webhook deliveries. The full maintenance cron
+ * runs every six hours for the heavier reconciliation tasks; webhook retries
+ * need minute-level latency, so this expression gets its own handler branch.
+ */
+export const WEBHOOK_DELIVERY_CRON = '*/1 * * * *';
+
+/** Max due deliveries a single webhook cron invocation attempts. */
+export const WEBHOOK_DELIVERY_BATCH = 20;
+
+export interface WebhookDeliveryTickResult {
+  readonly processed: number;
+}
+
+export async function runWebhookDeliveryScheduledTick(
+  runtime: MaintenanceRuntime,
+): Promise<WebhookDeliveryTickResult> {
+  if (!runtime.webhookDelivery) return { processed: 0 };
+  return runtime.webhookDelivery.processDue(WEBHOOK_DELIVERY_BATCH);
+}

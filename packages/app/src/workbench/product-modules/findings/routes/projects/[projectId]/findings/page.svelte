@@ -54,6 +54,8 @@
   import { mergeReviewModelOptions } from '../../../../components/review-model-options';
   import IssueTrackerPopover from '../../../../components/IssueTrackerPopover.svelte';
   import IssueTrackerSetupDialog from '../../../../components/IssueTrackerSetupDialog.svelte';
+  import WebhookFormDialog from '../../../../components/webhooks/WebhookFormDialog.svelte';
+  import type { WebhookEndpoint } from '$lib/api/webhooks';
   import { getIssueTrackerDefinition, type IssueTrackerKind } from '../../../../components/issue-tracker-setup';
   import {
     getFindingLifecycleStage,
@@ -258,6 +260,8 @@
   let connectors = $state<ProjectConnectorRecord[]>([]);
   let setupTrackerKind = $state<IssueTrackerKind | null>(null);
   let trackerSetupOpen = $state(false);
+  let webhookFormOpen = $state(false);
+  let webhookFormEndpoint = $state<WebhookEndpoint | null>(null);
   let lastTrackerAuthSignature = $state('');
   let diagnosticControlsProjectId = $state<string | null>(null);
   let queuingInitialScan = $state(false);
@@ -1138,12 +1142,17 @@
 
 {#snippet issueTrackers()}
   <IssueTrackerPopover
+    projectId={data.projectId}
     providers={handoffProviders}
     {connectors}
     trackerCounts={findingFilterCounts?.byTracker ?? null}
     {selectedTrackers}
     onSelectTracker={selectTracker}
     onConfigureTracker={openTrackerSetup}
+    onConfigureWebhook={(endpoint) => {
+      webhookFormEndpoint = endpoint;
+      webhookFormOpen = true;
+    }}
   />
 {/snippet}
 
@@ -1746,6 +1755,12 @@
     onChanged={reloadConnectors}
   />
 {/if}
+
+<WebhookFormDialog
+  bind:open={webhookFormOpen}
+  projectId={data.projectId}
+  endpoint={webhookFormEndpoint}
+/>
 
 <!-- Conversation (trace) detail drawer -->
 {#if openedConversationTrace}

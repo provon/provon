@@ -203,9 +203,10 @@ Preserve:
 This lets diagnostic Rules distinguish an execution failure, an ignored negative result, a failed
 handoff, and a false claim of success.
 
-## Gateway Context
+## Model-call context
 
-For Gateway-captured model calls, pass participant and conversation context as headers:
+For model calls captured by Provon's model path, pass participant and conversation context as
+headers:
 
 ```bash
 -H "x-otel-gen-ai-conversation-id: repair-42" \
@@ -215,11 +216,11 @@ For Gateway-captured model calls, pass participant and conversation context as h
 -H "x-otel-gen-ai-workflow-name: repair-workflow"
 ```
 
-Gateway capture observes the model boundary. It cannot create application-side tool, handoff, queue, or
-verification spans that it never sees. Use direct OTLP instrumentation for the orchestration tree when those
-operations matter to diagnosis.
+Model-path capture observes the model boundary. It cannot create application-side tool, handoff,
+queue, or verification spans that it never sees. Use direct OTLP instrumentation for the
+orchestration tree when those operations matter to diagnosis.
 
-### Recognized Gateway headers
+### Recognized model-request headers
 
 | Header                                                                                                 | Normalized attribute                                                |
 | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
@@ -231,8 +232,8 @@ operations matter to diagnosis.
 | `x-otel-gen-ai-workflow-name`                                                                          | `gen_ai.workflow.name`                                              |
 | `x-otel-user-id`, `x-otel-user-hash`, `x-otel-user-name`, `x-otel-user-full-name`, `x-otel-user-email` | `user.id`, `user.hash`, `user.name`, `user.full_name`, `user.email` |
 
-Guardrail and blocked-request facts on this path exist only when the call really traverses the Gateway;
-locally synthesized spans cannot carry them.
+Guardrail and blocked-request facts on this path exist only when the call really reaches the
+model path; locally synthesized spans cannot carry them.
 
 ## Review Checklist
 
@@ -252,7 +253,7 @@ locally synthesized spans cannot carry them.
 ## Limitations
 
 - Span links are not projected for causality; use conversation ID plus parent-child structure within a trace.
-- A Gateway-only integration sees model calls, not internal tool or queue spans; extend with direct OTLP where
-  those steps matter.
+- A model-path-only integration sees model calls, not internal tool or queue spans; extend with
+  direct OTLP where those steps matter.
 - Header aliases normalize to the preferred attribute; mixing many aliases on one request can shadow values —
   send the preferred header explicitly.

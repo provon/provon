@@ -17,3 +17,4 @@ export * from './gateway-provider-keys.js';
 export * from './mcp.js';
 export * from './model-pricing.js';
 export * from './playground.js';
+export * from './webhooks.js';

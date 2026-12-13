@@ -40,6 +40,12 @@ export function createApiHostRouteModules(
     ...(gatewayManagement.gatewayProviderKeyManager
       ? { providerKeyManager: gatewayManagement.gatewayProviderKeyManager }
       : {}),
+    ...(gatewayManagement.gatewayProviderModelDiscovery
+      ? {
+          discoverModels: gatewayManagement.gatewayProviderModelDiscovery.discoverByKey,
+          enableDiscoveredModels: gatewayManagement.gatewayProviderModelDiscovery.enableModels,
+        }
+      : {}),
     ...(opts.gatewayBaseUrlPolicy ? { baseUrlPolicy: opts.gatewayBaseUrlPolicy } : {}),
     ...(opts.gatewayProviderRegistry ? { providerRegistry: opts.gatewayProviderRegistry } : {}),
     ...(opts.gatewayConnectionTester ? { testConnection: opts.gatewayConnectionTester } : {}),
@@ -216,6 +222,14 @@ export function createApiHostRouteModules(
           mcpProxy: {
             authResolver: routeAuthResolver,
             toolGateway: opts.mcpToolGateway,
+          },
+        }
+      : {}),
+    ...(resources.webhookService
+      ? {
+          webhooks: {
+            authResolver: routeAuthResolver,
+            service: resources.webhookService,
           },
         }
       : {}),

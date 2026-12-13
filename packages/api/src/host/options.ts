@@ -24,6 +24,7 @@ import type { ApiAssemblyAdapters } from '../host-adapters/assembly-adapters.js'
 import type { MetaDatabase } from '../host-adapters/meta-database.js';
 import type { OperationPolicy, WorkspaceLifecycleHooks } from '../session/operation-policy.js';
 import type { DiagnosisCreditsGate } from '../diagnostics/diagnostic-rule-service.js';
+import type { WebhookHostnameResolver } from '../webhooks/url.js';
 
 export interface CreateApiHostAssemblyOptions {
   deploymentTarget: string;
@@ -112,4 +113,11 @@ export interface CreateApiHostAssemblyOptions {
    * use (e.g. playground agent execution).
    */
   includeMcpManagement?: boolean;
+  /**
+   * Runtime DNS resolver used by the webhook SSRF guard to validate that a
+   * destination hostname only resolves to public addresses. The Node entrypoint
+   * injects `node:dns/promises`; runtimes without a resolver (Cloudflare
+   * Workers) keep literal-only validation.
+   */
+  webhookHostnameResolver?: WebhookHostnameResolver;
 }

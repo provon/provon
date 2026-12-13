@@ -4,8 +4,11 @@ import type { GatewayProviderKeyManagementRecord } from '@provon/gateway/provide
 import type { ModelPrice } from '@provon/model-pricing/types';
 import {
   buildModelInventory,
+  buildPriceIndex,
   isModelInventoryAttention,
   modelInventoryCounts,
+  normalizeModelKey,
+  selectConfiguredModelRows,
 } from './models-inventory-view';
 
 describe('buildModelInventory', () => {
@@ -369,6 +372,61 @@ describe('model inventory attention and counts', () => {
   });
 });
 
+describe('selectConfiguredModelRows', () => {
+  const provider = providerOption({
+    value: 'openrouter',
+    label: 'OpenRouter',
+    models: [
+      { id: 'added-one', label: 'Added One' },
+      { id: 'added-two', label: 'Added Two' },
+      { id: 'disabled-one', label: 'Disabled One' },
+      { id: 'catalog-only', label: 'Catalog Only' },
+    ],
+  });
+
+  it('lists explicit bindings, including disabled mappings, but not unmapped catalog rows', () => {
+    const rows = buildModelInventory({
+      providers: [provider],
+      models: [],
+      providerKeys: [
+        providerKey({
+          provider: 'openrouter',
+          bindings: [
+            { gatewayModelId: 'added-one', upstreamModelId: 'added-one' },
+            { gatewayModelId: 'added-two', upstreamModelId: 'added-two' },
+            {
+              gatewayModelId: 'disabled-one',
+              upstreamModelId: 'disabled-one',
+              enabled: false,
+            },
+          ],
+        }),
+      ],
+    });
+
+    expect(selectConfiguredModelRows(rows).map((row) => row.modelId)).toEqual([
+      'added-one',
+      'added-two',
+      'disabled-one',
+    ]);
+  });
+
+  it('lists the effective catalog for an All-mode key with no bindings', () => {
+    const rows = buildModelInventory({
+      providers: [provider],
+      models: [],
+      providerKeys: [providerKey({ provider: 'openrouter', bindings: [] })],
+    });
+
+    expect(selectConfiguredModelRows(rows).map((row) => row.modelId)).toEqual([
+      'added-one',
+      'added-two',
+      'catalog-only',
+      'disabled-one',
+    ]);
+  });
+});
+
 function providerOption(
   input: Partial<GatewayProviderOption> & Pick<GatewayProviderOption, 'value'>,
 ): GatewayProviderOption {
@@ -478,3 +536,37 @@ function modelPrice(
     ...input,
   };
 }
+
+describe('buildPriceIndex', () => {
+  it('resolves a namespaced discovery id via catalogId', () => {
+    const price = modelPrice({
+      id: 'p1',
+      modelId: 'gpt-6.2-astra',
+      catalogId: 'openai/gpt-6.2-astra',
+      source: 'default',
+    });
+    const index = buildPriceIndex([price]);
+
+    expect(index.get('gpt-6.2-astra')?.id).toBe('p1');
+    expect(index.get('openai/gpt-6.2-astra')?.id).toBe('p1');
+    // Case/whitespace normalization is applied by the caller before lookup.
+    expect(index.get(normalizeModelKey(' OpenAI/GPT-6.2-Astra '))?.id).toBe('p1');
+  });
+
+  it('prefers a project override over the default for the catalog alias', () => {
+    const def = modelPrice({
+      id: 'def',
+      modelId: 'gpt-x',
+      catalogId: 'openai/gpt-x',
+      source: 'default',
+    });
+    const override = modelPrice({
+      id: 'ovr',
+      modelId: 'gpt-x',
+      catalogId: 'openai/gpt-x',
+      source: 'project_override',
+    });
+    const index = buildPriceIndex([def, override]);
+    expect(index.get('openai/gpt-x')?.id).toBe('ovr');
+  });
+});

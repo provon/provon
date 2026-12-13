@@ -8,16 +8,15 @@ separate health signals.
 
 Set explicit targets for:
 
-| Signal                   | Example objective to define                                    |
-| ------------------------ | -------------------------------------------------------------- |
-| Workbench and API        | Availability and interactive latency                           |
-| Gateway                  | Added latency, error rate, streaming success, and timeout rate |
-| OTLP acceptance          | Accepted requests, rejected bodies, and admission saturation   |
-| Evidence visibility      | Time from acceptance to queryable trace                        |
-| Diagnostic execution     | Time from quiet conversation to completed Run                  |
-| Queue and job processing | Oldest pending age, retries, and dead letters                  |
-| Repair status            | Time from external PR or Issue change to Finding update        |
-| Retention                | Time from expiry to physical deletion                          |
+| Signal                   | Example objective to define                                  |
+| ------------------------ | ------------------------------------------------------------ |
+| Workbench and API        | Availability and interactive latency                         |
+| OTLP acceptance          | Accepted requests, rejected bodies, and admission saturation |
+| Evidence visibility      | Time from acceptance to queryable trace                      |
+| Diagnostic execution     | Time from quiet conversation to completed Run                |
+| Queue and job processing | Oldest pending age, retries, and dead letters                |
+| Repair status            | Time from external PR or Issue change to Finding update      |
+| Retention                | Time from expiry to physical deletion                        |
 
 Derive alert thresholds and capacity from these targets; do not infer them from default
 polling intervals.
@@ -31,7 +30,7 @@ deployment target:
 curl --fail --silent https://provon.example.com/healthz
 ```
 
-Use it for the Node process and the API, Gateway, MCP, and OTLP Workers. Background-only
+Use it for the Node process and the API and OTLP Workers. Background-only
 deployments differ: the telemetry pipeline, diagnostics, and maintenance Workers return a
 plain `healthz: ok` response, and the warehouse Worker exposes `GET /health`.
 
@@ -42,7 +41,7 @@ Connector can perform its external action. Add synthetic checks with a dedicated
 1. Query an authenticated API endpoint.
 2. Send a small OTLP trace with a unique trace ID.
 3. Poll until the trace is queryable within the evidence-visibility objective.
-4. Send a low-cost Gateway canary and correlate `x-provon-request-id` to its trace.
+4. Send a Guard API decision request and correlate its `reviewId` to the guard trace.
 5. Periodically run a deterministic diagnostic Rule over known evidence.
 
 Keep synthetic data clearly labeled and outside production diagnostic inputs when possible.
@@ -69,7 +68,7 @@ DuckDB query latency.
 
 Monitor each deployment independently:
 
-- API, Gateway, OTLP, MCP, pipeline, diagnostics, and maintenance Worker errors;
+- API, OTLP, pipeline, diagnostics, and maintenance Worker errors;
 - Queue backlog, oldest message age, retry exhaustion, and the ingest DLQ;
 - Maintenance cron trigger success;
 - Container starts, failures, and write latency;
@@ -98,7 +97,7 @@ an isolated environment on a schedule.
 
 For local SQLite and DuckDB, use a quiesced backup:
 
-1. Stop new Gateway and OTLP traffic at the ingress.
+1. Stop new API and OTLP traffic at the ingress.
 2. Allow in-flight requests and background work to finish.
 3. Send `SIGTERM` and wait for graceful shutdown.
 4. Snapshot the complete persistent data directory.
@@ -179,7 +178,7 @@ Use an immutable release or container tag.
 5. Stop the old process gracefully.
 6. Start one new process against the persistent data.
 7. Let startup migrations complete.
-8. Verify health, sign-in, API, OTLP, Gateway, traces, diagnostics, and Connectors.
+8. Verify health, sign-in, API, OTLP, guard decisions, traces, diagnostics, and Connectors.
 9. Retain the prior artifact until the release is accepted.
 
 Do not run old and new Node processes concurrently against one local data directory during a
@@ -215,7 +214,7 @@ independent local work queues and schedulers.
 
 ### Cloudflare
 
-Scale each constrained service: Gateway Worker concurrency and provider deadlines; OTLP
+Scale each constrained service: OTLP
 admission and Queue backlog; consumer concurrency and batch size; warehouse Container
 instances and append coalescing; Basin SQL read latency and summary freshness; D1 and Durable
 Object hot keys; Basin Catalog small-file count and compaction. Tune from platform telemetry;
@@ -252,11 +251,11 @@ the snapshot window independently.
 
 ## Incident Procedures
 
-### Gateway Incident
+### Model provider incident
 
-1. Preserve `x-provon-request-id` and the failing request shape.
-2. Pause affected project traffic or route the application back to its prior provider endpoint.
-3. Check provider attempts, guardrail events, and usage reservations.
+1. Preserve the failing model Run id and the provider error.
+2. Check the configured provider credentials and model route in Workbench **Settings → Models**.
+3. Inspect provider attempts, guardrail events, and usage reservations.
 4. Keep captured evidence for diagnosis.
 
 ### Ingest Backlog
@@ -289,7 +288,7 @@ the snapshot window independently.
 
 - Recovery set and restore procedure are current.
 - Health, queue, background job, storage, and provider alerts are active.
-- Synthetic API, OTLP, and Gateway checks pass.
+- Synthetic API, Guard API, and OTLP checks pass.
 - The new version and config revision are recorded.
 - Current initialization baseline prepared explicitly before the first release.
 - Evidence visibility and diagnostic latency remain within objectives.

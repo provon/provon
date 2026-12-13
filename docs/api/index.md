@@ -1,13 +1,15 @@
 # API Reference
 
-Provon separates model inference, guard decisions, telemetry ingest, and project-scoped control/read APIs. Start
+Provon separates guard decisions, telemetry ingest, and project-scoped control/read APIs. Start
 here to choose the correct route group, credential capability, and domain reference.
 
 For the integration-oriented overview of the decision surfaces —
-`POST /v1/guardrails/evaluate`, the OpenAI-compatible `/gateway/v1/*` endpoint, and
-`POST /v1/systemone` — see the [Guard API guide](../connect/guard-api.md) and
-[model endpoint](../connect/model-endpoint.md). Typed clients are
+`POST /v1/guardrails/evaluate` for tool-call decisions — see the
+[Guard API guide](../connect/guard-api.md). Typed clients are
 documented under the [TypeScript](../connect/typescript-sdk.md), [Python](../connect/python-sdk.md), and [Go](../connect/go-sdk.md) SDKs.
+Model and provider configuration for model-backed checks is managed in Workbench
+**Settings → Models**; the corresponding control routes are documented in the
+[Workspace API](./workspace.md).
 
 ## Choose An API
 
@@ -22,12 +24,9 @@ documented under the [TypeScript](../connect/typescript-sdk.md), [Python](../con
   </Card>
 </CardGrid>
 
-### Inference and ingest
+### Telemetry ingest
 
 <CardGrid columns="2">
-  <Card title="Model endpoint" icon="radar" href="../connect/model-endpoint.md">
-    Send model requests through the OpenAI-compatible `/gateway/v1` surface.
-  </Card>
   <Card title="OTLP/HTTP API" icon="plug" href="./otlp.md">
     Export OpenTelemetry signals.
   </Card>
@@ -77,18 +76,17 @@ documented under the [TypeScript](../connect/typescript-sdk.md), [Python](../con
 
 ## Base URLs
 
-| Route group          | Managed base URL                          | Local Node base URL                |
-| -------------------- | ----------------------------------------- | ---------------------------------- |
-| Control and read API | `https://<your-provon-api-origin>/v1`     | `http://127.0.0.1:3000/v1`         |
-| Gateway inference    | `https://<your-provon-gateway-origin>/v1` | `http://127.0.0.1:3000/gateway/v1` |
-| OTLP ingest          | `https://<your-provon-otel-origin>/v1`    | `http://127.0.0.1:3000/v1`         |
+| Route group          | Managed base URL                       | Local Node base URL        |
+| -------------------- | -------------------------------------- | -------------------------- |
+| Control and read API | `https://<your-provon-api-origin>/v1`  | `http://127.0.0.1:3000/v1` |
+| OTLP ingest          | `https://<your-provon-otel-origin>/v1` | `http://127.0.0.1:3000/v1` |
 
-Set each origin independently. Do not derive the Gateway or OTLP origin by rewriting the API host;
+Set each origin independently. Do not derive the OTLP origin by rewriting the API host;
 self-hosted and split Cloudflare deployments can place them on different services.
 
-The `api`, `gateway`, `otel`, and `workbench` placeholders stand for the per-service
-origins of your own deployment — for example `https://<your-provon-api-origin>/v1` for the control
-API and `https://<your-provon-workbench-origin>` for the Workbench UI. On a managed deployment the
+The `api` and `otel` placeholders stand for the per-service origins of your own deployment — for
+example `https://<your-provon-api-origin>/v1` for the control API and
+`https://<your-provon-workbench-origin>` for the Workbench UI. On a managed deployment the
 per-service origins are listed in the Workbench **Connect** step; on a single-origin self-hosted
 deployment, use the path forms shown in the Local Node column.
 
@@ -113,19 +111,18 @@ self-hosted identity settings.
 
 Grant only the capabilities required by the client:
 
-| Capability            | Used for                                                        |
-| --------------------- | --------------------------------------------------------------- |
-| `telemetry:ingest`    | OTLP trace, log, and metric writes                              |
-| `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads       |
-| `gateway:invoke`      | Gateway inference                                               |
-| `gateway:manage`      | Provider Key and model-binding writes                           |
-| `model-pricing:read`  | Resolved model price reads and match checks                     |
-| `model-pricing:write` | Project model price overrides                                   |
-| `diagnostics:read`    | Finding and Rule reads                                          |
-| `diagnostics:write`   | Rule updates, Runs, Finding review, and repair handoff          |
-| `workspace:read`      | Project discovery, Gateway discovery, and dashboard definitions |
-| `workspace:write`     | Project-level configuration writes where supported              |
-| `models:manage`       | Playground canvas, Agent column, and Execution writes           |
+| Capability            | Used for                                                            |
+| --------------------- | ------------------------------------------------------------------- |
+| `telemetry:ingest`    | OTLP trace, log, and metric writes                                  |
+| `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads           |
+| `gateway:manage`      | Provider Key and model-binding writes (Workbench Settings → Models) |
+| `model-pricing:read`  | Resolved model price reads and match checks                         |
+| `model-pricing:write` | Project model price overrides                                       |
+| `diagnostics:read`    | Finding and Rule reads                                              |
+| `diagnostics:write`   | Rule updates, Runs, Finding review, and repair handoff              |
+| `workspace:read`      | Project discovery, model settings reads, and dashboard definitions  |
+| `workspace:write`     | Project-level configuration writes where supported                  |
+| `models:manage`       | Playground canvas, Agent column, and Execution writes               |
 
 The default project key contains the common ingest and read capabilities. Mutation capabilities
 must be granted explicitly.
@@ -161,8 +158,7 @@ documents the project-scoped comparison canvas routes.
 - **Global request-body limit.** Every `POST`/`PUT`/`PATCH`/`DELETE` under `/v1/` is capped at 1 MiB
   by the platform-wide body middleware (no runtime override), except the OTLP ingest signals
   (`/v1/traces`, `/v1/logs`, `/v1/metrics`) which set their own limits. Larger bodies receive `413
-PAYLOAD_TOO_LARGE`. The Gateway's dedicated `/gateway/v1/*` origin does not sit under this
-  `/v1/` middleware and uses its own larger limits.
+PAYLOAD_TOO_LARGE`.
 
 Authentication and common adapter errors use:
 

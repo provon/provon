@@ -11,8 +11,8 @@ tool executes. The installed [Agent Hooks](./agent-hooks.md) and the official
 [SDKs](./sdks.md) call this same endpoint; the full wire contract lives in the
 [Guardrail Evaluation API](../api/guardrail-evaluation.md) reference.
 
-For model-call traffic (routing chat completions through guardrails), use the separate
-[OpenAI-compatible model endpoint](./model-endpoint.md).
+Model-backed checks used by guardrails run server-side with a model configured in Workbench
+**Settings → Models**; this API itself returns the decision and does not proxy provider traffic.
 
 ## Base URL and authentication
 
@@ -29,7 +29,7 @@ Authorization: Bearer <PROVON_API_KEY>
 ```
 
 See [Authentication](../api/authentication.md) for key capabilities and session credentials. The
-default project key contains both `guardrails:evaluate` and `gateway:invoke`.
+default project key contains `guardrails:evaluate`.
 
 ## Evaluate a tool call
 
@@ -98,7 +98,6 @@ The complete envelope, limits, error codes, and trust rules are in the
 | Go application or agent runtime     | [Go SDK](./go-sdk.md)                 |
 | Coding-agent local tool calls       | [Agent Hooks](./agent-hooks.md)       |
 | DeepSeek Harness                    | [DSH plugin](./dsh.md)                |
-| Model chat traffic                  | [Model endpoint](./model-endpoint.md) |
 
 For the complete route catalog, capabilities, and conventions, continue to the
 [API reference](../api/index.md).

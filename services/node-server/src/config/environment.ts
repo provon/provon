@@ -43,6 +43,8 @@ const DEFAULT_BACKGROUND_DIAGNOSTICS_LOCK_MS = 5 * 60 * 1_000;
 const DEFAULT_BACKGROUND_GATEWAY_STALE_RESERVATION_INTERVAL_MS = 60_000;
 const DEFAULT_BACKGROUND_GATEWAY_STALE_RESERVATION_MS = 10 * 60_000;
 const DEFAULT_BACKGROUND_GATEWAY_STALE_RESERVATION_BATCH_SIZE = 100;
+const DEFAULT_BACKGROUND_WEBHOOK_DELIVERY_INTERVAL_MS = 5_000;
+const DEFAULT_BACKGROUND_WEBHOOK_DELIVERY_BATCH_SIZE = 50;
 /** New incremental facts are accepted for 90 days after their original occurrence. */
 const DEFAULT_USAGE_REPLAY_WINDOW_MS = 90 * 24 * 60 * 60_000;
 const DEFAULT_PSEUDONYMIZATION_KEY_ID = '1';
@@ -66,6 +68,10 @@ export interface BackgroundRuntimeConfig {
   };
   readonly findingWorkItemSync: {
     readonly intervalMs: number;
+  };
+  readonly webhookDelivery: {
+    readonly intervalMs: number;
+    readonly batchSize: number;
   };
   readonly diagnostics: {
     readonly intervalMs: number;
@@ -269,6 +275,16 @@ function loadBackgroundRuntimeConfig(source: Record<string, unknown>): Backgroun
       intervalMs: parseNonNegativeInteger(
         optionalString(source, 'PROVON_FINDING_WORK_ITEM_SYNC_INTERVAL_MS'),
         DEFAULT_BACKGROUND_FINDING_WORK_ITEM_SYNC_INTERVAL_MS,
+      ),
+    },
+    webhookDelivery: {
+      intervalMs: parseNonNegativeInteger(
+        optionalString(source, 'PROVON_WEBHOOK_DELIVERY_INTERVAL_MS'),
+        DEFAULT_BACKGROUND_WEBHOOK_DELIVERY_INTERVAL_MS,
+      ),
+      batchSize: parsePositiveInteger(
+        optionalString(source, 'PROVON_WEBHOOK_DELIVERY_BATCH_SIZE'),
+        DEFAULT_BACKGROUND_WEBHOOK_DELIVERY_BATCH_SIZE,
       ),
     },
     diagnostics: {

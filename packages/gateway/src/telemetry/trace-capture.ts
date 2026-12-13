@@ -1,13 +1,18 @@
 import type { OTelSpan } from '@provon/telemetry-schema';
 import type { GatewayFallbackStatusRange } from '../attempt/fallback-policy.js';
-import { blockingGuardrailDecision } from '@provon/guardrails/decision';
 import type { GatewayRequestSummary, GatewayResponseSummary } from './types.js';
 
 export type GatewayTraceCaptureMode = 'off' | 'all' | 'filtered';
 
+/**
+ * Runtime capture signals. The guardrail action vocabulary is intentionally a
+ * plain string set here: the guardrails domain owns `block|ask|audit|transform`,
+ * and the API composition layer projects its evidence policy into this filter.
+ * The generic trace engine never imports the guardrails policy module.
+ */
 export type GatewayTraceCaptureFilter =
   | { type: 'failed_response' }
-  | { type: 'blocked_request' }
+  | { type: 'guardrail_action'; actions: readonly string[] }
   | { type: 'recovered_request' }
   | { type: 'duration_ms'; op: 'gte'; value: number }
   | { type: 'cost_usd'; op: 'gte'; value: number }
@@ -33,23 +38,25 @@ export interface GatewayTraceCaptureConfig {
   includeModelReviews?: boolean;
 }
 
-export const DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS: readonly GatewayTraceCaptureFilter[] = [
-  { type: 'blocked_request' },
-  { type: 'failed_response' },
-];
+/**
+ * The generic trace capability ships no opinionated outcome rules. Guardrail
+ * evidence rules are projected in by the API runtime resolver from the
+ * guardrails evidence policy; diagnostic rules come from the observability
+ * settings. An empty baseline means `filtered` with no configured signal retains
+ * nothing rather than silently re-adding domain rules.
+ */
+export const DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS: readonly GatewayTraceCaptureFilter[] = [];
 
 /**
- * New projects retain the requests that carry evidence — guardrail blocks and
- * failed exchanges — instead of every successful call. This keeps the first
- * trace a new user sees meaningful without storing all model traffic. Hooks,
- * the SDK and the DSH plugin upload their own traces and are not governed by
- * this Gateway setting.
+ * Neutral engine fallback used only when no projected config reaches the
+ * capture evaluator. Production traffic always receives the resolver projection
+ * (master mode + diagnostic filters + guardrail evidence). Hooks, the SDK and
+ * the DSH plugin upload their own traces and are not governed by this setting.
  */
 export function defaultGatewayTraceCaptureConfig(): GatewayTraceCaptureConfig {
   return {
     mode: 'filtered',
-    filters: [{ type: 'blocked_request' }, { type: 'failed_response' }],
-    includeModelReviews: true,
+    filters: [],
   };
 }
 
@@ -109,8 +116,10 @@ function gatewayTraceCaptureFilterMatches(
   if (filter.type === 'failed_response') {
     return input.response.status >= 400 || Boolean(input.response.errorType);
   }
-  if (filter.type === 'blocked_request') {
-    return isBlockedGatewayRequest(input.request, input.response);
+  if (filter.type === 'guardrail_action') {
+    return (input.request.guardrailDecisions ?? []).some((decision) =>
+      filter.actions.includes(decision.action),
+    );
   }
   if (filter.type === 'recovered_request') {
     return input.response.status < 400 && (input.attemptSpans ?? []).some(isErrorAttemptSpan);
@@ -160,16 +169,6 @@ function gatewayTraceCaptureFilterMayNeedResponseBody(
     return input.response.status >= 400;
   }
   return false;
-}
-
-function isBlockedGatewayRequest(
-  request: GatewayRequestSummary,
-  response: GatewayResponseSummary,
-): boolean {
-  const blocking = blockingGuardrailDecision(request.guardrailDecisions);
-  if (blocking) return true;
-  const category = response.errorClassification?.category;
-  return category === 'gateway_policy_blocked' || category === 'usage_limit_exceeded';
 }
 
 function isErrorAttemptSpan(span: OTelSpan): boolean {

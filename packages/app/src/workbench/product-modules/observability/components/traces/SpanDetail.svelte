@@ -11,7 +11,10 @@
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import { prettyJson } from '$lib/utils/format';
   import Activity from '@lucide/svelte/icons/activity';
+  import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Inbox from '@lucide/svelte/icons/inbox';
+  import MessageSquareText from '@lucide/svelte/icons/message-square-text';
   import X from '@lucide/svelte/icons/x';
   import { Kbd } from '$lib/components/ui/kbd';
   import TraceIdentifiersPopover from './TraceIdentifiersPopover.svelte';
@@ -56,6 +59,8 @@
     traceHref = null,
     loading = false,
     onClose = null,
+    terminalAnswerSpanId = null,
+    onOpenTerminalAnswer = null,
   }: {
     span: OTelSpan | null;
     fallbackTrace?: TraceListItem | null;
@@ -69,6 +74,8 @@
     traceHref?: string | null;
     loading?: boolean;
     onClose?: (() => void) | null;
+    terminalAnswerSpanId?: string | null;
+    onOpenTerminalAnswer?: (() => void) | null;
   } = $props();
 
   let activeSection: DetailSection = $state('input');
@@ -103,9 +110,23 @@
       : null,
   );
 
+  const ownOutput = $derived(span ? extractSpanOutput(span) : null);
+  const isTraceRootSpan = $derived(Boolean(span && !span.parent_span_id));
+  // The trace-anchored preview describes the opened trace as a whole. Only the
+  // matching trace's root may inherit it; never attribute it to a child span
+  // or to another trace in a merged conversation forest.
+  const traceOutputPreview = $derived(
+    span && isTraceRootSpan && span.trace_id === effectiveTraceId
+      ? (fallbackTrace?.outputPreview ?? null)
+      : null,
+  );
+  const hasOutputPayload = $derived(ownOutput !== null || traceOutputPreview !== null);
+  const showTerminalAnswerAction = $derived(
+    Boolean(onOpenTerminalAnswer && terminalAnswerSpanId && terminalAnswerSpanId !== span?.span_id),
+  );
   const activeOutput = $derived.by(() => {
     if (!span) return fallbackTrace?.outputPreview ?? '—';
-    return extractSpanOutput(span) ?? '—';
+    return ownOutput ?? '—';
   });
   const activeInput = $derived.by(() => {
     if (!span) return fallbackTrace?.inputPreview ?? '—';
@@ -232,7 +253,7 @@
     <div class="flex h-11 min-w-0 shrink-0 items-center gap-2.5 border-b border-border px-3">
       <div class="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-card {activeVisualInfo?.iconHref ? 'dark:border-transparent dark:bg-white' : ''}">
         {#if activeVisualInfo?.iconHref}
-          <img src={activeVisualInfo.iconHref} alt="" class="size-full object-cover" aria-label={activeVisualInfo.label} />
+          <img src={activeVisualInfo.iconHref} alt="" class="size-full object-contain" aria-label={activeVisualInfo.label} />
         {:else if activeVisualInfo}
           <activeVisualInfo.icon class="size-3.5 {activeVisualInfo.iconClass}" aria-label={activeVisualInfo.label} />
         {:else}
@@ -490,21 +511,64 @@
                   <span>Output</span>
                 </button>
               </h4>
-              {#if expandedDetailSections.has('output')}
+              {#if expandedDetailSections.has('output') && hasOutputPayload}
                 <DataPresentationToggle bind:value={outputViewMode} ariaLabel="Output presentation mode" />
               {/if}
             </div>
             {#if expandedDetailSections.has('output')}
               <div id="span-output-content">
-                {#if isMessageLike(activeOutput)}
-                  <TraceMessages
-                    value={activeOutputDisplayValue}
-                    messages={asMessageArray(activeOutputDisplayValue)}
-                    mode={outputViewMode}
-                    toolCallsById={toolCallsById}
-                  />
+                {#if ownOutput !== null}
+                  {#if isMessageLike(activeOutput)}
+                    <TraceMessages
+                      value={activeOutputDisplayValue}
+                      messages={asMessageArray(activeOutputDisplayValue)}
+                      mode={outputViewMode}
+                      toolCallsById={toolCallsById}
+                    />
+                  {:else}
+                    <JsonCodeBlock value={activeOutputJson} maxHeight="none" class="rounded-md border-border/40 bg-muted/10 shadow-none" preClass="p-4 text-label" />
+                  {/if}
+                {:else if traceOutputPreview}
+                  <div class="overflow-hidden rounded-md border border-border/40 bg-muted/10">
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/40 px-4 py-2">
+                      <span class="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wide text-muted-foreground">
+                        <MessageSquareText class="size-3" />
+                        Trace answer
+                      </span>
+                      <span class="text-micro text-muted-foreground">Aggregated from the final model response</span>
+                      {#if showTerminalAnswerAction}
+                        <Button variant="ghost" size="sm" class="ml-auto h-7 px-2 text-caption" onclick={() => onOpenTerminalAnswer?.()}>
+                          View full response
+                          <ArrowRight class="size-3.5" />
+                        </Button>
+                      {/if}
+                    </div>
+                    {#if outputViewMode === 'formatted'}
+                      <p class="m-0 whitespace-pre-wrap break-words p-4 text-label leading-relaxed">{traceOutputPreview}</p>
+                    {:else}
+                      <JsonCodeBlock value={prettyJson(traceOutputPreview)} maxHeight="none" class="border-0 bg-transparent shadow-none" preClass="p-4 text-label" />
+                    {/if}
+                  </div>
                 {:else}
-                  <JsonCodeBlock value={activeOutputJson} maxHeight="none" class="rounded-md border-border/40 bg-muted/10 shadow-none" preClass="p-4 text-label" />
+                  <div class="flex flex-col items-start gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-5">
+                    <div class="flex items-center gap-2 text-label font-medium text-muted-foreground">
+                      <Inbox class="size-4 shrink-0" />
+                      <span>No output recorded for this span</span>
+                    </div>
+                    <p class="m-0 text-caption leading-relaxed text-muted-foreground">
+                      {#if showTerminalAnswerAction}
+                        The terminal model call carries the final reply for this trace.
+                      {:else}
+                        This span did not emit an output payload.
+                      {/if}
+                    </p>
+                    {#if showTerminalAnswerAction}
+                      <Button variant="outline" size="sm" class="mt-1" onclick={() => onOpenTerminalAnswer?.()}>
+                        View final response
+                        <ArrowRight class="size-3.5" />
+                      </Button>
+                    {/if}
+                  </div>
                 {/if}
 
                 {#if attachmentItems.length > 0}

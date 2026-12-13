@@ -19,6 +19,7 @@ import {
   startUsageReceiptMaintenanceLoop,
 } from './background/maintenance.js';
 import { startDiagnosticsLoop, startFindingWorkItemSyncLoop } from './background/analysis.js';
+import { startWebhookDeliveryLoop } from './background/webhooks.js';
 import { createOpenTelemetryJobObserver } from './background/scheduler/job-telemetry.js';
 import type { PeriodicTaskHandle } from './background/scheduler/periodic-task.js';
 import { createDuckDBDataRetentionRunner } from './background/telemetry-retention.js';
@@ -75,6 +76,7 @@ export function createBackgroundServices(
   let findingWorkItemSyncLoop: PeriodicTaskHandle | null = null;
   let diagnosticsLoop: PeriodicTaskHandle | null = null;
   let metaStoreMaintenanceLoop: PeriodicTaskHandle | null = null;
+  let webhookDeliveryLoop: PeriodicTaskHandle | null = null;
 
   return {
     async start() {
@@ -183,6 +185,11 @@ export function createBackgroundServices(
         opts.config.background.diagnostics,
         jobObserver,
       );
+      webhookDeliveryLoop = startWebhookDeliveryLoop(
+        opts.runtime.webhookDeliveryProcessor,
+        opts.config.background.webhookDelivery,
+        coordinatorLease('webhook-delivery', opts.config.background.webhookDelivery.intervalMs),
+      );
       metaStoreMaintenanceLoop = startMetaStoreMaintenanceLoop(
         opts.databases.metaDb,
         opts.config.background.metaStoreMaintenance,
@@ -213,6 +220,7 @@ export function createBackgroundServices(
         findingWorkItemSyncLoop,
         diagnosticsLoop,
         metaStoreMaintenanceLoop,
+        webhookDeliveryLoop,
       ]),
   };
 }

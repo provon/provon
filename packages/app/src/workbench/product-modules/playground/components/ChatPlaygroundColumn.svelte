@@ -57,9 +57,12 @@
     isRunning && 'border-primary/30 ring-1 ring-primary/10',
   )}
 >
-  <!-- Column header: model selector + run/stop + remove -->
+  <!-- Column header: model selector + run/stop + remove.
+       Solid background (no backdrop-filter): a blurred sticky child escapes the
+       rounded card's overflow clipping in Chromium and paints a square frosted
+       block over the top corner, which reads as a chipped/missing corner. -->
   <div
-    class="sticky top-0 z-10 flex min-h-10 items-center gap-2 bg-card/95 px-3 py-2 backdrop-blur-sm"
+    class="sticky top-0 z-10 flex min-h-10 items-center gap-2 rounded-t-[11px] bg-card px-3 py-2"
   >
     <span
       class={cn(

@@ -36,6 +36,7 @@ export default defineConfig({
     './dist/schema/model-pricing.js',
     './dist/schema/playground.js',
     './dist/schema/mcp.js',
+    './dist/schema/webhooks.js',
   ],
   out: './drizzle',
   dbCredentials: {

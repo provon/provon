@@ -270,6 +270,69 @@ describe('buildDemoReports telemetry seed', () => {
     expect(metrics.length).toBeGreaterThan(100);
   });
 
+  function messagePartTypes(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((message) => {
+      const parts = (message as { parts?: unknown } | null)?.parts;
+      if (!Array.isArray(parts)) return [];
+      return parts
+        .map((part) =>
+          part && typeof part === 'object' ? (part as { type?: unknown }).type : undefined,
+        )
+        .filter((type): type is string => typeof type === 'string');
+    });
+  }
+
+  it('projects every structured output message onto the durable attribute channel', () => {
+    // The detail pane reads gen_ai.* attributes after persistence; a span that
+    // only carries the structured gen_ai.content output would render an empty
+    // Output despite having an answer (notably invoke_agent).
+    for (const span of allSpans) {
+      if (span.gen_ai?.content?.output_messages) {
+        expect(
+          span.attributes['gen_ai.output.messages'],
+          `${span.span_id} missing output attribute`,
+        ).toBeDefined();
+      }
+    }
+    const engineering = buildEngineeringAIUsageReport(anchorMs);
+    for (const span of engineering.spans) {
+      if (span.gen_ai?.content?.output_messages) {
+        expect(span.attributes['gen_ai.output.messages'], `${span.span_id}`).toBeDefined();
+      }
+    }
+  });
+
+  it('attaches tool definitions to every chat request in a tool loop', () => {
+    const toolLoopChats = allSpans.filter((span) => {
+      if (span.attributes['gen_ai.operation.name'] !== 'chat') return false;
+      const types = [
+        ...messagePartTypes(span.attributes['gen_ai.input.messages']),
+        ...messagePartTypes(span.attributes['gen_ai.output.messages']),
+      ];
+      return types.some((type) => type === 'tool_call' || type === 'tool_call_response');
+    });
+    expect(toolLoopChats.length).toBeGreaterThan(0);
+    for (const span of toolLoopChats) {
+      expect(
+        span.attributes['gen_ai.tool.definitions'],
+        `${span.span_id} missing tool definitions`,
+      ).toBeDefined();
+    }
+  });
+
+  it('reconciles report aggregate cost with the sum of span costs', () => {
+    for (const report of reports) {
+      const spanCost = report.spans.reduce(
+        (total, span) => total + (span.gen_ai?.cost.total_cost_usd ?? 0),
+        0,
+      );
+      expect(Math.abs(spanCost - report.report.aggregate.total_cost_usd)).toBeLessThan(
+        Math.max(0.01, report.report.aggregate.total_cost_usd * 0.02),
+      );
+    }
+  });
+
   it('keeps the engineering cost report in its own environment', () => {
     const report = buildEngineeringAIUsageReport(anchorMs);
     const environments = new Set(report.spans.map((span) => span.attributes.environment));

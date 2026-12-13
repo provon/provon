@@ -140,6 +140,71 @@ describe('runMetaStoreMaintenance', () => {
     await client.close();
   });
 
+  it('prunes terminal webhook deliveries while keeping pending retries', async () => {
+    const file = join(tmpdir(), `provon-meta-webhook-retention-${randomUUID()}.db`);
+    files.push(file);
+    const client = createClient({ url: `file:${file}` });
+    const migrationsDirectory = new URL('../../drizzle/', import.meta.url);
+    const migrationFiles = (await readdir(migrationsDirectory))
+      .filter((name) => /^\d{4}_.+\.sql$/.test(name))
+      .sort();
+    for (const migrationFile of migrationFiles) {
+      const migration = await readFile(new URL(migrationFile, migrationsDirectory), 'utf8');
+      await client.executeMultiple(migration.replaceAll('--> statement-breakpoint', ''));
+    }
+    const now = 2_000_000_000_000;
+    const old = now - 31 * 24 * 60 * 60_000;
+    await client.execute(
+      "INSERT INTO organizations (id, slug, name, kind, created_at, updated_at) VALUES ('org_1', 'org-1', 'Org', 'standard', 1, 1)",
+    );
+    await client.execute({
+      sql: `INSERT INTO projects
+        (id, org_id, slug, name, raw_payload_retention_days, archive_enabled, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 30, 1, 1, 1)`,
+      args: ['project_1', 'org_1', 'project-1', 'Project'],
+    });
+    await client.execute({
+      sql: `INSERT INTO webhook_endpoints
+        (project_id, id, name, url, signing_secret_encrypted, events_json, enabled, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 1, 1, 1)`,
+      args: [
+        'project_1',
+        'whep_1',
+        'Ops',
+        'https://example.com/hook',
+        'sealed',
+        '["finding.created"]',
+      ],
+    });
+    for (const [id, status, updatedAt] of [
+      ['whdl_old_succeeded', 'succeeded', old],
+      ['whdl_old_failed', 'failed', old],
+      ['whdl_old_pending', 'pending', old],
+      ['whdl_recent_succeeded', 'succeeded', now - 1],
+    ] as const) {
+      await client.execute({
+        sql: `INSERT INTO webhook_deliveries
+          (project_id, id, endpoint_id, event_id, event_type, payload_json, status,
+           attempts, max_attempts, next_attempt_at, created_at, updated_at)
+          VALUES (?, ?, ?, ?, 'finding.created', '{}', ?, 1, 6, 1, ?, ?)`,
+        args: ['project_1', id, 'whep_1', `whev_${id}`, status, updatedAt, updatedAt],
+      });
+    }
+
+    const result = await runMetaStoreMaintenance(createMetaDb(client), {
+      now,
+      batchSize: 100,
+    });
+
+    expect(result.webhookDeliveries).toBe(2);
+    const remaining = (await client.execute('SELECT id FROM webhook_deliveries ORDER BY id')).rows;
+    expect(remaining.map((row) => String(row['id']))).toEqual([
+      'whdl_old_pending',
+      'whdl_recent_succeeded',
+    ]);
+    await client.close();
+  });
+
   it('drains large project children before deleting the soft-deleted project', async () => {
     const file = join(tmpdir(), `provon-meta-project-purge-${randomUUID()}.db`);
     files.push(file);

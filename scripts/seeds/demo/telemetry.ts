@@ -460,6 +460,7 @@ function buildAIAgentCostSessionArtifacts(input: {
         ...commonAttributes,
         'gen_ai.operation.name': 'invoke_agent',
         'gen_ai.input.messages': [inputMessage],
+        'gen_ai.output.messages': [outputMessage],
         'gen_ai.output.type': 'text',
       },
       events: [
@@ -885,8 +886,14 @@ function buildRunArtifacts(input: {
         ? 'Partially completed: the main steps were covered, but the evidence citations were incomplete.'
         : 'Failed: the response did not satisfy the task requirements and needs human review.';
   const longForm = sequence % 9 === 4 && passed;
+  // Successful tooling runs really do commit the connector call (see
+  // toolArgumentsForTask/toolResultForTask), so the narrative must describe the
+  // committed action rather than claiming a dry-run or no side effect.
+  const committedToolAction = input.task.family === 'tooling' && !failed && !guardrailBlock;
   const detailedOutput = longForm
-    ? `${baseOutput}\n\nDetailed findings:\n- Retrieved ${3 + (sequence % 5)} sources and cross-checked the cited document version.\n- Applied the request through the approved connector only after a dry-run validation.\n- Flagged one item for human confirmation before any external side effect.`
+    ? committedToolAction
+      ? `${baseOutput}\n\nDetailed findings:\n- Retrieved ${3 + (sequence % 5)} sources and cross-checked the cited document version.\n- Validated the request against policy before invoking the approved connector.\n- Recorded the decision with its reason on the external record and returned its reference.`
+      : `${baseOutput}\n\nDetailed findings:\n- Retrieved ${3 + (sequence % 5)} sources and cross-checked the cited document version.\n- Cross-checked the cited policy version and evidence before finalizing.\n- Flagged one item for follow-up review; no external record was changed.`
     : baseOutput;
   const multilingualSample = sequence % 4 === 1 && !failed ? multilingualOutput(sequence) : null;
   let output = multilingualSample ? `${detailedOutput}\n\n${multilingualSample}` : detailedOutput;
@@ -903,17 +910,6 @@ function buildRunArtifacts(input: {
   const toolCallId = toolName
     ? `call_${input.spanKey.replace(/[^a-z0-9]/g, '')}_${toolName}`
     : null;
-  const costUsd = totalSpanCostUsd({
-    model,
-    planInputTokens,
-    planCacheReadTokens,
-    planOutputTokens,
-    finalInputTokens,
-    finalCacheReadTokens,
-    finalOutputTokens,
-    reasoningTokens,
-    researchBoost,
-  });
   const userSemantics = toOtelUser(user);
   const commonAttributes = {
     'provon.seed': SEED_MARKER,
@@ -936,7 +932,13 @@ function buildRunArtifacts(input: {
   };
   const spanSource = seedSpanSource(commonAttributes);
   const systemInstructions = systemInstructionsFor(input.task.family, promptName);
-  const userMessage = textMessage('user', input.task.input);
+  // Continuation traces are a later turn in the same conversation, so they ask
+  // for confirmation rather than replaying the original request verbatim (which
+  // made the trajectory show two identical turns).
+  const userPrompt = input.continuation
+    ? `Confirm the outcome of the ${input.task.id} action against policy and summarize what was recorded.`
+    : input.task.input;
+  const userMessage = textMessage('user', userPrompt);
   const planSystemMessage = textMessage(
     'system',
     `You are the ${agentName} subagent. Use ${promptName}; cite retrieved evidence; never perform unsafe side effects.`,
@@ -980,8 +982,13 @@ function buildRunArtifacts(input: {
   const assistantToolCall = toolName
     ? toolCallMessage(toolCallId!, toolName, toolArgumentsForTask(input.task.id, failed))
     : null;
+  // The model only sees the logical call's final outcome. When the first attempt
+  // timed out but an internal retry succeeded, the retry result (not the timeout)
+  // is what the final synthesis call reasons from; the failed attempt is still
+  // preserved on the first execute_tool span and its timeout events.
+  const modelFacingToolError = recoveredTimeout ? null : firstToolError;
   const toolResponse = toolName
-    ? toolResponseMessage(toolCallId!, toolResultForTask(input.task.id, firstToolError))
+    ? toolResponseMessage(toolCallId!, toolResultForTask(input.task.id, modelFacingToolError))
     : null;
   const finalAssistantMessage = assistantMessage(output, reasoningTokens > 0 && !toolName);
 
@@ -1003,6 +1010,9 @@ function buildRunArtifacts(input: {
         'gen_ai.operation.name': 'invoke_workflow',
         'gen_ai.workflow.name': workflowName,
         'gen_ai.input.messages': [userMessage],
+        // The workflow root returns the same final answer as its terminal model
+        // call; real OTLP instrumentations project it onto the root as well.
+        'gen_ai.output.messages': [finalAssistantMessage],
         ...(errorType ? { 'error.type': errorType } : {}),
         ...(guardrailDecisions.length > 0
           ? guardrailAttributes({ mode: 'enforce', decisions: guardrailDecisions })
@@ -1093,6 +1103,7 @@ function buildRunArtifacts(input: {
         'gen_ai.agent.version': releaseVersion,
         'gen_ai.operation.name': 'invoke_agent',
         'gen_ai.input.messages': [userMessage],
+        'gen_ai.output.messages': [finalAssistantMessage],
         'gen_ai.output.type': 'text',
         ...(errorType ? { 'error.type': errorType } : {}),
       },
@@ -1441,6 +1452,9 @@ function buildRunArtifacts(input: {
         'gen_ai.usage.cache_read.input_tokens': finalCacheReadTokens,
         'gen_ai.input.messages': [planSystemMessage, userMessage, assistantToolCall, toolResponse],
         'gen_ai.output.messages': [finalAssistantMessage],
+        // The tools schema is re-sent on every request of a tool loop, including
+        // the final call that receives the tool result and synthesizes the answer.
+        'gen_ai.tool.definitions': [toolDefinitionFor(toolName)],
         'server.address': serverAddressFor(model.provider),
         'server.port': 443,
       },
@@ -1468,6 +1482,7 @@ function buildRunArtifacts(input: {
         systemInstructions,
         inputMessages: [planSystemMessage, userMessage, assistantToolCall, toolResponse],
         outputMessages: [finalAssistantMessage],
+        toolDefinitions: [toolDefinitionFor(toolName)],
       }),
     });
   } else {
@@ -1648,37 +1663,13 @@ function buildRunArtifacts(input: {
     latencyMetric(finishedAt, workflowName, latencyMs, environment, failed ? errorType : null),
   ];
 
-  return { run, verdict, spans, logs, metrics, costUsd };
-}
-
-function totalSpanCostUsd(input: {
-  model: DemoModel;
-  planInputTokens: number;
-  planCacheReadTokens: number;
-  planOutputTokens: number;
-  finalInputTokens: number;
-  finalCacheReadTokens: number;
-  finalOutputTokens: number;
-  reasoningTokens: number;
-  researchBoost: number;
-}): number {
-  return roundMoney(
-    estimateCost(
-      input.model.model,
-      input.planInputTokens + input.planCacheReadTokens,
-      input.planOutputTokens + input.reasoningTokens,
-    ) +
-      estimateCost(
-        input.model.model,
-        input.finalInputTokens + input.finalCacheReadTokens + input.researchBoost,
-        input.finalOutputTokens + input.reasoningTokens,
-      ) +
-      estimateCost(
-        embeddingModelFor(input.model.provider),
-        Math.round((input.planInputTokens + input.finalInputTokens + input.researchBoost) * 0.08),
-        0,
-      ),
+  // The run/report cost is the sum of the exact per-span costs carried by the
+  // generated evidence, so aggregate cost can never diverge from the trace.
+  const costUsd = roundMoney(
+    spans.reduce((total, span) => total + (span.gen_ai?.cost.total_cost_usd ?? 0), 0),
   );
+
+  return { run, verdict, spans, logs, metrics, costUsd };
 }
 
 function toOtelUser(user: DemoUser): OTelUser {

@@ -97,13 +97,13 @@ Use attributes such as `retry.number=2`, not a span name such as `generate-answe
 
 | Capture path            | Trace ID source                                                                       | Conversation grouping                                          |
 | ----------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Gateway request         | The W3C trace context on the call, or one derived for the request                     | `x-otel-gen-ai-conversation-id` header (or a recognized alias) |
+| Model request           | The W3C trace context on the call, or one derived for the request                     | `x-otel-gen-ai-conversation-id` header (or a recognized alias) |
 | OTLP exporter           | The trace ID the SDK/Collector sends                                                  | `gen_ai.conversation.id` attribute or a recognized alias       |
 | Transcript sync / hooks | Stable digest of transcript source plus session id; span IDs digest their event parts | The transcript session id projected as the conversation id     |
 
 Transcript-derived IDs stay stable across re-runs and retries, so re-uploading a changed file updates the same
-trace instead of creating a duplicate. Gateway and exporter traces use the caller's W3C context; propagate
-`traceparent` across processes when a distributed trace must be one tree.
+trace instead of creating a duplicate. Model-path and exporter traces use the caller's W3C context;
+propagate `traceparent` across processes when a distributed trace must be one tree.
 
 ## Identity Attributes
 

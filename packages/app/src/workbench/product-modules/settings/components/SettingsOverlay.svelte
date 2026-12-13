@@ -67,6 +67,7 @@
   import ProjectAccessSection from './ProjectAccessSection.svelte';
   import ProjectDangerSection from './ProjectDangerSection.svelte';
   import ProjectGeneralSection from './ProjectGeneralSection.svelte';
+  import ProjectModelsSection from './ProjectModelsSection.svelte';
 
   let { workspace }: { workspace: WorkspaceSummary | null } = $props();
 
@@ -186,6 +187,10 @@
   );
 
   let searchQuery = $state('');
+  // The frame stays a single fixed size for every section. While the Playground drill is
+  // open, the content pane switches to a fixed-height flex chain so the console scrolls
+  // internally instead of resizing the dialog.
+  let modelsPlayground = $state(false);
 
   const filteredNavGroups = $derived(filterSettingsNavigation(navGroups, searchQuery));
   const currentNavLabel = $derived(settingsNavigationLabel(navGroups, settingsPathname));
@@ -193,6 +198,12 @@
   $effect(() => {
     if (!routeKey) return;
     dirtyTracker.reset();
+  });
+
+  // Leaving the Models section (or closing settings) must restore normal content scrolling.
+  $effect(() => {
+    routeKey;
+    modelsPlayground = false;
   });
 
   $effect(() => {
@@ -351,6 +362,11 @@
       .find((candidate) => candidate.href === value);
     if (item) requestNavigate(item);
   }
+
+  // Stable reference so the Models drill-in effect does not re-run on parent re-renders.
+  function handlePlaygroundChange(active: boolean): void {
+    modelsPlayground = active;
+  }
 </script>
 
 <Dialog.Root open={route !== null} onOpenChange={handleOpenChange}>
@@ -362,7 +378,7 @@
     <Button
       variant="ghost"
       size="icon-sm"
-      class="absolute right-3 top-3 z-10"
+      class="absolute right-3 top-3 z-10 rounded-full bg-card/80 shadow-sm backdrop-blur-sm hover:bg-muted"
       aria-label="Close settings"
       onclick={requestClose}
     >
@@ -448,8 +464,18 @@
       </Dialog.Description>
     </aside>
 
-    <div class="min-h-0 overflow-y-auto">
-      <div class="px-5 py-6 sm:px-8 sm:py-8">
+    <div
+      class={cn(
+        'min-h-0',
+        modelsPlayground ? 'flex min-h-0 flex-col overflow-hidden' : 'overflow-y-auto',
+      )}
+    >
+      <div
+        class={cn(
+          'px-5 py-6 sm:px-8 sm:py-8',
+          modelsPlayground && 'flex min-h-0 flex-1 flex-col',
+        )}
+      >
         {#if extensionSection && visibleOrganization}
           {@const ExtensionSection = extensionSection.component}
           {#key routeKey}
@@ -525,6 +551,11 @@
                   {dirtyTracker}
                   onChanged={handleSettingsChanged}
                   onOpenOrganizationSettings={handleOpenOrganizationSettings}
+                />
+              {:else if route.section === 'models' && scopeProject}
+                <ProjectModelsSection
+                  project={scopeProject}
+                  onPlaygroundChange={handlePlaygroundChange}
                 />
               {:else if data.project.capabilities.canDeleteProject}
                 <ProjectDangerSection project={data.project} onDeleted={handleProjectDeleted} />

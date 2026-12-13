@@ -60,9 +60,11 @@ import {
   type SpanProjectionListRow,
   type SpanRow,
   type TraceOverviewAggregateRow,
+  type TraceIoPreviewAnchor,
   type TraceSpanProjectionRow,
   type TraceSummaryRow,
 } from './trace-read-model.js';
+import { traceIoAnchorRanks, traceIoAnchorRollups } from './trace-summary-selection-sql.js';
 
 export interface DuckDBTraceStoreOptions {
   table?: string;
@@ -90,6 +92,8 @@ interface JoinedTraceSummaryRow {
   summary_providers: unknown;
   summary_user_id: string | null;
   summary_conversation_id: string | null;
+  summary_input_preview: string | null;
+  summary_output_preview: string | null;
 }
 
 type AppendOnlyTraceOverviewRow = JoinedTraceSummaryRow & NullableRow<TraceSpanProjectionRow>;
@@ -413,15 +417,62 @@ export class DuckDBTraceStore implements TraceStore {
     const hasMoreSpans = spanLimit === null ? false : rows.length > spanLimit;
     const nextSpanCursor = hasMoreSpans ? traceSpanCursorFromRows(limitedRows) : null;
     const spanSummaries = traceSpanSummariesFromRows(limitedRows);
+    const summary = summaryRow
+      ? traceOverviewSummaryFromSummaryRow(summaryRow)
+      : traceOverviewSummaryFromRows(
+          traceId,
+          limitedRows,
+          aggregate,
+          await this.traceIoPreviewAnchor(projectId, traceId, eventDateRange, opts),
+        );
     return {
-      summary: summaryRow
-        ? traceOverviewSummaryFromSummaryRow(summaryRow)
-        : traceOverviewSummaryFromRows(traceId, limitedRows, aggregate),
+      summary,
       spanSummaries,
       spanLimit,
       nextSpanCursor,
       hasMoreSpans,
       totalSpanCount,
+    };
+  }
+
+  /**
+   * Elect the trace-level input/output previews with the same SQL rule the
+   * materialized summary uses. The no-summary fallback must not derive them from
+   * the paginated span window, which may not contain the trace's last turn.
+   */
+  private async traceIoPreviewAnchor(
+    projectId: string,
+    traceId: string,
+    eventDateRange: EventDateRange,
+    opts: TraceOverviewOptions,
+  ): Promise<TraceIoPreviewAnchor> {
+    const sourceTable = telemetryReadTable(this.tableShape, this.table, DEDUPED_SPANS_TABLE);
+    const ctes = telemetryWithClause(
+      appendOnlyTelemetryCtes(this.tableShape, [
+        dedupedSpansCte({ table: this.table, projectId, eventDateRange }),
+      ]),
+    );
+    const { rows } = await this.exec<{
+      input_preview: string | null;
+      output_preview: string | null;
+    }>(
+      sql`
+        ${ctes}
+        SELECT ${traceIoAnchorRollups()}
+        FROM (
+          SELECT input_preview, output_preview, ${traceIoAnchorRanks()}
+          FROM ${sourceTable}
+          WHERE project_id = ${projectId}
+            AND trace_id = ${traceId}
+            ${eventDateFilter('', eventDateRange)}
+        ) AS ranked
+      `,
+      opts,
+    );
+    const anchor = rows[0];
+    return {
+      inputPreview: nullableString(anchor?.input_preview),
+      outputPreview: nullableString(anchor?.output_preview),
     };
   }
 
@@ -547,6 +598,8 @@ export class DuckDBTraceStore implements TraceStore {
                ts.providers AS summary_providers,
                ts.user_id AS summary_user_id,
                ts.conversation_id AS summary_conversation_id,
+               ts.input_preview AS summary_input_preview,
+               ts.output_preview AS summary_output_preview,
                s.trace_id, s.span_id, s.parent_span_id, s.name, s.kind,
                s.start_ms, s.end_ms, s.status, s.user_id, s.conversation_id,
                s.environment, s.span_type, s.provider_name, s.request_model, s.response_model,
@@ -615,7 +668,7 @@ export class DuckDBTraceStore implements TraceStore {
       sql`
         SELECT trace_id, event_date, root_span_id, root_span_name, started_at, finished_at, duration_ms,
                span_count, error_span_count, total_cost_usd, environments, types, models,
-               providers, user_id, conversation_id
+               providers, user_id, conversation_id, input_preview, output_preview
         FROM ${this.traceSummariesTable}
         WHERE project_id = ${projectId}
           AND trace_id = ${traceId}
@@ -958,6 +1011,8 @@ function traceSummaryFromJoinedRow(row: JoinedTraceSummaryRow): TraceSummaryRow 
     providers: row.summary_providers,
     user_id: row.summary_user_id,
     conversation_id: row.summary_conversation_id,
+    input_preview: row.summary_input_preview,
+    output_preview: row.summary_output_preview,
   };
 }
 

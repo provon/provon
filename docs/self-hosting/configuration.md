@@ -28,18 +28,17 @@ openssl rand -base64 32
 
 ## Public Origin And HTTP
 
-| Variable                     | Runtime        | Purpose                                                                                            |
-| ---------------------------- | -------------- | -------------------------------------------------------------------------------------------------- |
-| `PROVON_HTTP_HOST`           | Node           | Bind address; defaults to `127.0.0.1`                                                              |
-| `PROVON_HTTP_PORT`           | Node           | Listen port; defaults to `3000`                                                                    |
-| `PROVON_SERVE_WORKBENCH`     | Node           | Set to `0` only for an intentional API-only host                                                   |
-| `PROVON_TRUST_PROXY_HEADERS` | Node           | `true` to accept proxy-written `X-Forwarded-Proto/Host/Port`; otherwise those headers are stripped |
-| `PROVON_AUTH_ORIGIN`         | Both           | Exact public origin used for OAuth callbacks                                                       |
-| `PROVON_WORKBENCH_ORIGINS`   | Both           | Comma-separated exact browser origins allowed to call the API                                      |
-| `PROVON_MCP_PUBLIC_ORIGINS`  | Cloudflare MCP | Comma-separated browser origins allowed to reach the MCP Worker                                    |
-| `PROVON_AUTH_COOKIE_DOMAIN`  | Both           | Shared parent cookie domain for split subdomains                                                   |
-| `PROVON_AUTH_TRUST_HOST`     | Both           | Trust forwarded public host behind a trusted proxy when `true`                                     |
-| `PROVON_VERSION`             | Both           | Version reported by `/healthz`                                                                     |
+| Variable                     | Runtime | Purpose                                                                                            |
+| ---------------------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| `PROVON_HTTP_HOST`           | Node    | Bind address; defaults to `127.0.0.1`                                                              |
+| `PROVON_HTTP_PORT`           | Node    | Listen port; defaults to `3000`                                                                    |
+| `PROVON_SERVE_WORKBENCH`     | Node    | Set to `0` only for an intentional API-only host                                                   |
+| `PROVON_TRUST_PROXY_HEADERS` | Node    | `true` to accept proxy-written `X-Forwarded-Proto/Host/Port`; otherwise those headers are stripped |
+| `PROVON_AUTH_ORIGIN`         | Both    | Exact public origin used for OAuth callbacks                                                       |
+| `PROVON_WORKBENCH_ORIGINS`   | Both    | Comma-separated exact browser origins allowed to call the API                                      |
+| `PROVON_AUTH_COOKIE_DOMAIN`  | Both    | Shared parent cookie domain for split subdomains                                                   |
+| `PROVON_AUTH_TRUST_HOST`     | Both    | Trust forwarded public host behind a trusted proxy when `true`                                     |
+| `PROVON_VERSION`             | Both    | Version reported by `/healthz`                                                                     |
 
 Same-origin Node example:
 

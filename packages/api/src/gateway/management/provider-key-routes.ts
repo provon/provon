@@ -30,10 +30,28 @@ import type {
   TestGatewayProviderConnectionInput,
 } from './provider-connection-test.js';
 import { probeDecisionServerHealth } from './provider-health.js';
+import type {
+  EnableDiscoveredModelsInput,
+  EnableDiscoveredModelsResult,
+  DiscoverStoredModelsInput,
+} from './provider-model-discovery.js';
+import { ProviderModelDiscoveryError } from './provider-model-discovery.js';
 
 export type GatewayConnectionTester = (
   input: TestGatewayProviderConnectionInput,
 ) => Promise<GatewayProviderConnectionTestResult>;
+
+export type GatewayModelDiscoverer = (input: DiscoverStoredModelsInput) => Promise<{
+  ok: boolean;
+  models: { id: string; label?: string }[];
+  error: string | null;
+  errorCategory: string | null;
+  status?: number | null;
+}>;
+
+export type GatewayDiscoveredModelsEnabler = (
+  input: EnableDiscoveredModelsInput,
+) => Promise<EnableDiscoveredModelsResult>;
 
 export interface GatewayProviderKeyRouteDependencies {
   authResolver: AuthResolver;
@@ -43,6 +61,8 @@ export interface GatewayProviderKeyRouteDependencies {
   capabilityMatrixResolver?: GatewayCapabilityMatrixResolver;
   fetchImpl?: typeof fetch;
   testConnection?: GatewayConnectionTester;
+  discoverModels?: GatewayModelDiscoverer;
+  enableDiscoveredModels?: GatewayDiscoveredModelsEnabler;
 }
 
 export function mountGatewayProviderKeyRoutes(
@@ -57,6 +77,8 @@ export function mountGatewayProviderKeyRoutes(
     capabilityMatrixResolver,
     fetchImpl,
     testConnection,
+    discoverModels,
+    enableDiscoveredModels,
   } = deps;
 
   const projectRouteScope: GatewayRouteScope = {
@@ -171,6 +193,15 @@ export function mountGatewayProviderKeyRoutes(
     testGatewayProvider(projectRouteScope),
   );
   app.post('/v1/gateway/providers/test-connection', testGatewayProvider(publicApiScope));
+
+  app.post(
+    '/v1/projects/:projectId/gateway/provider-keys/:keyId/discover-models',
+    discoverGatewayProviderModels(),
+  );
+  app.post(
+    '/v1/projects/:projectId/gateway/provider-keys/:keyId/discover-models/enable',
+    enableGatewayDiscoveredModels(),
+  );
   app.post(
     '/v1/projects/:projectId/gateway/providers/health',
     probeProviderHealth(projectRouteScope),
@@ -262,6 +293,93 @@ export function mountGatewayProviderKeyRoutes(
           error: error instanceof Error ? error.message : 'Connection test failed.',
           errorCategory: null,
         });
+      }
+    };
+  }
+
+  function discoverGatewayProviderModels() {
+    return async (c: Context) => {
+      const requestContext = await requireGatewayKeyRead(
+        authResolver,
+        c.req.raw,
+        c.req.param('projectId'),
+      );
+      if (isResponse(requestContext)) return requestContext;
+      if (!discoverModels) {
+        return jsonErrorResponse(
+          501,
+          'GATEWAY_MODEL_DISCOVERY_UNAVAILABLE',
+          'Model discovery is not available in this deployment.',
+        );
+      }
+      try {
+        const result = await discoverModels({
+          organizationId: requestContext.organizationId,
+          projectId: requestContext.projectId,
+          keyId: c.req.param('keyId') ?? '',
+        });
+        return c.json(result);
+      } catch (error) {
+        if (error instanceof ProviderModelDiscoveryError) {
+          return jsonErrorResponse(error.httpStatus, error.code, error.message);
+        }
+        return jsonErrorResponse(
+          500,
+          'GATEWAY_MODEL_DISCOVERY_FAILED',
+          error instanceof Error ? error.message : 'Model discovery failed.',
+        );
+      }
+    };
+  }
+
+  function enableGatewayDiscoveredModels() {
+    return async (c: Context) => {
+      const requestContext = await resolveGatewayKeyWriteRequestContext(
+        c,
+        projectRouteScope,
+        authResolver,
+      );
+      if (isResponse(requestContext)) return requestContext;
+      if (!enableDiscoveredModels) {
+        return jsonErrorResponse(
+          501,
+          'GATEWAY_MODEL_DISCOVERY_UNAVAILABLE',
+          'Model discovery is not available in this deployment.',
+        );
+      }
+      const payload = await readJsonObject(c.req.raw);
+      if (payload instanceof Response) return payload;
+      const rawModels = Array.isArray(payload.models) ? payload.models : [];
+      const models = rawModels
+        .filter((value): value is string => typeof value === 'string')
+        .map((value) => value.trim())
+        .filter(Boolean);
+      const family = payload.family === 'decision' ? 'decision' : 'chat';
+      if (models.length === 0) {
+        return jsonErrorResponse(
+          400,
+          'GATEWAY_MODEL_DISCOVERY_EMPTY',
+          'At least one model id is required.',
+        );
+      }
+      try {
+        const result = await enableDiscoveredModels({
+          organizationId: requestContext.organizationId,
+          projectId: requestContext.projectId,
+          keyId: c.req.param('keyId') ?? '',
+          models,
+          family,
+        });
+        return c.json(result);
+      } catch (error) {
+        if (error instanceof ProviderModelDiscoveryError) {
+          return jsonErrorResponse(error.httpStatus, error.code, error.message);
+        }
+        return jsonErrorResponse(
+          500,
+          'GATEWAY_MODEL_DISCOVERY_FAILED',
+          error instanceof Error ? error.message : 'Could not enable discovered models.',
+        );
       }
     };
   }

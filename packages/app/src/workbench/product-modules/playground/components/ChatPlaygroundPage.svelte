@@ -27,9 +27,11 @@
       prefillTools: string[];
       prefillPrompt: string | null;
     };
+    /** In-overlay embedding: switch Chat/Decision without leaving the Settings modal. */
+    onModeChange?: (mode: 'chat' | 'decision') => void;
   }
 
-  let { data }: Props = $props();
+  let { data, onModeChange }: Props = $props();
 
   const initialModelOptions = untrack(() => data.modelOptions);
   const initialPrefillModel = untrack(() => data.prefillModel);
@@ -99,6 +101,7 @@
     {play}
     projectSlug={initialProjectSlug}
     {mcpHref}
+    {onModeChange}
     onRunAll={handleRunAll}
     onAddModel={addModel}
   />

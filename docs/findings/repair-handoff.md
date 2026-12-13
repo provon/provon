@@ -207,7 +207,7 @@ sync also rolls resolution backward rather than silently staying closed.
 
 ## Access And Secrets
 
-- Project API keys authenticate Gateway and OTLP clients; they are not connector credentials.
+- Project API keys authenticate OTLP and API clients; they are not connector credentials.
 - Provider credentials and connector secrets are stored per project.
 - Connector secrets are encrypted with the deployment integration secret.
 - Disabling a connector pauses its use without deleting the stored configuration.
@@ -225,6 +225,6 @@ bodies.
 
 ## Other Integrations
 
-This page covers issue-tracker repair handoff only. For trace evidence integrations such as Gateway
-or OTLP, see [OpenTelemetry setup](../tracing/opentelemetry.md). For scripted connector management, see
-[Connectors CLI](../cli/connectors.md).
+This page covers issue-tracker repair handoff only. For trace evidence integrations such as OTLP
+or Agent transcripts, see [OpenTelemetry setup](../tracing/opentelemetry.md). For scripted connector
+management, see [Connectors CLI](../cli/connectors.md).

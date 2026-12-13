@@ -162,4 +162,16 @@ describe('createMetaStoreApiAssemblyAdapters', () => {
 
     expect(adapters.createGatewayModelUsageHook?.({ metaDb: {} })).toBe(hook);
   });
+
+  it('wires upstream model discovery so the Node host does not answer 501', () => {
+    const adapters = createMetaStoreApiAssemblyAdapters({
+      credentialSecretKey: 'test-secret',
+      createObservabilityServices: () => ({}) as never,
+    });
+
+    const discovery = adapters.createGatewayProviderModelDiscovery?.({ metaDb: {} });
+    expect(discovery).toBeDefined();
+    expect(typeof discovery?.discoverByKey).toBe('function');
+    expect(typeof discovery?.enableModels).toBe('function');
+  });
 });

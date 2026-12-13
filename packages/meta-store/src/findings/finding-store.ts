@@ -50,6 +50,7 @@ import {
   findingReviewHistory,
   findingWorkItems,
 } from '../schema/index.js';
+import type { FindingChangeObserver, FindingChangeKind } from './finding-change-observer.js';
 
 type FindingRow = typeof findings.$inferSelect;
 type FindingConversationRow = typeof findingConversations.$inferSelect;
@@ -88,7 +89,19 @@ export class FindingCasConflictError extends Error {
 }
 
 export class DrizzleFindingStore implements FindingStore {
-  constructor(private readonly db: FindingsDb) {}
+  constructor(
+    private readonly db: FindingsDb,
+    private readonly changeObserver?: FindingChangeObserver,
+  ) {}
+
+  private async notifyChange(
+    projectId: string,
+    finding: Finding,
+    change: FindingChangeKind,
+  ): Promise<void> {
+    if (!this.changeObserver) return;
+    await this.changeObserver.onFindingChange(projectId, finding, change);
+  }
 
   async recordFindingAnalysis(
     projectId: string,
@@ -240,7 +253,13 @@ export class DrizzleFindingStore implements FindingStore {
           ),
         )
         .returning();
+      // Batch results are positional. The first slot is the INSERT...RETURNING
+      // (empty when ON CONFLICT DO NOTHING lost the race); the last slot is the
+      // impact-count UPDATE...RETURNING, which returns the converged row for
+      // both winner and loser. Keep them separate so a conflict loser does not
+      // emit a second finding.created notification.
       let insertedRows: FindingRow[];
+      let impactRows: FindingRow[];
       if (firstOccurrence) {
         const insertOccurrence = this.db
           .insert(findingConversations)
@@ -275,15 +294,26 @@ export class DrizzleFindingStore implements FindingStore {
               ),
           )
           .onConflictDoNothing();
-        const [, , rows] = await this.db.batch([insertFinding, insertOccurrence, updateImpact]);
-        insertedRows = rows;
+        [insertedRows, , impactRows] = await this.db.batch([
+          insertFinding,
+          insertOccurrence,
+          updateImpact,
+        ]);
       } else {
-        const [, rows] = await this.db.batch([insertFinding, updateImpact]);
-        insertedRows = rows;
+        [insertedRows, impactRows] = await this.db.batch([insertFinding, updateImpact]);
       }
-      const inserted = insertedRows[0];
+      const inserted = impactRows[0];
       if (inserted?.id === input.id) {
-        return findingFromRow(inserted, await this.listFindingOccurrences(projectId, inserted.id));
+        const finding = findingFromRow(
+          inserted,
+          await this.listFindingOccurrences(projectId, inserted.id),
+        );
+        // Only the writer whose INSERT returned a row owns the created event.
+        // A concurrent conflict loser still returns the converged finding above.
+        if (insertedRows.length > 0) {
+          await this.notifyChange(projectId, finding, 'created');
+        }
+        return finding;
       }
       return null;
     }
@@ -369,7 +399,12 @@ export class DrizzleFindingStore implements FindingStore {
       await this.recoverMissingReopenHistory(projectId, updated.id, updated.reviewedAt);
     }
 
-    return findingFromRow(updated, await this.listFindingOccurrences(projectId, updated.id));
+    const finding = findingFromRow(
+      updated,
+      await this.listFindingOccurrences(projectId, updated.id),
+    );
+    await this.notifyChange(projectId, finding, 'updated');
+    return finding;
   }
 
   private async findingOccurrenceWrite(
@@ -834,7 +869,10 @@ export class DrizzleFindingStore implements FindingStore {
     if (input.metadata !== undefined) assertJsonByteSize(input.metadata, 'Finding metadata');
     for (let attempt = 1; attempt <= MAX_CAS_ATTEMPTS; attempt += 1) {
       const result = await this.tryUpdateFindingCas(projectId, findingId, input);
-      if (result !== 'conflict') return result;
+      if (result !== 'conflict') {
+        if (result) await this.notifyChange(projectId, result, 'updated');
+        return result;
+      }
     }
     throw new FindingCasConflictError(projectId, findingId, MAX_CAS_ATTEMPTS);
   }

@@ -35,7 +35,7 @@ binding = "PROVON_BLOB_BUCKET"
 bucket_name = "provon-demo-blobs"
 
 [triggers]
-crons = [ "0 */6 * * *" ]
+crons = [ "0 */6 * * *", "*/1 * * * *" ]
 
 [observability]
 enabled = false

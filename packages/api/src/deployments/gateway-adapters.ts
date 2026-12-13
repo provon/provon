@@ -35,6 +35,7 @@ import {
   type GatewayRuntimeCache,
   type GatewayRuntimeCacheScope,
 } from '../gateway/runtime/cache.js';
+import { createProviderModelDiscoveryAdapter } from './provider-model-discovery-adapter.js';
 import type { GatewayDeploymentAdapters } from './gateway.js';
 
 export interface CreateMetaStoreGatewayDeploymentAdaptersOptions {
@@ -143,6 +144,12 @@ export function createMetaStoreGatewayDeploymentAdapters(
         db: metaDb as MetaDb,
         credentialSecretKey: options.credentialSecretKey,
       }),
+    createGatewayProviderModelDiscovery: createProviderModelDiscoveryAdapter({
+      credentialSecretKey: options.credentialSecretKey,
+      ...(options.gatewayBaseUrlPolicy
+        ? { gatewayBaseUrlPolicy: options.gatewayBaseUrlPolicy }
+        : {}),
+    }),
     createModelPricingStore: ({ metaDb }) => {
       const store = createDrizzleModelPricingStore({ db: metaDb as MetaDb });
       return cacheModelPricingStore(store, runtimeCacheOptions);

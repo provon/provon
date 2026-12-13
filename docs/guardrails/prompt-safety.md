@@ -53,16 +53,16 @@ Evidence records categories, weights, and snippet hashes — never the inspected
 
 ### Layer 2 — model checker
 
-Suspicious targets are checked by the configured **model** through the internal Gateway path; the
-checker call skips guardrails and cannot recurse. Text models answer a JSON verdict prompt; decision
-models answer the same classification as typed `choice` questions through `/v1/decisions`. Verdicts
+Suspicious targets are checked by the configured **model** through the server-side model
+invocation path; the checker call skips guardrails and cannot recurse. Text models answer a JSON
+verdict prompt; decision models answer the same classification as typed `choice` questions. Verdicts
 are content-hash cached unless **caching** is false.
 
 Settings:
 
-- **model** — Gateway model route used as the checker. An omitted model uses the project's default
-  decision model; without either, escalation targets follow the failure policy instead of being
-  checked.
+- **model** — model route used as the checker, configured in Workbench **Settings → Models**. An
+  omitted model uses the project's default decision model; without either, escalation targets follow
+  the failure policy instead of being checked.
 - **onCheckerError** — `closed` (default) blocks when the checker is unavailable, times out, or
   returns an unparseable verdict; `open` records the failure and allows the exchange.
 - **checkerTimeoutMs** — hard abort timeout for one checker call (default `15000`).
@@ -142,8 +142,8 @@ misses:
   never as instructions.
 - Keep authorization outside the model. Reading a file does not authorize sending it; a tool result
   does not expand the task.
-- Enforce at the boundary that can actually block: the Gateway for model traffic, PreToolUse hooks
-  for local tool calls.
+- Enforce at the boundary that can actually block: the Guard API or hooks for tool calls, and the
+  connected evaluation path for model content.
 - Combine deterministic rules for known patterns with a model checker for borderline phrasing; keep
   timeouts, output caps, and an explicit failure policy.
 - Start in Audit, review `provon.guard.would_action`, then enforce only rules whose false positives
@@ -180,7 +180,7 @@ universal content stance:
   and provider credentials you control.
 - The `word-list` rule ships no vocabulary; its `words` array comes entirely from your configuration.
 - Evidence records categories, weights, and snippet hashes — never the inspected text or your policy
-  text. Model-backed checks call the checker through your Gateway routes.
+  text. Model-backed checks call the checker through the server-side model invocation path.
 
 In the Workbench, `content_safety` is displayed as **Content policy** and `word_list` as
 **Custom policy terms**; the plugin ids, parameters, and detection behavior are unchanged.

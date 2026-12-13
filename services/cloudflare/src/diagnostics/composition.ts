@@ -22,6 +22,7 @@ import { createWorkerRuntimeAdapters } from '../platform/runtime-adapters.js';
 import { loadWorkerConfigFromBindings } from '../config/worker-config.js';
 import { createWorkerObservabilityServices } from '../telemetry/assembly.js';
 import { CloudflareConversationDiagnosticTasks } from '../platform/diagnostic-tasks.js';
+import { createWorkerWebhookRuntime } from '../platform/webhooks.js';
 
 export type DiagnosticsRuntime = DiagnosticsQueueRuntime;
 
@@ -83,12 +84,14 @@ export async function createDiagnosticsRuntime(
     otlpMaxPendingJobs: config.otlp.maxPendingJobs,
     modelInvoker: gatewayRuntimeClient,
   });
+  const workerWebhooks = createWorkerWebhookRuntime(env);
   const analysisStores = adapters.createAnalysisStores({
     metaDb,
     traceStore: observability.traceStore,
     logStore: observability.logStore,
     metricStore: observability.metricStore,
     summaryQueryService: observability.summaryQueryService,
+    ...(workerWebhooks ? { findingChangeObserver: workerWebhooks.observer } : {}),
   });
   const gatewayManagement = createGatewayManagementServices({
     metaDb,

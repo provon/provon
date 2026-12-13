@@ -8,6 +8,7 @@ import type {
 } from '@provon/gateway/routing/types';
 import type { GatewayModelUsageHook } from '@provon/gateway/usage/types';
 import type { GatewayProviderKeyManagementStore } from '@provon/gateway/providers/keys';
+import type { ProviderModelDiscoveryService } from '../gateway/management/provider-model-discovery.js';
 import type { GatewayProviderRegistry } from '@provon/gateway/providers/registry';
 import type { GatewayRoutingResolver } from '@provon/gateway/routing/resolve';
 import type { GatewayTargetStateStore } from '@provon/gateway/routing/target-state';
@@ -57,6 +58,9 @@ export interface GatewayDeploymentAdapters {
   createGatewayProviderKeyManager?(
     input: MetaDbFactoryInput,
   ): GatewayProviderKeyManagementStore | undefined;
+  createGatewayProviderModelDiscovery?(
+    input: MetaDbFactoryInput,
+  ): ProviderModelDiscoveryService | undefined;
   createModelPricingStore?(input: MetaDbFactoryInput): ModelPricingStore | undefined;
   createGatewayModelUsageHook?(input: MetaDbFactoryInput): GatewayModelUsageHook | undefined;
   createGatewayUsageLimitStore?(input: MetaDbFactoryInput): GatewayUsageLimitStore | undefined;

@@ -1,14 +1,14 @@
 # Troubleshooting
 
-Start with the first failed verification step. A Gateway response, an ingested trace, a diagnostic
-Run, a Finding, and a GitHub handoff are separate stages.
+Start with the first failed verification step. A Guard API decision, an ingested trace, a
+diagnostic Run, a Finding, and a GitHub handoff are separate stages.
 
 ## Success Check (healthy state)
 
 Work through this list top to bottom; a healthy deployment satisfies every item:
 
 - Sign-in succeeds and the selected project exists in the Workbench.
-- Gateway requests return OpenAI-shaped responses, or OTLP exports return `200`/accepted.
+- A Guard API decision returns `allow`/`deny`, or OTLP exports return `200`/accepted.
 - **Traces** lists recent evidence with a stable conversation id.
 - Enabled Rules either publish candidates or stay silent on healthy traffic.
 - Handoff items exist in the tracker and resolve back to the Finding after closure.
@@ -189,18 +189,6 @@ inspection.
   until the file has been quiet long enough.
 - Inspect the command's `failures` and `warnings` arrays.
 
-## HTTP model endpoint (Gateway)
-
-Use Gateway troubleshooting for the request-ordered diagnostic path for the OpenAI-compatible `/gateway/v1/*` endpoint:
-
-1. verify project API-key authentication and capability;
-2. inspect model resolution and project policy;
-3. inspect the selected provider attempts;
-4. verify Trace Capture and telemetry delivery.
-
-It covers `401`, `402`, `403`, `404`, `409`, `413`, `415`, `429`, and `503` responses, streaming
-failures, provider errors, missing traces, and incomplete conversation evidence.
-
 ## No Findings appear from automatic diagnosis
 
 This can be correct. Healthy conversations and weak candidates should not create Findings.
@@ -213,7 +201,7 @@ Verify:
 4. A stable conversation identifier and usable trajectory evidence exist.
 5. Rule keywords match the captured conversation text.
 6. Signal and diagnostic-confidence thresholds are not filtering the candidate.
-7. Model review has a usable deployment-default review model (or the Rule's configured `reviewModel`).
+7. Model review has a usable review model configured in Workbench **Settings → Models** (or the Rule's configured `reviewModel`).
 
 To separate scheduling from detection, open **Rules** and run an enabled Rule through the backfill
 dialog (range presets: last 24 hours, 7 days, 30 days, 90 days, or all time; default 30 days). Use

@@ -194,6 +194,9 @@ export function createGatewaySettingsRoutes(
         ...(profile.onEvaluationFailure === undefined
           ? {}
           : { onEvaluationFailure: profile.onEvaluationFailure }),
+        ...(profile.evidenceCapture === undefined
+          ? {}
+          : { evidenceCapture: profile.evidenceCapture }),
         rules: profile.rules,
       });
     } catch (error) {

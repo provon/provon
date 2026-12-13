@@ -131,6 +131,18 @@ export function isModelInventoryAttention(row: ModelInventoryRow): boolean {
   return row.bindingState === 'disabled';
 }
 
+/**
+ * Models the provider detail surface lists as "the models added here":
+ * every routable row (an explicit enabled binding, or the effective catalog
+ * under an All-mode key / managed provider) plus explicitly mapped rows whose
+ * binding is currently disabled. Catalog rows the user never mapped are
+ * excluded — the shipped catalog is a price/input aid, not the user's model
+ * set.
+ */
+export function selectConfiguredModelRows(rows: readonly ModelInventoryRow[]): ModelInventoryRow[] {
+  return rows.filter((row) => row.status === 'ready' || row.bindingState === 'disabled');
+}
+
 export function findModelInventoryRow(
   rows: readonly ModelInventoryRow[],
   provider: string,
@@ -291,7 +303,7 @@ function modelIdentities(
  * Resolve one price per model. A project override or custom definition always
  * wins over the shipped default so the inventory shows the effective price.
  */
-function bestPricesByModel(prices: readonly ModelPrice[]): Map<string, ModelPrice> {
+export function bestPricesByModel(prices: readonly ModelPrice[]): Map<string, ModelPrice> {
   const byModel = new Map<string, ModelPrice>();
   for (const price of prices) {
     const identityKey = modelKey(price.modelId);
@@ -309,6 +321,25 @@ function priceRank(price: ModelPrice): number {
   return 1;
 }
 
+/**
+ * Price lookup keyed by both the short `modelId` and the namespaced
+ * `catalogId` (e.g. `gpt-6.2-astra` and `openai/gpt-6.2-astra`). Upstream
+ * discovery ids usually carry the provider namespace, so the catalogId alias is
+ * what makes them resolve to the same effective price.
+ */
+export function buildPriceIndex(prices: readonly ModelPrice[]): Map<string, ModelPrice> {
+  const index = bestPricesByModel(prices);
+  for (const price of prices) {
+    if (!price.catalogId) continue;
+    const key = modelKey(price.catalogId);
+    const current = index.get(key);
+    if (!current || priceRank(price) > priceRank(current)) {
+      index.set(key, price);
+    }
+  }
+  return index;
+}
+
 /** Stable comparison key for a model id, tolerating a `provider/` prefix. */
 export function modelBindingKey(provider: string, modelId: string): string {
   return modelKey(stripProviderPrefix(provider, modelId));
@@ -323,3 +354,6 @@ function stripProviderPrefix(provider: string, modelId: string): string {
 function modelKey(modelId: string): string {
   return modelId.trim().replace(/^~/, '').toLowerCase();
 }
+
+/** Shared case/whitespace normalization for matching a model id to a price row. */
+export { modelKey as normalizeModelKey };

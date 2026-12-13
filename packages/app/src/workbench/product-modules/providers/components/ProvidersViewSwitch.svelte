@@ -6,9 +6,16 @@
   let {
     projectSlug,
     family,
+    onFamilyChange,
   }: {
     projectSlug: string;
     family: 'chat' | 'decision';
+    /**
+     * Controlled mode (Settings → Models): the owner keeps the family in the
+     * URL and updates it through this callback. When omitted the switch keeps
+     * its standalone route navigation.
+     */
+    onFamilyChange?: (family: 'chat' | 'decision') => void;
   } = $props();
 
   const options: ReadonlyArray<{ value: 'chat' | 'decision'; label: string }> = [
@@ -18,6 +25,10 @@
 
   function handleValueChange(next: 'chat' | 'decision'): void {
     if (next === family) return;
+    if (onFamilyChange) {
+      onFamilyChange(next);
+      return;
+    }
     void goto(
       next === 'decision'
         ? workspaceProjectRoutes.modelsDecision(projectSlug)

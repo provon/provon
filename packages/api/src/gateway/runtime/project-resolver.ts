@@ -1,8 +1,8 @@
-import { defaultGatewayTraceCaptureConfig } from '@provon/gateway/telemetry/trace-capture';
 import {
   normalizeGatewayConfig,
   type GatewaySettingsRecord,
 } from '@provon/gateway/settings/schema';
+import { projectGatewayTraceCapture } from './trace-capture-projection.js';
 import type { GatewayProviderManifestRegistry } from '@provon/gateway/providers/manifest-registry';
 import type {
   GatewayProjectRuntimeResolver,
@@ -90,7 +90,10 @@ function gatewayRuntimeSnapshotFromSettings(input: {
     enabled: input.settings?.enabled ?? true,
     config,
     observability: {
-      traceCapture: config.observability?.traceCapture ?? defaultGatewayTraceCaptureConfig(),
+      traceCapture: projectGatewayTraceCapture({
+        observability: config.observability,
+        guardrails: config.guardrails,
+      }),
       guardrails: config.guardrails,
     },
     plugins: config.plugins ?? [],

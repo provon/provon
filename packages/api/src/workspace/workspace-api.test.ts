@@ -856,7 +856,12 @@ describe('Workspace protocol routes', () => {
       body: JSON.stringify({
         traceCapture: {
           mode: 'filtered',
-          filters: [{ type: 'failed_response' }, { type: 'duration_ms', op: 'gte', value: 12_000 }],
+          includeModelReviews: false,
+          filters: [
+            { type: 'failed_response' },
+            { type: 'blocked_request' },
+            { type: 'duration_ms', op: 'gte', value: 12_000 },
+          ],
         },
       }),
     });
@@ -872,11 +877,7 @@ describe('Workspace protocol routes', () => {
           observability: {
             traceCapture: {
               mode: 'filtered',
-              filters: [
-                { type: 'failed_response' },
-                { type: 'duration_ms', op: 'gte', value: 12_000 },
-              ],
-              includeModelReviews: true,
+              filters: [{ type: 'duration_ms', op: 'gte', value: 12_000 }],
             },
           },
         }),

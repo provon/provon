@@ -2,7 +2,6 @@
   import { Button } from '$lib/components/ui/button';
   import DetailSummary from '$lib/components/shell/DetailSummary.svelte';
   import type { GatewayProviderOption } from '$lib/gateway/provider-catalog';
-  import Layers from '@lucide/svelte/icons/layers';
   import ListChecks from '@lucide/svelte/icons/list-checks';
 
   let {
@@ -15,9 +14,10 @@
     modelsLabel,
     managed = false,
     decisionProvider = false,
-    modelsHref,
     backLabel = 'Back to providers',
     playgroundHref,
+    onBack,
+    onOpenPlayground,
   } = $props<{
     provider: GatewayProviderOption;
     providersHref: string;
@@ -31,14 +31,13 @@
     managed?: boolean;
     /** Decision-only provider: routing is not part of its configuration surface. */
     decisionProvider?: boolean;
-    modelsHref?: string;
     backLabel?: string;
     playgroundHref?: string;
+    /** In-overlay drill-in callbacks; when set they replace href navigation. */
+    onBack?: () => void;
+    onOpenPlayground?: () => void;
   }>();
 
-  const resolvedModelsHref = $derived(
-    modelsHref ?? `${providersHref}/${encodeURIComponent(provider.value)}#models`,
-  );
   const routingReady = $derived(managed || readyKeyCount > 0);
   const keyStatusLabel = $derived(
     keyCount > 0 ? `${readyKeyCount}/${keyCount} keys ready` : 'No keys',
@@ -66,6 +65,7 @@
   title={provider.label}
   backHref={providersHref}
   {backLabel}
+  {onBack}
 >
   {#snippet icon()}
     <img class="size-5" src={provider.iconHref} alt="" aria-hidden="true" />
@@ -86,7 +86,18 @@
     {/if}
   {/snippet}
   {#snippet actions()}
-    {#if playgroundHref}
+    {#if onOpenPlayground}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        class="h-8 justify-center gap-1.5 rounded-full px-3 text-label font-medium text-muted-foreground shadow-none hover:bg-muted/60 hover:text-foreground max-sm:hidden"
+        onclick={onOpenPlayground}
+      >
+        <ListChecks class="size-3.5" />
+        Decision playground
+      </Button>
+    {:else if playgroundHref}
       <Button
         href={playgroundHref}
         variant="ghost"
@@ -97,14 +108,5 @@
         Decision playground
       </Button>
     {/if}
-    <Button
-      href={resolvedModelsHref}
-      variant="outline"
-      size="sm"
-      class="h-8 justify-center gap-1.5 rounded-full px-3.5 text-label font-medium shadow-none"
-    >
-      <Layers class="size-3.5" />
-      View models
-    </Button>
   {/snippet}
 </DetailSummary>

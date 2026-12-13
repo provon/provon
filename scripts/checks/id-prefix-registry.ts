@@ -155,4 +155,13 @@ export const ID_PREFIX_DOMAINS: readonly IdPrefixDomain[] = [
       { entity: 'evidence revision', prefix: 'ober', kind: 'hash' },
     ],
   },
+  {
+    code: 'wh',
+    domain: 'Webhooks',
+    entities: [
+      { entity: 'webhook endpoint', prefix: 'whep', kind: 'random' },
+      { entity: 'webhook delivery', prefix: 'whdl', kind: 'random' },
+      { entity: 'webhook event', prefix: 'whev', kind: 'random' },
+    ],
+  },
 ];

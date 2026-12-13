@@ -37,8 +37,8 @@ Pick one integration. The three options speak the same Guard decision contract
    PostToolUse/Stop trace hooks for Claude Code, Codex, Cursor, OpenCode, dsh, and Pi. Each tool
    call is evaluated before it runs.
 2. **HTTP API & SDK** — call the Guard decision API with cURL or the TypeScript/Python/Go SDK and
-   enforce the returned `allow` / `deny` decision in your own runtime. The snippet uses the Guard
-   endpoint, not the OpenAI-compatible model endpoint.
+   enforce the returned `allow` / `deny` decision in your own runtime. The snippet calls the Guard
+   decision endpoint directly.
 3. **DSH plugin** — install the native `@provon/dsh` cordis bundle for in-process guard decisions
    and one trace per DeepSeek Harness turn.
 
@@ -46,7 +46,7 @@ If you use a coding agent, the **Copy prompt** action under the guides gives it 
 brief; the agent inspects the repository and installs the hooks using your conventions.
 
 You can also connect later from the **Connect** popover in the top bar, **API keys**, or
-**Models**. See [Choose an integration](../connect/index.md) for a detailed comparison.
+**Settings → Models**. See [Choose an integration](../connect/index.md) for a detailed comparison.
 
 ## Step 3: Rule
 

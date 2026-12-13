@@ -15,7 +15,8 @@ Use this guide after [sending your first trace](../get-started/quickstart.md). F
 - Rules only run when at least one Rule is enabled and the conversation has settled past the inactivity delay.
 - A confirmed Finding is a review decision supported by evidence; it is not a mathematical proof.
 - Repair closure or a closed issue does not itself prove the fix; see [repair semantics](../findings/repair-handoff.md).
-- Guardrail outcomes exist only on real Gateway-proxied calls; locally built traces cannot demonstrate them.
+- Guardrail outcomes exist only on real model calls that passed through a connected boundary;
+  locally built traces cannot demonstrate them.
 
 ## Start With One Representative Run
 
@@ -182,17 +183,17 @@ remain visible or searchable without carrying private model content.
 
 ## Common Failure Patterns
 
-| Pattern                                      | Why it fails                                                |
-| -------------------------------------------- | ----------------------------------------------------------- |
-| One span per model request only              | Tool, retrieval, orchestration, and verification are absent |
-| One trace for an entire long-lived chat      | Boundaries, flushing, and per-turn causality become unclear |
-| New conversation ID on every turn            | Cross-turn evidence cannot be reconstructed                 |
-| One participant identity for all agents      | Ownership and handoff failures become ambiguous             |
-| Successful retry overwrites the failed span  | Recovery evidence disappears                                |
-| Error text without error span status         | Error filters and deterministic signals can miss it         |
-| Request-specific span names                  | Searches and aggregates fragment                            |
-| Full raw payload copied to every span        | Cost, noise, and privacy exposure increase                  |
-| Gateway and application both record one call | Duplicate evidence can distort counts and diagnosis         |
+| Pattern                                         | Why it fails                                                |
+| ----------------------------------------------- | ----------------------------------------------------------- |
+| One span per model request only                 | Tool, retrieval, orchestration, and verification are absent |
+| One trace for an entire long-lived chat         | Boundaries, flushing, and per-turn causality become unclear |
+| New conversation ID on every turn               | Cross-turn evidence cannot be reconstructed                 |
+| One participant identity for all agents         | Ownership and handoff failures become ambiguous             |
+| Successful retry overwrites the failed span     | Recovery evidence disappears                                |
+| Error text without error span status            | Error filters and deterministic signals can miss it         |
+| Request-specific span names                     | Searches and aggregates fragment                            |
+| Full raw payload copied to every span           | Cost, noise, and privacy exposure increase                  |
+| Model path and application both record one call | Duplicate evidence can distort counts and diagnosis         |
 
 ## Review Checklist
 

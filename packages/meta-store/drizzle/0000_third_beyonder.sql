@@ -854,4 +854,43 @@ CREATE TABLE `mcp_tools` (
 --> statement-breakpoint
 CREATE INDEX `idx_mcp_tools_server` ON `mcp_tools` (`server_id`);--> statement-breakpoint
 CREATE INDEX `idx_mcp_tools_project_publish` ON `mcp_tools` (`project_id`,`publish_state`);--> statement-breakpoint
-CREATE UNIQUE INDEX `idx_mcp_tools_project_tool_unique` ON `mcp_tools` (`project_id`,`normalized_tool_name`) WHERE "mcp_tools"."deleted_at" IS NULL;
+CREATE UNIQUE INDEX `idx_mcp_tools_project_tool_unique` ON `mcp_tools` (`project_id`,`normalized_tool_name`) WHERE "mcp_tools"."deleted_at" IS NULL;--> statement-breakpoint
+CREATE TABLE `webhook_deliveries` (
+	`project_id` text NOT NULL,
+	`id` text NOT NULL,
+	`endpoint_id` text NOT NULL,
+	`event_id` text NOT NULL,
+	`event_type` text NOT NULL,
+	`payload_json` text NOT NULL,
+	`status` text DEFAULT 'pending' NOT NULL,
+	`attempts` integer DEFAULT 0 NOT NULL,
+	`max_attempts` integer NOT NULL,
+	`next_attempt_at` integer NOT NULL,
+	`last_status_code` integer,
+	`last_error` text,
+	`delivered_at` integer,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	PRIMARY KEY(`project_id`, `id`),
+	FOREIGN KEY (`project_id`) REFERENCES `projects`(`id`) ON UPDATE cascade ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_webhook_deliveries_due` ON `webhook_deliveries` (`status`,`next_attempt_at`);--> statement-breakpoint
+CREATE INDEX `idx_webhook_deliveries_endpoint` ON `webhook_deliveries` (`project_id`,`endpoint_id`,`created_at`);--> statement-breakpoint
+CREATE UNIQUE INDEX `webhook_deliveries_endpoint_event_unique` ON `webhook_deliveries` (`project_id`,`endpoint_id`,`event_id`);--> statement-breakpoint
+CREATE TABLE `webhook_endpoints` (
+	`project_id` text NOT NULL,
+	`id` text NOT NULL,
+	`name` text NOT NULL,
+	`url` text NOT NULL,
+	`signing_secret_encrypted` text NOT NULL,
+	`events_json` text DEFAULT '[]' NOT NULL,
+	`enabled` integer DEFAULT true NOT NULL,
+	`last_tested_at` integer,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	PRIMARY KEY(`project_id`, `id`),
+	FOREIGN KEY (`project_id`) REFERENCES `projects`(`id`) ON UPDATE cascade ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_webhook_endpoints_project_enabled` ON `webhook_endpoints` (`project_id`,`enabled`);

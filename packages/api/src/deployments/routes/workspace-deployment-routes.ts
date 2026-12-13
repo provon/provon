@@ -8,6 +8,7 @@ import { createDiagnosticsRoutes } from '../../diagnostics/routes.js';
 import { createWorkspaceRoutes } from './workspace.js';
 import { createPlaygroundRoutes } from '../../playground/routes.js';
 import { createMcpManagementRoutes } from '../../mcp/management/routes.js';
+import { createWebhookRoutes } from '../../webhooks/routes.js';
 import type { ApiRouteModules } from '../route-modules.js';
 
 /**
@@ -33,6 +34,9 @@ export function createWorkspaceDeploymentRoutes(routes: ApiRouteModules): Hono {
   if (routes.playground) app.route('/', createPlaygroundRoutes(routes.playground));
   if (routes.mcpManagement) {
     app.route('/', createMcpManagementRoutes(routes.mcpManagement));
+  }
+  if (routes.webhooks) {
+    app.route('/', createWebhookRoutes(routes.webhooks));
   }
 
   return app;

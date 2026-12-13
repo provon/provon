@@ -62,7 +62,8 @@ describe('Workbench materialization', () => {
     expectRouteFile(workbench.routes, 'organizations/[organizationId]/+layout.svelte');
     expectRouteFile(workbench.routes, 'organizations/[organizationId]/+page.ts');
     expectRouteFile(workbench.routes, 'account/+page.ts');
-    expectRouteFile(workbench.routes, 'projects/[projectId]/models/+page.ts');
+    // Models moved into the Settings → Models section; the standalone route is gone.
+    expect(existsSync(join(workbench.routes, 'projects/[projectId]/models'))).toBe(false);
     expectRouteFile(workbench.routes, 'projects/[projectId]/providers/[provider]/+page.ts');
     expectRouteFile(workbench.routes, 'projects/[projectId]/dashboard/+page.ts');
     expectRouteFile(workbench.routes, 'projects/[projectId]/dashboard/+page.svelte');

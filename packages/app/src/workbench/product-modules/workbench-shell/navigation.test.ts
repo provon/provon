@@ -12,6 +12,7 @@ import { createWorkspaceNavigation } from './navigation';
 function navigation() {
   return createWorkspaceNavigation({
     projectHref: (path) => `/projects/demo${path}`,
+    modelsSettingsHref: () => '/settings/projects/demo/models',
   });
 }
 
@@ -20,31 +21,36 @@ describe('Workspace navigation model', () => {
     expect(navigation().navigation.map((item) => item.id)).toEqual([
       'dashboard',
       'guardrails',
-      'models',
       'traces',
       'findings',
       'mcp',
       'api-keys',
-      'playground',
     ]);
   });
 
-  it('keeps the Providers breadcrumb section for provider connection details', () => {
-    const providersSection = navigation().breadcrumbSections.find(
-      (item) => item.label === 'Providers',
+  it('points the Providers breadcrumb section at Settings → Models', () => {
+    const modelsSection = navigation().breadcrumbSections.find(
+      (item) => item.label === 'Models' && item.match?.('/providers/openai') === true,
     );
-    expect(providersSection).toBeDefined();
-    expect(providersSection?.href).toBe('/projects/demo/models');
-    const match = providersSection?.match;
+    expect(modelsSection).toBeDefined();
+    expect(modelsSection?.href).toBe('/settings/projects/demo/models');
+    const match = modelsSection?.match;
     expect(typeof match === 'function' && match('/providers/openai')).toBe(true);
-    expect(typeof match === 'function' && match('/models')).toBe(false);
   });
 
-  it('keeps Models highlighted on provider connection detail pages', () => {
-    const models = navigation().navigation.find((item) => item.id === 'models');
-    expect(models?.match?.('/providers/openai')).toBe(true);
-    expect(models?.match?.('/models')).toBe(true);
-    expect(models?.match?.('/guardrails')).toBe(false);
+  it('uses Models as the Playground breadcrumb parent', () => {
+    const playgroundSection = navigation().breadcrumbSections.find((item) =>
+      item.match?.('/playground'),
+    );
+    expect(playgroundSection?.label).toBe('Models');
+    expect(playgroundSection?.href).toBe('/settings/projects/demo/models');
+    expect(playgroundSection?.match?.('/playground/decisions')).toBe(true);
+  });
+
+  it('does not expose Models or Playground as top-level destinations', () => {
+    const ids = navigation().navigation.map((item) => item.id);
+    expect(ids).not.toContain('models');
+    expect(ids).not.toContain('playground');
   });
 
   it('keeps commercial entries out of the neutral public navigation model', () => {

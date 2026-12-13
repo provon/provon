@@ -43,6 +43,11 @@ describe('settings route parsing', () => {
       projectId: 'checkout-api',
       section: 'access',
     });
+    expect(parseSettingsPath('/settings/projects/checkout-api/models')).toEqual({
+      scope: 'project',
+      projectId: 'checkout-api',
+      section: 'models',
+    });
     expect(parseSettingsPath('/settings/projects/project%201/danger')).toEqual({
       scope: 'project',
       projectId: 'project 1',

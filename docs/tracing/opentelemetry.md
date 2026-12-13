@@ -11,12 +11,11 @@ and Collector while Provon adds trace views and conversation diagnosis.
 > [!NOTE]
 > OpenTelemetry is an advanced, passive ingest path. It adds evidence but cannot block a model call
 > or a tool call. For the supported real-time boundaries, use the
-> [HTTP API model endpoint](../connect/model-endpoint.md#openai-compatible-chat-completions) for model calls
-> and the [guard API/SDK](../connect/sdks.md) or [Agent hooks](../connect/agent-hooks.md) for tool execution.
+> [guard API/SDK](../connect/sdks.md) or [Agent hooks](../connect/agent-hooks.md) for tool execution.
+> Model-backed checks run server-side with a model configured in Workbench **Settings → Models**.
 
-Use the [HTTP API](../connect/guard-api.md) instead when Provon should route the model call and enforce
-request-time policy. Read [Choose an integration](../connect/index.md) first when
-choosing an integration.
+Use the [Guard API](../connect/guard-api.md) when you need a synchronous decision before an action
+runs. Read [Choose an integration](../connect/index.md) first when choosing an integration.
 
 Use the [OTLP/HTTP API](../api/otlp.md) for the raw request and retry contract before adding an SDK.
 Before instrumenting production workloads, define the trace boundary and evidence fields in
@@ -30,14 +29,14 @@ Before instrumenting production workloads, define the trace boundary and evidenc
 
 ## Choose an instrumentation path
 
-| Starting point                             | Recommended path                                                                                           |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Application already exports OTLP/HTTP      | Change the endpoint and authentication header                                                              |
-| Framework already emits OTel GenAI spans   | Keep its instrumentor and verify the emitted evidence                                                      |
-| Application has no tracing                 | Add the standard OTel SDK and manual agent spans                                                           |
-| Team needs central policy and fan-out      | Export through an OpenTelemetry Collector                                                                  |
-| Provon should own the model request path   | Use the [HTTP API model endpoint](../connect/model-endpoint.md#openai-compatible-chat-completions) instead |
-| Local coding agent writes transcript files | Use [Agent transcript sync](./agent-transcripts.md)                                                        |
+| Starting point                                 | Recommended path                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Application already exports OTLP/HTTP          | Change the endpoint and authentication header                                        |
+| Framework already emits OTel GenAI spans       | Keep its instrumentor and verify the emitted evidence                                |
+| Application has no tracing                     | Add the standard OTel SDK and manual agent spans                                     |
+| Team needs central policy and fan-out          | Export through an OpenTelemetry Collector                                            |
+| Need a synchronous decision before a tool runs | Use the [Guard API](../connect/guard-api.md) or an [SDK](../connect/sdks.md) instead |
+| Local coding agent writes transcript files     | Use [Agent transcript sync](./agent-transcripts.md)                                  |
 
 Provon compatibility is protocol-based. Any instrumentor that emits valid OTLP/HTTP can send telemetry, but not
 every framework emits the messages, tool results, participant identity, and terminal outcome needed by
@@ -266,8 +265,9 @@ Protocol compatibility does not imply diagnosis readiness. Some instrumentors ca
 use legacy or framework-specific attributes. Provon preserves unknown attributes, but built-in projections and
 diagnostic Rules depend on the normalized fields in the [Tracing attribute reference](../api/tracing-attributes.md).
 
-Avoid enabling two instrumentors for the same model call. In particular, decide whether the Gateway record and an
-application span represent one duplicated operation or two intentional layers of the execution.
+Avoid enabling two instrumentors for the same model call. In particular, decide whether the
+model-path record and an application span represent one duplicated operation or two intentional
+layers of the execution.
 
 ## Add diagnosis evidence
 

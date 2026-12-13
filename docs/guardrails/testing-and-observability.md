@@ -50,6 +50,13 @@ Records are bounded and contain no raw sample, policy text, or replacement value
 streaming passes are sampled once per rule and direction. One request can produce one decision event
 per evaluated rule; the first blocking decision decides whether the exchange is intercepted.
 
+Which requests are retained as evidence is the guardrail evidence policy (`guardrails.evidenceCapture`):
+choose the decision actions to keep (`block`, `ask`, `audit`, `transform`), whether failed exchanges
+are included, and whether model-review calls attach as child spans. Configure it in Workbench
+**Guardrails → Capture**; the runtime projects it together with the global trace capture mode and
+diagnostic filters. See [Model request capture rules](../tracing/production.md#model-request-capture-rules)
+for the full contract.
+
 ## Block contract
 
 An enforced block returns `409`:

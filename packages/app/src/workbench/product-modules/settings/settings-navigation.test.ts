@@ -39,6 +39,7 @@ describe('settings navigation', () => {
     expect(groups[2]?.items.map((item) => item.label)).toEqual([
       'General',
       'Access',
+      'Models',
       'Danger zone',
     ]);
   });

@@ -8,20 +8,20 @@ the process-to-platform mapping differs.
 
 ```mermaid
 flowchart LR
-  callers["Users, agents, exporters"] --> fronts["Workbench, API, Gateway, OTLP ingest"]
+  callers["Users, agents, exporters"] --> fronts["Workbench, API, OTLP ingest"]
   fronts --> stores["Metadata, usage facts, telemetry, blobs"]
   fronts --> jobs["Queues and background execution"]
   jobs --> stores
   jobs --> outbound["Model providers, IdPs, connectors"]
 ```
 
-| Plane                | Owns                                                                              | Node location                                            | Cloudflare location                                                         |
-| -------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Workbench            | User-facing configuration, trace investigation, Findings, operations              | Built Workbench served by the Node process               | Pages project (`provon-demo-app`)                                           |
-| Control API          | Identity, organizations, projects, API keys, provider settings, Rules, connectors | Same Node process                                        | API Worker (`provon-demo-api`)                                              |
-| Request path         | Gateway routing, policy, guardrails, provider calls; OTLP acceptance and staging  | Same Node process                                        | Gateway Worker, OTLP Worker, MCP Worker                                     |
-| Background execution | Ingest decoding, summaries, diagnostics, retention, work-item status sync         | In-process periodic loops and SQLite-backed queues       | Pipeline, diagnostics, and maintenance Workers on Queues and a cron trigger |
-| Storage              | Metadata, usage facts, telemetry, blobs, queue and runtime state                  | Local libSQL/SQLite files, DuckDB file, filesystem blobs | D1, R2, Basin Catalog, KV, Queues, Durable Objects                          |
+| Plane                       | Owns                                                                              | Node location                                            | Cloudflare location                                                         |
+| --------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Workbench                   | User-facing configuration, trace investigation, Findings, operations              | Built Workbench served by the Node process               | Pages project (`provon-demo-app`)                                           |
+| Control API                 | Identity, organizations, projects, API keys, provider settings, Rules, connectors | Same Node process                                        | API Worker (`provon-demo-api`)                                              |
+| Model invocation and ingest | Model routing, policy, guardrails, provider calls; OTLP acceptance and staging    | Same Node process                                        | Gateway Worker, OTLP Worker, MCP Worker                                     |
+| Background execution        | Ingest decoding, summaries, diagnostics, retention, work-item status sync         | In-process periodic loops and SQLite-backed queues       | Pipeline, diagnostics, and maintenance Workers on Queues and a cron trigger |
+| Storage                     | Metadata, usage facts, telemetry, blobs, queue and runtime state                  | Local libSQL/SQLite files, DuckDB file, filesystem blobs | D1, R2, Basin Catalog, KV, Queues, Durable Objects                          |
 
 The planes are ownership boundaries, not mandatory processes. Node co-locates them in one
 process; Cloudflare maps them to separate deployments and managed services.
@@ -33,7 +33,7 @@ process; Cloudflare maps them to separate deployments and managed services.
 ```mermaid
 flowchart TD
   proxy["Reverse proxy / load balancer"] --> node["node-server process"]
-  node --> app["Workbench, API, Gateway, OTLP, MCP"]
+  node --> app["Workbench, API, OTLP"]
   node --> loops["In-process background loops"]
   node --> local["libSQL/SQLite, DuckDB, local blobs"]
 ```
@@ -55,7 +55,7 @@ runtime for shared queues and independently scaled telemetry storage.
 ```mermaid
 flowchart TD
   browser["Browser"] --> pages["Pages Workbench"]
-  agents["Agents, exporters, MCP clients"] --> public["API, Gateway, MCP, OTLP Workers"]
+  clients["API clients, exporters"] --> public["API, OTLP Workers"]
   public --> stores["D1, KV, R2 buckets"]
   public --> queues["Queues"]
   queues --> pipeline["Pipeline, diagnostics, maintenance"]
@@ -74,26 +74,30 @@ flowchart TD
 | Maintenance Worker           | Cron housekeeping: retention, metadata maintenance, work-item sync                  | Meta + metering D1, blob R2, cron trigger                                        |
 | Warehouse Worker + Container | Deterministic shard writes, Iceberg append and retention                            | Catalog coordinates, bounded Container pool, executor Durable Object             |
 
-Workbench availability never sits on the Gateway request path. Accepted OTLP payloads queue
+Workbench availability never sits on the model invocation path. Accepted OTLP payloads queue
 before telemetry projection completes; a successful ingest response is acceptance, not
 visibility. Internal Worker-to-Worker traffic uses Service Bindings rather than public routes.
 
 ## Request And Data Flow
 
-### Gateway Request
+### Model Invocation
+
+Model-backed guard checks, reviews, and Playground runs call configured providers through the
+server-side model runtime:
 
 ```mermaid
 flowchart LR
-  app["Agent application"] --> auth["Authenticate project API key"]
-  auth --> policy["Load routing, provider, and guardrail policy"]
+  review["Guard review or diagnostic run"] --> policy["Load routing, provider, and guardrail policy"]
   policy --> credential["Decrypt selected provider credential"]
   credential --> provider["Model provider"]
   provider --> response["Provider-compatible response"]
   response --> evidence["Queue trace evidence"]
 ```
 
-Prompts and responses leave the deployment when the selected provider is external. Hosting
-the deployment privately does not make an external model provider private.
+The call is initiated inside Provon from a Guard API/SDK evaluation, a hook decision, or a
+diagnostic run; provider credentials stay server-side. Prompts and responses leave the deployment
+when the selected provider is external. Hosting the deployment privately does not make an external
+model provider private.
 
 ### OTLP Ingest
 
@@ -142,18 +146,15 @@ called; telemetry holds the evidence those records reference.
 
 Required inbound paths depend on enabled features:
 
-| Caller            | Endpoint                                                                  |
-| ----------------- | ------------------------------------------------------------------------- |
-| Browser           | Workbench and authentication callbacks (`/auth/*`)                        |
-| Agent application | `/gateway/v1/*`                                                           |
-| OTel exporter     | `/v1/traces`, `/v1/logs`, `/v1/metrics`                                   |
-| MCP client        | MCP tool endpoint (`/mcp/v1` on Node; dedicated MCP origin on Cloudflare) |
-| API client        | `/v1/*` routes allowed by its project key                                 |
+| Caller        | Endpoint                                                             |
+| ------------- | -------------------------------------------------------------------- |
+| Browser       | Workbench and authentication callbacks (`/auth/*`)                   |
+| OTel exporter | `/v1/traces`, `/v1/logs`, `/v1/metrics`                              |
+| API client    | `/v1/*` routes allowed by its project key, including Guard decisions |
 
 On Node these paths share one public origin behind a reverse proxy. On Cloudflare they are
-split across the Pages, API, Gateway, MCP, and OTLP origins; pipeline, diagnostics,
-maintenance, and warehouse Workers are reached only through Service Bindings, queues, or
-triggers.
+split across the Pages, API, and OTLP origins; pipeline, diagnostics, maintenance, and
+warehouse Workers are reached only through Service Bindings, queues, or triggers.
 
 Outbound paths may include configured model providers, sign-in identity providers,
 Connector OAuth and API endpoints, package registries, and Cloudflare APIs during build or
@@ -162,14 +163,14 @@ produce an air-gapped deployment.
 
 ## Failure Boundaries
 
-| Failure                      | Expected effect                                                            |
-| ---------------------------- | -------------------------------------------------------------------------- |
-| Workbench unavailable        | API, Gateway, and OTLP may continue if their runtime processes are healthy |
-| Model provider unavailable   | Gateway request fails or follows the configured retry or fallback policy   |
-| Telemetry writer delayed     | Accepted evidence remains queued; trace visibility lags                    |
-| Metadata unavailable         | Sign-in, project lookup, policy, and most control operations fail          |
-| Background execution stopped | Ingest projection, summaries, diagnostics, retention, and status sync lag  |
-| Blob storage unavailable     | New staged ingest and attachment operations fail                           |
+| Failure                      | Expected effect                                                           |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| Workbench unavailable        | API and OTLP may continue if their runtime processes are healthy          |
+| Model provider unavailable   | Model invocation fails or follows the configured retry or fallback policy |
+| Telemetry writer delayed     | Accepted evidence remains queued; trace visibility lags                   |
+| Metadata unavailable         | Sign-in, project lookup, policy, and most control operations fail         |
+| Background execution stopped | Ingest projection, summaries, diagnostics, retention, and status sync lag |
+| Blob storage unavailable     | New staged ingest and attachment operations fail                          |
 
 `/healthz` reports runtime liveness and version; it is not a dependency or end-to-end
 evidence check. Design health checks and alerts around the boundaries above; the Warehouse

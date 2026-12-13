@@ -74,6 +74,8 @@ function subjectWithDetails(): TraceDetailSubjectWire {
       spanType: null,
       userId: null,
       conversationId: 'conv-1',
+      inputPreview: null,
+      outputPreview: null,
     },
     traceGroups: [],
     spanSummaries: [spanSummary('trace-1', 'span-1', 10), spanSummary('trace-1', 'span-2', 20)],

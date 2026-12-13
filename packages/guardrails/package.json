@@ -38,6 +38,10 @@
       "types": "./dist/dry-run.d.ts",
       "import": "./dist/dry-run.js"
     },
+    "./evidence-capture": {
+      "types": "./dist/evidence-capture.d.ts",
+      "import": "./dist/evidence-capture.js"
+    },
     "./evaluation-order": {
       "types": "./dist/evaluation-order.d.ts",
       "import": "./dist/evaluation-order.js"

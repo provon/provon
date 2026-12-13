@@ -156,9 +156,10 @@ model policies, auto-router, guardrails, and observability.
 | `DELETE` | `/v1/projects/:projectId/gateway/settings`           | Delete Gateway settings                                                                                               |
 | `POST`   | `/v1/projects/:projectId/gateway/model-policies`     | Update model policies                                                                                                 |
 | `POST`   | `/v1/projects/:projectId/gateway/auto-router`        | Update auto-router config                                                                                             |
-| `POST`   | `/v1/projects/:projectId/gateway/guardrails`         | Update guardrails                                                                                                     |
+| `GET`    | `/v1/projects/:projectId/gateway/guardrails`         | Read the guardrail profile, including `evidenceCapture`                                                               |
+| `PUT`    | `/v1/projects/:projectId/gateway/guardrails`         | Replace the guardrail profile (rules, mode, and `evidenceCapture`)                                                    |
 | `POST`   | `/v1/projects/:projectId/gateway/guardrails/dry-run` | Test guardrail rules without saving (body requires `direction`: `input` or `output`, `sample`, optional `guardrails`) |
-| `POST`   | `/v1/projects/:projectId/gateway/observability`      | Update observability config                                                                                           |
+| `POST`   | `/v1/projects/:projectId/gateway/observability`      | Update the observability slice: master `traceCapture.mode` and diagnostic filters                                     |
 | `POST`   | `/v1/projects/:projectId/gateway/pause`              | Pause Gateway for the project                                                                                         |
 | `POST`   | `/v1/projects/:projectId/gateway/resume`             | Resume Gateway for the project                                                                                        |
 

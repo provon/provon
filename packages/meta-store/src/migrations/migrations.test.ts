@@ -52,6 +52,8 @@ const expectedTables = [
   'user_access_grants',
   'user_authorization_codes',
   'users',
+  'webhook_deliveries',
+  'webhook_endpoints',
 ];
 
 afterEach(async () => {

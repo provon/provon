@@ -155,7 +155,7 @@ function normalizeGatewayObservabilityConfig(value: unknown): GatewayObservabili
   };
 }
 
-function normalizeGatewayTraceCaptureConfig(value: unknown): GatewayTraceCaptureConfig {
+export function normalizeGatewayTraceCaptureConfig(value: unknown): GatewayTraceCaptureConfig {
   const record = isRecord(value) ? value : {};
   const defaults = defaultGatewayTraceCaptureConfig();
   const mode: GatewayTraceCaptureMode =
@@ -165,27 +165,25 @@ function normalizeGatewayTraceCaptureConfig(value: unknown): GatewayTraceCapture
   const filters = Array.isArray(record.filters)
     ? record.filters.flatMap(normalizeGatewayTraceCaptureFilter)
     : [];
-  const includeModelReviews =
-    typeof record.includeModelReviews === 'boolean'
-      ? record.includeModelReviews
-      : (defaults.includeModelReviews ?? true);
   return {
     mode,
     ...(mode === 'filtered'
       ? { filters: filters.length > 0 ? filters : [...DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS] }
       : {}),
-    includeModelReviews,
   };
 }
 
+/**
+ * Persisted observability filters are the generic diagnostic signals only.
+ * Guardrail evidence (`block`/`ask`/`audit`/`transform`, failures and reviewer
+ * spans) is owned by `guardrails.evidenceCapture` and projected onto the runtime
+ * capture config by the API resolver, so those filter shapes are rejected here
+ * rather than stored under the observability slice.
+ */
 function normalizeGatewayTraceCaptureFilter(value: unknown): GatewayTraceCaptureFilter[] {
   if (!isRecord(value)) return [];
-  if (
-    value.type === 'failed_response' ||
-    value.type === 'blocked_request' ||
-    value.type === 'recovered_request'
-  ) {
-    return [{ type: value.type }];
+  if (value.type === 'recovered_request') {
+    return [{ type: 'recovered_request' }];
   }
   if (value.type === 'duration_ms') {
     const threshold = clampNumber(value.value, 1, 86_400_000);

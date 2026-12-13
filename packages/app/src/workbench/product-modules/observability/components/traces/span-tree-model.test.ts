@@ -5,9 +5,11 @@ import {
   buildSpanTreeIndex,
   buildSelectedTreeEdges,
   computeVirtualWindow,
+  findTerminalAnswerSpan,
   flattenSpanTree,
   getSpanVisualInfo,
   spanKey,
+  traceOrderById,
   TREE_ROW_HEIGHT,
   traceSpanNodeToDisplaySpan,
 } from './span-tree-model';
@@ -158,5 +160,74 @@ describe('span tree model', () => {
       summary({ traceId: 't', spanId: 'llm', spanType: 'llm', name: 'chat call' }),
     );
     expect(getSpanVisualInfo(span, EMPTY_GATEWAY_PROVIDER_CATALOG).label).toBe('LLM');
+  });
+
+  it('finds the newest output-bearing chat span as the terminal answer', () => {
+    const spans = displaySpans([
+      summary({ traceId: 't', spanId: 'root', name: 'invoke_workflow w', startMs: 0, endMs: 100 }),
+      summary({
+        traceId: 't',
+        spanId: 'chat-plan',
+        name: 'chat model',
+        spanType: 'chat',
+        startMs: 10,
+        endMs: 90,
+        outputTokens: 120,
+      }),
+      summary({
+        traceId: 't',
+        spanId: 'chat-final',
+        name: 'chat model',
+        spanType: 'chat',
+        startMs: 91,
+        endMs: 99,
+        outputTokens: 800,
+      }),
+    ]);
+
+    expect(findTerminalAnswerSpan(spans, 't')).toEqual({ traceId: 't', spanId: 'chat-final' });
+  });
+
+  it('ignores model spans of other traces when resolving a conversation forest', () => {
+    const spans = displaySpans([
+      summary({
+        traceId: 't-a',
+        spanId: 'chat-a',
+        name: 'chat model',
+        spanType: 'chat',
+        endMs: 50,
+        outputTokens: 10,
+      }),
+      summary({
+        traceId: 't-b',
+        spanId: 'chat-b',
+        name: 'chat model',
+        spanType: 'chat',
+        endMs: 90,
+        outputTokens: 20,
+      }),
+    ]);
+
+    expect(findTerminalAnswerSpan(spans, 't-a')).toEqual({ traceId: 't-a', spanId: 'chat-a' });
+  });
+
+  it('returns null when the trace has no model span', () => {
+    const spans = displaySpans([
+      summary({ traceId: 't', spanId: 'tool', name: 'execute_tool CRM', endMs: 12 }),
+    ]);
+    expect(findTerminalAnswerSpan(spans, 't')).toBeNull();
+    expect(findTerminalAnswerSpan(spans, null)).toBeNull();
+  });
+
+  it('orders merged conversation traces by earliest span', () => {
+    const spans = displaySpans([
+      summary({ traceId: 'followup', spanId: 'f-root', startMs: 90_000 }),
+      summary({ traceId: 'primary', spanId: 'p-root', startMs: 1_000 }),
+      summary({ traceId: 'primary', spanId: 'p-child', startMs: 2_000 }),
+    ]);
+    expect([...traceOrderById(spans).entries()]).toEqual([
+      ['primary', 1],
+      ['followup', 2],
+    ]);
   });
 });

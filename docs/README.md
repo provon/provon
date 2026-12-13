@@ -23,7 +23,6 @@ recurring issues into **Findings** you can hand off and verify.
 | Guard HTTP API (`POST /v1/guardrails/evaluate`)        | [Guard API](./connect/guard-api.md)                                                                                                           |
 | TypeScript / Python / Go SDKs                          | [SDK overview](./connect/sdks.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
 | DeepSeek Harness plugin                                | [DSH plugin](./connect/dsh.md)                                                                                                                |
-| OpenAI-compatible model endpoint                       | [Model endpoint](./connect/model-endpoint.md)                                                                                                 |
 | OTLP / transcript ingest (observe)                     | [OpenTelemetry](./tracing/opentelemetry.md) · [Agent transcripts](./tracing/agent-transcripts.md)                                             |
 
 ## Configure and operate
@@ -63,7 +62,6 @@ flowchart LR
 | Agent hooks     | `PreToolUse` decisions guard local tool execution before a tool runs; trace hooks capture the session.               |
 | Guard API / SDK | `POST /v1/guardrails/evaluate` returns synchronous allow/deny/ask decisions for your own runtime.                    |
 | DSH plugin      | In-process guard decisions plus one trace per DeepSeek Harness turn.                                                 |
-| Model endpoint  | The OpenAI-compatible `/gateway/v1/*` applies routing and guardrails to model calls that pass through it.            |
 | Advanced ingest | OTLP and transcript capture add evidence; they do not intercept calls or tool execution.                             |
 | Findings        | Recurring same-kind issues cluster into one Finding with occurrences. A healthy conversation may produce no Finding. |
 | Repair          | Create linked work in your issue tracker. Provon does not edit your repository or apply patches.                     |

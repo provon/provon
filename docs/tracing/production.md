@@ -6,8 +6,8 @@ deployment decisions.
 
 ## Sampling Strategy
 
-Provon accepts the sampling decision made by the Gateway, SDK, or Collector. It does not reconstruct
-dropped spans.
+Provon accepts the sampling decision made by the model path, SDK, or Collector. It does not
+reconstruct dropped spans.
 
 ### Preserve Complete Conversations
 
@@ -57,45 +57,76 @@ Tail sampling still operates on individual OTel traces. If one conversation span
 combine it with an application-level conversation decision or accept that conversation diagnosis
 will be incomplete.
 
-### Gateway capture rules
+### Model request capture rules
 
-Gateway trace capture is owned by the project's `observability.traceCapture` settings, editable in
-the Models panel. New projects start in `filtered` mode with **Blocked** and **Failed** selected, so
-the first trace shows a guardrail block or a failed exchange instead of storing every successful
-call. Deployments do not maintain a separate project allowlist or override the selected mode. Demo
-seed projects explicitly select `all`. This controls customer Gateway request traces, not
-service-owned diagnostic spans or Cloudflare platform observability. Agent-hook, SDK and DSH
-integrations upload their own traces and are not governed by this Gateway setting.
+Model request retention is composed from two owned settings slices:
 
-| Mode                 | Meaning                                                  |
-| -------------------- | -------------------------------------------------------- |
-| `all`                | Capture every proxied request                            |
-| `filtered` (default) | Capture only requests matching at least one enabled rule |
-| `off`                | Capture no request traces                                |
+- **Global scope and diagnostic signals** live in `observability.traceCapture` — the master
+  `mode` plus generic diagnostic filters (recovery, latency, cost, tokens, status, error
+  category). This is the trace capability's capture contract, updated through
+  `POST /v1/projects/:projectId/gateway/observability`.
+- **Guardrail evidence policy** lives in `guardrails.evidenceCapture` — which guardrail decisions
+  are retained, whether failed exchanges are included, and whether model-review calls are attached.
+  It is edited in Workbench **Guardrails → Capture** and saved with the guardrail profile through
+  `PUT /v1/projects/:projectId/gateway/guardrails`.
+
+At runtime the API resolver projects both slices into one capture decision. The master mode is the
+single global switch; in `filtered` mode a request is retained when it matches a diagnostic filter
+**or** the guardrail evidence policy. Deployments do not maintain a separate project allowlist or
+override the selected mode. Demo seed projects explicitly select `all`. This controls model request
+traces, not service-owned diagnostic spans or Cloudflare platform observability. Agent-hook, SDK and
+DSH integrations upload their own traces and are not governed by this capture setting.
+
+| Mode                 | Meaning                                                                           |
+| -------------------- | --------------------------------------------------------------------------------- |
+| `all`                | Capture every model request                                                       |
+| `filtered` (default) | Capture only requests matching a diagnostic rule or the guardrail evidence policy |
+| `off`                | Capture no request traces; stops both slices                                      |
+
+**Guardrail evidence.** `guardrails.evidenceCapture.actions` selects decision actions. A request
+can carry several decisions, so it is retained when **any** decision carries a selected action;
+matching uses the actual `action`, not the hypothetical `wouldAction`:
+
+| Action      | Meaning                                                   |
+| ----------- | --------------------------------------------------------- |
+| `block`     | Enforce-mode blocking decision                            |
+| `ask`       | Held for a human approval decision (action authorization) |
+| `audit`     | Detected and logged in Audit mode but allowed through     |
+| `transform` | Request rewritten or redacted by a guardrail              |
+
+`includeFailed` also retains failed exchanges (response status `>= 400` or an upstream error) as
+supporting evidence. `includeModelReviews` attaches model-review calls to the retained trace. New
+projects default to actions `block` and `audit`, with failed exchanges and model reviews enabled, so
+the first trace shows a block or audit hit rather than every successful call. The Workbench Capture
+drawer provides presets (all guardrail events, ask + block, blocks only, ask only, audit only) plus
+the failed-exchange and model-review switches. The evidence policy is projected at runtime into a
+generic `guardrail_action` filter and, when `includeFailed` is set, a `failed_response` filter;
+those runtime filters are not stored in the observability slice.
 
 **Model review calls.** When a request trace is retained, model-review calls made while serving it
 (the semantic checker, action-authorization, and output guardrail reviews) are attached as child
-spans of that request instead of becoming standalone traces. Turn **Review** off in the trace panel
-to keep the request trace without reviewer spans. Review calls with no retained source request are
-not written as traces; this includes background diagnostics findings reviews, which are recorded on
-the diagnostic run telemetry rather than a request trace.
+spans of that request instead of becoming standalone traces. Turn **Model-review calls** off in the
+Guardrails Capture drawer (`includeModelReviews: false`) to keep the request trace without reviewer
+spans. Review calls with no retained source request are not written as traces; this includes
+background diagnostics findings reviews, which are recorded on the diagnostic run telemetry rather
+than a request trace.
 
-Filtered rules, with their Workbench labels:
+The generic diagnostic rules stored in `observability.traceCapture.filters` are:
 
-| Rule label              | Rule type                 | Match condition                                                       |
-| ----------------------- | ------------------------- | --------------------------------------------------------------------- |
-| Failed                  | `failed_response`         | Response status `>= 400` or an error type present                     |
-| Blocked                 | `blocked_request`         | Blocking guardrail decision, or policy-blocked / usage-limit category |
-| Recovered               | `recovered_request`       | Final status `< 400` but an attempt span errored                      |
-| Slow                    | `duration_ms gte`         | Response latency at or above the threshold                            |
-| Costly                  | `cost_usd gte`            | Recorded cost at or above the threshold                               |
-| Large                   | `tokens gte`              | Recorded token usage at or above the threshold                        |
-| Status codes            | `status_code`             | Exact codes or inclusive ranges (for example `4xx`, `5xx`, `429`)     |
-| Provider error category | `provider_error_category` | One of the classified upstream error categories                       |
+| Rule label              | Rule type                 | Match condition                                                   |
+| ----------------------- | ------------------------- | ----------------------------------------------------------------- |
+| Recovered               | `recovered_request`       | Final status `< 400` but an attempt span errored                  |
+| Slow                    | `duration_ms gte`         | Response latency at or above the threshold                        |
+| Costly                  | `cost_usd gte`            | Recorded cost at or above the threshold                           |
+| Large                   | `tokens gte`              | Recorded token usage at or above the threshold                    |
+| Status codes            | `status_code`             | Exact codes or inclusive ranges (for example `4xx`, `5xx`, `429`) |
+| Provider error category | `provider_error_category` | One of the classified upstream error categories                   |
 
-A `filtered` configuration with no rules selected falls back to the two safety defaults: failed and
-blocked. `filtered` supports request-level Gateway investigation; it is not conversation-consistent
-sampling and can drop the healthy or earlier turns that diagnostic Rules need.
+A `filtered` observability config with no diagnostic rules adds no diagnostic signal; it does not
+disable guardrail evidence, which is governed independently by `guardrails.evidenceCapture`. When
+both slices select nothing, `filtered` retains no model requests. `filtered` supports
+request-level model investigation; it is not conversation-consistent sampling and can drop the
+healthy or earlier turns that diagnostic Rules need.
 
 A blocked exchange returns HTTP `409`, so its trace has an error status and the conversation counts
 as a failed session. That is deliberate: the caller's request did fail. Use the Guardrails issue
@@ -238,8 +269,8 @@ project keys independently from model-provider credentials.
 ## Limitations
 
 - Sampling decisions happen at the source; Provon cannot reconstruct dropped spans or turns.
-- Gateway filtered capture controls request evidence on the Gateway path only; SDK and transcript paths have
-  their own retention settings.
+- Filtered model-request capture controls request evidence on the model path only; SDK and transcript
+  paths have their own retention settings.
 - Payload retention `projected-only` cannot be upgraded back to raw bodies after intake; minimization must be
   decided before traffic.
 - Acceptance `200` never guarantees record-level validation passed; validation failures surface in background

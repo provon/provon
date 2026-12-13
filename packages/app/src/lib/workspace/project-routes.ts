@@ -10,8 +10,6 @@ export type ProjectRoutePath =
   | '/traces'
   | '/playground'
   | '/playground/decisions'
-  | '/models'
-  | '/models/decision'
   | `/providers/${string}`
   | '/routing'
   | `/traces/${string}`
@@ -50,10 +48,17 @@ export const workspaceProjectRoutes = {
     projectRouteInternal(projectId, '/playground', options),
   playgroundDecisions: (projectId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, '/playground/decisions', options),
+  /**
+   * Models are configured inside Project Settings (the neutral model
+   * connection hub shared by Guardrails, Findings and Playground).
+   */
   models: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/models', options),
+    projectSettingsRouteInternal(projectId, 'models', options),
   modelsDecision: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/models/decision', options),
+    projectSettingsRouteInternal(projectId, 'models', {
+      ...options,
+      search: mergeFamilySearch(options?.search, 'decision'),
+    }),
   providerDetail: (projectId: string, provider: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/providers/${routeSegment(provider)}`, options),
   trace: (projectId: string, traceId: string, options?: ProjectRouteOptions): string =>
@@ -109,6 +114,30 @@ export function projectRouteInternal(
   const normalizedSearch = normalizeSearch(options.search);
   const normalizedHash = normalizeHash(options.hash);
   return `/projects/${encodeURIComponent(projectId)}${path}${normalizedSearch}${normalizedHash}`;
+}
+
+/** Project Settings routes live outside the `/projects/:id` route prefix. */
+export function projectSettingsRouteInternal(
+  projectId: string,
+  section: string,
+  options: ProjectRouteOptions = {},
+): string {
+  const normalizedSearch = normalizeSearch(options.search);
+  const normalizedHash = normalizeHash(options.hash);
+  return `/settings/projects/${encodeURIComponent(projectId)}/${section}${normalizedSearch}${normalizedHash}`;
+}
+
+function mergeFamilySearch(
+  search: URLSearchParams | string | undefined,
+  family: 'chat' | 'decision',
+): string {
+  const params = new URLSearchParams();
+  if (search) {
+    const raw = typeof search === 'string' ? search.replace(/^\?/, '') : search.toString();
+    new URLSearchParams(raw).forEach((value, key) => params.append(key, value));
+  }
+  params.set('family', family);
+  return params.toString();
 }
 
 export function projectRouteOrFallback(

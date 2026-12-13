@@ -31,9 +31,10 @@
     mcpHref: string;
     onRunAll: () => void;
     onAddModel: (model: string) => void;
+    onModeChange?: (mode: 'chat' | 'decision') => void;
   }
 
-  let { play, projectSlug, mcpHref, onRunAll, onAddModel }: Props = $props();
+  let { play, projectSlug, mcpHref, onRunAll, onAddModel, onModeChange }: Props = $props();
 
   const systemPromptSummary = $derived(
     play.columns[0]?.request.system_prompt?.trim()
@@ -61,7 +62,7 @@
   onStopAll={() => play.stopAll()}
 >
   {#snippet leading()}
-    <PlaygroundModeSwitch {projectSlug} mode="chat" />
+    <PlaygroundModeSwitch {projectSlug} mode="chat" {onModeChange} />
   {/snippet}
 
   {#snippet children()}

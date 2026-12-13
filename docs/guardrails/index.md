@@ -1,28 +1,29 @@
 ---
-description: 'Guardrails inspect prompts, tool calls, and streamed responses crossing the Gateway and agent hooks, then audit, rewrite, or block supported conditions.'
+description: 'Guardrails inspect prompts, tool calls, and streamed responses across the Guard API, SDKs, agent hooks, and server-side model reviews, then audit, rewrite, or block supported conditions.'
 updated: 2026-12-09
 ---
 
 # AI Guardrails
 
-Guardrails inspect the prompts, tool calls, and streamed responses that cross the HTTP model
-endpoint (the Gateway), plus the tool calls evaluated through the
+Guardrails inspect the prompts, tool calls, and model output included in evaluations through the
 [guard decision API](../api/guardrail-evaluation.md), the [SDKs](../connect/sdks.md), or
-[agent hooks](../connect/agent-hooks.md). They audit, rewrite, or block supported conditions.
+[agent hooks](../connect/agent-hooks.md), and model-backed checks run server-side with a model
+configured in Workbench **Settings → Models**. They audit, rewrite, or block supported conditions.
 The built-in rules run in the engine's fixed evaluation order, optionally overridden by an
-explicit priority, without changing your client's OpenAI-compatible contract.
+explicit priority.
 
 > **Start with one rule.** The fastest path is the deterministic **Custom policy terms** rule: add a
 > term, set action **Block** and mode **Enforce**, then test a sample. It needs no model provider
 > key. The [Quickstart](../get-started/quickstart.md) walks through it; the
 > [rule catalog](./rules.md) lists every rule and parameter.
 
-Guardrails govern two real-time boundaries: the model-call boundary for traffic routed through the
-HTTP model endpoint, and the tool-execution boundary for guard API/SDK calls and Claude Code,
-Codex, Cursor, OpenCode, Pi, or DeepSeek Harness sessions with PreToolUse decisions. Hooks and the
-guard API evaluate the pre-execution tool-call subset — denylist, PII, secret leak, word list, and
-semantic policy; rules that need a request body or complete model output remain model-endpoint-only.
-Guardrails do not grant permissions, execute tools, or prove that an agent completed its task.
+Guardrails govern the tool-execution boundary for guard API/SDK calls and Claude Code, Codex,
+Cursor, OpenCode, Pi, or DeepSeek Harness sessions with PreToolUse decisions, and the same engine
+evaluates model content for server-side model-backed checks. Hooks and the guard API evaluate the
+pre-execution tool-call subset — denylist, PII, secret leak, word list, and semantic policy; rules
+that need a request body or complete model output run only on evaluations that include the full
+payload. Guardrails do not grant permissions, execute tools, or prove that an agent completed its
+task.
 Application authorization stays in your application and its execution layer; task-level diagnosis
 lives in [Findings](../findings/index.md).
 
@@ -59,21 +60,21 @@ The input evaluator owns evaluation order, re-scans the rewritten sample after e
 runs a single ordered blocking gate. The output side adds a chunk scanner with carry windows for
 streaming responses and a buffered segment path when a rule needs the complete answer.
 
-### Framework guardrails vs. gateway guardrails
+### Framework guardrails vs. centralized guardrails
 
 Framework-level guardrails, such as the integrations shipped with LangChain, run inside your
 application process. They depend on the application calling them, and they only cover the code path
 that uses that framework.
 
-A gateway guardrail runs at the network boundary. Every client that sends traffic through the
-Gateway is covered, including clients you do not control, and the decision is recorded with the
-request. The two can coexist: framework checks can validate application-specific objects before a
-request is built, while the gateway enforces a consistent policy across providers and clients.
-They are not the same control, and neither replaces authorization.
+A centralized guardrail service evaluates every call your integrations send to the Guard API or
+hooks, including clients you do not control, and records the decision with the request. The two can
+coexist: framework checks can validate application-specific objects before a request is built, while
+Provon enforces a consistent policy across clients and providers. They are not the same control,
+and neither replaces authorization.
 
 ## Modes and actions
 
-Every rule sits inside one Gateway-wide mode:
+Every rule sits inside one project-wide mode:
 
 | Mode        | Behavior                                            |
 | ----------- | --------------------------------------------------- |
@@ -128,13 +129,13 @@ The full plugin-id, direction, and action matrix is in the [rule catalog](./rule
 
 ## Boundaries
 
-- Guardrails only control the boundaries you connect. Direct upstream calls bypass Gateway rules;
-  tool execution outside an installed hook bypasses hook rules.
+- Guardrails only control the boundaries you connect. Direct model calls that bypass a connected
+  integration skip these rules; tool execution outside an installed hook bypasses hook rules.
 - A pass is not proof the task succeeded; it means no configured rule matched this exchange.
 - Rules inspect model-call content. Execution-layer permission decisions and credential handling
   remain separate from guardrail matching.
-- Model-backed rules call the checker through the internal Gateway path, which itself skips
-  guardrails, so a checker can never recurse into another checker.
+- Model-backed rules call the checker through the server-side model invocation path, which does not
+  re-enter guardrails, so a checker can never recurse into another checker.
 - Match evidence stores categories, hashes, and measurements. Raw prompts, policy text, and
   replacement values are never persisted as guardrail evidence.
 - Provon is an enforcement engine, not a policy authority. Rule sets, category allowlists, term
@@ -143,16 +144,17 @@ The full plugin-id, direction, and action matrix is in the [rule catalog](./rule
 
 ## Task map
 
-| Want to                                                          | Go to                                                       |
-| ---------------------------------------------------------------- | ----------------------------------------------------------- |
-| Start from a template, import, or export a guardrail profile     | Workbench **Guardrails → Templates / Import / Export**      |
-| Browse every plugin id, direction, and supported action          | [Rule catalog](./rules.md)                                  |
-| Redact PII or secrets, choose a redaction mode                   | [Sensitive data](./sensitive-data.md)                       |
-| Stop prompt injection and enforce your content policies          | [Prompt safety](./prompt-safety.md)                         |
-| Govern agent tools and untrusted tool results                    | [Tool governance](./tool-governance.md)                     |
-| Write natural-language policies or validate output schemas       | [Semantic and output rules](./semantic-and-output.md)       |
-| Dry-run rules, read trace evidence, or handle the block contract | [Testing and observability](./testing-and-observability.md) |
-| Set rate limits and token or cost budgets                        | Gateway limits                                              |
+| Want to                                                          | Go to                                                                                                             |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Start from a template, import, or export a guardrail profile     | Workbench **Guardrails → Templates / Import / Export**                                                            |
+| Browse every plugin id, direction, and supported action          | [Rule catalog](./rules.md)                                                                                        |
+| Redact PII or secrets, choose a redaction mode                   | [Sensitive data](./sensitive-data.md)                                                                             |
+| Stop prompt injection and enforce your content policies          | [Prompt safety](./prompt-safety.md)                                                                               |
+| Govern agent tools and untrusted tool results                    | [Tool governance](./tool-governance.md)                                                                           |
+| Write natural-language policies or validate output schemas       | [Semantic and output rules](./semantic-and-output.md)                                                             |
+| Choose which decisions are retained as trace evidence            | Workbench **Guardrails → Capture**, or [Testing and observability](./testing-and-observability.md#trace-evidence) |
+| Dry-run rules, read trace evidence, or handle the block contract | [Testing and observability](./testing-and-observability.md)                                                       |
+| Cap token or context budgets                                     | [Semantic and output rules](./semantic-and-output.md)                                                             |
 
 ## Next steps
 

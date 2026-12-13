@@ -17,6 +17,7 @@ import * as playgroundSchema from '../schema/playground.js';
 import * as projectConnectorsSchema from '../schema/connectors.js';
 import * as projectGatewaySettingsSchema from '../schema/project-gateway-settings.js';
 import * as tenancySchema from '../schema/tenancy.js';
+import * as webhooksSchema from '../schema/webhooks.js';
 
 /**
  * Per-domain database scopes.
@@ -73,6 +74,7 @@ export const observabilityScope = {
   ...tenancyScope,
 };
 export const playgroundScope = { ...playgroundSchema };
+export const webhooksScope = { ...webhooksSchema, ...tenancyScope };
 export const workspaceScope = { ...tenancyScope };
 
 export type BackgroundCoordinatorDb = SqliteDatabase<typeof backgroundCoordinatorScope>;
@@ -85,4 +87,5 @@ export type McpDb = SqliteDatabase<typeof mcpScope>;
 export type ModelPricingDb = SqliteDatabase<typeof modelPricingScope>;
 export type ObservabilityDb = SqliteDatabase<typeof observabilityScope>;
 export type PlaygroundDb = SqliteDatabase<typeof playgroundScope>;
+export type WebhooksDb = SqliteDatabase<typeof webhooksScope>;
 export type WorkspaceDb = SqliteDatabase<typeof workspaceScope>;

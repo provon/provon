@@ -41,20 +41,21 @@ off to an issue tracker.
 
 See [Findings](../findings/index.md).
 
-## HTTP API and the Gateway endpoint
+## HTTP API and guard decisions
 
-Provon's HTTP API is the API & SDK integration entry. It includes the guard decision endpoint
-`POST /v1/guardrails/evaluate` for tool calls and the OpenAI-compatible model endpoint
-`/gateway/v1/chat/completions` (the implementation historically called the Gateway). The model
-endpoint resolves model targets, applies routing and governance policy, enforces request/response
-guardrails in Audit or Enforce mode, records provider attempts, and emits trace evidence.
-Guardrails protect the model-call boundary; passing a guardrail is not proof that the agent
-completed the user's goal, and application authorization and tool execution remain your
-responsibility.
+Provon's HTTP API is the API & SDK integration entry. Its guard decision endpoint
+`POST /v1/guardrails/evaluate` returns synchronous `allow`, `deny`, or `ask` decisions for a
+pending tool call and the surrounding evidence. Model-backed checks (semantic policies, content
+review, and diagnosis) run server-side through the same model configuration in Workbench
+**Settings → Models**; they resolve the configured model, apply the project's guardrail policy,
+and emit trace evidence.
 
-The model endpoint is optional. Applications can continue calling providers directly and export
-OpenTelemetry for passive evidence, but that path cannot block a model call. For tool-call
-decisions from your own runtime, use the guard API or the
+Guardrails protect the model-call and tool-execution boundaries you connect; passing a guardrail
+is not proof that the agent completed the user's goal, and application authorization and tool
+execution remain your responsibility.
+
+Applications can call providers directly and export OpenTelemetry for passive evidence, but that
+path cannot block a call. For tool-call decisions from your own runtime, use the guard API or the
 [TypeScript](../connect/typescript-sdk.md)/[Python](../connect/python-sdk.md)/[Go](../connect/go-sdk.md) SDKs.
 
 See the [HTTP API overview](../connect/guard-api.md).
@@ -74,7 +75,7 @@ After your first setup, confirm that:
 - **Traces** shows a causally ordered execution for one agent run;
 - one conversation groups related multi-turn traces;
 - **Findings** review states and evidence links resolve back to the originating traces;
-- Gateway traffic, when used, records provider attempts alongside the spans.
+- model-backed checks, when configured, record their model attempts alongside the spans.
 
 ## Troubleshooting
 

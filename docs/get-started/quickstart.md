@@ -23,8 +23,8 @@ For the full integration comparison see [Connect your agent](../connect/index.md
 - A project API key with `guardrails:evaluate` (the default project key includes it).
 - For the hooks path: the `provon` CLI and a local coding agent (Claude Code, Codex, Cursor,
   OpenCode, dsh, or Pi).
-- A model-provider key only if you use model-backed checks or the OpenAI-compatible model endpoint;
-  the rule in this guide is deterministic and needs none.
+- A model-provider key only if you use model-backed checks; configure it under Workbench
+  **Settings → Models**. The rule in this guide is deterministic and needs none.
 
 ## Step 1: Create a project API key
 

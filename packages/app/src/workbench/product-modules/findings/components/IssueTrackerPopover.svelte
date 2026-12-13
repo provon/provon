@@ -8,19 +8,25 @@
   } from '@provon/diagnostics/findings/store';
   import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
   import type { ProjectConnectorRecord } from '@provon/api/connectors/types';
+  import type { WebhookEndpoint } from '$lib/api/webhooks';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Ticket from '@lucide/svelte/icons/ticket';
+  import Webhook from '@lucide/svelte/icons/webhook';
   import type { HandoffProvider } from './finding-handoff-providers';
   import { issueTrackerTarget, type IssueTrackerTarget } from './issue-tracker-links';
+  import WebhooksPanel from './webhooks/WebhooksPanel.svelte';
 
   let {
+    projectId,
     providers,
     connectors,
     trackerCounts,
     selectedTrackers,
     onSelectTracker,
     onConfigureTracker,
+    onConfigureWebhook,
   }: {
+    projectId: string;
     providers: readonly HandoffProvider[];
     connectors: readonly ProjectConnectorRecord[];
     /** Null while counts are loading or unavailable; rows then show no numbers. */
@@ -30,6 +36,8 @@
     onSelectTracker: (provider: FindingWorkItemProvider) => void;
     /** Open the in-page setup dialog for a tracker. */
     onConfigureTracker: (provider: FindingWorkItemProvider) => void;
+    /** Close the popover and open the webhook create/edit dialog; null creates. */
+    onConfigureWebhook: (endpoint: WebhookEndpoint | null) => void;
   } = $props();
 
   interface TrackerRow {
@@ -41,6 +49,12 @@
   }
 
   let open = $state(false);
+  let view = $state<'trackers' | 'webhooks'>('trackers');
+
+  // Each opening starts on the tracker list.
+  $effect(() => {
+    if (open) view = 'trackers';
+  });
 
   const connectorByKind = $derived(
     new Map(connectors.map((connector) => [connector.kind, connector])),
@@ -99,6 +113,15 @@
   function selectTracker(provider: FindingWorkItemProvider): void {
     open = false;
     onSelectTracker(provider);
+  }
+
+  function showWebhooks(): void {
+    view = 'webhooks';
+  }
+
+  function requestWebhookForm(endpoint: WebhookEndpoint | null): void {
+    open = false;
+    onConfigureWebhook(endpoint);
   }
 
   function emptyStateHint(kind: FindingWorkItemProvider): string {
@@ -170,6 +193,7 @@
     sideOffset={8}
     class="w-[372px] max-w-[calc(100vw-2rem)] gap-0 overflow-hidden rounded-lg border-border p-0"
   >
+    {#if view === 'trackers'}
     <div class="px-3 pb-2 pt-2.5">
       <div class="text-label font-semibold text-foreground">Issue trackers</div>
       <div class="mt-0.5 text-caption text-muted-foreground">
@@ -301,9 +325,25 @@
     {/if}
 
     <div
-      class="border-t border-border px-3 py-1.5 text-caption text-muted-foreground"
+      class="flex items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-caption text-muted-foreground"
     >
-      Counts follow the selected time range
+      <span>Counts follow the selected time range</span>
+      <button
+        type="button"
+        onclick={showWebhooks}
+        class="-mr-1 inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        aria-label="Manage Finding webhooks"
+      >
+        <Webhook class="size-3" />
+        Webhooks
+      </button>
     </div>
+    {:else}
+      <WebhooksPanel
+        {projectId}
+        onBack={() => (view = 'trackers')}
+        onRequestForm={requestWebhookForm}
+      />
+    {/if}
   </Popover.Content>
 </Popover.Root>

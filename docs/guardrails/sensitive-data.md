@@ -75,8 +75,8 @@ including secrets — uses the same opaque shape.
 
 - The same source value maps to the same surrogate across requests, so shared prompt prefixes stay
   byte-identical and upstream prefix/KV caches keep hitting.
-- The Gateway fails closed (`500`, no upstream call) when this mode is selected without a configured
-  key version.
+- The model evaluation path fails closed (`500`, no model call) when this mode is selected without
+  a configured key version.
 - Key versions are configured server-side with `PROVON_GUARDRAIL_PSEUDONYMIZATION_KEY` and an
   optional `PROVON_GUARDRAIL_PSEUDONYMIZATION_KEY_ID` (lowercase alphanumeric, 1–8 chars, default
   `1`). Rotating id plus secret re-bases every surrogate and resets prefix-cache affinity.
@@ -136,11 +136,11 @@ the held bytes verbatim rather than inventing a value.
 - Apply project telemetry retention to captured prompts and responses; guardrail events themselves
   carry no payload content.
 
-## Block PII and secrets on the model path
+## Block PII and secrets in an evaluation
 
-The fastest end-to-end check is to enable the two detectors in **Enforce** mode for the Gateway and
-send a chat request containing fake PII and a fake secret. All values below are reserved test
-fixtures.
+The fastest end-to-end check is to enable the two detectors in **Enforce** mode and evaluate a sample
+containing fake PII and a fake secret through the Guard API (or the Workbench **Test a call**). All
+values below are reserved test fixtures.
 
 Apply a profile that blocks `pii` and `secret_leak` with the management API (a key with
 `gateway:manage`):
@@ -168,30 +168,32 @@ curl -sS -X PUT "$PROVON_API_BASE_URL/projects/$PROVON_PROJECT_ID/gateway/guardr
 JSON
 ```
 
-The PUT replaces the whole profile, so back it up first. Then send a request through the model
-endpoint with a key that has `gateway:invoke` and an enabled chat model:
+The PUT replaces the whole profile, so back it up first. Then evaluate a pending tool call that
+carries the same fixtures with a key that has `guardrails:evaluate`:
 
 ```bash
-curl -i "$PROVON_GATEWAY_BASE_URL/chat/completions" \
+curl -sS "$PROVON_API_BASE_URL/guardrails/evaluate" \
   -H "authorization: Bearer $PROVON_API_KEY" \
   -H "content-type: application/json" \
   -d '{
-    "model": "your-configured-chat-model",
-    "messages": [
-      {
-        "role": "user",
-        "content": "Customer Jane Doe, jane.doe@example.com, phone 555-010-1234. Note: EXAMPLE_API_KEY=sk_test_example_00000000000000000000000000000000 is fake."
+    "stage": "pre_tool_use",
+    "pending_tool_call": {
+      "call_id": "call_pii_1",
+      "kind": "network",
+      "name": "send_email",
+      "arguments": {
+        "to": "jane.doe@example.com",
+        "body": "Customer Jane Doe, jane.doe@example.com, phone 555-010-1234. Note: EXAMPLE_API_KEY=sk_test_example_00000000000000000000000000000000 is fake."
       }
-    ]
+    }
   }'
 ```
 
-In Enforce mode the Gateway returns `409` with a guard-triggered error and the request never reaches
-the provider; the match appears in **Guardrails**, **Traces**, and Gateway request views. To inspect
-matches without blocking, set `"mode": "audit"` on the same profile (or use the Workbench
-**Guardrails** page); the request then proceeds and the match is recorded.
+In Enforce mode the response returns `"decision": "deny"` with the matching rule and the call is
+blocked before execution; the match appears in **Guardrails** and **Traces**. To inspect matches
+without blocking, set `"mode": "audit"` on the same profile (or use the Workbench **Guardrails**
+page); the evaluation then returns `allow` with `would_block` and the match is recorded.
 
 Request, token, and cost limits are configured per project or per API key under **API keys →
-Limits**, not as guardrail rules; a rejection returns `429` with `rate_limit_exceeded` or
-`gateway_budget_exceeded`. See [Model endpoint](../connect/model-endpoint.md) for the Gateway call
-contract and [testing and observability](./testing-and-observability.md) for dry-run evaluation.
+Limits**, not as guardrail rules. See [testing and observability](./testing-and-observability.md)
+for dry-run evaluation and the block contract.

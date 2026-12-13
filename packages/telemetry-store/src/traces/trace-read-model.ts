@@ -63,6 +63,17 @@ export interface TraceSpanProjectionRow {
   total_cost_usd: number | string | null;
 }
 
+/**
+ * Trace-level input/output previews elected once by the shared SQL anchor in
+ * trace-summary-selection-sql. Both the materialized summary and the live
+ * no-summary fallback consume this value instead of re-deriving it from a
+ * possibly paginated span window.
+ */
+export interface TraceIoPreviewAnchor {
+  inputPreview: string | null;
+  outputPreview: string | null;
+}
+
 export interface SpanProjectionListRow {
   trace_id: string;
   span_id: string;
@@ -133,6 +144,8 @@ export interface TraceSummaryRow {
   providers: unknown;
   user_id: string | null;
   conversation_id: string | null;
+  input_preview: string | null;
+  output_preview: string | null;
 }
 
 interface TraceSpanCursor {
@@ -213,6 +226,7 @@ export function traceOverviewSummaryFromRows(
   traceId: string,
   rows: readonly TraceSpanProjectionRow[],
   aggregate: TraceOverviewAggregateRow | null = null,
+  ioAnchor: TraceIoPreviewAnchor = { inputPreview: null, outputPreview: null },
 ): TraceOverviewSummary | null {
   if (rows.length === 0) return null;
   const root = rootProjectionRow(rows) ?? rows[0]!;
@@ -250,6 +264,8 @@ export function traceOverviewSummaryFromRows(
     spanType: firstNonEmpty(rows.map((row) => row.span_type)) ?? nullableString(root.kind),
     userId: firstNonEmpty(rows.map((row) => row.user_id)),
     conversationId: firstNonEmpty(rows.map((row) => row.conversation_id)),
+    inputPreview: ioAnchor.inputPreview,
+    outputPreview: ioAnchor.outputPreview,
   };
 }
 
@@ -273,6 +289,8 @@ export function traceOverviewSummaryFromSummaryRow(row: TraceSummaryRow): TraceO
     spanType: firstNonEmpty(stringValues(row.types)),
     userId: nullableString(row.user_id),
     conversationId: nullableString(row.conversation_id),
+    inputPreview: nullableString(row.input_preview),
+    outputPreview: nullableString(row.output_preview),
   };
 }
 

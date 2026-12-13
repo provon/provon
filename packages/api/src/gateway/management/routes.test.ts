@@ -579,6 +579,96 @@ describe('createGatewayManagementRoutes', () => {
     });
     expect(updateKey).not.toHaveBeenCalled();
   });
+
+  it('discovers upstream models for a stored key', async () => {
+    const discoverModels = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      models: [{ id: 'gpt-new', label: 'GPT New' }],
+      error: null,
+      errorCategory: null,
+    }));
+    const app = createGatewayTestApp({
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+      discoverModels,
+    });
+
+    const res = await app.request(
+      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/discover-models`,
+      { method: 'POST', headers: { authorization: 'Bearer provon' }, body: '{}' },
+    );
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: true,
+      models: [{ id: 'gpt-new' }],
+    });
+    expect(discoverModels).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: TEST_PROJECT_ID, keyId: 'target_1' }),
+    );
+  });
+
+  it('enables discovered models and rejects an empty list', async () => {
+    const enableDiscoveredModels = vi.fn(async () => ({
+      ok: true as const,
+      enabled: ['gpt-new'],
+      materialized: false,
+    }));
+    const app = createGatewayTestApp({
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+      enableDiscoveredModels,
+    });
+
+    const ok = await app.request(
+      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/discover-models/enable`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer provon' },
+        body: JSON.stringify({ models: ['gpt-new'], family: 'chat' }),
+      },
+    );
+    expect(ok.status).toBe(200);
+    expect(enableDiscoveredModels).toHaveBeenCalledWith(
+      expect.objectContaining({ keyId: 'target_1', models: ['gpt-new'], family: 'chat' }),
+    );
+
+    const empty = await app.request(
+      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/discover-models/enable`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer provon' },
+        body: JSON.stringify({ models: ['  '] }),
+      },
+    );
+    expect(empty.status).toBe(400);
+    await expect(empty.json()).resolves.toMatchObject({
+      error: { code: 'GATEWAY_MODEL_DISCOVERY_EMPTY' },
+    });
+  });
+
+  it('returns 501 for discovery when the deployment did not wire the service', async () => {
+    const app = createGatewayTestApp({
+      authResolver: new SingleTenantAuthResolver({
+        organizationId: TEST_ORGANIZATION_ID,
+        projectId: TEST_PROJECT_ID,
+      }),
+    });
+
+    const res = await app.request(
+      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/discover-models`,
+      { method: 'POST', headers: { authorization: 'Bearer provon' }, body: '{}' },
+    );
+    expect(res.status).toBe(501);
+    await expect(res.json()).resolves.toMatchObject({
+      error: { code: 'GATEWAY_MODEL_DISCOVERY_UNAVAILABLE' },
+    });
+  });
 });
 
 function gatewayProviderKeyRecord() {

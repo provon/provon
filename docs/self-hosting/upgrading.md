@@ -37,7 +37,7 @@ future production schema change; application rollback does not restore data auto
    - sign-in;
    - project API key creation;
    - OTLP ingest;
-   - Gateway request and trace visibility;
+   - Guard decision and trace visibility;
    - diagnostic Rule execution;
    - Connector actions, if enabled.
 8. Resume traffic only after all checks pass.

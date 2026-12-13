@@ -21,7 +21,7 @@ describe('gateway trace capture pre-body decision', () => {
   it('captures failed responses without waiting for the body', () => {
     expect(
       decideGatewayTraceCaptureBeforeResponseBody({
-        traceCapture: { mode: 'filtered' },
+        traceCapture: { mode: 'filtered', filters: [{ type: 'failed_response' }] },
         request: requestSummary(),
         response: responseSummary({ status: 500 }),
       }),
@@ -39,7 +39,7 @@ describe('gateway trace capture pre-body decision', () => {
     ).toBe('capture');
   });
 
-  it('treats a later block decision among multiple as blocking (audit first, block second)', () => {
+  it('captures when any decision carries a selected action (audit first, block second)', () => {
     const req = requestSummary();
     req.guardrailDecisions = [
       { pluginId: 'provon.guard.semantic', action: 'audit', direction: 'output' },
@@ -47,14 +47,17 @@ describe('gateway trace capture pre-body decision', () => {
     ];
     expect(
       decideGatewayTraceCaptureBeforeResponseBody({
-        traceCapture: { mode: 'filtered' },
+        traceCapture: {
+          mode: 'filtered',
+          filters: [{ type: 'guardrail_action', actions: ['block', 'audit'] }],
+        },
         request: req,
         response: responseSummary({ status: 200 }),
       }),
     ).toBe('capture');
   });
 
-  it('does not treat a audit-only list as blocking', () => {
+  it('does not match an audit-only decision against a block-only action set', () => {
     const req = requestSummary();
     req.guardrailDecisions = [
       {
@@ -66,16 +69,73 @@ describe('gateway trace capture pre-body decision', () => {
     ];
     expect(
       decideGatewayTraceCaptureBeforeResponseBody({
-        traceCapture: { mode: 'filtered' },
+        traceCapture: {
+          mode: 'filtered',
+          filters: [{ type: 'guardrail_action', actions: ['block'] }],
+        },
         request: req,
         response: responseSummary({ status: 200 }),
       }),
     ).toBe('skip');
   });
 
-  it('captures blocked and failed requests by default, and all requests only on request', () => {
+  it('captures audit-mode guardrail matches when audit is a selected action', () => {
+    const req = requestSummary();
+    req.guardrailDecisions = [
+      {
+        pluginId: 'provon.guard.semantic',
+        action: 'audit',
+        direction: 'output',
+        wouldAction: 'block',
+      },
+    ];
+    const input = {
+      traceCapture: {
+        mode: 'filtered' as const,
+        filters: [{ type: 'guardrail_action' as const, actions: ['audit'] }],
+      },
+      request: req,
+      response: responseSummary({ status: 200 }),
+    };
+    expect(shouldCaptureGatewayTrace(input)).toBe(true);
+    expect(decideGatewayTraceCaptureBeforeResponseBody(input)).toBe('capture');
+  });
+
+  it('matches ask and transform actions through the same action-set filter', () => {
+    for (const action of ['ask', 'transform'] as const) {
+      const req = requestSummary();
+      req.guardrailDecisions = [
+        { pluginId: 'provon.guard.action-authorization', action, direction: 'input' },
+      ];
+      expect(
+        shouldCaptureGatewayTrace({
+          traceCapture: {
+            mode: 'filtered',
+            filters: [{ type: 'guardrail_action', actions: [action] }],
+          },
+          request: req,
+          response: responseSummary({ status: 200 }),
+        }),
+      ).toBe(true);
+    }
+  });
+
+  /** The API projection of the default guardrail evidence policy. */
+  const defaultEvidenceProjection = {
+    mode: 'filtered' as const,
+    filters: [
+      { type: 'guardrail_action' as const, actions: ['block', 'audit'] },
+      { type: 'failed_response' as const },
+    ],
+  };
+
+  it('captures blocked and failed requests under the projected default evidence policy', () => {
     for (const status of [200, 500]) {
-      const input = { request: requestSummary(), response: responseSummary({ status }) };
+      const input = {
+        traceCapture: defaultEvidenceProjection,
+        request: requestSummary(),
+        response: responseSummary({ status }),
+      };
       const expected = status >= 400 ? 'capture' : 'skip';
       expect(decideGatewayTraceCaptureBeforeResponseBody(input)).toBe(expected);
       expect(shouldCaptureGatewayTrace(input)).toBe(status >= 400);
@@ -86,13 +146,17 @@ describe('gateway trace capture pre-body decision', () => {
     }
   });
 
-  it('captures a blocked request by default', () => {
+  it('captures a blocked request when block is a selected action', () => {
     const req = requestSummary();
     req.guardrailDecisions = [
       { pluginId: 'provon.guard.word-list', action: 'block', direction: 'input' },
     ];
     expect(
       shouldCaptureGatewayTrace({
+        traceCapture: {
+          mode: 'filtered',
+          filters: [{ type: 'guardrail_action', actions: ['block'] }],
+        },
         request: req,
         response: responseSummary({ status: 409 }),
       }),
@@ -107,7 +171,7 @@ describe('gateway trace capture pre-body decision', () => {
     ).toBe(false);
   });
 
-  it('uses outcome filters when filtered config omits or empties its filters', () => {
+  it('retains nothing when a filtered config omits or empties its filters', () => {
     for (const filters of [undefined, []]) {
       expect(
         shouldCaptureGatewayTrace({
@@ -115,7 +179,7 @@ describe('gateway trace capture pre-body decision', () => {
           request: requestSummary(),
           response: responseSummary({ status: 500 }),
         }),
-      ).toBe(true);
+      ).toBe(false);
       expect(
         shouldCaptureGatewayTrace({
           traceCapture: { mode: 'filtered', filters },

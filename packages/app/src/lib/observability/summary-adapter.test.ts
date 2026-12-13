@@ -23,6 +23,8 @@ describe('trace summary view models', () => {
       models: ['gpt-test'],
       providers: ['openai'],
     });
+    expect(overviewSummary.inputPreview).toBe('hello');
+    expect(overviewSummary.outputPreview).toBe('world');
     expect(sharedTraceSummaryFields(snapshotSummary)).toEqual(
       sharedTraceSummaryFields(overviewSummary),
     );
@@ -63,6 +65,8 @@ function traceOverviewSummary(): TraceOverviewSummary {
     spanType: 'inference',
     userId: null,
     conversationId: null,
+    inputPreview: 'hello',
+    outputPreview: 'world',
   };
 }
 

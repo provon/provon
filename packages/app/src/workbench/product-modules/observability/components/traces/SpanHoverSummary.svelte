@@ -81,7 +81,7 @@
         <img
           src={visualInfo.iconHref}
           alt=""
-          class="size-full object-cover"
+          class="size-full object-contain"
           aria-label={visualInfo.label}
         />
       {:else}

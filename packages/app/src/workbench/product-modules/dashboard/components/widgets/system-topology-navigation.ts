@@ -17,7 +17,7 @@ export function systemTopologyHref(
       search: new URLSearchParams({ panel: 'routing' }),
     });
   }
-  // The Providers inventory lives under the Models page.
+  // Provider connections live in Settings → Models.
   if (destination === 'providers') {
     return workspaceProjectRoutes.models(projectSlug);
   }

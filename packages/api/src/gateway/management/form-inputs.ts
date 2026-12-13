@@ -17,6 +17,7 @@ import type {
   GatewayIntegrationConfig,
   GatewayPluginConfig,
 } from '@provon/gateway/settings/schema';
+import { normalizeGatewayTraceCaptureConfig } from '@provon/gateway/settings/schema';
 import type {
   GatewayTraceCaptureFilter,
   GatewayTraceCaptureMode,
@@ -134,10 +135,12 @@ export function gatewayGuardrailProfile(
     });
   }
   const parallelChecks = config?.guardrails?.parallelChecks;
+  const evidenceCapture = config?.guardrails?.evidenceCapture;
   return {
     schema: GUARDRAIL_PROFILE_SCHEMA,
     mode: config?.guardrails?.mode ?? 'enforce',
     ...(parallelChecks === undefined ? {} : { parallelChecks }),
+    ...(evidenceCapture === undefined ? {} : { evidenceCapture }),
     rules: orderGuardrailProfileEntries(rules),
   };
 }
@@ -146,30 +149,10 @@ export function normalizeGatewayObservabilityFromJson(
   value: unknown,
 ): NonNullable<GatewayIntegrationConfig['observability']> {
   const input = isRecord(value) ? value : {};
-  const traceCapture = isRecord(input.traceCapture) ? input.traceCapture : {};
-  const mode = normalizeChoice<GatewayTraceCaptureMode>(
-    traceCapture.mode,
-    ['off', 'all', 'filtered'],
-    defaultGatewayTraceCaptureConfig().mode,
-  );
-  const filters = Array.isArray(traceCapture.filters)
-    ? traceCapture.filters.filter((filter): filter is GatewayTraceCaptureFilter =>
-        isRecord(filter) && typeof filter.type === 'string' ? true : false,
-      )
-    : [];
-  const includeModelReviews =
-    typeof traceCapture.includeModelReviews === 'boolean'
-      ? traceCapture.includeModelReviews
-      : (defaultGatewayTraceCaptureConfig().includeModelReviews ?? true);
-  return {
-    traceCapture: {
-      mode,
-      ...(mode === 'filtered'
-        ? { filters: filters.length > 0 ? filters : [...DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS] }
-        : {}),
-      includeModelReviews,
-    },
-  };
+  // One canonical normalizer for both the JSON route and persisted settings:
+  // it keeps the master mode and generic diagnostic filters only. Guardrail
+  // evidence arrives through the guardrails profile, not this slice.
+  return { traceCapture: normalizeGatewayTraceCaptureConfig(input.traceCapture) };
 }
 
 export function normalizeGatewayModelPolicies(formData: FormData): GatewayModelPolicyRule[] {
@@ -226,8 +209,6 @@ export function normalizeGatewayObservability(
     formData.getAll('traceCaptureFilter').map((value) => String(value)),
   );
   const filters: GatewayTraceCaptureFilter[] = [];
-  if (selectedFilters.has('failed_response')) filters.push({ type: 'failed_response' });
-  if (selectedFilters.has('blocked_request')) filters.push({ type: 'blocked_request' });
   if (selectedFilters.has('recovered_request')) filters.push({ type: 'recovered_request' });
   if (selectedFilters.has('duration_ms')) {
     filters.push({
@@ -264,7 +245,6 @@ export function normalizeGatewayObservability(
       ...(mode === 'filtered'
         ? { filters: filters.length > 0 ? filters : [...DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS] }
         : {}),
-      includeModelReviews: formData.get('traceCaptureIncludeModelReviews') !== 'false',
     },
   };
 }

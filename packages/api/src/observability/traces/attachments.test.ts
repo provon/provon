@@ -198,6 +198,8 @@ function defaultOverviewSummary(
     spanType: null,
     userId: null,
     conversationId: null,
+    inputPreview: null,
+    outputPreview: null,
     ...overrides,
   };
 }

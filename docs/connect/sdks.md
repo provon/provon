@@ -25,9 +25,7 @@ All three SDKs expose the same two methods:
 
 All authenticate with `Authorization: Bearer <project_api_key>` and default the base URL to
 `https://api.provon.dev`; point the base URL at a self-hosted origin when needed. The SDKs cover the
-**tool-execution boundary**. For model-call traffic, use the
-[OpenAI-compatible model endpoint](./model-endpoint.md#openai-compatible-chat-completions) directly
-with your OpenAI client.
+**tool-execution boundary** and are guard-decision clients; they do not proxy model traffic.
 
 ## Which integration entry is this?
 

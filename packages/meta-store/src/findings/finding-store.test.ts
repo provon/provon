@@ -1254,6 +1254,41 @@ describe('DrizzleFindingStore', () => {
     ).toBeGreaterThanOrEqual(revBefore + 2);
   });
 
+  it('notifies created exactly once when concurrent first inserts race', async () => {
+    const onFindingChange = vi.fn(async () => undefined);
+    const observedStore = new DrizzleFindingStore(testClient.db, { onFindingChange });
+
+    // A plain first write emits one created notification.
+    await observedStore.upsertFinding(
+      projectId,
+      findingInput({ id: 'observed-once', clusterFingerprint: 'cluster-observed-once' }),
+    );
+    expect(onFindingChange).toHaveBeenCalledTimes(1);
+    expect(onFindingChange.mock.calls[0]?.[2]).toBe('created');
+
+    onFindingChange.mockClear();
+
+    // Several writers miss the initial SELECT and race the same deterministic
+    // id/fingerprint. Only the INSERT winner may emit created.
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        observedStore.upsertFinding(
+          projectId,
+          findingInput({
+            id: 'observed-race',
+            clusterFingerprint: 'cluster-observed-race',
+            conversationId: `conv-race-${index}`,
+            detectedAt: 1_000 + index,
+          }),
+        ),
+      ),
+    );
+
+    expect(results.every((finding) => finding.id === 'observed-race')).toBe(true);
+    const createdCalls = onFindingChange.mock.calls.filter((call) => call[2] === 'created');
+    expect(createdCalls).toHaveLength(1);
+  });
+
   it('does not refresh reviewedAt on repeated dismissal with identical values', async () => {
     const finding = await store.upsertFinding(
       projectId,

@@ -1,4 +1,5 @@
 import type { AttributeValue } from '@provon/telemetry-schema';
+import type { GuardrailEvidenceCaptureConfig } from './evidence-capture.js';
 
 export type GuardrailMode = 'off' | 'audit' | 'enforce';
 
@@ -22,6 +23,8 @@ export interface GuardrailConfig {
   parallelChecks?: boolean;
   /** Applied when an agent-hook review fails; hooks default to `ask`. */
   onEvaluationFailure?: GuardrailFailureDecision;
+  /** Which guardrail decisions/evidence are retained as traces. */
+  evidenceCapture?: GuardrailEvidenceCaptureConfig;
 }
 
 export type GuardrailDirection = 'input' | 'output';

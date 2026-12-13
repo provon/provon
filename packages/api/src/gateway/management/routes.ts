@@ -12,6 +12,8 @@ import {
 import {
   mountGatewayProviderKeyRoutes,
   type GatewayConnectionTester,
+  type GatewayDiscoveredModelsEnabler,
+  type GatewayModelDiscoverer,
   type GatewayProviderKeyRouteDependencies,
 } from './provider-key-routes.js';
 
@@ -24,6 +26,8 @@ export interface GatewayManagementRoutesOptions {
   providerRegistry?: GatewayProviderRegistry;
   fetchImpl?: typeof fetch;
   testConnection?: GatewayConnectionTester;
+  discoverModels?: GatewayModelDiscoverer;
+  enableDiscoveredModels?: GatewayDiscoveredModelsEnabler;
 }
 
 export function createGatewayManagementRoutes(opts: GatewayManagementRoutesOptions): Hono {
@@ -45,6 +49,8 @@ export function createGatewayManagementRoutes(opts: GatewayManagementRoutesOptio
     capabilityMatrixResolver: opts.capabilityMatrixResolver,
     fetchImpl: opts.fetchImpl,
     ...(opts.testConnection ? { testConnection: opts.testConnection } : {}),
+    ...(opts.discoverModels ? { discoverModels: opts.discoverModels } : {}),
+    ...(opts.enableDiscoveredModels ? { enableDiscoveredModels: opts.enableDiscoveredModels } : {}),
   };
 
   mountGatewayCatalogRoutes(app, catalogDeps);

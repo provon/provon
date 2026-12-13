@@ -16,12 +16,11 @@ recurring, same-kind issues into reviewable Findings your team can hand off and 
 
 ## Choose an integration
 
-| Your boundary                                             | Use                                                        | What changes                                                                 |
-| --------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Tool calls in Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](../connect/agent-hooks.md)                   | Install PreToolUse guard hooks plus trace hooks.                             |
-| Guard decisions from your own app or runtime              | [Guard API & SDK](../connect/guard-api.md)                 | Call the guard API directly or use the TypeScript/Python/Go SDKs.            |
-| Model calls from any app                                  | [OpenAI-compatible endpoint](../connect/model-endpoint.md) | Point an OpenAI-compatible client at Provon; guardrails can block or redact. |
-| Tool calls and turns in DeepSeek Harness                  | [DeepSeek Harness plugin](../connect/dsh.md)               | Install the native bundle; guard and trace run in-process.                   |
+| Your boundary                                             | Use                                          | What changes                                                      |
+| --------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
+| Tool calls in Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](../connect/agent-hooks.md)     | Install PreToolUse guard hooks plus trace hooks.                  |
+| Guard decisions from your own app or runtime              | [Guard API & SDK](../connect/guard-api.md)   | Call the guard API directly or use the TypeScript/Python/Go SDKs. |
+| Tool calls and turns in DeepSeek Harness                  | [DeepSeek Harness plugin](../connect/dsh.md) | Install the native bundle; guard and trace run in-process.        |
 
 These entries can block in real time. Application instrumentation and historical transcript
 backfill remain available as [advanced ingest](../tracing/opentelemetry.md); they observe but cannot
@@ -53,19 +52,19 @@ flowchart LR
 
 ## What Provon controls
 
-| Capability          | Scope                                                                                                                                                     |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| HTTP model endpoint | The OpenAI-compatible `/gateway/v1/*` surface routes model calls, applies configured limits and guardrails, and records requests when tracing is enabled. |
-| Guard API and SDKs  | `POST /v1/guardrails/evaluate` and the TypeScript/Python/Go SDKs return synchronous allow/deny/ask decisions for tool calls.                              |
-| Agent hooks         | Guards local tool calls before execution and uploads the surrounding session as trace evidence.                                                           |
-| Tracing             | Collects and displays evidence from endpoint, SDK, and hook capture; advanced OTLP and transcript ingest remain available.                                |
-| Findings            | Presents supported diagnostic problems for review, confirmation, dismissal, and repair handoff.                                                           |
-| Playground          | Compares model selections, prompts, messages, and generation parameters through the HTTP model endpoint.                                                  |
+| Capability         | Scope                                                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Guard API and SDKs | `POST /v1/guardrails/evaluate` and the TypeScript/Python/Go SDKs return synchronous allow/deny/ask decisions for tool calls.        |
+| Agent hooks        | Guards local tool calls before execution and uploads the surrounding session as trace evidence.                                     |
+| Tracing            | Collects and displays evidence from SDK, hook, and OTLP capture; advanced OTLP and transcript ingest remain available.              |
+| Findings           | Presents supported diagnostic problems for review, confirmation, dismissal, and repair handoff.                                     |
+| Playground         | Compares model selections, prompts, messages, and generation parameters using the models configured in Workbench Settings → Models. |
 
-> Guardrails only apply at the boundary you connect. The model endpoint controls model calls; the
-> guard API/SDK and hooks control tool execution. OTLP and transcript uploads do not intercept
-> either boundary. Model-endpoint traces alone may not include tool execution outside the model-call
-> path; add hooks, the SDK, or application instrumentation when that evidence matters.
+> Guardrails only apply at the boundary you connect. The guard API/SDK and hooks control tool
+> execution; model-backed checks run server-side with a model configured in Workbench
+> Settings → Models. OTLP and transcript uploads do not intercept either boundary. Traces from
+> SDK or hook integrations may not include tool execution outside the instrumented path; add
+> hooks, the SDK, or application instrumentation when that evidence matters.
 
 Provon does not edit your repository, apply repairs, or treat a generated diagnosis as proof.
 Your team reviews Findings and owns changes in its existing development workflow.

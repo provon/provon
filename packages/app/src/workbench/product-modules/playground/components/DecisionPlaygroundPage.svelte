@@ -30,18 +30,23 @@
       projectId: string;
       projectSlug: string;
       modelOptions: GatewayModelOption[];
+      prefillModel?: string | null;
     };
+    /** In-overlay embedding: switch Chat/Decision without leaving the Settings modal. */
+    onModeChange?: (mode: 'chat' | 'decision') => void;
   }
 
-  let { data }: Props = $props();
+  let { data, onModeChange }: Props = $props();
 
   const initialOptions = untrack(() => data.modelOptions);
   const initialProjectSlug = untrack(() => data.projectSlug);
+  const initialPrefillModel = untrack(() => data.prefillModel);
   const providersHref = workspaceProjectRoutes.modelsDecision(initialProjectSlug);
 
   const play: DecisionPlaygroundState = createDecisionPlaygroundState(
     () => data.projectId,
     initialOptions,
+    initialPrefillModel,
   );
 
   let editorView = $state<DecisionEditorMode>('form');
@@ -84,10 +89,10 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
+<div class="@container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
   <div class="flex min-h-10 shrink-0 items-center justify-between gap-3">
     <h1 class="sr-only">Decision playground</h1>
-    <PlaygroundModeSwitch projectSlug={initialProjectSlug} mode="decision" />
+    <PlaygroundModeSwitch projectSlug={initialProjectSlug} mode="decision" {onModeChange} />
   </div>
 
   <section class="shrink-0 rounded-lg border border-border bg-card p-3">
@@ -132,8 +137,8 @@
     </div>
   </section>
 
-  <div class="grid min-h-0 flex-none gap-3 lg:flex-1 lg:grid-cols-2">
-    <section class="flex min-h-[320px] min-w-0 flex-col rounded-lg border border-border bg-card lg:min-h-0">
+  <div class="grid min-h-0 flex-none gap-3 @[46rem]:flex-1 @[46rem]:grid-cols-2">
+    <section class="flex min-h-[320px] min-w-0 flex-col rounded-lg border border-border bg-card @[46rem]:min-h-0">
       <div class="flex h-10 shrink-0 items-center justify-between gap-2 px-3">
         <h2 class="text-label font-medium">Request</h2>
         <Segmented
@@ -144,7 +149,7 @@
         />
       </div>
 
-      <div class="flex-1 space-y-4 overflow-visible p-3 lg:min-h-0 lg:overflow-y-auto">
+      <div class="flex-1 space-y-4 overflow-visible p-3 @[46rem]:min-h-0 @[46rem]:overflow-y-auto">
         {#if play.editorMode === 'form'}
           <div class="space-y-1.5">
             <Label class="text-caption font-medium text-muted-foreground" for="decision-state">

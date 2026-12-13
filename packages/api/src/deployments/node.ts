@@ -38,6 +38,7 @@ const NODE_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
   'playground',
   'mcpManagement',
   'mcpProxy',
+  'webhooks',
 ] as const);
 
 export const createNodeDeployment: ApiDeploymentFactory = (input: ApiDeploymentInput): Hono => {

@@ -1,5 +1,6 @@
 import Building2 from '@lucide/svelte/icons/building-2';
 import FolderKanban from '@lucide/svelte/icons/folder-kanban';
+import Layers from '@lucide/svelte/icons/layers';
 import ShieldCheck from '@lucide/svelte/icons/shield-check';
 import Trash2 from '@lucide/svelte/icons/trash-2';
 import UserRound from '@lucide/svelte/icons/user-round';
@@ -117,6 +118,12 @@ export function buildSettingsNavigation({
         label: 'Access',
         href: projectSettingsHref(project.slug, 'access'),
         icon: UserRoundCog,
+      },
+      {
+        id: 'models',
+        label: 'Models',
+        href: projectSettingsHref(project.slug, 'models'),
+        icon: Layers,
       },
     ];
     if (canDeleteProject) {

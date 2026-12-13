@@ -141,20 +141,6 @@ Batches flush at turn boundaries and on `flushIntervalMs`. A turn larger than 64
 the next interval or plugin start. The queue keeps at most 100 batches, dropping the oldest first; a
 corrupt spool file is discarded so it cannot block the remaining queue.
 
-## Model calls
-
-The plugin does not change dsh's model provider. To route model calls through Provon and apply
-model-boundary guardrails, point dsh's model provider at the Provon model endpoint
-([Model endpoint](./model-endpoint.md)) with a project API key and connect the provider in
-**Models**.
-
-When the provider base URL targets the Provon Gateway (`/gateway/...`), the pi-ai provider adapter
-stamps each ordinary conversation request with `x-otel-gen-ai-conversation-id` and the participant
-headers, so Gateway traces join the dsh conversation. The Gateway trace owns that model call's token
-usage; the plugin marks the matching `chat` span with `provon.usage.external=gateway` instead of
-counting the tokens twice. Keep **Request traces** enabled on the Gateway so model usage remains
-visible. Auxiliary calls (title generation, search) and non-Gateway providers are never stamped.
-
 ## Commands
 
 When the profile has the dsh command registry, `/provon` reports connection state, mode, the latest

@@ -40,6 +40,9 @@ export const load = (async ({ fetch, parent }) => {
     initialHitStats: hits.stats,
     initialHitsError: hits.error,
     modelOptions,
+    // Coverage verdicts only judge references when both manifests resolved;
+    // a failed read stays "unknown" instead of producing a false gap alarm.
+    modelSelectionLoaded: textModels !== null && decisionModels !== null,
     // Model-backed guardrails default to the project's first ready decision model.
     defaultCheckerModel: decisionOptions.find((option) => option.available !== false)?.value ?? '',
   };

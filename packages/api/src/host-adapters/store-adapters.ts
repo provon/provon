@@ -26,6 +26,7 @@ import type { ProjectSettingsStore } from '@provon/tenancy/project-settings';
 import type { ProjectDashboardStore } from '@provon/observability/dashboards/store';
 import type { GatewayModelClient } from './gateway-model-client.js';
 import type { MetaDatabase } from './meta-database.js';
+import type { FindingChangeObserver } from '@provon/meta-store/findings/finding-change-observer';
 
 export interface PlatformStoreFactoryInput {
   metaDb: MetaDatabase;
@@ -51,6 +52,8 @@ export interface AnalysisStoreFactoryInput {
   metricStore?: MetricStore;
   summaryQueryService?: TelemetrySummaryQueryService;
   modelInvoker?: GatewayModelClient;
+  /** Receives committed Finding writes for outbound notifications. */
+  findingChangeObserver?: FindingChangeObserver;
 }
 
 export interface AnalysisStores {

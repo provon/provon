@@ -12,6 +12,7 @@ import { createWorkerRuntimeAdapters } from '../platform/runtime-adapters.js';
 import { loadWorkerConfigFromBindings } from '../config/worker-config.js';
 import { createWorkerObservabilityServices } from '../telemetry/assembly.js';
 import { runWorkerTelemetryDataRetentionOnce } from '../telemetry/retention/job.js';
+import { createWorkerWebhookRuntime } from '../platform/webhooks.js';
 
 export interface WorkerFindingWorkItemSyncService {
   sync(projectId: string, options?: { limit?: number }): Promise<FindingWorkItemSyncResult>;
@@ -27,6 +28,7 @@ export interface MaintenanceCompositionOptions {
 export interface MaintenanceRuntime {
   workspaceStore?: SystemWorkspaceCatalog;
   findingWorkItemSyncService?: WorkerFindingWorkItemSyncService;
+  webhookDelivery?: { processDue(limit?: number): Promise<{ processed: number }> };
   extraScheduledTasks: WorkerScheduledTask[];
   runDataRetentionOnce(): Promise<DataRetentionResult | null>;
 }
@@ -68,12 +70,14 @@ async function buildMaintenanceRuntime(
     telemetryBackend,
     otlpMaxPendingJobs: config.otlp.maxPendingJobs,
   });
+  const workerWebhooks = createWorkerWebhookRuntime(env);
   const analysisStores = adapters.createAnalysisStores({
     metaDb,
     traceStore: observability.traceStore,
     logStore: observability.logStore,
     metricStore: observability.metricStore,
     summaryQueryService: observability.summaryQueryService,
+    ...(workerWebhooks ? { findingChangeObserver: workerWebhooks.observer } : {}),
   });
 
   const runtime: MaintenanceRuntime = {
@@ -84,6 +88,7 @@ async function buildMaintenanceRuntime(
     ...(analysisStores.findingWorkItemSyncService
       ? { findingWorkItemSyncService: analysisStores.findingWorkItemSyncService }
       : {}),
+    ...(workerWebhooks ? { webhookDelivery: workerWebhooks.service } : {}),
     runDataRetentionOnce: () =>
       runWorkerTelemetryDataRetentionOnce({
         metaDb,

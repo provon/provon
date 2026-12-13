@@ -143,6 +143,40 @@ export function deleteGatewayProviderKey(client: ApiClient, keyId: string): Prom
   return client.delete<{ ok: true }>(`/gateway/provider-keys/${encodeURIComponent(keyId)}`);
 }
 
+export interface DiscoveredGatewayModel {
+  id: string;
+  label?: string;
+}
+
+export interface DiscoverGatewayModelsResult {
+  ok: boolean;
+  status?: number | null;
+  models: DiscoveredGatewayModel[];
+  error: string | null;
+  errorCategory: string | null;
+}
+
+export function discoverGatewayProviderModels(
+  client: ApiClient,
+  keyId: string,
+): Promise<DiscoverGatewayModelsResult> {
+  return client.post<DiscoverGatewayModelsResult>(
+    `/gateway/provider-keys/${encodeURIComponent(keyId)}/discover-models`,
+    {},
+  );
+}
+
+export function enableDiscoveredGatewayModels(
+  client: ApiClient,
+  keyId: string,
+  input: { models: string[]; family?: 'chat' | 'decision' },
+): Promise<{ ok: true; enabled: string[]; materialized: boolean }> {
+  return client.post(
+    `/gateway/provider-keys/${encodeURIComponent(keyId)}/discover-models/enable`,
+    input,
+  );
+}
+
 export function upsertGatewayProviderKeyModelBinding(
   client: ApiClient,
   keyId: string,

@@ -2,7 +2,7 @@
   import { page } from '$app/state';
   import { onDestroy } from 'svelte';
   import { setPageBreadcrumb } from '$lib/workspace/breadcrumbs';
-  import type { GatewayProviderCatalog, GatewayProviderOption } from '$lib/gateway/provider-catalog';
+  import type { GatewayProviderCatalog, GatewayProviderOption, GatewayModelOption } from '$lib/gateway/provider-catalog';
   import ProviderKeysPanel from '../ProviderKeysPanel.svelte';
   import ProviderSummaryCard from '../ProviderSummaryCard.svelte';
   import ProviderModelsCoverage from '../../../../../components/ProviderModelsCoverage.svelte';
@@ -25,6 +25,7 @@
       providerCatalog: GatewayProviderCatalog;
       providerOption: GatewayProviderOption;
       models: ModelPrice[];
+      modelOptions: GatewayModelOption[];
     };
   }>();
 
@@ -103,7 +104,6 @@
     modelsLabel={modelsLabel}
     {managed}
     {decisionProvider}
-    {modelsHref}
     playgroundHref={modelsPlaygroundHref}
     backLabel="Back to models"
   />
@@ -129,5 +129,6 @@
       projectSlug={data.projectSlug}
       {readyKeyCount}
       {managed}
+      modelOptions={data.modelOptions}
     />
   {/if}

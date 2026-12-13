@@ -7,9 +7,9 @@
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
   import JsonCodeBlock from '$lib/components/data-views/JsonCodeBlock.svelte';
-  import { prettyJson } from '$lib/utils/format';
+  import { formatDate, prettyJson } from '$lib/utils/format';
   import { toast } from 'svelte-sonner';
-  import { formattedMetadataFields } from './span-metadata';
+  import { epochMillisMetadata, formattedMetadataFields } from './span-metadata';
   import DetailRowCopyButton from './DetailRowCopyButton.svelte';
 
   let {
@@ -40,6 +40,13 @@
     }
     if (typeof fieldValue === 'string') return fieldValue || '""';
     return String(fieldValue);
+  }
+
+  // Formatted-mode summary: epoch millisecond fields read as timestamps while
+  // every other value keeps the raw scalar/collection summary.
+  function displaySummary(path: string, fieldValue: unknown): string {
+    const epochMs = epochMillisMetadata(path, fieldValue);
+    return epochMs !== null ? formatDate(epochMs) : valueSummary(fieldValue);
   }
 
   function toggleField(index: number): void {
@@ -126,7 +133,7 @@
                   {fieldName}
                 </code>
                 <span class="truncate text-caption text-muted-foreground">
-                  {valueSummary(fieldValue)}
+                  {displaySummary(fieldName, fieldValue)}
                 </span>
               </button>
             {:else}
@@ -135,7 +142,7 @@
                   {fieldName}
                 </code>
                 <span class="truncate font-mono text-caption text-muted-foreground" title={valueSummary(fieldValue)}>
-                  {valueSummary(fieldValue)}
+                  {displaySummary(fieldName, fieldValue)}
                 </span>
               </div>
             {/if}
@@ -174,7 +181,7 @@
                       {field.path || 'value'}
                     </dt>
                     <dd class="m-0 min-w-0 whitespace-pre-wrap break-words font-mono text-caption text-muted-foreground">
-                      {valueSummary(field.value)}
+                      {displaySummary(field.path, field.value)}
                     </dd>
                   </div>
                 {/each}

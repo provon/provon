@@ -248,6 +248,65 @@ function compareSpanTreeNodes(a: SpanTreeNode, b: SpanTreeNode): number {
   return a.span.start_ms - b.span.start_ms || a.span.span_id.localeCompare(b.span.span_id);
 }
 
+export interface TerminalAnswerSpan {
+  traceId: string;
+  spanId: string;
+}
+
+/**
+ * Resolve the span carrying a trace's terminal assistant reply.
+ *
+ * The tree pane only holds lightweight summaries, so this is a structural
+ * heuristic rather than payload inspection: among the trace's model/inference
+ * spans, the newest one that recorded output tokens is the final answer. The
+ * caller loads that span's full payload on demand. It gives a root/workflow
+ * span without its own Output a direct route to the real reply instead of a
+ * dead-end empty state.
+ */
+export function findTerminalAnswerSpan(
+  spans: readonly OTelSpan[],
+  traceId: string | null | undefined,
+): TerminalAnswerSpan | null {
+  if (!traceId) return null;
+  let winner: OTelSpan | null = null;
+  let winnerHasOutput = false;
+  for (const span of spans) {
+    if (span.trace_id !== traceId || !isModelLikeSpan(span)) continue;
+    const outputTokens = Number(span.attributes['gen_ai.usage.output_tokens']);
+    const hasOutput = Number.isFinite(outputTokens) && outputTokens > 0;
+    if (
+      winner === null ||
+      (hasOutput && !winnerHasOutput) ||
+      (hasOutput === winnerHasOutput &&
+        (span.end_ms > winner.end_ms ||
+          (span.end_ms === winner.end_ms && span.span_id.localeCompare(winner.span_id) > 0)))
+    ) {
+      winner = span;
+      winnerHasOutput = hasOutput;
+    }
+  }
+  return winner ? { traceId: winner.trace_id, spanId: winner.span_id } : null;
+}
+
+/**
+ * Ordinal of each trace in a merged conversation forest, ordered by its
+ * earliest span. Used to label the otherwise identically named trace roots
+ * (e.g. a primary run and its follow-up) without changing row geometry.
+ */
+export function traceOrderById(spans: readonly OTelSpan[]): Map<string, number> {
+  const firstStart = new Map<string, number>();
+  for (const span of spans) {
+    const current = firstStart.get(span.trace_id);
+    if (current === undefined || span.start_ms < current)
+      firstStart.set(span.trace_id, span.start_ms);
+  }
+  return new Map(
+    [...firstStart.entries()]
+      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+      .map(([traceId], index) => [traceId, index + 1]),
+  );
+}
+
 /**
  * Flatten the forest into visible rows. Without a search query a row is visible
  * only when every ancestor is expanded; with a query every matching node is

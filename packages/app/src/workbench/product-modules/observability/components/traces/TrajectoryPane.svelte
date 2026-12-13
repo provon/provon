@@ -602,8 +602,12 @@
                     {/if}
                     <span class="trajectory-card-meta">{row.direction} · {formatBytes(outline.byteSize)}</span>
                     {#if loadingContent}
-                      <span class="trajectory-card-meta inline-flex items-center gap-1">
-                        <Loader2 class="size-2.5 animate-spin" /> loading
+                      <span
+                        class="trajectory-card-meta inline-flex items-center"
+                        title="Loading full message content"
+                        aria-label="Loading full message content"
+                      >
+                        <Loader2 class="size-2.5 animate-spin" />
                       </span>
                     {/if}
                   </div>

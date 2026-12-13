@@ -1,9 +1,7 @@
 import Activity from '@lucide/svelte/icons/activity';
-import FlaskConical from '@lucide/svelte/icons/flask-conical';
 import KeyRound from '@lucide/svelte/icons/key-round';
 import Layers from '@lucide/svelte/icons/layers';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
-import Server from '@lucide/svelte/icons/server';
 import Settings from '@lucide/svelte/icons/settings';
 import ShieldCheck from '@lucide/svelte/icons/shield-check';
 import Sparkles from '@lucide/svelte/icons/sparkles';
@@ -13,6 +11,8 @@ import { workbenchHostCapabilities } from '$workbench/host';
 
 interface WorkspaceNavigationContext {
   projectHref(pathname: ProjectRoutePath): string;
+  /** Canonical Settings → Models URL for the active project. */
+  modelsSettingsHref(): string;
 }
 
 export interface WorkspaceNavigation {
@@ -24,6 +24,7 @@ export interface WorkspaceNavigation {
 
 export function createWorkspaceNavigation({
   projectHref,
+  modelsSettingsHref,
 }: WorkspaceNavigationContext): WorkspaceNavigation {
   const navigation: NavItem[] = [
     {
@@ -40,16 +41,6 @@ export function createWorkspaceNavigation({
       href: projectHref('/guardrails'),
       icon: ShieldCheck,
       match: (pathname: string) => pathname.startsWith('/guardrails'),
-    },
-    {
-      id: 'models',
-      label: 'Models',
-      href: projectHref('/models'),
-      icon: Layers,
-      // Provider connection detail pages live under /providers/[provider] but
-      // are part of the Models section, so keep Models highlighted there.
-      match: (pathname: string) =>
-        pathname.startsWith('/models') || pathname.startsWith('/providers'),
     },
     {
       id: 'traces',
@@ -89,26 +80,28 @@ export function createWorkspaceNavigation({
       description: 'Manage project keys for the Guard API and agent-hook credentials.',
       match: (pathname: string) => pathname.startsWith('/api-keys'),
     },
-    {
-      id: 'playground',
-      label: 'Playground',
-      href: projectHref('/playground'),
-      icon: FlaskConical,
-      match: (pathname: string) => pathname.startsWith('/playground'),
-    },
   ];
 
+  const modelsHref = modelsSettingsHref();
+
   const breadcrumbSections: BreadcrumbSection[] = [
-    // Provider connection detail pages stay under /providers/[provider]; the
-    // section matches that prefix while its parent link returns to Models, the
-    // single hub that lists every chat and decision connection.
+    // Models is configured inside Project Settings. Provider connection
+    // detail pages live under /providers/[provider]; this section keeps their
+    // breadcrumb parent on the Settings → Models hub.
     {
-      label: 'Providers',
-      href: projectHref('/models'),
-      icon: Server,
+      label: 'Models',
+      href: modelsHref,
+      icon: Layers,
       match: (pathname: string) => pathname.startsWith('/providers'),
     },
-    { label: 'Playground', href: projectHref('/playground'), icon: FlaskConical },
+    // Playground is a per-model trial surface reached from Models; the page
+    // itself contributes the "Chat/Decision playground" crumb.
+    {
+      label: 'Models',
+      href: modelsHref,
+      icon: Layers,
+      match: (pathname: string) => pathname.startsWith('/playground'),
+    },
     { label: 'Guardrails', href: projectHref('/guardrails'), icon: ShieldCheck },
     { label: 'API keys', href: projectHref('/api-keys'), icon: KeyRound },
     ...(workbenchHostCapabilities.mcp

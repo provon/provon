@@ -1,9 +1,9 @@
 # Self-host Provon On Cloudflare
 
 Deploy Provon into your own Cloudflare account with independently scalable Workbench, API,
-Gateway, MCP, OTLP, telemetry pipeline, diagnostics, and maintenance deployments. This path
-replaces the Node process and local files with Cloudflare platform primitives; it is not a
-front end for a hosted management service.
+OTLP, telemetry pipeline, diagnostics, and maintenance deployments. This path replaces the Node
+process and local files with Cloudflare platform primitives; it is not a front end for a hosted
+management service.
 
 ## When To Choose This Runtime
 
@@ -21,8 +21,6 @@ front end for a hosted management service.
 | -------------------------- | ----------------------------------- | ------------------------------------------------------------------ |
 | Workbench Pages            | `services/cloudflare/workbench`     | SvelteKit UI on Pages                                              |
 | API Worker                 | `wrangler.api.toml`                 | Identity, sessions, control API, telemetry reads                   |
-| Gateway Worker             | `wrangler.gateway.toml`             | Model traffic, routing, policy, guardrails, usage state            |
-| MCP Worker                 | `wrangler.mcp.toml`                 | Streamable-HTTP MCP ingress and hosted tool state                  |
 | OTLP Worker                | `wrangler.otel.toml`                | OTLP authentication, validation, staging, queueing                 |
 | Telemetry Pipeline Worker  | `wrangler.telemetry-pipeline.toml`  | Ingest, gateway-telemetry, and summary queue consumers             |
 | Diagnostics Worker         | `wrangler.diagnostics.toml`         | Queued diagnosis execution and coordinator state                   |
@@ -39,7 +37,7 @@ production resource IDs in demo configs.
 - A Cloudflare account with the platform products used by the checked-in Wrangler configs,
   including Containers, Basin Catalog, and Basin SQL.
 - Node.js 22 or newer, pnpm 10, and Wrangler 4 authenticated for the target account.
-- Custom domains or routes for the Workbench, API, Gateway, MCP, and OTLP origins.
+- Custom domains or routes for the Workbench, API, and OTLP origins.
 - API tokens for deployment, Basin SQL reads, and Basin Catalog mutations.
 - A secret manager or CI secret store for Worker secrets.
 
@@ -71,8 +69,6 @@ The `.example.toml` files declare the binding topology and the Pages build defau
 
 ```text
 services/cloudflare/wrangler.api.example.toml
-services/cloudflare/wrangler.gateway.example.toml
-services/cloudflare/wrangler.mcp.example.toml
 services/cloudflare/wrangler.otel.example.toml
 services/cloudflare/wrangler.telemetry-pipeline.example.toml
 services/cloudflare/wrangler.diagnostics.example.toml
@@ -147,9 +143,8 @@ Worker-specific wiring notes:
   (`McpRuntimeEntrypoint`); set Workbench origins and cookie policy.
 - **Gateway:** bind the meta D1, cache KV, blob bucket, and the gateway-telemetry producer;
   preserve the `GatewayUsageStateDurableObject` and `GatewayTargetStateDurableObject` classes
-  and their migrations. The API and diagnostics Workers reach the Gateway over the
-  `PROVON_GATEWAY_RUNTIME` service binding; the Gateway needs no extra inbound route beyond
-  its public origin.
+  and their migrations. The API and diagnostics Workers reach the model runtime over the
+  `PROVON_GATEWAY_RUNTIME` service binding.
 - **MCP:** bind the meta D1 and preserve `McpRuntimeStateDurableObject`; the API reaches the
   MCP Worker over `PROVON_MCP`.
 - **OTLP:** bind the meta D1 and blob bucket; bind the ingest and summary producers and the
@@ -157,9 +152,14 @@ Worker-specific wiring notes:
 - **Pipeline:** bind both D1 databases, the blob bucket, the three queue consumers and the
   ingest DLQ producer, and the warehouse service; it does not call models.
 - **Diagnostics:** bind both D1 databases, the diagnostics queue, the local coordinator
-  Durable Object, the Gateway runtime service, and the warehouse service.
-- **Maintenance:** bind both D1 databases and the blob bucket; preserve the cron trigger
-  (`0 */6 * * *`).
+  Durable Object, the Gateway runtime service, and the warehouse service. It also needs the
+  shared `PROVON_AUTH_SECRET` to enqueue signed Finding webhook events.
+- **Maintenance:** bind both D1 databases and the blob bucket; preserve the cron triggers
+  (`0 */6 * * *` for retention/reconciliation and `*/1 * * * *` for draining Finding webhook
+  deliveries). The API, Diagnostics, and Maintenance Workers must share the same
+  `PROVON_AUTH_SECRET` so the Maintenance Worker can unseal webhook signing secrets created by
+  the API Worker; set `PROVON_WEBHOOK_ALLOW_PRIVATE_URLS=true` only for guarded private-network
+  deployments (the Worker defaults to public https-only destinations).
 - **Warehouse:** the render derives `PROVON_BASIN_CATALOG_URI`,
   `PROVON_BASIN_CATALOG_WAREHOUSE`, and the R2 object coordinates from the account ID;
   set the catalog token, preserve the Container and executor Durable Object bindings,
@@ -169,13 +169,11 @@ Worker-specific wiring notes:
 
 A typical split-domain layout:
 
-| Deployment | Example                          |
-| ---------- | -------------------------------- |
-| Workbench  | `https://app.provon.example`     |
-| API        | `https://api.provon.example`     |
-| Gateway    | `https://gateway.provon.example` |
-| MCP        | `https://mcp.provon.example`     |
-| OTLP       | `https://otel.provon.example`    |
+| Deployment | Example                       |
+| ---------- | ----------------------------- |
+| Workbench  | `https://app.provon.example`  |
+| API        | `https://api.provon.example`  |
+| OTLP       | `https://otel.provon.example` |
 
 API Worker variables:
 
@@ -206,8 +204,6 @@ control, then push them with the release entrypoint:
 
 ```bash
 pnpm release:secrets --only api --file secrets.api.json
-pnpm release:secrets --only gateway --file secrets.gateway.json
-pnpm release:secrets --only mcp --file secrets.mcp.json
 pnpm release:secrets --only otel --file secrets.otel.json
 pnpm release:secrets --only telemetry-pipeline --file secrets.telemetry-pipeline.json
 pnpm release:secrets --only diagnostics --file secrets.diagnostics.json
@@ -269,8 +265,6 @@ reference in `scripts/release/README.md`.
 
 ```bash
 curl --fail --silent https://api.provon.example/healthz
-curl --fail --silent https://gateway.provon.example/healthz
-curl --fail --silent https://mcp.provon.example/healthz
 curl --fail --silent https://otel.provon.example/healthz
 ```
 
@@ -282,7 +276,7 @@ End-to-end checks:
 1. Open the Workbench and sign in.
 2. Create a project API key through the API.
 3. Send OTLP to the OTLP origin and wait for the trace to become queryable through the API.
-4. Send a model request to the Gateway origin and confirm its provider-attempt trace.
+4. Send a Guard API decision request and confirm the returned decision.
 5. Confirm scheduled retention and maintenance task logs.
 
 > [!NOTE]
