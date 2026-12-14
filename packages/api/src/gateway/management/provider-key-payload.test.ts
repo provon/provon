@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeCreateProviderKeyPayload } from './provider-key-payload';
+import {
+  normalizeCapabilityPayload,
+  normalizeCreateProviderKeyPayload,
+} from './provider-key-payload';
 
 describe('custom provider id reservation', () => {
   it('rejects the decision-models inventory route segment', () => {
@@ -33,5 +36,31 @@ describe('custom provider id reservation', () => {
       driverId: 'systemone',
       providerKind: 'custom',
     });
+  });
+});
+
+describe('normalizeCapabilityPayload endpoint scope', () => {
+  it('defaults an omitted scope to chat completions', () => {
+    const result = normalizeCapabilityPayload({ gatewayModelId: 'gpt-6.2-astra-fast' });
+
+    expect(result).toMatchObject({ endpointTypes: ['chat-completions'] });
+  });
+
+  it('keeps an explicit empty scope as the all-endpoints wildcard', () => {
+    const result = normalizeCapabilityPayload({
+      gatewayModelId: 'gpt-6.2-astra-fast',
+      endpointTypes: [],
+    });
+
+    expect(result).toMatchObject({ endpointTypes: [] });
+  });
+
+  it('filters unknown endpoint values while retaining valid scopes', () => {
+    const result = normalizeCapabilityPayload({
+      gatewayModelId: 'gpt-6.2-astra-fast',
+      endpointTypes: ['chat-completions', 'not-an-endpoint'],
+    });
+
+    expect(result).toMatchObject({ endpointTypes: ['chat-completions'] });
   });
 });

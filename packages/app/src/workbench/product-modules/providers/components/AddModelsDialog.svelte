@@ -16,7 +16,7 @@
   import * as Select from '$lib/components/ui/select';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import { targetBelongsToProviderGroup } from '$lib/gateway/provider-target-grouping';
-  import AddModelForm from './AddModelForm.svelte';
+  import ModelDetailsForm from './ModelDetailsForm.svelte';
   import { buildPriceIndex, normalizeModelKey } from './models-inventory-view';
   import { formatPrice, getPriceValue } from './provider-models-view';
   import {
@@ -266,13 +266,7 @@
       progress = null;
     }
   }
-
-  async function handleCustomSaved(): Promise<void> {
-    await onSaved?.();
-    onClose();
-  }
 </script>
-
 <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
   <Dialog.Content
     showCloseButton={false}
@@ -576,7 +570,8 @@
         </div>
       {/if}
     {:else}
-      <AddModelForm
+      <ModelDetailsForm
+        mode="create"
         {projectId}
         {projectSlug}
         {providers}
@@ -585,8 +580,9 @@
         {rows}
         initialProvider={providerValue ?? null}
         lockProvider={Boolean(providerValue)}
-        onClose={onClose}
-        onSaved={handleCustomSaved}
+        {family}
+        {onClose}
+        {onSaved}
       />
     {/if}
   </Dialog.Content>

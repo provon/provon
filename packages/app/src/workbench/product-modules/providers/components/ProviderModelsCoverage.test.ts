@@ -4,13 +4,19 @@ import { describe, expect, it } from 'vitest';
 const source = readFileSync(new URL('./ProviderModelsCoverage.svelte', import.meta.url), 'utf8');
 
 describe('provider models coverage reuse', () => {
-  it('renders the shared ModelOptionList instead of a private row implementation', () => {
-    expect(source).toContain("import ModelOptionList from './ModelOptionList.svelte'");
-    expect(source).toContain('<ModelOptionList');
-    // Try/Playground hand-off is delegated to the shared list.
-    expect(source).toContain('{onOpenModel}');
+  it('reuses the shared ConfiguredModelsTable control with identical interactions', () => {
+    expect(source).toContain("import ConfiguredModelsTable from './ConfiguredModelsTable.svelte'");
+    expect(source).toContain('<ConfiguredModelsTable');
+    // The provider detail keeps its own title/Add header, so the shared control
+    // renders without its standalone heading.
+    expect(source).toContain('showHeading={false}');
     // The provider label is redundant inside a provider detail.
     expect(source).toContain('showProviderLabel={false}');
+    // Search/sort/edit/delete need the project keys and a refresh callback.
+    expect(source).toContain('providerKeys={keys}');
+    expect(source).toContain('onChanged={handleModelsSaved}');
+    // Try/Playground hand-off is delegated to the shared list.
+    expect(source).toContain('{onOpenModel}');
   });
 
   it('prefers manifest options but falls back to inventory-derived options', () => {

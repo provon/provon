@@ -60,6 +60,12 @@
       : 'chat',
   );
   const familyOptions = $derived(family === 'decision' ? decisionOptions : chatOptions);
+  const chatAvailableCount = $derived(
+    chatOptions.filter((option) => option.available !== false).length,
+  );
+  const decisionAvailableCount = $derived(
+    decisionOptions.filter((option) => option.available !== false).length,
+  );
 
   // Single price resolution shared by the ready-model table and provider detail,
   // so the auxiliary catalog price stays consistent across surfaces.
@@ -103,15 +109,22 @@
     }
   }
 
-  /** Silent refetch used after key/mapping mutations inside the provider drill. */
+  /** Silent refetch used after key/mapping/model mutations inside the drill or row actions. */
   async function reloadInventory(): Promise<void> {
     const client = apiClient.withProject(project.id);
-    const [inventoryResult, priceResult] = await Promise.all([
+    const [inventoryResult, priceResult, chatManifest, decisionManifest] = await Promise.all([
       loadProvidersInventoryData(client, project, project.slug),
       listModelPrices(client).catch(() => ({ models: [] })),
+      getGatewayModelSelectionManifest(client, {
+        endpoint: 'chat-completions',
+        features: ['streaming'],
+      }).catch(() => null),
+      getGatewayModelSelectionManifest(client, { endpoint: 'decisions' }).catch(() => null),
     ]);
     inventory = inventoryResult;
     modelPrices = priceResult.models;
+    if (chatManifest) chatOptions = chatManifest.options ?? [];
+    if (decisionManifest) decisionOptions = decisionManifest.options ?? [];
   }
 
   $effect(() => {
@@ -211,16 +224,22 @@
     <ProvidersInventoryPage
       data={inventory}
       {family}
+      chatModelCount={chatAvailableCount}
+      decisionModelCount={decisionAvailableCount}
       onFamilyChange={changeFamily}
       onOpenProvider={openProvider}
     >
       {#snippet topSnippet()}
         <ConfiguredModelsTable
           {family}
+          projectId={project.id}
           projectSlug={project.slug}
           options={familyOptions}
           {inventoryRows}
+          providerKeys={inventory?.providerKeys.keys ?? []}
+          providers={inventory?.providerCatalog.providers ?? []}
           onOpenModel={openModel}
+          onChanged={reloadInventory}
         />
       {/snippet}
     </ProvidersInventoryPage>

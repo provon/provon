@@ -1,12 +1,16 @@
 import { decryptGatewayCredential } from '@provon/gateway/providers/credential-secrets';
 import type { GatewayBaseUrlPolicy } from '@provon/gateway/providers/base-url-policy';
+import {
+  intersectEndpointSupport,
+  modelCategoryEndpointTypes,
+  modelFamilyEndpointTypes,
+} from '@provon/gateway/providers/model-endpoint-scope';
 import type { GatewayProviderEndpoint } from '@provon/gateway/providers/types';
 import type { GatewayProviderKeyListStore } from '@provon/gateway/providers/keys';
 import type { GatewayProviderKeyManagementStore } from '@provon/gateway/providers/keys';
 import { discoverProviderModels } from '@provon/gateway/providers/model-discovery';
 import type { DiscoverProviderModelsResult } from '@provon/gateway/providers/model-discovery';
 import { buildGatewayProviderCatalog } from '../catalog/index.js';
-import { catalogEndpointsForModelCategory } from '../catalog/model-selection.js';
 
 export type DiscoveryFamily = 'chat' | 'decision';
 
@@ -148,29 +152,32 @@ export function createProviderModelDiscoveryService(deps: ProviderModelDiscovery
     const hasEnabledBinding = key.modelBindings.some((binding) => binding.enabled);
     let materialized = false;
 
+    const catalog = buildGatewayProviderCatalog();
+    const catalogProvider =
+      catalog.providers.find((candidate) => candidate.value === key.provider) ??
+      catalog.providers.find((candidate) => candidate.value === key.driverId);
+    const supportedEndpoints = catalogProvider?.endpoints;
+
     // All mode (no enabled bindings): preserve the current catalog-derived set
     // as explicit bindings before adding discovered ids, otherwise the manifest
     // would collapse to Specific and hide the catalog models.
-    if (!hasEnabledBinding) {
-      const catalog = buildGatewayProviderCatalog();
-      const provider =
-        catalog.providers.find((candidate) => candidate.value === key.provider) ??
-        catalog.providers.find((candidate) => candidate.value === key.driverId);
-      if (provider) {
-        for (const model of provider.models) {
-          await deps.managementStore.upsertModelBinding({
-            organizationId,
-            projectId,
-            keyId,
-            gatewayModelId: model.id,
-            enabled: true,
-            source: 'preset_manifest',
-            endpointTypes: catalogEndpointsForModelCategory(model.category),
-            features: [],
-          });
-        }
-        materialized = provider.models.length > 0;
+    if (!hasEnabledBinding && catalogProvider) {
+      for (const model of catalogProvider.models) {
+        await deps.managementStore.upsertModelBinding({
+          organizationId,
+          projectId,
+          keyId,
+          gatewayModelId: model.id,
+          enabled: true,
+          source: 'preset_manifest',
+          endpointTypes: intersectEndpointSupport(
+            modelCategoryEndpointTypes(model.category),
+            supportedEndpoints,
+          ),
+          features: [],
+        });
       }
+      materialized = catalogProvider.models.length > 0;
     }
 
     // Materialization wrote explicit bindings with their full endpoint sets.
@@ -179,7 +186,7 @@ export function createProviderModelDiscoveryService(deps: ProviderModelDiscovery
     // single family endpoint.
     const currentKey = materialized ? await loadKey(input) : key;
 
-    const familyEndpoints = familyEndpointTypes(input.family ?? 'chat');
+    const familyEndpoints = modelFamilyEndpointTypes(input.family ?? 'chat', supportedEndpoints);
     for (const modelId of models) {
       const existing = currentKey.modelBindings.find(
         (binding) => binding.gatewayModelId.trim().toLowerCase() === modelId.toLowerCase(),
@@ -218,10 +225,6 @@ export function normalizeModelIds(values: readonly string[]): string[] {
     result.push(id);
   }
   return result;
-}
-
-function familyEndpointTypes(family: DiscoveryFamily): GatewayProviderEndpoint[] {
-  return family === 'decision' ? ['decisions'] : ['chat-completions'];
 }
 
 function mergeEndpoints(

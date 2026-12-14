@@ -339,6 +339,7 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
 <PageToolbar
   showSearch={false}
   showFiltersToggle={false}
+  showActionsSeparator={false}
   {onRefresh}
   refreshing={streamActive}
   refreshAriaLabel="Refresh dashboard"

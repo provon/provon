@@ -23,8 +23,11 @@ export function registerGuardCommands(program: Command, runtime: CliRuntime): vo
     .argument('[hook]', 'hook event name');
   configureCommandIo(evaluate, runtime);
 
-  evaluate.action(async () => {
-    await dispatchGuard(process.argv.slice(4));
+  evaluate.action(async (source?: string, hook?: string) => {
+    // Use Commander-parsed positionals. A fixed process.argv.slice(4) shifts
+    // when global options (e.g. `provon --api-key … guard evaluate …`) precede
+    // the subcommand and would feed `guard`/`evaluate` as source/hook.
+    await dispatchGuard([source ?? '', hook ?? '']);
   });
 
   guard.addCommand(evaluate);

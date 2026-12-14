@@ -15,7 +15,11 @@ import { configureCommandIo, defineApiCommand, runLongRunningAction } from '../c
 import { parsePositiveInteger, expandHomePath } from '../parsing.js';
 import { writeFailure, writeSuccess } from '../output.js';
 import { localOtelResourceAttributes } from './local-resource-attrs.js';
-import { dispatch } from '../agent-hooks/runtime/dispatch.js';
+import {
+  dispatch,
+  applyTraceFlagValues,
+  type TraceFlagValues,
+} from '../agent-hooks/runtime/dispatch.js';
 import { createSyncStateStore } from './sync/state-store.js';
 import { runSyncOnce, type RunSyncOnceInput, type ToolOutputMode } from './sync/sync-runner.js';
 import { watchSync } from './sync/watcher.js';
@@ -148,10 +152,17 @@ export function registerIngestCommands(program: Command, runtime: CliRuntime): v
     .option('--path <dir>', 'session directory filter');
   configureCommandIo(trace, runtime);
 
-  trace.action(async () => {
-    // dispatch reads process.argv directly; the actual argv after `provon ingest trace`
-    // is process.argv.slice(4) (node, bin.js, ingest, trace, ...args).
-    await dispatch(process.argv.slice(4));
+  trace.action(async (source?: string, hook?: string, options?: TraceFlagValues) => {
+    // Commander has already parsed the flags; map them to the same env contract
+    // the raw-argv entry uses. Do not slice process.argv: a leading global
+    // option (e.g. `provon --api-key … ingest trace …`) shifts a fixed slice.
+    applyTraceFlagValues({
+      mode: options?.mode,
+      reportLevel: options?.reportLevel,
+      path: options?.path,
+      disable: options?.disable,
+    });
+    await dispatch([source ?? '', hook ?? '']);
   });
   ingest.addCommand(trace);
 

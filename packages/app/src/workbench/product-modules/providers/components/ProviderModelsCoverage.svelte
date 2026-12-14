@@ -6,7 +6,7 @@
   import type { GatewayProviderKeyManagementRecord } from '@provon/gateway/providers/keys';
   import type { ModelPrice } from '@provon/model-pricing/types';
   import AddModelsDialog from './AddModelsDialog.svelte';
-  import ModelOptionList from './ModelOptionList.svelte';
+  import ConfiguredModelsTable from './ConfiguredModelsTable.svelte';
   import {
     modelInventoryCounts,
     selectConfiguredModelRows,
@@ -123,12 +123,18 @@
       No model ids listed yet. Add one to start routing and pricing.
     </p>
   {:else}
-    <ModelOptionList
+    <ConfiguredModelsTable
+      {projectId}
       {projectSlug}
       family="chat"
       options={providerOptions}
       inventoryRows={rows}
+      providerKeys={keys}
+      {providers}
       {onOpenModel}
+      onChanged={handleModelsSaved}
+      showHeading={false}
+      ariaLabel={`${provider.label} models`}
       showProviderLabel={false}
     />
   {/if}

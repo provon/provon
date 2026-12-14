@@ -1,7 +1,7 @@
 import { GUARDRAIL_PLUGIN_IDS, type GuardrailRuleId } from '@provon/guardrails/catalog';
-import type { GuardrailAction } from '@provon/guardrails/types';
+import type { GuardrailAction, GuardrailMode } from '@provon/guardrails/types';
 export type { GuardrailRuleId } from '@provon/guardrails/catalog';
-export type { GuardrailAction } from '@provon/guardrails/types';
+export type { GuardrailAction, GuardrailMode } from '@provon/guardrails/types';
 import type { Component } from 'svelte';
 import Repeat from '@lucide/svelte/icons/repeat';
 import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -15,6 +15,36 @@ import Ban from '@lucide/svelte/icons/ban';
 import FileLock from '@lucide/svelte/icons/file-lock';
 import ShieldBan from '@lucide/svelte/icons/shield-ban';
 import UserCheck from '@lucide/svelte/icons/user-check';
+
+/**
+ * Canonical policy modes shared by the mode switch and the test panel. The
+ * vocabulary follows the industry-standard enforcement spectrum: Enforce
+ * (block/rewrite), Audit (log/monitor only), Off (disabled). Every surface
+ * names a mode through these options rather than inventing synonyms.
+ */
+export const GUARDRAIL_MODE_OPTIONS: ReadonlyArray<{
+  value: GuardrailMode;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'enforce',
+    label: 'Enforce',
+    description: 'Apply each rule’s configured action when it matches.',
+  },
+  {
+    value: 'audit',
+    label: 'Audit',
+    description: 'Detect and log matches without changing traffic.',
+  },
+  { value: 'off', label: 'Off', description: 'Guardrails are disabled.' },
+];
+
+export const GUARDRAIL_MODE_LABELS: Record<GuardrailMode, string> = {
+  enforce: 'Enforce',
+  audit: 'Audit',
+  off: 'Off',
+};
 
 export type GuardrailGroup = 'data' | 'tooling' | 'budget' | 'security';
 

@@ -46,24 +46,44 @@ function inferSource(payload: any): string {
   return 'codex';
 }
 
+const TRACE_FLAG_ENV: Record<string, string> = {
+  '--mode': 'PROVON_TRACE_MODE',
+  '--report-level': 'PROVON_TRACE_REPORT_LEVEL',
+  '--path': 'PROVON_TRACE_PATH',
+  '--disable': 'PROVON_TRACE_DISABLE',
+};
+
+/** Structured trace flags as parsed by the Commander `ingest trace` command. */
+export interface TraceFlagValues {
+  mode?: string;
+  reportLevel?: string;
+  path?: string;
+  disable?: string;
+}
+
+/**
+ * Apply Commander-parsed trace flags to the environment. The raw-argv entry
+ * (applyTraceFlags) and the Commander entry share the same env contract.
+ */
+export function applyTraceFlagValues(values: TraceFlagValues): void {
+  if (values.mode) process.env.PROVON_TRACE_MODE = values.mode;
+  if (values.reportLevel) process.env.PROVON_TRACE_REPORT_LEVEL = values.reportLevel;
+  if (values.path) process.env.PROVON_TRACE_PATH = values.path;
+  if (values.disable !== undefined) process.env.PROVON_TRACE_DISABLE = values.disable;
+}
+
 /**
  * Pull `--mode` / `--report-level` / `--path` / `--disable` out of the entry argv
  * into their env vars, returning the remaining positionals.
  */
 export function applyTraceFlags(argv: string[]): string[] {
-  const ENV_BY_FLAG: Record<string, string> = {
-    '--mode': 'PROVON_TRACE_MODE',
-    '--report-level': 'PROVON_TRACE_REPORT_LEVEL',
-    '--path': 'PROVON_TRACE_PATH',
-    '--disable': 'PROVON_TRACE_DISABLE',
-  };
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg) continue;
     const eq = arg.indexOf('=');
     const name = eq >= 0 ? arg.slice(0, eq) : arg;
-    const env = ENV_BY_FLAG[name];
+    const env = TRACE_FLAG_ENV[name];
     if (!env) {
       rest.push(arg);
       continue;
@@ -93,7 +113,7 @@ function detachWanted(): boolean {
  * + ingest then finish in the orphan, outside the host's synchronous hook window
  * and its timeout.
  */
-function forkDetached(raw: string, rawArgv: string[]): Promise<boolean> {
+function forkDetached(raw: string): Promise<boolean> {
   return new Promise((resolve) => {
     let settled = false;
     const settle = (ok: boolean): void => {
@@ -102,7 +122,10 @@ function forkDetached(raw: string, rawArgv: string[]): Promise<boolean> {
       resolve(ok);
     };
     try {
-      const child = spawn(process.execPath, [process.argv[1]!, ...rawArgv], {
+      // Re-exec the complete entry argv (including the `ingest trace`/global
+      // option words) so the child goes through the same command path. Slicing
+      // only the tail would drop the command words for the Commander bin.
+      const child = spawn(process.execPath, [process.argv[1]!, ...process.argv.slice(2)], {
         detached: true,
         stdio: ['pipe', 'ignore', 'ignore'],
         env: { ...process.env, [DETACH_MARK]: '1' },
@@ -306,7 +329,7 @@ export async function dispatch(rawArgv: string[]): Promise<void> {
 
   // Hook processes must not sit on the ingest HTTP round-trip: hand the payload
   // to a detached re-exec and return.
-  if (detachWanted() && (await forkDetached(raw, rawArgv))) {
+  if (detachWanted() && (await forkDetached(raw))) {
     debugLog('payload handed to detached reporter; hook returns');
     return;
   }

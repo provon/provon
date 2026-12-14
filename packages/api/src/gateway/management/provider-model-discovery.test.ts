@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { intersectEndpointSupport } from '@provon/gateway/providers/model-endpoint-scope';
 import { buildGatewayProviderCatalog } from '../catalog/index.js';
 import { catalogEndpointsForModelCategory } from '../catalog/model-selection.js';
 import {
@@ -80,7 +81,9 @@ describe('enableModels All→Specific materialization', () => {
     const last = calls[calls.length - 1]!;
     expect(last.gatewayModelId).toBe('gpt-new-2026');
     expect(last.source).toBe('upstream_sync');
-    expect(last.endpointTypes).toEqual(['chat-completions']);
+    // Chat scope is the full chat protocol set intersected with the OpenAI
+    // driver capabilities (Chat Completions + Responses, no Messages).
+    expect(last.endpointTypes).toEqual(['chat-completions', 'responses']);
   });
 
   it('does not materialize when the key already has an enabled binding', async () => {
@@ -160,7 +163,10 @@ describe('enableModels All→Specific materialization', () => {
     expect(catalogProvider).toBeDefined();
     expect(overlap).toBeDefined();
     const overlapId = overlap!.id;
-    const expectedEndpoints = catalogEndpointsForModelCategory(overlap!.category);
+    const expectedEndpoints = intersectEndpointSupport(
+      catalogEndpointsForModelCategory(overlap!.category),
+      catalogProvider?.endpoints,
+    );
 
     // Persisted bindings are the store's source of truth. Each list() returns a
     // fresh snapshot, so the first load stays stale even after materialization.

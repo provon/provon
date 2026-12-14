@@ -309,6 +309,60 @@ describe('Gateway provider key resolver', () => {
   });
 });
 
+describe('Gateway provider key model binding deletion', () => {
+  it('is idempotent when the binding was already removed', async () => {
+    const client = createTestClient();
+    await createMinimalProviderKeySchema(client);
+    const db = createMetaDb(client);
+    await db.insert(gatewayProviderKeys).values({
+      id: 'key_1',
+      orgId: 'org_1',
+      projectId: 'project_1',
+      provider: 'openai',
+      driverId: 'openai',
+      displayName: 'OpenAI key',
+      enabled: true,
+      baseUrl: null,
+      authType: 'byok',
+      priority: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const manager = createDrizzleGatewayProviderKeyManagementStore({
+      db,
+      credentialSecretKey: 'test-secret',
+    });
+    const binding = await manager.upsertModelBinding({
+      organizationId: 'org_1',
+      projectId: 'project_1',
+      keyId: 'key_1',
+      gatewayModelId: 'gpt-test',
+      endpointTypes: ['chat-completions'],
+    });
+
+    await expect(
+      manager.deleteModelBinding({
+        organizationId: 'org_1',
+        projectId: 'project_1',
+        keyId: 'key_1',
+        bindingId: binding.id,
+      }),
+    ).resolves.toBeUndefined();
+    // A retried delete after a committed removal must not throw.
+    await expect(
+      manager.deleteModelBinding({
+        organizationId: 'org_1',
+        projectId: 'project_1',
+        keyId: 'key_1',
+        bindingId: binding.id,
+      }),
+    ).resolves.toBeUndefined();
+
+    const keys = await manager.list({ organizationId: 'org_1', projectId: 'project_1' });
+    expect(keys[0]?.modelBindings ?? []).toHaveLength(0);
+  });
+});
+
 function createTestClient(): Client {
   return createClient({
     url: `file:${join(tmpdir(), `provon-provider-key-${randomUUID()}.db`)}`,

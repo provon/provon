@@ -1,3 +1,4 @@
+import { modelFamilyEndpointTypes } from '@provon/gateway/providers/model-endpoint-scope';
 import type { GatewayProviderEndpoint } from '@provon/gateway/providers/types';
 import type { GatewayProviderKeyManagementRecord } from '@provon/gateway/providers/keys';
 import type { GatewayProviderOption } from '$lib/gateway/provider-catalog';
@@ -41,6 +42,30 @@ export function providerBelongsToFamily(
   family: GatewayProviderFamily,
 ): boolean {
   return providerFamilies(provider).includes(family);
+}
+
+/**
+ * The canonical endpoint scope for a model added from a family inventory,
+ * narrowed to endpoint families the provider driver can serve. An explicit
+ * scope is required: an empty endpoint list is the advanced "all endpoints"
+ * wildcard and must not be produced by the quick add form.
+ */
+export function familyEndpointTypes(
+  family: GatewayProviderFamily,
+  supportedEndpoints?: readonly GatewayProviderEndpoint[] | null,
+): GatewayProviderEndpoint[] {
+  return modelFamilyEndpointTypes(family, supportedEndpoints);
+}
+
+/** Switch tab labels; null/undefined keeps the bare family name. */
+export function familySwitchLabels(
+  chatModelCount: number | null | undefined,
+  decisionModelCount: number | null | undefined,
+): Record<GatewayProviderFamily, string> {
+  return {
+    chat: chatModelCount == null ? 'Chat' : `Chat ${chatModelCount}`,
+    decision: decisionModelCount == null ? 'Decision' : `Decision ${decisionModelCount}`,
+  };
 }
 
 export function providerIsDecisionOnly(provider: ProviderCapabilityShape): boolean {

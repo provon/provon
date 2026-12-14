@@ -35,6 +35,7 @@
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
   import { Button } from '$lib/components/ui/button';
   import PrimaryAction from '$lib/components/shell/PrimaryAction.svelte';
+  import ResizableDetailDrawer from '$lib/components/shell/ResizableDetailDrawer.svelte';
   import { Segmented } from '$lib/components/ui/segmented';
   import * as Tooltip from '$lib/components/ui/tooltip';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -42,6 +43,8 @@
   import { Switch } from '$lib/components/ui/switch';
   import { cn } from '$lib/utils';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import GitBranch from '@lucide/svelte/icons/git-branch';
+  import Cpu from '@lucide/svelte/icons/cpu';
   import Beaker from '@lucide/svelte/icons/beaker';
   import Plus from '@lucide/svelte/icons/plus';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -316,6 +319,7 @@
   let expandedRules = $state<Set<GuardrailRuleId>>(new Set());
   let pendingSaves = $state(0);
   let activeSheet = $state<ActiveSheet>(null);
+  let testFocusRule = $state<GuardrailRuleId | null>(null);
   let importOpen = $state(false);
   let applyingProfile = $state(false);
   let removeTarget = $state<RuleDef | null>(null);
@@ -347,6 +351,15 @@
 
   const modelButtonGap = $derived(modelCoverage.status === 'gap');
   const modelButtonLabel = $derived(modelButtonGap ? 'Set up models' : 'Guardrail models');
+
+  // Quiet filter-chip chrome shared by the header status controls: borderless
+  // pills that only wash on hover/active, matching the preset-view chips and
+  // the adjacent ghost icon actions instead of outlined button chrome. The
+  // gh-chip/gh-label/gh-count hooks let the header container query collapse
+  // each chip to an icon-only square when horizontal space is tight.
+  const headerChipClass =
+    'gh-chip h-8 gap-1.5 rounded-full px-3 text-label font-medium text-muted-foreground shadow-none hover:bg-foreground/5 hover:text-foreground aria-expanded:bg-foreground/5 aria-expanded:text-foreground';
+  const headerChipCountClass = 'gh-count shrink-0 text-micro font-medium tabular-nums';
 
   const modelTooltip = $derived.by(() => {
     const coverage = modelCoverage;
@@ -395,15 +408,7 @@
       : `Guardrail models: ${modelCoverage.readyModelCount} available, ${modelCoverage.demandRuleCount} model-powered guardrails enabled`,
   );
 
-  const guardrailModeOptions: ReadonlyArray<{
-    value: GuardrailMode;
-    label: string;
-    description: string;
-  }> = [
-    { value: 'enforce', label: 'Enforce', description: 'Apply each rule’s configured action when it matches.' },
-    { value: 'audit', label: 'Audit', description: 'Detect and log matches without changing traffic.' },
-    { value: 'off', label: 'Off', description: 'Guardrails are disabled.' },
-  ];
+  const guardrailModeOptions = guardrailCatalog.GUARDRAIL_MODE_OPTIONS;
 
   let parallelChecksEnabled = $state(
     untrack(() => gatewayGuardrails(data.integration).parallelChecks === true),
@@ -441,7 +446,22 @@
   }
 
   function toggleTestDrawer(): void {
-    activeSheet = activeSheet === 'test' ? null : 'test';
+    if (activeSheet === 'test') {
+      activeSheet = null;
+    } else {
+      testFocusRule = null;
+      activeSheet = 'test';
+    }
+  }
+
+  function openRuleTest(rule: RuleDef): void {
+    testFocusRule = rule.rule;
+    activeSheet = 'test';
+  }
+
+  function closeTestDrawer(): void {
+    activeSheet = null;
+    testFocusRule = null;
   }
 
   // Saves are serialized instead of dropped: several chip toggles in quick
@@ -737,7 +757,8 @@
 
 <div class="flex w-full flex-col gap-6">
   <header class="w-full shrink-0">
-    <div class="flex min-h-10 flex-wrap items-center justify-between gap-3">
+    <Tooltip.Provider delayDuration={200}>
+    <div class="guardrail-header-bar flex min-h-10 flex-wrap items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-2">
         <h1 class="sr-only">Guardrails</h1>
         <Segmented
@@ -746,18 +767,6 @@
           ariaLabel="Guardrail mode"
           onValueChange={(value) => setGuardrailMode(value)}
         />
-        <label class="ml-1 flex shrink-0 items-center gap-2 text-label text-muted-foreground">
-          <span class="max-sm:hidden">Parallel checks</span>
-          <Switch
-            checked={parallelChecksEnabled}
-            size="sm"
-            aria-label="Parallel checks"
-            onCheckedChange={(checked) => {
-              parallelChecksEnabled = checked;
-              void submitGuardrails('config');
-            }}
-          />
-        </label>
         {#if guardrailsSubmitting}
           <LoaderCircle class="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-label="Saving guardrails" />
         {/if}
@@ -769,42 +778,52 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          class="h-8 gap-1.5 rounded-full px-3.5 text-label font-medium shadow-none"
-          aria-haspopup="dialog"
-          aria-expanded={activeSheet === 'evidence'}
-          onclick={() => (activeSheet = 'evidence')}
-        >
-          <Funnel class="size-3.5" />
-          Capture
-          <span
-            class={cn(
-              'inline-flex min-w-5 items-center justify-center rounded px-1 py-px text-caption font-medium tabular-nums',
-              captureSummary.tone === 'off'
-                ? 'bg-warning-muted text-warning-muted-foreground'
-                : 'bg-muted text-muted-foreground',
-            )}
-            aria-label={captureSummary.ariaLabel}
-          >
-            {captureSummary.badge}
-          </span>
-        </Button>
-        <Tooltip.Provider delayDuration={200}>
         <Tooltip.Root>
           <Tooltip.Trigger>
             {#snippet child({ props })}
               <Button
                 {...props}
                 type="button"
-                variant="outline"
+                variant="ghost"
+                size="sm"
+                class={headerChipClass}
+                aria-haspopup="dialog"
+                aria-expanded={activeSheet === 'evidence'}
+                aria-label={captureSummary.ariaLabel}
+                onclick={() => (activeSheet = 'evidence')}
+              >
+                <Funnel class="size-3.5 shrink-0" />
+                <span class="gh-label">Capture</span>
+                <span
+                  class={cn(
+                    headerChipCountClass,
+                    captureSummary.tone === 'off'
+                      ? 'text-warning-muted-foreground'
+                      : 'text-muted-foreground',
+                  )}
+                  aria-hidden="true"
+                >
+                  {captureSummary.badge}
+                </span>
+              </Button>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Tooltip.Content side="bottom" sideOffset={6} class="max-w-72">
+            {captureSummary.ariaLabel}
+          </Tooltip.Content>
+        </Tooltip.Root>
+        <Tooltip.Root>
+          <Tooltip.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
                 size="sm"
                 class={cn(
-                  'h-8 gap-1.5 rounded-full px-3.5 text-label font-medium shadow-none',
+                  headerChipClass,
                   modelButtonGap &&
-                    'border-warning/40 bg-warning-muted text-warning-muted-foreground hover:bg-warning-muted/80 hover:text-warning-muted-foreground',
+                    'bg-warning-muted text-warning-muted-foreground hover:bg-warning-muted/80 hover:text-warning-muted-foreground',
                 )}
                 aria-label={modelButtonAriaLabel}
                 onclick={() => openSettings(workspaceProjectRoutes.models(data.projectSlug))}
@@ -812,21 +831,24 @@
                 {#if modelButtonGap}
                   <CircleAlert class="size-3.5 shrink-0 text-warning" />
                 {:else}
-                  <span
+                  <Cpu
                     class={cn(
-                      'size-1.5 shrink-0 rounded-full',
-                      modelCoverage.status === 'covered' ? 'bg-success' : 'bg-muted-foreground/40',
+                      'size-3.5 shrink-0',
+                      modelCoverage.status === 'covered'
+                        ? 'text-success'
+                        : 'text-muted-foreground/60',
                     )}
-                  ></span>
+                  />
                 {/if}
-                {modelButtonLabel}
+                <span class="gh-label">{modelButtonLabel}</span>
                 <span
                   class={cn(
-                    'inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-micro font-semibold tabular-nums',
+                    headerChipCountClass,
                     modelButtonGap
-                      ? 'bg-warning/15 text-warning-muted-foreground'
-                      : 'bg-muted text-muted-foreground',
+                      ? 'text-warning-muted-foreground'
+                      : 'text-muted-foreground',
                   )}
+                  aria-hidden="true"
                 >
                   {modelCoverage.readyModelCount}
                 </span>
@@ -845,14 +867,14 @@
         <Tooltip.Root>
           <Tooltip.Trigger>
             {#snippet child({ props })}
-              <Button {...props} variant="ghost" size="icon-lg" class={cn('text-muted-foreground hover:text-foreground', activeSheet === 'test' && 'bg-muted text-foreground')} aria-pressed={activeSheet === 'test'} aria-label="Toggle guardrail test" onclick={toggleTestDrawer}>
-                <Beaker class="size-3.5" />
+              <Button {...props} type="button" variant="ghost" size="sm" class={cn(headerChipClass, activeSheet === 'test' && 'bg-muted text-foreground hover:bg-muted hover:text-foreground')} aria-pressed={activeSheet === 'test'} aria-label="Toggle guardrail test" onclick={toggleTestDrawer}>
+                <Beaker class="size-3.5 shrink-0" />
+                <span class="gh-label">Test guardrails</span>
               </Button>
             {/snippet}
           </Tooltip.Trigger>
           <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">Test guardrails</Tooltip.Content>
         </Tooltip.Root>
-        </Tooltip.Provider>
 
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
@@ -863,6 +885,18 @@
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="z-(--z-popover) w-48">
+            <DropdownMenu.CheckboxItem
+              class="cursor-pointer gap-2 text-label"
+              checked={parallelChecksEnabled}
+              onCheckedChange={(checked) => {
+                parallelChecksEnabled = checked;
+                void submitGuardrails('config');
+              }}
+            >
+              <GitBranch class="size-3.5 shrink-0" />
+              Parallel checks
+            </DropdownMenu.CheckboxItem>
+            <DropdownMenu.Separator />
             <DropdownMenu.Item class="cursor-pointer gap-2 text-label" onclick={() => (importOpen = true)}>
               <FileUp class="size-3.5" />
               Import JSON…
@@ -884,6 +918,7 @@
         </PrimaryAction>
       </div>
     </div>
+    </Tooltip.Provider>
   </header>
 
   <div class="flex min-w-0 items-start gap-3">
@@ -1004,6 +1039,10 @@
                       <DropdownMenu.Item class="cursor-pointer text-label" onclick={() => expandRule(rule.rule)}>
                         Configure
                       </DropdownMenu.Item>
+                      <DropdownMenu.Item class="cursor-pointer gap-2 text-label" onclick={() => openRuleTest(rule)}>
+                        <Beaker class="size-3.5" />
+                        Test this rule
+                      </DropdownMenu.Item>
                       <DropdownMenu.Item
                         class="cursor-pointer text-label"
                         disabled={!hitStats || hits === 0}
@@ -1103,34 +1142,33 @@
     </div>
 
     {#if activeSheet === 'test'}
-      <button
-        type="button"
-        aria-label="Close guardrail drawer"
-        class="fixed inset-0 z-40 bg-foreground/20 lg:hidden"
-        onclick={() => (activeSheet = null)}
-      ></button>
-      <aside
-        aria-label="Guardrail test"
-        class="sticky top-0 h-[calc(100svh-3.5rem)] w-[min(92vw,400px)] shrink-0 self-start overflow-hidden rounded-2xl border border-border/60 bg-card max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:h-full max-lg:w-[min(100vw,400px)] max-lg:rounded-none max-lg:border-y-0 max-lg:border-r-0"
+      <ResizableDetailDrawer
+        onClose={closeTestDrawer}
+        hideCloseButton
+        initialFocus="content"
+        initialWidth={416}
+        minWidth={360}
+        resizeHandleLabel="Resize guardrail test panel"
       >
         <GuardrailTestPanel
           projectId={data.project.id}
           draft={currentProfile()}
-          onClose={() => (activeSheet = null)}
+          focusRuleId={testFocusRule}
+          onClearFocus={() => (testFocusRule = null)}
+          onConfigureModels={() => openSettings(workspaceProjectRoutes.models(data.projectSlug))}
+          onClose={closeTestDrawer}
         />
-      </aside>
+      </ResizableDetailDrawer>
     {/if}
 
     {#if activeSheet === 'evidence'}
-      <button
-        type="button"
-        aria-label="Close capture drawer"
-        class="fixed inset-0 z-40 bg-foreground/20 lg:hidden"
-        onclick={() => (activeSheet = null)}
-      ></button>
-      <aside
-        aria-label="Guardrail evidence capture"
-        class="sticky top-0 h-[calc(100svh-3.5rem)] w-[min(92vw,440px)] shrink-0 self-start overflow-hidden rounded-2xl border border-border/60 bg-card max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:h-full max-lg:w-[min(100vw,440px)] max-lg:rounded-none max-lg:border-y-0 max-lg:border-r-0"
+      <ResizableDetailDrawer
+        onClose={() => (activeSheet = null)}
+        hideCloseButton
+        initialFocus="content"
+        initialWidth={416}
+        minWidth={360}
+        resizeHandleLabel="Resize guardrail evidence panel"
       >
         <GuardrailEvidencePanel
           value={evidenceCapture}
@@ -1139,7 +1177,7 @@
           onSave={handleSaveEvidence}
           onClose={() => (activeSheet = null)}
         />
-      </aside>
+      </ResizableDetailDrawer>
     {/if}
   </div>
 
@@ -1175,3 +1213,26 @@
     </AlertDialog.Content>
   </AlertDialog.Root>
 </div>
+
+<style>
+  /* The header row is the containment context: labels collapse to icons based
+     on the actual available header width (viewport + sidebar), not a global
+     viewport breakpoint. The chip root is the shared Button component rendered
+     through a Tooltip child snippet, so its sizing rule is global to reach it. */
+  .guardrail-header-bar {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 60rem) {
+    :global(.gh-chip) {
+      width: 2.25rem;
+      height: 2.25rem;
+      padding-inline: 0;
+    }
+
+    :global(.gh-label),
+    :global(.gh-count) {
+      display: none;
+    }
+  }
+</style>

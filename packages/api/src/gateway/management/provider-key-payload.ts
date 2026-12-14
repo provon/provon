@@ -172,11 +172,20 @@ export function normalizeCapabilityPayload(payload: Record<string, unknown>) {
     payload.source === 'upstream_sync' || payload.source === 'preset_manifest'
       ? payload.source
       : 'manual';
+  // Absent endpoint scope defaults to the canonical chat endpoint. An explicit
+  // empty array remains the advanced "all endpoints" wildcard; collapsing both
+  // into [] lets a quick-add write accidentally become eligible for decisions.
+  const endpointTypes: GatewayProviderEndpoint[] = Object.prototype.hasOwnProperty.call(
+    payload,
+    'endpointTypes',
+  )
+    ? gatewayEndpointArrayField(payload.endpointTypes)
+    : ['chat-completions'];
   return {
     bindingId: optionalString(payload.bindingId ?? payload.capabilityId) ?? undefined,
     gatewayModelId,
     upstreamModelId: optionalString(payload.upstreamModelId) ?? undefined,
-    endpointTypes: gatewayEndpointArrayField(payload.endpointTypes),
+    endpointTypes,
     features: gatewayFeatureArrayField(payload.features),
     metadata: recordField(payload.metadata) ?? {},
     source,

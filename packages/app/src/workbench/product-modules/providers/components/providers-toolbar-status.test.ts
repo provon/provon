@@ -6,13 +6,10 @@ const PAGE_PATH = resolve(__dirname, 'ProvidersInventoryPage.svelte');
 const page = readFileSync(PAGE_PATH, 'utf8');
 
 /**
- * The toolbar used to carry three counters — `n live`, `n available` and `n/m keys ready`. Because
- * live providers are a subset of configured ones, a healthy project rendered the same number twice,
- * and `available` duplicated the count already shown on the Configured section header. These guards
- * keep the toolbar down to the single `live/total` fraction that a glance actually needs — the same
- * shared status count the MCP and Guardrails toolbars use, so healthy (`4/4`), degraded (`3/4`) and
- * paused (`0/4`) all read identically. The gateway state is driven by the switch in the right-hand
- * control cluster, and provider search lives in the capability matrix rather than the toolbar.
+ * The toolbar keeps the family switch and the routing controls. The old
+ * `live/total` fraction counter was removed: provider health already appears on
+ * the Configured rows and cards. Available-model counts now ride on the Chat /
+ * Decision switch tabs, matching the count in the Available models section.
  */
 describe('providers toolbar status', () => {
   const toolbar = page.slice(page.indexOf('<PageToolbar'), page.indexOf('</PageToolbar>'));
@@ -21,23 +18,23 @@ describe('providers toolbar status', () => {
     expect(toolbar.length).toBeGreaterThan(0);
   });
 
-  it('states provider health once instead of three overlapping counters', () => {
-    // `available` restated the Configured header, and the key tally belongs to the rows. Strip
-    // comments first so the rationale explaining the removal does not read as the markup itself.
+  it('keeps redundant counters out of the toolbar', () => {
+    // Strip comments first so the rationale explaining a removal does not read
+    // as the markup itself.
     const markup = toolbar.replace(/<!--[\s\S]*?-->/g, '');
-    expect(markup).not.toContain('available');
-    expect(markup).not.toContain('keys ready');
     expect(markup).not.toContain('matrixOverviewStats');
   });
 
-  it('states live providers as a fraction of the configured total in every state', () => {
-    // A bare `5 live` cannot distinguish "all good" from "5 of 9 up"; the same `live/total`
-    // fraction covers healthy, degraded (unconfigured keys), and paused (gateway off) states.
-    expect(toolbar).toContain('<StatusCount');
-    expect(toolbar).toContain('value={liveProviderCount}');
-    expect(toolbar).toContain('total={configuredProviderRows.length}');
-    expect(toolbar).not.toContain('providersNeedingAttention');
+  it('removes the live/total StatusCount counter', () => {
+    expect(toolbar).not.toContain('<StatusCount');
+    expect(page).not.toContain('liveProviderCount');
+    expect(page).not.toContain('configuredProviderRows');
     expect(page).not.toContain('providersNeedingAttention');
+  });
+
+  it('passes each family available-model count into the switch', () => {
+    expect(toolbar).toContain('{chatModelCount}');
+    expect(toolbar).toContain('{decisionModelCount}');
   });
 
   it('does not expose a gateway pause switch in the toolbar', () => {
@@ -46,12 +43,6 @@ describe('providers toolbar status', () => {
     expect(toolbar).not.toContain('<Switch');
     expect(toolbar).not.toContain('aria-label="API routing"');
     expect(page).toContain("if (gatewayPaused) {\n      return { label: 'Paused'");
-  });
-
-  it('uses the shared status count for the zero state', () => {
-    // No provider-specific empty state: an empty project renders 0/0, like every other total.
-    expect(toolbar.match(/<StatusCount/g)).toHaveLength(1);
-    expect(toolbar).not.toContain('length === 0');
   });
 
   it('lets the row and section chrome keep the details the toolbar dropped', () => {

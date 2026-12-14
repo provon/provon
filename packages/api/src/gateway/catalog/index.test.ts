@@ -7,6 +7,7 @@ import {
   buildGatewayCapabilityMatrix,
   type GatewayCapabilityMatrix,
 } from '@provon/gateway/providers/capabilities';
+import type { GatewayProviderKeyWithCredentials } from '@provon/gateway/providers/keys';
 import { createProvonProviderManifest } from '@provon/gateway/providers/provon/manifest';
 import { createGatewayProviderManifestRegistry } from '@provon/gateway/providers/manifest-registry';
 import type { GatewayProjectRuntimeSnapshot } from '@provon/gateway/routing/types';
@@ -387,6 +388,57 @@ describe('gateway provider catalog', () => {
           status: 'ready',
         }),
       ]),
+    );
+  });
+
+  it('keeps an explicit chat-scoped binding out of the decisions manifest', () => {
+    const catalog = buildGatewayProviderCatalog();
+    const key = {
+      id: 'key-openai',
+      provider: 'openai',
+      driverId: 'openai',
+      providerKind: 'preset',
+      displayName: 'OpenAI primary',
+      enabled: true,
+      baseUrl: null,
+      authType: 'byok',
+      priority: 0,
+      credentials: [{ id: 'credential-openai', enabled: true }],
+      modelBindings: [
+        {
+          id: 'binding-gpt-fast',
+          keyId: 'key-openai',
+          gatewayModelId: 'gpt-6.2-astra-fast',
+          normalizedGatewayModelId: 'gpt-6.2-astra-fast',
+          upstreamModelId: 'gpt-6.2-astra-fast',
+          normalizedUpstreamModelId: 'gpt-6.2-astra-fast',
+          endpointTypes: ['chat-completions', 'responses'],
+          features: [],
+          metadata: {},
+          source: 'manual',
+          enabled: true,
+        },
+      ],
+    } as unknown as GatewayProviderKeyWithCredentials;
+    const matrix = buildGatewayCapabilityMatrix({
+      manifests: defaultGatewayProviderRegistry.manifests,
+      keys: [key],
+    });
+
+    const chat = buildGatewayModelSelectionManifest({
+      catalog,
+      matrix,
+      endpoint: 'chat-completions',
+    });
+    const decisions = buildGatewayModelSelectionManifest({
+      catalog,
+      matrix,
+      endpoint: 'decisions',
+    });
+
+    expect(chat.options.some((option) => option.value === 'openai/gpt-6.2-astra-fast')).toBe(true);
+    expect(decisions.options.some((option) => option.value === 'openai/gpt-6.2-astra-fast')).toBe(
+      false,
     );
   });
 });

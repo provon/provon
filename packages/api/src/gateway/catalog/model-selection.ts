@@ -1,4 +1,5 @@
 import type { GatewayCapabilityMatrix } from '@provon/gateway/providers/capabilities';
+import { modelCategoryEndpointTypes } from '@provon/gateway/providers/model-endpoint-scope';
 import type {
   GatewayProviderEndpoint,
   GatewayProviderFeature,
@@ -23,25 +24,6 @@ export interface BuildGatewayModelSelectionManifestInput {
   features?: readonly GatewayProviderFeature[];
 }
 
-const CATEGORY_ENDPOINTS: Partial<Record<GatewayModelCategory, GatewayProviderEndpoint[]>> = {
-  text: ['chat-completions', 'responses', 'messages'],
-  embeddings: ['embeddings'],
-  image: ['image-generations', 'image-edits', 'image-variations'],
-  audio: ['audio-transcriptions', 'audio-speech'],
-  video: ['videos', 'video-edits', 'video-extensions'],
-  rerank: ['rerank'],
-  moderation: ['moderations'],
-  classification: ['classify'],
-  ocr: ['ocr'],
-  document: ['ocr', 'pipeline'],
-  asr: ['audio-transcriptions'],
-  tts: ['audio-speech'],
-  segmentation: ['pipeline'],
-  detection: ['pipeline'],
-  forecasting: ['pipeline'],
-  decision: ['decisions'],
-};
-
 const GROUP_LABELS: Record<GatewayModelSelectionGroupId, string> = {
   auto: 'Auto',
   ready: 'Connected',
@@ -54,8 +36,7 @@ const GROUP_LABELS: Record<GatewayModelSelectionGroupId, string> = {
 export function catalogEndpointsForModelCategory(
   category: GatewayModelCategory | undefined,
 ): GatewayProviderEndpoint[] {
-  if (!category) return ['chat-completions', 'responses', 'messages'];
-  return CATEGORY_ENDPOINTS[category] ?? [];
+  return modelCategoryEndpointTypes(category);
 }
 
 export function buildGatewayModelSelectionManifest(
@@ -352,8 +333,10 @@ function modelSupportsEndpoint(
   endpoint: GatewayProviderEndpoint | null,
 ): boolean {
   if (!endpoint) return true;
+  // Uncatalogued entries are conservatively treated as OpenAI-style chat
+  // models; the Anthropic Messages surface requires an explicit category.
   if (!model.category) return endpoint === 'chat-completions' || endpoint === 'responses';
-  return CATEGORY_ENDPOINTS[model.category]?.includes(endpoint) ?? false;
+  return modelCategoryEndpointTypes(model.category).includes(endpoint);
 }
 
 function keyEndpointSupports(

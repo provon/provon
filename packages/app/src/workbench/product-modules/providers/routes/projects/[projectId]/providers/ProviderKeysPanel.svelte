@@ -46,6 +46,10 @@
     resolveCustomHealthProbeBaseUrl,
     resolveHealthProbeBaseUrl,
   } from '../../../../provider-health-probe';
+  import {
+    PROVIDER_ENDPOINT_OPTIONS as ENDPOINT_OPTIONS,
+    providerEndpointLabel as endpointLabel,
+  } from '../../../../provider-endpoint-view';
 
   type ProviderKeyDndRecord = GatewayProviderKeyManagementRecord & {
     [SHADOW_ITEM_MARKER_PROPERTY_NAME]?: boolean;
@@ -76,25 +80,6 @@
   }> = [
     { value: 'base-url', label: 'Base URL' },
     { value: 'exact-url', label: 'Exact URLs' },
-  ];
-
-  const ENDPOINT_OPTIONS: ReadonlyArray<{ value: GatewayProviderEndpoint; label: string }> = [
-    { value: 'chat-completions', label: 'Chat completions' },
-    { value: 'responses', label: 'Responses' },
-    { value: 'decisions', label: 'Decisions' },
-    { value: 'messages', label: 'Messages' },
-    { value: 'embeddings', label: 'Embeddings' },
-    { value: 'rerank', label: 'Rerank' },
-    { value: 'ocr', label: 'OCR' },
-    { value: 'image-generations', label: 'Image generation' },
-    { value: 'image-edits', label: 'Image edits' },
-    { value: 'image-variations', label: 'Image variations' },
-    { value: 'audio-transcriptions', label: 'Audio transcription' },
-    { value: 'audio-speech', label: 'Audio speech (TTS)' },
-    { value: 'moderations', label: 'Moderations' },
-    { value: 'videos', label: 'Videos' },
-    { value: 'video-extensions', label: 'Video extensions' },
-    { value: 'video-edits', label: 'Video edits' },
   ];
 
   const FEATURE_OPTIONS: ReadonlyArray<{ value: GatewayProviderFeature; label: string }> =
@@ -586,26 +571,6 @@
     return JSON.stringify(value, null, 2);
   }
 
-  function endpointLabel(endpoint: GatewayProviderEndpoint): string {
-    const labels: Partial<Record<GatewayProviderEndpoint, string>> = {
-      'chat-completions': 'Chat',
-      responses: 'Responses',
-      decisions: 'Decisions',
-      embeddings: 'Embeddings',
-      rerank: 'Rerank',
-      ocr: 'OCR',
-      'audio-speech': 'TTS',
-      'audio-transcriptions': 'ASR',
-      'image-generations': 'Images',
-      'image-edits': 'Image edits',
-      'image-variations': 'Variations',
-      videos: 'Videos',
-      'video-extensions': 'Video extend',
-      'video-edits': 'Video edits',
-    };
-    return labels[endpoint] ?? endpoint;
-  }
-
   function openCreateKeyDialog(): void {
     customEndpointMode = createsSystemOneProvider ? 'base-url' : 'exact-url';
     customDisplayName = '';
@@ -955,9 +920,7 @@
       upstreamModelId: draft.upstreamSameAsGateway ? undefined : draft.upstreamModelId.trim() || undefined,
       endpointTypes: decisionCapability
         ? ['decisions']
-        : draft.endpointTypes.length > 0
-          ? draft.endpointTypes
-          : undefined,
+        : draft.endpointTypes,
       features: decisionCapability
         ? undefined
         : draft.features.length > 0

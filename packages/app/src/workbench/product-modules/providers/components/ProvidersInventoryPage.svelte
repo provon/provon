@@ -10,10 +10,8 @@
   import RoutingControl from './RoutingControl.svelte';
   import ProvidersViewSwitch from './ProvidersViewSwitch.svelte';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import StatusCount from '$lib/components/shell/StatusCount.svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
-  import Server from '@lucide/svelte/icons/server';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import type { GatewayCapabilityMatrix, GatewayProviderKeyCapabilityMatrixEntry } from '@provon/gateway/providers/capabilities';
   import type { GatewayProviderKeyManagementRecord } from '@provon/gateway/providers/keys';
@@ -33,12 +31,17 @@
   let {
     data,
     family,
+    chatModelCount = null,
+    decisionModelCount = null,
     onFamilyChange,
     onOpenProvider,
     topSnippet,
   }: {
     data: ProvidersInventoryData;
     family: GatewayProviderFamily;
+    /** Available model counts shown on the Chat/Decision switch tabs. */
+    chatModelCount?: number | null;
+    decisionModelCount?: number | null;
     onFamilyChange?: (family: GatewayProviderFamily) => void;
     /** In-overlay drill-in: open the provider detail inside the Settings overlay. */
     onOpenProvider?: (provider: GatewayProviderOption) => void;
@@ -97,8 +100,6 @@
   let removeDialogOpen = $state(false);
   let removeSubmitting = $state(false);
 
-  const configuredProviderRows = $derived(providerRows.filter((provider) => providerHasConnection(provider)));
-
   // The remove-all action deletes the project-wide settings record, so its
   // confirmation count spans both families rather than the active filter.
   const allConfiguredProviderCount = $derived(
@@ -107,15 +108,6 @@
         provider.managed || matrixKeys.some((key) => key.provider === provider.value),
     ).length,
   );
-
-  const liveProviderRows = $derived(
-    gatewayEnabled
-      ? configuredProviderRows.filter(
-          (provider) => provider.managed || matrixReadyKeyCount(provider.value) > 0,
-        )
-      : [],
-  );
-  const liveProviderCount = $derived(liveProviderRows.length);
 
   const configuredGroup = $derived(providerRows.filter((provider) => providerHasConnection(provider)));
   const unconfiguredGroup = $derived(
@@ -204,12 +196,12 @@
       : new Map<string, number>(),
   );
 
-  function decisionModelCount(provider: ProviderRow): number {
+  function decisionProviderModelCount(provider: ProviderRow): number {
     return decisionModelCounts.get(provider.value) ?? 0;
   }
 
   function decisionModelLabel(provider: ProviderRow): string {
-    const count = decisionModelCount(provider);
+    const count = decisionProviderModelCount(provider);
     if (count > 0) return `${count} ${count === 1 ? 'model' : 'models'}`;
     return provider.value === 'systemone' || provider.providerKind === 'custom'
       ? 'Custom endpoint'
@@ -289,13 +281,12 @@
       {#snippet leading()}
         <ToolbarScrollTrack>
           <div class="flex h-9 min-w-max items-center gap-2">
-            <ProvidersViewSwitch projectSlug={data.projectSlug} {family} {onFamilyChange} />
-
-            <StatusCount
-              icon={Server}
-              value={liveProviderCount}
-              total={configuredProviderRows.length}
-              ariaLabel={`${liveProviderCount} of ${configuredProviderRows.length} providers live`}
+            <ProvidersViewSwitch
+              projectSlug={data.projectSlug}
+              {family}
+              {chatModelCount}
+              {decisionModelCount}
+              {onFamilyChange}
             />
           </div>
         </ToolbarScrollTrack>

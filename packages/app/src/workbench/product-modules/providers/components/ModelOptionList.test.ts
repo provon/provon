@@ -2,6 +2,7 @@ import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import ModelOptionList from './ModelOptionList.svelte';
 import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
+import type { ModelInventoryRow } from './models-inventory-view';
 
 const options: GatewayModelOption[] = [
   {
@@ -45,5 +46,31 @@ describe('ModelOptionList', () => {
 
     expect(shown).toContain('OpenRouter');
     expect(hidden).not.toContain('>OpenRouter<');
+  });
+
+  it('places the price beside the model id and keeps the row link stretched', () => {
+    const inventoryRows = [
+      {
+        provider: 'openrouter',
+        modelId: 'claude-opus-5.5',
+        priceModel: { id: 'price-1' },
+        inputPrice: 0.000001,
+        outputPrice: 0.000002,
+      },
+    ] as unknown as ModelInventoryRow[];
+
+    const html = render(ModelOptionList, {
+      props: { projectSlug: 'demo', options, inventoryRows },
+    }).body;
+
+    // Price is rendered after the model id in the same subtitle line.
+    const idIndex = html.indexOf('openrouter/claude-opus-5.5');
+    const priceIndex = html.indexOf('$1.00 / $2.00');
+    expect(idIndex).toBeGreaterThanOrEqual(0);
+    expect(priceIndex).toBeGreaterThan(idIndex);
+    // The whole row is one stretched link.
+    expect(html).toContain('absolute');
+    expect(html).toContain('inset-0');
+    expect(html).toContain('z-0');
   });
 });

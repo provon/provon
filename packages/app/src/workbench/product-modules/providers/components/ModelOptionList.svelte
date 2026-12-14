@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Cpu from '@lucide/svelte/icons/cpu';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
@@ -19,6 +20,7 @@
     inventoryRows,
     onOpenModel,
     showProviderLabel = true,
+    rowActions,
     class: className,
   }: {
     projectSlug: string;
@@ -30,6 +32,8 @@
     onOpenModel?: (model: GatewayModelOption) => void;
     /** The provider is redundant inside a provider detail; hide its label there. */
     showProviderLabel?: boolean;
+    /** Optional per-row management actions (edit/delete), rendered outside the Playground link. */
+    rowActions?: Snippet<[GatewayModelOption]>;
     class?: string;
   } = $props();
 
@@ -59,16 +63,24 @@
 </script>
 
 {#if readyModels.length > 0}
-  <div class="divide-y overflow-hidden rounded-2xl border border-border/60 {className}">
+  <div
+    class="divide-y overflow-hidden rounded-2xl border border-border/60 {className}"
+  >
     {#each readyModels as model (model.value)}
-      <a
-        href={playgroundHref(model)}
-        class="group flex min-w-0 items-center gap-3 px-3 py-2.5 transition-colors hover:bg-card"
-        aria-label={`Try ${model.modelLabel ?? model.value} in Playground`}
-        onclick={(event) => handleOpen(model, event)}
+      <div
+        class="group relative flex min-w-0 items-center gap-3 px-3 py-2.5 transition-colors hover:bg-card focus-within:bg-card"
       >
+        <!-- Stretched link: the whole row navigates, while the action buttons
+             above it (z-10) stay independently clickable. -->
+        <a
+          href={playgroundHref(model)}
+          class="absolute inset-0 z-0 rounded-lg outline-none focus-visible:z-20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+          aria-label={`Try ${model.modelLabel ?? model.value} in Playground`}
+          onclick={(event) => handleOpen(model, event)}
+        ></a>
+
         <span
-          class="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted dark:border-transparent dark:bg-white"
+          class="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted dark:border-transparent dark:bg-white"
         >
           {#if model.iconHref}
             <img class="size-4" src={model.iconHref} alt="" aria-hidden="true" />
@@ -76,7 +88,8 @@
             <Cpu class="size-4 text-muted-foreground" aria-hidden="true" />
           {/if}
         </span>
-        <span class="min-w-0 flex-1">
+
+        <span class="pointer-events-none min-w-0 flex-1">
           <span class="flex min-w-0 items-center gap-2">
             <span class="truncate text-subhead font-medium">
               {model.modelLabel ?? model.value}
@@ -87,28 +100,32 @@
               </span>
             {/if}
           </span>
-          <span class="mt-0.5 block truncate font-mono text-micro text-muted-foreground">
-            {model.value}
+          <span class="mt-0.5 flex min-w-0 items-center gap-2">
+            <span class="truncate font-mono text-micro text-muted-foreground">
+              {model.value}
+            </span>
+            {#if priceText(model)}
+              <span
+                class="hidden shrink-0 items-center gap-1.5 text-micro tabular-nums text-muted-foreground/80 min-[640px]:inline-flex"
+                title="Input / output price per 1M tokens. Reference price for entry and trace cost estimation."
+              >
+                <span aria-hidden="true" class="text-muted-foreground/40">·</span>
+                {priceText(model)}
+              </span>
+            {/if}
           </span>
         </span>
-        {#if priceText(model)}
-          <span
-            class="hidden shrink-0 text-caption tabular-nums text-muted-foreground min-[640px]:inline"
-            title="Input / output price per 1M tokens. Reference price for entry and trace cost estimation."
-          >
-            {priceText(model)}
-          </span>
-        {/if}
-        <span
-          class="flex shrink-0 items-center gap-1 text-caption font-medium text-muted-foreground transition-colors group-hover:text-foreground"
-        >
-          <span class="opacity-0 transition-opacity group-hover:opacity-100">Try</span>
+
+        <div class="flex shrink-0 items-center gap-1">
+          {#if rowActions}
+            {@render rowActions(model)}
+          {/if}
           <ChevronRight
-            class="size-4 transition-transform group-hover:translate-x-0.5"
+            class="size-4 shrink-0 text-muted-foreground/50 transition-all duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
             aria-hidden="true"
           />
-        </span>
-      </a>
+        </div>
+      </div>
     {/each}
   </div>
 {/if}

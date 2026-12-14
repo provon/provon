@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { GatewayProviderOption } from '$lib/gateway/provider-catalog';
 import {
+  familyEndpointTypes,
+  familySwitchLabels,
   providerBelongsToFamily,
   providerFamilies,
   providerIsDecisionOnly,
@@ -55,6 +57,38 @@ describe('providerFamilies', () => {
     expect(
       providerFamilies(providerOption({ value: 'internal', driverId: 'openai-compatible' })),
     ).toEqual(['chat']);
+  });
+});
+
+describe('familyEndpointTypes', () => {
+  it('returns the full chat protocol set for chat quick-add writes', () => {
+    expect(familyEndpointTypes('chat')).toEqual(['chat-completions', 'responses', 'messages']);
+  });
+
+  it('narrows chat protocols to the provider driver capabilities', () => {
+    expect(familyEndpointTypes('chat', ['chat-completions', 'responses', 'embeddings'])).toEqual([
+      'chat-completions',
+      'responses',
+    ]);
+    expect(familyEndpointTypes('chat', ['chat-completions', 'responses', 'messages'])).toEqual([
+      'chat-completions',
+      'responses',
+      'messages',
+    ]);
+  });
+
+  it('uses the decisions endpoint for decision quick-add writes', () => {
+    expect(familyEndpointTypes('decision')).toEqual(['decisions']);
+  });
+});
+
+describe('familySwitchLabels', () => {
+  it('appends available model counts to each family label', () => {
+    expect(familySwitchLabels(6, 4)).toEqual({ chat: 'Chat 6', decision: 'Decision 4' });
+  });
+
+  it('keeps bare labels when counts are unavailable', () => {
+    expect(familySwitchLabels(null, undefined)).toEqual({ chat: 'Chat', decision: 'Decision' });
   });
 });
 

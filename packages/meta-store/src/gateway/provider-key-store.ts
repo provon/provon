@@ -408,7 +408,10 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
       input.keyId,
       input.bindingId,
     );
-    if (!existing) throw new Error('Gateway Provider Key model binding was not found');
+    // Deletion is idempotent: a retried delete after a committed response (or
+    // a concurrent removal) is a no-op instead of failing the surrounding
+    // multi-binding save. The scoped DELETE below still guards the ownership.
+    if (!existing) return;
     await this.db
       .delete(gatewayProviderKeyModelBindings)
       .where(

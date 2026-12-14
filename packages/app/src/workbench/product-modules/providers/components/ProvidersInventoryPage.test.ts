@@ -49,9 +49,11 @@ describe('providers page toolbar popovers', () => {
 
   it('shares one persistent toolbar across chat and decision inventories', () => {
     expect(components(ast, 'ProvidersViewSwitch')).toHaveLength(1);
-    expect(source).toContain(
-      '<ProvidersViewSwitch projectSlug={data.projectSlug} {family} {onFamilyChange} />',
-    );
+    expect(source).toContain('<ProvidersViewSwitch');
+    expect(source).toContain('{chatModelCount}');
+    expect(source).toContain('{decisionModelCount}');
+    // The live/total StatusCount was removed in favor of model counts on the switch.
+    expect(source).not.toContain('<StatusCount');
     // Routing is one project-wide policy tree: the single instance must receive
     // every key (not the active family slice) and must not be family-gated.
     const routing = components(ast, 'RoutingControl')[0];

@@ -378,7 +378,7 @@
     <Button
       variant="ghost"
       size="icon-sm"
-      class="absolute right-3 top-3 z-10 rounded-full bg-card/80 shadow-sm backdrop-blur-sm hover:bg-muted"
+      class="absolute right-3 top-3 z-50 rounded-full bg-card/80 shadow-sm backdrop-blur-sm hover:bg-muted"
       aria-label="Close settings"
       onclick={requestClose}
     >
@@ -393,7 +393,6 @@
             bind:value={searchQuery}
             placeholder="Search settings"
             size="sm"
-            containerClass="rounded-md"
             aria-label="Search settings"
           />
         </div>
@@ -472,7 +471,9 @@
     >
       <div
         class={cn(
-          'px-5 py-6 sm:px-8 sm:py-8',
+          // Extra right gutter clears the floating close button (top-right);
+          // sticky section toolbars pin into this same content axis.
+          'py-6 pl-5 pr-11 sm:py-8 sm:pl-8 sm:pr-11',
           modelsPlayground && 'flex min-h-0 flex-1 flex-col',
         )}
       >
