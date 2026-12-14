@@ -42,7 +42,31 @@ published for `linux/amd64` and `linux/arm64`. Generate the secret first:
 openssl rand -base64 32
 ```
 
-Start one instance on the durable volume:
+#### Docker Compose (recommended)
+
+The repository ships a ready-to-use `docker-compose.yml`. It builds the image from the checkout
+(or pulls `ghcr.io/provon/provon:${PROVON_VERSION:-latest}` once releases exist), pins all six
+storage locations to the `provon-data` volume, binds port `3000` to loopback, and defines a
+healthcheck.
+
+```bash
+# Optional for local evaluation: the compose file ships a loopback-only dev
+# secret. For anything beyond localhost, create .env with a real secret:
+printf 'PROVON_AUTH_SECRET=%s\n' "$(openssl rand -base64 32)" > .env
+
+docker compose up -d --build
+docker compose logs -f provon
+```
+
+Open `http://127.0.0.1:3000`. Set `PROVON_AUTH_ORIGIN`, `PROVON_WORKBENCH_ORIGINS`, and
+`PROVON_TRUST_PROXY_HEADERS=true` in `.env` when a reverse proxy terminates TLS. Back up the
+single `provon-data` volume together with `PROVON_AUTH_SECRET`.
+
+#### docker run
+
+Start one instance on the durable volume. Passing every storage variable explicitly is required
+when relying on the image environment; the compose file and the image itself already pin them to
+`/data`:
 
 ```bash
 export PROVON_AUTH_SECRET="replace-with-secret-manager-value"

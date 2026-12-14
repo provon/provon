@@ -26,6 +26,10 @@
     <string>libsql:{{PROVON_DATA_DIR}}/meta.db</string>
     <key>PROVON_METERING_DB_URL</key>
     <string>libsql:{{PROVON_DATA_DIR}}/metering.db</string>
+    <key>PROVON_JOBS_DB_URL</key>
+    <string>libsql:{{PROVON_DATA_DIR}}/jobs.db</string>
+    <key>PROVON_GATEWAY_DB_URL</key>
+    <string>libsql:{{PROVON_DATA_DIR}}/gateway.db</string>
     <key>PROVON_TELEMETRY_DB_URL</key>
     <string>duckdb:{{PROVON_DATA_DIR}}/telemetry.duckdb</string>
     <key>PROVON_BLOBS_DIR</key>
@@ -33,6 +37,8 @@
     <key>NODE_ENV</key>
     <string>production</string>
   </dict>
+  <key>WorkingDirectory</key>
+  <string>{{PROVON_DATA_DIR}}</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

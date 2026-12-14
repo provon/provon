@@ -1,0 +1,59 @@
+# Out-of-the-box Provon self-hosting stack.
+#
+# Quick start (builds the image from this checkout until the first GHCR release
+# is published):
+#
+#   docker compose up -d --build
+#
+# Then open http://127.0.0.1:3000 and create the first organization/project.
+#
+# Production: create a .env file next to this file (compose reads it
+# automatically) with at least:
+#
+#   PROVON_AUTH_SECRET=$(openssl rand -base64 32)
+#   PROVON_AUTH_ORIGIN=https://provon.example.com
+#   PROVON_WORKBENCH_ORIGINS=https://provon.example.com
+#   PROVON_TRUST_PROXY_HEADERS=true   # only behind a trusted reverse proxy
+#
+# The named volume `provon-data` holds all six persistent stores plus the auth
+# secret fallback. Back it up as one unit.
+
+name: provon
+
+services:
+  provon:
+    build:
+      context: .
+      dockerfile: services/node-server/Dockerfile
+    # `docker compose up --build` tags the built image here; once a release
+    # exists you can drop `build` and `docker compose pull` instead.
+    image: ghcr.io/provon/provon:${PROVON_VERSION:-latest}
+    container_name: provon
+    restart: unless-stopped
+    init: true
+    ports:
+      # Bind to loopback by default; put a reverse proxy in front for public use.
+      - '${PROVON_HTTP_BIND:-127.0.0.1}:${PROVON_HTTP_PORT:-3000}:3000'
+    environment:
+      NODE_ENV: production
+      PROVON_HTTP_HOST: 0.0.0.0
+      PROVON_HTTP_PORT: '3000'
+      # Local-only fallback so `docker compose up` works with zero configuration.
+      # Override PROVON_AUTH_SECRET in .env for anything beyond loopback.
+      PROVON_AUTH_SECRET: '${PROVON_AUTH_SECRET:-local-dev-only-do-not-use-in-production-0123456789}'
+      PROVON_AUTH_ORIGIN: '${PROVON_AUTH_ORIGIN:-http://127.0.0.1:3000}'
+      PROVON_WORKBENCH_ORIGINS: '${PROVON_WORKBENCH_ORIGINS:-http://127.0.0.1:3000}'
+      PROVON_TRUST_PROXY_HEADERS: '${PROVON_TRUST_PROXY_HEADERS:-false}'
+      # Every persistent path lives on the mounted volume. These mirror the
+      # image defaults and must stay distinct databases (single-writer split).
+      PROVON_META_DB_URL: libsql:/data/meta.db
+      PROVON_METERING_DB_URL: libsql:/data/metering.db
+      PROVON_JOBS_DB_URL: libsql:/data/jobs.db
+      PROVON_GATEWAY_DB_URL: libsql:/data/gateway.db
+      PROVON_TELEMETRY_DB_URL: duckdb:/data/telemetry.duckdb
+      PROVON_BLOBS_DIR: /data/blobs
+    volumes:
+      - provon-data:/data
+
+volumes:
+  provon-data:

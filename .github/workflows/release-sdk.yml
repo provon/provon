@@ -1,0 +1,179 @@
+name: Release SDKs
+
+# Publishes the independently versioned SDK packages:
+#   - TypeScript: @provon/sdk on npm (token auth)
+#   - Python:     provon on PyPI (OIDC trusted publisher, or PYPI_API_TOKEN)
+#   - Go:         github.com/provon/provon/sdk/go (consumed directly from VCS;
+#                 a semver tag with the sdk/go/ prefix is what makes
+#                 `go get ...@latest` resolve a stable release)
+#
+# Trigger either by pushing a matching tag or by running this workflow manually
+# (Actions → Release SDKs → Run workflow). Tag examples:
+#   sdk-ts/v0.1.0      publish @provon/sdk@0.1.0
+#   sdk-py/v0.1.0      publish provon 0.1.0
+#   sdk/go/v0.1.0      verify the Go module (nothing to upload)
+#
+# One-time repository configuration:
+#   - npm: add the NPM_TOKEN repository secret (a granular token with publish).
+#   - PyPI (preferred): add this GitHub repository + workflow as a trusted
+#     publisher for the `provon` project on pypi.org; no secret needed.
+#     Alternatively add PYPI_API_TOKEN and the token path is used.
+
+on:
+  push:
+    tags:
+      - 'sdk-ts/v*'
+      - 'sdk-py/v*'
+      - 'sdk/go/v*'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which SDK to publish
+        type: choice
+        options:
+          - all
+          - typescript
+          - python
+        default: all
+      dry_run:
+        description: Build and pack only; do not publish
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  typescript:
+    name: Publish @provon/sdk to npm
+    # Tag push: sdk-ts/v*. Manual: target typescript or all.
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sdk-ts/v')
+      || (github.event_name == 'workflow_dispatch'
+          && (inputs.target == 'typescript' || inputs.target == 'all'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build TypeScript SDK
+        run: pnpm --filter @provon/sdk build
+
+      - name: Verify tag matches package version
+        if: github.event_name == 'push'
+        working-directory: sdk/typescript
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#sdk-ts/v}"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $PKG_VERSION"
+            exit 1
+          fi
+
+      - name: Dry-run pack
+        if: inputs.dry_run == true
+        working-directory: sdk/typescript
+        run: npm pack --dry-run
+
+      - name: Publish to npm
+        if: inputs.dry_run != true
+        working-directory: sdk/typescript
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public
+
+  python:
+    name: Publish provon to PyPI
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sdk-py/v')
+      || (github.event_name == 'workflow_dispatch'
+          && (inputs.target == 'python' || inputs.target == 'all'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required for PyPI OIDC trusted publishing.
+      id-token: write
+    env:
+      PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install build tooling
+        run: python -m pip install --upgrade build
+
+      - name: Verify tag matches pyproject version
+        if: github.event_name == 'push'
+        working-directory: sdk/python
+        run: |
+          PKG_VERSION=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          TAG_VERSION="${GITHUB_REF_NAME#sdk-py/v}"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match pyproject version $PKG_VERSION"
+            exit 1
+          fi
+
+      - name: Build sdist and wheel
+        working-directory: sdk/python
+        run: python -m build --outdir dist
+
+      - name: Dry-run (artifacts only)
+        if: inputs.dry_run == true
+        run: ls -l sdk/python/dist
+
+      - name: Publish to PyPI with API token
+        if: inputs.dry_run != true && env.PYPI_API_TOKEN != ''
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: sdk/python/dist/
+          password: ${{ env.PYPI_API_TOKEN }}
+
+      - name: Publish to PyPI via OIDC trusted publisher
+        if: inputs.dry_run != true && env.PYPI_API_TOKEN == ''
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: sdk/python/dist/
+
+  go:
+    name: Verify Go SDK module
+    # The Go module is consumed from the VCS tag; there is no registry upload.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sdk/go/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: false
+
+      - name: Verify tag matches module version
+        working-directory: sdk/go
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#sdk/go/}"
+          echo "Releasing Go module version $TAG_VERSION"
+          case "$TAG_VERSION" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "Go tags must be semver (vMAJOR.MINOR.PATCH): $TAG_VERSION"; exit 1 ;;
+          esac
+
+      - name: Vet and test
+        working-directory: sdk/go
+        run: |
+          go vet ./...
+          go test -count=1 ./...

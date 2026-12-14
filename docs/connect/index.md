@@ -61,6 +61,13 @@ and records one trace per turn, with `observe`/`protect` modes. See the
 [DSH plugin](./dsh.md) for install and configuration. Do not run it together with the generated dsh
 hooks.
 
+### 4. MCP server for investigation
+
+The standalone [`@provon/mcp-server`](./mcp-server.md) exposes one project's traces,
+conversations, and Findings as MCP tools for coding agents such as Claude Code, Codex, and Cursor.
+It is a read-only API client by default (opt-in write tools) and is **not** an enforcement path:
+use hooks or the Guard API/SDK to block calls.
+
 ## Model-backed checks run server-side
 
 Model-backed guardrails (semantic policies, content review, and decision models) call the model

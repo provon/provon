@@ -2,23 +2,34 @@
 # Provon installer: CLI + Node server.
 # Usage: curl -fsSL https://provon.dev/install.sh | sh
 # Options (also env vars with PROVON_ prefix, upper-snake):
-#   --version VERSION    Version to install (default: latest GitHub release)
+#   --version VERSION    Version to install from a GitHub Release (default: latest)
 #   --prefix PATH        Install prefix (default: ~/.provon)
 #   --daemon             Install and start a systemd/launchd service
 #   --data-dir PATH      Data directory (default: ~/.provon/data)
 #   --tarball PATH       Use local tarball instead of downloading
+#   --from-source        Build from source instead of downloading a release tarball
+#   --source-ref REF     Git ref to build from source (default: main; branch/tag)
+#   --source-dir PATH   Build from a local checkout instead of downloading source
 #   --skip-checksum      Skip SHA256 verification
 #   --dry-run            Print actions without executing
 #   -y, --yes            Non-interactive mode
+#
+# When no GitHub Release exists yet, the installer automatically builds from the
+# main branch source archive (or PROVON_SOURCE_REF). Use --source-dir for an
+# offline/local checkout.
 
 set -u
 
 # Defaults
 PROVON_VERSION="${PROVON_VERSION:-}"
+VERSION=""
 PROVON_PREFIX="${PROVON_PREFIX:-$HOME/.provon}"
 PROVON_DAEMON="${PROVON_DAEMON:-0}"
 PROVON_DATA_DIR="${PROVON_DATA_DIR:-}"
 PROVON_TARBALL="${PROVON_TARBALL:-}"
+PROVON_FROM_SOURCE="${PROVON_FROM_SOURCE:-0}"
+PROVON_SOURCE_REF="${PROVON_SOURCE_REF:-main}"
+PROVON_SOURCE_DIR="${PROVON_SOURCE_DIR:-}"
 PROVON_SKIP_CHECKSUM="${PROVON_SKIP_CHECKSUM:-0}"
 PROVON_DRY_RUN="${PROVON_DRY_RUN:-0}"
 PROVON_YES="${PROVON_YES:-0}"
@@ -46,6 +57,9 @@ parse_args() {
       --daemon) PROVON_DAEMON=1; shift ;;
       --data-dir) PROVON_DATA_DIR="$2"; shift 2 ;;
       --tarball) PROVON_TARBALL="$2"; shift 2 ;;
+      --from-source) PROVON_FROM_SOURCE=1; shift ;;
+      --source-ref) PROVON_SOURCE_REF="$2"; shift 2 ;;
+      --source-dir) PROVON_SOURCE_DIR="$2"; shift 2 ;;
       --skip-checksum) PROVON_SKIP_CHECKSUM=1; shift ;;
       --dry-run) PROVON_DRY_RUN=1; shift ;;
       -y|--yes) PROVON_YES=1; shift ;;
@@ -65,13 +79,17 @@ Options:
   --daemon                     Install and start a systemd/launchd service
   --data-dir PATH              Data directory (default: ~/.provon/data)
   --tarball PATH               Use local tarball instead of downloading
+  --from-source                Build from source instead of a release tarball
+  --source-ref REF             Git ref to build (default: main)
+  --source-dir PATH            Build from a local checkout
   --skip-checksum              Skip SHA256 verification
   --dry-run                    Print actions without executing
   -y, --yes                    Non-interactive mode
 
 Environment variables:
   PROVON_VERSION, PROVON_PREFIX, PROVON_DAEMON, PROVON_DATA_DIR,
-  PROVON_TARBALL, PROVON_SKIP_CHECKSUM, PROVON_DRY_RUN, PROVON_YES
+  PROVON_TARBALL, PROVON_FROM_SOURCE, PROVON_SOURCE_REF, PROVON_SOURCE_DIR,
+  PROVON_SKIP_CHECKSUM, PROVON_DRY_RUN, PROVON_YES
 EOF
 }
 
@@ -92,20 +110,145 @@ detect_platform() {
   esac
 }
 
-resolve_version() {
-  if [ -n "$PROVON_VERSION" ]; then
-    VERSION="$PROVON_VERSION"
+# Resolve where the install payload comes from.
+#
+# INSTALL_MODE is one of:
+#   tarball - caller supplied --tarball (VERSION may be empty)
+#   release - a pinned or latest GitHub Release tarball exists
+#   source  - build from a downloaded source ref (used when no Release exists)
+#   source-local - build from --source-dir
+resolve_install_mode() {
+  INSTALL_MODE="release"
+
+  if [ -n "$PROVON_TARBALL" ]; then
+    INSTALL_MODE="tarball"
     return
   fi
-  if ! command_exists curl; then
-    error "curl is required to resolve the latest release"; exit 1
+  if [ -n "$PROVON_SOURCE_DIR" ]; then
+    if [ ! -f "${PROVON_SOURCE_DIR}/package.json" ]; then
+      error "--source-dir does not look like a Provon checkout (missing package.json): ${PROVON_SOURCE_DIR}"
+      exit 1
+    fi
+    INSTALL_MODE="source-local"
+    VERSION="source-local"
+    return
   fi
-  log "Resolving latest Provon release..."
-  VERSION=$(curl -fsSL "https://api.github.com/repos/${GITHUB_REPO}/releases/latest" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
-  if [ -z "$VERSION" ]; then
-    error "Could not resolve latest release"; exit 1
+  if [ "$PROVON_FROM_SOURCE" = "1" ]; then
+    INSTALL_MODE="source"
+    VERSION="source-${PROVON_SOURCE_REF}"
+    return
   fi
-  log "Latest release: v${VERSION}"
+  if [ -n "$PROVON_VERSION" ]; then
+    VERSION="$PROVON_VERSION"
+    INSTALL_MODE="release"
+    return
+  fi
+
+  # Discover the latest formal release. A 404 (no releases yet) or an empty
+  # body must not abort the installer: fall back to a source build.
+  VERSION=""
+  if command_exists curl; then
+    log "Resolving latest Provon release..."
+    _body=$(curl -fsSL "https://api.github.com/repos/${GITHUB_REPO}/releases/latest" 2>/dev/null || true)
+    VERSION=$(printf '%s' "$_body" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+  fi
+
+  if [ -n "$VERSION" ]; then
+    log "Latest release: v${VERSION}"
+    INSTALL_MODE="release"
+    return
+  fi
+
+  warn "No formal GitHub Release found for ${GITHUB_REPO}."
+  warn "Building from source ref '${PROVON_SOURCE_REF}' (use --version to pin a release)."
+  INSTALL_MODE="source"
+  VERSION="source-${PROVON_SOURCE_REF}"
+}
+
+# Download the source archive for PROVON_SOURCE_REF and print the extracted
+# checkout directory on stdout.
+fetch_source_checkout() {
+  _ref="$PROVON_SOURCE_REF"
+  _tmp=$(mktemp -d)
+  _archive="provon-source.tar.gz"
+  _url="https://github.com/${GITHUB_REPO}/archive/${_ref}.tar.gz"
+  # Progress must stay off stdout: callers capture the extracted directory.
+  log "Downloading source archive for ${_ref}..." >&2
+  run download "$_url" "${_tmp}/${_archive}"
+  run tar -xzf "${_tmp}/${_archive}" -C "$_tmp"
+  _dir=$(find "$_tmp" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+  if [ -z "$_dir" ] || [ ! -f "${_dir}/package.json" ]; then
+    error "Downloaded source archive did not contain a Provon checkout"
+    rm -rf "$_tmp"
+    return 1
+  fi
+  printf '%s\n' "$_dir"
+}
+
+# Build CLI + node-server from source and assemble the same prefix layout the
+# release tarball uses (bin/, install/, cli/, node-server/).
+build_from_source() {
+  if [ "$PROVON_DRY_RUN" = "1" ]; then
+    _ref="${PROVON_SOURCE_DIR:-${PROVON_SOURCE_REF}}"
+    printf '    # source checkout: %s\n' "$_ref"
+    printf '    (cd "<source>" && corepack pnpm install --frozen-lockfile \\\n'
+    printf '      && corepack pnpm --filter @provon/cli... build \\\n'
+    printf '      && corepack pnpm --filter @provon/node-server... build)\n'
+    printf '    rm -rf "%s/cli" "%s/node-server"\n' "$PROVON_PREFIX" "$PROVON_PREFIX"
+    printf '    corepack pnpm --filter @provon/cli deploy --legacy --prod "%s/cli"\n' "$PROVON_PREFIX"
+    printf '    corepack pnpm --filter @provon/node-server deploy --legacy --prod "%s/node-server"\n' "$PROVON_PREFIX"
+    printf '    mkdir -p "%s/install" && cp -R scripts/release/templates/bin/. "%s/bin/" && cp -R scripts/release/templates/install/. "%s/install/"\n' \
+      "$PROVON_PREFIX" "$PROVON_PREFIX" "$PROVON_PREFIX"
+    return 0
+  fi
+
+  _cleanup_dir=""
+  if [ "$INSTALL_MODE" = "source-local" ]; then
+    _src="$PROVON_SOURCE_DIR"
+    log "Building from local source: $_src"
+  else
+    # Check the substitution status: fetch_source_checkout returns 1 (after
+    # cleaning its own temp dir) instead of exiting inside the subshell, so a
+    # failure here must not leave _src empty and turn cleanup into `rm -rf .`.
+    if ! _src=$(fetch_source_checkout); then
+      error "Source download failed. Check --source-ref/network, or use --source-dir."
+      exit 1
+    fi
+    _cleanup_dir=$(dirname "$_src")
+  fi
+
+  # Corepack ships with Node 22 and provisions the pinned pnpm without root.
+  # Run in a standalone subshell and capture its status. Putting `set -e`
+  # inside `if ! ( ... )` would make errexit ineffective in the tested
+  # condition and let an early failure be masked by a later successful command.
+  (
+    set -e
+    export PATH="$(dirname "$NODE_BIN"):$PATH"
+    cd "$_src"
+    corepack pnpm install --frozen-lockfile
+    corepack pnpm --filter @provon/cli... build
+    corepack pnpm --filter @provon/node-server... build
+    mkdir -p "$PROVON_PREFIX"
+    # pnpm deploy requires an empty target; replace the previous install's
+    # outputs so a re-run/upgrade does not fail with DEPLOY_DIR_NOT_EMPTY.
+    rm -rf "$PROVON_PREFIX/cli" "$PROVON_PREFIX/node-server"
+    corepack pnpm --filter @provon/cli deploy --legacy --prod "$PROVON_PREFIX/cli"
+    corepack pnpm --filter @provon/node-server deploy --legacy --prod "$PROVON_PREFIX/node-server"
+    mkdir -p "$PROVON_PREFIX/install"
+    # Copy directory contents (the destination bin/ already exists), otherwise
+    # cp nests the templates under bin/bin.
+    cp -R scripts/release/templates/bin/. "$PROVON_PREFIX/bin/"
+    cp -R scripts/release/templates/install/. "$PROVON_PREFIX/install/"
+    chmod +x "$PROVON_PREFIX/bin/provon" "$PROVON_PREFIX/bin/provon-server"
+  )
+  _build_rc=$?
+  if [ "$_build_rc" -ne 0 ]; then
+    error "Source build failed. Install Node 22+ and pnpm 10.33, or use --tarball."
+    [ -n "$_cleanup_dir" ] && rm -rf "$_cleanup_dir"
+    exit 1
+  fi
+  [ -n "$_cleanup_dir" ] && rm -rf "$_cleanup_dir"
+  log "Source build complete."
 }
 
 download() {
@@ -206,7 +349,13 @@ install_values() {
   [ -z "$PROVON_DATA_DIR" ] && PROVON_DATA_DIR="${PROVON_PREFIX}/data"
   if [ -z "${_PROVON_SECRET:-}" ]; then
     _existing=$(sed -n -E 's/^[[:space:]]*export[[:space:]]+PROVON_AUTH_SECRET=(.*)$/\1/p' "${PROVON_PREFIX}/env" 2>/dev/null | tail -1)
-    _existing=${_existing#\"}; _existing=${_existing%\"}
+    # The env template quotes the value with single quotes; strip one matching
+    # quote layer. Trimming only double quotes left literal quotes in the reused
+    # secret, which then corrupted sessions/encrypted credentials and the plist.
+    case "$_existing" in
+      \'*\' ) _existing=${_existing#\'} ; _existing=${_existing%\'} ;;
+      \"*\" ) _existing=${_existing#\"} ; _existing=${_existing%\"} ;;
+    esac
     if [ -n "$_existing" ]; then
       _PROVON_SECRET="$_existing"
     else
@@ -409,7 +558,11 @@ update_path() {
 
   case "$_answer" in
     y|Y|yes|Yes)
-      printf '\n# Provon CLI\nexport PATH="%s:$PATH"\n' "$_bin_dir" >> "$_rc"
+      if [ "$PROVON_DRY_RUN" = "1" ]; then
+        printf '    append Provon PATH block to %s\n' "$_rc"
+      else
+        printf '\n# Provon CLI\nexport PATH="%s:$PATH"\n' "$_bin_dir" >> "$_rc"
+      fi
       log "Updated $_rc"
       ;;
     *) log "Skipped PATH update" ;;
@@ -426,7 +579,7 @@ Data directory:
 Platform:
   ${OS}/${ARCH}
 Version:
-  ${VERSION}
+  ${VERSION:-local}
 Daemon:
   $([ "$PROVON_DAEMON" = "1" ] && echo "yes" || echo "no")
 EOF
@@ -442,21 +595,31 @@ EOF
 main() {
   parse_args "$@"
   detect_platform
-  [ -n "$PROVON_TARBALL" ] || resolve_version
+  resolve_install_mode
 
   confirm_install
 
-  log "Installing Provon v${VERSION:-local} to ${PROVON_PREFIX}..."
+  log "Installing Provon ${VERSION:-local} to ${PROVON_PREFIX}..."
 
   run mkdir -p "${PROVON_PREFIX}/bin"
 
-  fetch_tarball
-  verify_checksum
-
-  log "Extracting tarball..."
-  run tar -xzf "$TARBALL_PATH" -C "$PROVON_PREFIX" --strip-components=1
-
+  # Ensure Node 22 is available up front: the source build needs it, and the
+  # tarball flow uses it at runtime (the wrapper falls back to <prefix>/node).
   install_node
+
+  case "$INSTALL_MODE" in
+    source|source-local)
+      build_from_source
+      ;;
+    *)
+      fetch_tarball
+      verify_checksum
+
+      log "Extracting tarball..."
+      run tar -xzf "$TARBALL_PATH" -C "$PROVON_PREFIX" --strip-components=1
+      ;;
+  esac
+
   write_env_file
   install_daemon
   update_path

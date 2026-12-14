@@ -26,6 +26,7 @@
 - [Python SDK](./connect/python-sdk.md): install `provon`, `evaluate_tool_call` and raw `evaluate`, decisions, errors, and timeouts.
 - [Go SDK](./connect/go-sdk.md): install `github.com/provon/provon/sdk/go`, `EvaluateToolCall` and raw `Evaluate`, decisions, contexts, errors, and timeouts.
 - [DeepSeek Harness plugin](./connect/dsh.md): native `@provon/dsh` cordis bundle for in-process guard decisions and per-turn traces.
+- [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio MCP for agent investigation of one project's traces, conversations, and Findings, with opt-in write tools.
 
 ## Guardrails
 

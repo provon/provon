@@ -67,7 +67,8 @@ content stance or word list.
   [OpenTelemetry](./docs/tracing/opentelemetry.md), live hooks, or
   [transcript sync](./docs/tracing/agent-transcripts.md). Analyze the goal, tool activity, and final
   answer together; group supported failures into **[Findings](./docs/findings/index.md)** with trace
-  evidence, cause assessments, and repair directions.
+  evidence, cause assessments, and repair directions. Coding agents can investigate the same
+  evidence through the published [`@provon/mcp-server`](./docs/connect/mcp-server.md).
 - **Hand off the fix.** Send Findings to GitHub, GitLab, Linear, or Jira with evidence and
   verification context attached. Your team or coding agent implements the repair; new traces help
   verify it.
@@ -134,7 +135,13 @@ Findings appear when recorded evidence supports a diagnosis; a healthy run may p
 
 Run Provon on **Node.js** or **Cloudflare** in your own infrastructure. Node starts as a single server with SQLite, DuckDB, and local blob storage. Configure your providers, trace capture, retention, and integrations.
 
-[Self-hosting guide](./docs/self-hosting/index.md) · [Security and privacy](./docs/self-hosting/security.md) · [Trust page](https://provon.dev/trust)
+The fastest self-hosted start is Docker Compose from a checkout (the image is also published to GHCR on each release):
+
+```bash
+docker compose up -d --build   # http://127.0.0.1:3000
+```
+
+[Self-hosting guide](./docs/self-hosting/index.md) · [Node + Docker Compose](./docs/self-hosting/node.md) · [Security and privacy](./docs/self-hosting/security.md) · [Trust page](https://provon.dev/trust)
 
 ## Contributing
 

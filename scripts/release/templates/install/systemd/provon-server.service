@@ -7,6 +7,7 @@ Type=simple
 User={{PROVON_USER}}
 Group={{PROVON_GROUP}}
 EnvironmentFile="{{PROVON_PREFIX}}/env"
+WorkingDirectory="{{PROVON_DATA_DIR}}"
 ExecStart="{{PROVON_PREFIX}}/bin/provon-server"
 ExecStop=/bin/kill -SIGTERM $MAINPID
 Restart=on-failure

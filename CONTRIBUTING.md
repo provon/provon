@@ -172,6 +172,20 @@ pnpm release:publish
 
 Resource creation, current-baseline D1 initialization, secret provisioning and image builds are separate commands, never implicit in publish. See [Cloudflare release](scripts/release/README.md) for bindings, commands, preflight and explicit CI deployment. A Worker compile is not a real Cloudflare deployment or asynchronous pipeline acceptance test.
 
+## Publishing SDKs
+
+The SDKs version independently of the server. `.github/workflows/release-sdk.yml` publishes them from matching tags or via **Actions → Release SDKs → Run workflow** (with a `dry_run` option).
+
+| SDK        | Package                           | Version source                | Release trigger / tag | Registry auth                                    |
+| ---------- | --------------------------------- | ----------------------------- | --------------------- | ------------------------------------------------ |
+| TypeScript | `@provon/sdk`                     | `sdk/typescript/package.json` | `sdk-ts/vX.Y.Z`       | `NPM_TOKEN` repository secret                    |
+| Python     | `provon`                          | `sdk/python/pyproject.toml`   | `sdk-py/vX.Y.Z`       | PyPI OIDC trusted publisher, or `PYPI_API_TOKEN` |
+| Go         | `github.com/provon/provon/sdk/go` | `sdk/go/go.mod` (module path) | `sdk/go/vX.Y.Z`       | None — Go modules are consumed from VCS          |
+
+Before tagging, bump the version in the package manifest; the workflow fails if the tag does not match it. For Go, because the module lives in the `sdk/go` subdirectory, the semver tag **must** carry that prefix (`sdk/go/v0.1.0`); a plain `v0.1.0` tag does not make `go get github.com/provon/provon/sdk/go@latest` resolve a stable release.
+
+One-time registry setup: add the `NPM_TOKEN` secret, and either configure PyPI trusted publishing for this repository/workflow or add `PYPI_API_TOKEN`. The main server/image release remains `.github/workflows/release.yml`, triggered by a root `vX.Y.Z` tag.
+
 ## Testing Workflow
 
 Before opening a pull request, run the same checks the GitHub CI expects.

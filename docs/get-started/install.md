@@ -2,11 +2,12 @@
 
 Choose a path:
 
-| Path                                            | Best for                                             |
-| ----------------------------------------------- | ---------------------------------------------------- |
-| [Managed Provon](#managed-provon)               | Fastest start, no infrastructure                     |
-| [Self-hosted installer](#self-hosted-installer) | Running the server on your own machine or Linux host |
-| [Source development](#source-development)       | Contributing to or customizing Provon                |
+| Path                                                                 | Best for                                              |
+| -------------------------------------------------------------------- | ----------------------------------------------------- |
+| [Managed Provon](#managed-provon)                                    | Fastest start, no infrastructure                      |
+| [Docker Compose](../self-hosting/node.md#docker-compose-recommended) | One-command self-hosted stack with a persisted volume |
+| [Self-hosted installer](#self-hosted-installer)                      | Running the server on your own machine or Linux host  |
+| [Source development](#source-development)                            | Contributing to or customizing Provon                 |
 
 ## Managed Provon
 
@@ -57,9 +58,12 @@ irm https://provon.dev/install.ps1 | iex
 ### What the installer does
 
 1. Resolves the latest release (or the pinned `--version` / `-Version`), unless `--tarball` /
-   `-Tarball` points to a local archive.
-2. Downloads the platform archive from GitHub Releases and verifies its SHA256 checksum unless
-   `--skip-checksum` / `-SkipChecksum` is set.
+   `-Tarball` points to a local archive. Before the first GitHub Release exists, it falls back to a
+   source build from `main` (or `--source-ref` / `-SourceRef`); `--source-dir` / `-SourceDir`
+   builds a local checkout.
+2. For release installs, downloads the platform archive from GitHub Releases and verifies its
+   SHA256 checksum unless `--skip-checksum` / `-SkipChecksum` is set. Source installs run the
+   pnpm build and assemble the same prefix layout instead.
 3. Extracts `provon` and `provon-server` into `<prefix>/bin`.
 4. Ensures Node 22+ is available, downloading Node 22.11.0 to `<prefix>/node` when needed.
 5. Generates `<prefix>/env` (`<prefix>/env.ps1` on Windows) with a random auth secret and local
@@ -70,16 +74,19 @@ irm https://provon.dev/install.ps1 | iex
 
 ### Installer options
 
-| `install.sh`        | `install.ps1`     | Environment variable     | Default                               |
-| ------------------- | ----------------- | ------------------------ | ------------------------------------- |
-| `--version <v>`     | `-Version <v>`    | `PROVON_VERSION`         | Latest GitHub release                 |
-| `--prefix <path>`   | `-Prefix <path>`  | `PROVON_PREFIX`          | `~/.provon` / `%USERPROFILE%\.provon` |
-| `--data-dir <path>` | `-DataDir <path>` | `PROVON_DATA_DIR`        | `<prefix>/data`                       |
-| `--tarball <path>`  | `-Tarball <path>` | `PROVON_TARBALL`         | Download from GitHub                  |
-| `--skip-checksum`   | `-SkipChecksum`   | `PROVON_SKIP_CHECKSUM=1` | Checksum verified                     |
-| `--dry-run`         | `-DryRun`         | `PROVON_DRY_RUN=1`       | Execute changes                       |
-| `-y`, `--yes`       | `-Yes`            | `PROVON_YES=1`           | Interactive confirmation              |
-| `--daemon`          | —                 | `PROVON_DAEMON=1`        | Off (manual start)                    |
+| `install.sh`          | `install.ps1`       | Environment variable     | Default                               |
+| --------------------- | ------------------- | ------------------------ | ------------------------------------- |
+| `--version <v>`       | `-Version <v>`      | `PROVON_VERSION`         | Latest GitHub release                 |
+| `--prefix <path>`     | `-Prefix <path>`    | `PROVON_PREFIX`          | `~/.provon` / `%USERPROFILE%\.provon` |
+| `--data-dir <path>`   | `-DataDir <path>`   | `PROVON_DATA_DIR`        | `<prefix>/data`                       |
+| `--tarball <path>`    | `-Tarball <path>`   | `PROVON_TARBALL`         | Download from GitHub                  |
+| `--from-source`       | `-FromSource`       | `PROVON_FROM_SOURCE=1`   | Auto source fallback when no release  |
+| `--source-ref <ref>`  | `-SourceRef <ref>`  | `PROVON_SOURCE_REF`      | `main`                                |
+| `--source-dir <path>` | `-SourceDir <path>` | `PROVON_SOURCE_DIR`      | Download source archive               |
+| `--skip-checksum`     | `-SkipChecksum`     | `PROVON_SKIP_CHECKSUM=1` | Checksum verified                     |
+| `--dry-run`           | `-DryRun`           | `PROVON_DRY_RUN=1`       | Execute changes                       |
+| `-y`, `--yes`         | `-Yes`              | `PROVON_YES=1`           | Interactive confirmation              |
+| `--daemon`            | —                   | `PROVON_DAEMON=1`        | Off (manual start)                    |
 
 `--daemon` exists only on macOS/Linux: it registers and starts a service. The Windows installer
 has no daemon option.

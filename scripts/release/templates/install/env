@@ -15,8 +15,12 @@ export PROVON_HTTP_HOST='127.0.0.1'
 export PROVON_HTTP_PORT='3000'
 
 # Storage paths (single-quoted so data dirs with spaces are preserved on source).
+# All six stores are pinned under the data directory so they survive a change of
+# the process working directory (manual starts, systemd, launchd).
 export PROVON_META_DB_URL='libsql:{{PROVON_DATA_DIR}}/meta.db'
 export PROVON_METERING_DB_URL='libsql:{{PROVON_DATA_DIR}}/metering.db'
+export PROVON_JOBS_DB_URL='libsql:{{PROVON_DATA_DIR}}/jobs.db'
+export PROVON_GATEWAY_DB_URL='libsql:{{PROVON_DATA_DIR}}/gateway.db'
 export PROVON_TELEMETRY_DB_URL='duckdb:{{PROVON_DATA_DIR}}/telemetry.duckdb'
 export PROVON_BLOBS_DIR='{{PROVON_DATA_DIR}}/blobs'
 

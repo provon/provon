@@ -230,6 +230,14 @@ async function publishPackage(directory: string, filter: string): Promise<void> 
 
   const published: PackageManifest = { ...manifest };
   delete published.devDependencies;
+  // Every @provon/* workspace package is inlined into the bundle above and is
+  // not published to the registry. Drop its `workspace:*` specifiers so the
+  // staged manifest only carries installable third-party dependencies.
+  if (published.dependencies) {
+    for (const name of Object.keys(published.dependencies)) {
+      if (name.startsWith('@provon/')) delete published.dependencies[name];
+    }
+  }
   published.publishConfig = { ...manifest.publishConfig, access: 'public' };
   writeFileSync(path.join(stageRoot, 'package.json'), `${JSON.stringify(published, null, 2)}\n`);
 

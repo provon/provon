@@ -120,6 +120,41 @@ describe('install env template (static guards)', () => {
       if (m) expect(m[2], line).toMatch(/^'.*'$/);
     }
   });
+
+  it('pins all six persistent stores under the data directory (no relative .provon defaults)', () => {
+    const storeVars = [
+      'PROVON_META_DB_URL',
+      'PROVON_METERING_DB_URL',
+      'PROVON_JOBS_DB_URL',
+      'PROVON_GATEWAY_DB_URL',
+      'PROVON_TELEMETRY_DB_URL',
+      'PROVON_BLOBS_DIR',
+    ];
+    for (const name of storeVars) {
+      expect(envTemplate, name).toContain(name);
+      expect(envTemplate, name).not.toMatch(new RegExp(`${name}='?\\.provon/`));
+    }
+    expect(envTemplate).toContain('{{PROVON_DATA_DIR}}/jobs.db');
+    expect(envTemplate).toContain('{{PROVON_DATA_DIR}}/gateway.db');
+  });
+});
+
+describe('container persistence defaults', () => {
+  const dockerfile = fs.readFileSync(path.join(root, 'services/node-server/Dockerfile'), 'utf8');
+  const compose = fs.readFileSync(path.join(root, 'docker-compose.yml'), 'utf8');
+
+  it('pins the four previously-missing stores to /data in the image and compose', () => {
+    const stores = [
+      ['PROVON_JOBS_DB_URL', 'libsql:/data/jobs.db'],
+      ['PROVON_GATEWAY_DB_URL', 'libsql:/data/gateway.db'],
+      ['PROVON_TELEMETRY_DB_URL', 'duckdb:/data/telemetry.duckdb'],
+      ['PROVON_BLOBS_DIR', '/data/blobs'],
+    ] as const;
+    for (const [name, value] of stores) {
+      expect(dockerfile).toContain(`${name}=${value}`);
+      expect(compose).toContain(`${name}: ${value}`);
+    }
+  });
 });
 
 describe('real installer render pipeline (extracted from install.sh)', () => {
@@ -215,5 +250,54 @@ describe('render pipeline negative control (cloned fixture, production files unt
     } finally {
       fs.rmSync(sandbox, { recursive: true, force: true });
     }
+  });
+});
+
+describe('secret reuse and tarball version guard', () => {
+  it('reuses the existing raw PROVON_AUTH_SECRET without retaining quote chars', () => {
+    const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'provon-secret-reuse-'));
+    try {
+      const prefix = path.join(sandbox, 'prefix');
+      fs.mkdirSync(prefix, { recursive: true });
+      // The canonical env template stores the secret inside single quotes.
+      fs.writeFileSync(path.join(prefix, 'env'), "export PROVON_AUTH_SECRET='s3cr+/==ab'\n");
+      const template = path.join(root, 'scripts/release/templates/install/env');
+      const out = path.join(sandbox, 'env.rendered');
+      const fns = [
+        extractFn('_sed_repl'),
+        extractFn('_sh_safe'),
+        extractFn('render_template'),
+        extractFn('install_values'),
+      ].join('\n');
+      const driver = [
+        'set -e',
+        fns,
+        `PROVON_PREFIX=${JSON.stringify(prefix)}`,
+        `PROVON_DATA_DIR=${JSON.stringify(path.join(sandbox, 'data'))}`,
+        'install_values',
+        'R_PREFIX=$(_sh_safe "$R_PREFIX")',
+        'R_DATA=$(_sh_safe "$R_DATA")',
+        'R_SECRET=$(_sh_safe "$R_SECRET")',
+        `render_template ${JSON.stringify(template)} ${JSON.stringify(out)}`,
+        `. ${JSON.stringify(out)}`,
+        `printf '%s' "$PROVON_AUTH_SECRET"`,
+      ].join('\n');
+      const value = execSync(driver, { shell: '/bin/sh' }).toString();
+      expect(value).toBe('s3cr+/==ab');
+    } finally {
+      fs.rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
+
+  it('confirm_install defaults a tarball-only install to "local" under set -u', () => {
+    const fn = extractFn('confirm_install');
+    expect(fn).toContain('${VERSION:-local}');
+  });
+
+  it('install.ps1 reuses an existing secret and refuses the legacy AUTH_SECRET key', () => {
+    const ps1 = fs.readFileSync(path.join(root, 'install/install.ps1'), 'utf8');
+    expect(ps1).toContain('function Read-ExistingAuthSecret');
+    expect(ps1).toMatch(/Reusing PROVON_AUTH_SECRET/);
+    expect(ps1).toMatch(/legacy AUTH_SECRET key/);
   });
 });
