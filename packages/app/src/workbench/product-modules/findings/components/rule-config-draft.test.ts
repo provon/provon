@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { DiagnosticRule } from '@provon/diagnostics/rules/definitions';
 import {
+  createRuleEditor,
+  createRuleEditors,
   createRuleConfigDraft,
+  draftPreviewRule,
   draftToConfiguration,
+  isRuleEditorDirty,
   isRuleConfigDraftDirty,
   validateRuleConfigDraft,
   withSignalEnabled,
@@ -63,6 +67,56 @@ describe('validateRuleConfigDraft', () => {
       minSignalScore: 'Enter a number between 0 and 1.',
       minDiagnosticConfidence: 'Enter a number between 0 and 1.',
     });
+  });
+
+  it('requires a model when deployment default is off', () => {
+    const draft = createRuleConfigDraft(makeRule());
+    draft.useDefaultModel = false;
+    draft.reviewModel = '   ';
+    expect(validateRuleConfigDraft(draft)).toEqual({
+      reviewModel: 'Select a review model or turn on the deployment default.',
+    });
+  });
+});
+
+describe('rule editors', () => {
+  it('seeds enabled state and drafts for every rule', () => {
+    const enabledRule = makeRule();
+    const disabledRule = makeRule({});
+    disabledRule.id = 'rule-2';
+    disabledRule.status = 'disabled';
+
+    const editors = createRuleEditors([enabledRule, disabledRule]);
+    expect(editors['rule-1']?.enabled).toBe(true);
+    expect(editors['rule-2']?.enabled).toBe(false);
+    expect(createRuleEditor(disabledRule).draft.keywordsText).toBe('timeout\npayment failed');
+  });
+
+  it('detects status changes and invalid drafts as dirty', () => {
+    const rule = makeRule();
+    const editor = createRuleEditor(rule);
+    expect(isRuleEditorDirty(rule, editor)).toBe(false);
+
+    editor.enabled = false;
+    expect(isRuleEditorDirty(rule, editor)).toBe(true);
+
+    editor.enabled = true;
+    editor.draft.minDiagnosticConfidence = null;
+    expect(isRuleEditorDirty(rule, editor)).toBe(true);
+  });
+
+  it('projects staged values into a coverage rule and NaN for invalid numbers', () => {
+    const rule = makeRule();
+    const editor = createRuleEditor(rule);
+    editor.enabled = false;
+    editor.draft.keywordsText = ' staged ';
+    editor.draft.minDiagnosticConfidence = null;
+
+    const preview = draftPreviewRule(rule, editor);
+    expect(preview.status).toBe('disabled');
+    expect(preview.configuration.keywords).toEqual(['staged']);
+    expect(Number.isNaN(preview.configuration.minDiagnosticConfidence)).toBe(true);
+    expect(preview.configuration.minSignalScore).toBe(0.25);
   });
 });
 

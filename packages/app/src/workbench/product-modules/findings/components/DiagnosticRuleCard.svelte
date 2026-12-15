@@ -9,86 +9,64 @@
   import { cn } from '$lib/utils';
   import type { DiagnosticRule } from '@provon/diagnostics/rules/definitions';
   import { FINDING_SEVERITIES, type FindingSeverity } from '@provon/diagnostics/types';
+  import { findingTypeDescriptor } from '@provon/diagnostics/taxonomy/finding-types';
   import History from '@lucide/svelte/icons/history';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { iconForDiagnosticRule } from './finding-stage-icons';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
-  import { untrack } from 'svelte';
   import {
-    createRuleConfigDraft,
-    draftToConfiguration,
-    isRuleConfigDraftDirty,
+    draftKeywords,
+    isRuleEditorDirty,
     validateRuleConfigDraft,
     withSignalEnabled,
     withSignalSeverity,
-    type RuleConfigDraft,
+    type RuleEditorState,
   } from './rule-config-draft';
 
   let {
     rule,
+    editor,
     modelOptions,
-    onToggleEnabled,
-    onSave,
+    saving = false,
+    onEnabledChange,
     onBackfill,
   }: {
     rule: DiagnosticRule;
+    editor: RuleEditorState;
     modelOptions: GatewayModelOption[];
-    onToggleEnabled: (rule: DiagnosticRule, enabled: boolean) => Promise<void>;
-    onSave: (
-      rule: DiagnosticRule,
-      configuration: ReturnType<typeof draftToConfiguration>,
-    ) => Promise<DiagnosticRule | null>;
+    saving?: boolean;
+    onEnabledChange: (enabled: boolean) => void;
     onBackfill: (rule: DiagnosticRule) => void;
   } = $props();
 
-  let draft = $state<RuleConfigDraft>(untrack(() => createRuleConfigDraft(rule)));
-  let saving = $state(false);
-  let toggling = $state(false);
-
-  const enabled = $derived(rule.status === 'enabled');
+  const draft = $derived(editor.draft);
+  const enabled = $derived(editor.enabled);
   const errors = $derived(validateRuleConfigDraft(draft));
-  const hasErrors = $derived(Object.keys(errors).length > 0);
-  const dirty = $derived(isRuleConfigDraftDirty(rule, draft));
-  const canSave = $derived(dirty && !hasErrors && !saving);
+  const modelError = $derived(errors.reviewModel ?? null);
+  const dirty = $derived(isRuleEditorDirty(rule, editor));
   const hasReadyModel = $derived(modelOptions.some((option) => option.status === 'ready'));
 
   const RuleIcon = $derived(iconForDiagnosticRule(rule.key));
-  const keywordSummary = $derived(
-    rule.configuration.keywords.length === 0
+  const typeCount = $derived(rule.categoryKeys.length);
+  const keywordCount = $derived(draftKeywords(draft).length);
+  const scopeSummary = $derived(
+    keywordCount === 0
       ? 'All conversations'
-      : `${rule.configuration.keywords.length} keyword${rule.configuration.keywords.length === 1 ? '' : 's'}`,
-  );
-  const confidencePercent = $derived(
-    `${Math.round(rule.configuration.minDiagnosticConfidence * 100)}%`,
+      : `${keywordCount} keyword${keywordCount === 1 ? '' : 's'}`,
   );
 
-  function signalLabel(kind: string): string {
+  function humanizeSignalKey(kind: string): string {
     return kind
-      .split('_')
+      .split(/[-_]/)
       .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
   }
 
-  async function handleToggle(checked: boolean): Promise<void> {
-    if (toggling) return;
-    toggling = true;
+  function signalLabel(kind: string): string {
     try {
-      await onToggleEnabled(rule, checked);
-    } finally {
-      toggling = false;
+      return findingTypeDescriptor(kind).label;
+    } catch {
+      return humanizeSignalKey(kind);
     }
-  }
-
-  async function handleSave(): Promise<void> {
-    if (!canSave) return;
-    saving = true;
-    const updated = await onSave(rule, draftToConfiguration(rule, draft));
-    saving = false;
-    if (updated) draft = createRuleConfigDraft(updated);
-  }
-
-  function handleReset(): void {
-    draft = createRuleConfigDraft(rule);
   }
 
   function handleSignalEnabled(kind: string, checked: boolean): void {
@@ -102,6 +80,10 @@
       severity === 'default' ? undefined : severity,
     );
   }
+
+  function handleDefaultModelToggle(useDefault: boolean): void {
+    draft.useDefaultModel = useDefault;
+  }
 </script>
 
 <article
@@ -110,35 +92,53 @@
     enabled ? 'border-border' : 'border-border/70',
   )}
 >
-  <header class="flex items-center gap-3 px-4 pb-4 pt-4">
-    <span
-      class={cn(
-        'flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground',
-        enabled ? 'bg-muted' : 'bg-muted/60',
-      )}
-    >
-      <RuleIcon class="size-[18px]" />
-    </span>
-    <div class="min-w-0 flex-1">
-      <h3 class="truncate text-body font-medium leading-5 text-foreground">{rule.name}</h3>
-      <p class="mt-0.5 truncate text-micro text-muted-foreground" title={rule.description}>
-        {keywordSummary} · ≥ {confidencePercent} confidence
-      </p>
+  <header class="flex items-center gap-2 px-3 py-3 sm:px-4">
+    <div class="flex min-w-0 flex-1 items-center gap-3">
+      <span
+        class={cn(
+          'flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground',
+          enabled ? 'bg-muted' : 'bg-muted/60',
+        )}
+      >
+        <RuleIcon class="size-[18px]" />
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-body font-medium leading-5 text-foreground">{rule.name}</span>
+        <span class="mt-0.5 block truncate text-micro text-muted-foreground" title={rule.description}>
+          {typeCount} detection type{typeCount === 1 ? '' : 's'} · {scopeSummary}
+        </span>
+      </span>
     </div>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      class="h-7 shrink-0 gap-1.5 text-caption shadow-none"
+      disabled={!enabled || saving || dirty}
+      title={
+        dirty
+          ? 'Save changes before running a historical scan.'
+          : enabled
+            ? 'Scan past conversations for this rule.'
+            : 'Enable the rule to scan past conversations.'
+      }
+      onclick={() => onBackfill(rule)}
+    >
+      <History class="size-3.5" />
+      Historical scan
+    </Button>
     <Switch
       checked={enabled}
-      disabled={toggling}
-      onCheckedChange={(checked) => void handleToggle(Boolean(checked))}
+      disabled={saving}
+      onCheckedChange={(checked) => onEnabledChange(Boolean(checked))}
       aria-label="{enabled ? 'Disable' : 'Enable'} {rule.name}"
     />
   </header>
 
   <form
-    class="grid gap-4 px-4 pb-4"
-    onsubmit={(event) => {
-      event.preventDefault();
-      void handleSave();
-    }}
+    id="rule-config-{rule.id}"
+    class="grid gap-4 px-4 pb-4 pt-1"
+    onsubmit={(event) => event.preventDefault()}
   >
     <div class="space-y-1.5">
       <Label for="rule-keywords-{rule.id}" class="text-caption font-medium text-foreground">
@@ -148,12 +148,13 @@
         id="rule-keywords-{rule.id}"
         bind:value={draft.keywordsText}
         rows={2}
+        disabled={saving}
         aria-describedby="rule-keywords-hint-{rule.id}"
         class="min-h-16 resize-y text-label leading-relaxed"
         placeholder={'timeout\npayment failed'}
       />
       <p id="rule-keywords-hint-{rule.id}" class="text-micro text-muted-foreground">
-        One keyword per line · empty matches every conversation.
+        One keyword per line · empty matches every conversation. Use Save all changes to apply.
       </p>
     </div>
 
@@ -170,6 +171,7 @@
           max="1"
           step="0.05"
           inputmode="decimal"
+          disabled={saving}
           aria-invalid={Boolean(errors.minDiagnosticConfidence)}
           class={cn(
             'h-8 w-full text-label tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
@@ -192,6 +194,7 @@
           max="1"
           step="0.05"
           inputmode="decimal"
+          disabled={saving}
           aria-invalid={Boolean(errors.minSignalScore)}
           class={cn(
             'h-8 w-full text-label tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
@@ -211,7 +214,8 @@
           Use deployment default
           <Switch
             checked={draft.useDefaultModel}
-            onCheckedChange={(checked) => (draft.useDefaultModel = Boolean(checked))}
+            disabled={saving}
+            onCheckedChange={(checked) => handleDefaultModelToggle(Boolean(checked))}
             aria-label="Use deployment default review model"
           />
         </span>
@@ -221,10 +225,14 @@
           id="rule-model-{rule.id}"
           bind:value={draft.reviewModel}
           options={modelOptions}
+          disabled={saving}
         />
+        {#if modelError}
+          <p class="text-micro leading-tight text-destructive">{modelError}</p>
+        {/if}
         {#if !hasReadyModel}
           <p class="text-micro text-warning">
-            Model review is unavailable. Deterministic findings still run.
+            No ready review model — candidates are withheld until a model is configured.
           </p>
         {/if}
       {/if}
@@ -240,6 +248,7 @@
           >
             <Switch
               checked={draft.signalOverrides[kind]?.enabled !== false}
+              disabled={saving}
               onCheckedChange={(checked) => handleSignalEnabled(kind, Boolean(checked))}
               aria-label="Toggle {signalLabel(kind)}"
               class="size-4 [&_span]:size-3"
@@ -253,11 +262,11 @@
               onValueChange={(value: string) =>
                 handleSignalSeverity(kind, value as FindingSeverity | 'default')
               }
-              disabled={draft.signalOverrides[kind]?.enabled === false}
+              disabled={saving || draft.signalOverrides[kind]?.enabled === false}
             >
               <Select.Trigger
                 class="h-7 w-28 justify-between text-micro"
-                disabled={draft.signalOverrides[kind]?.enabled === false}
+                disabled={saving || draft.signalOverrides[kind]?.enabled === false}
                 aria-label="Severity for {signalLabel(kind)}"
               >
                 {severity.charAt(0).toUpperCase() + severity.slice(1)}
@@ -273,52 +282,6 @@
             </Select.Root>
           </div>
         {/each}
-      </div>
-    </div>
-
-    <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-      <div class="flex min-w-0 items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          class="h-8 gap-1.5 text-caption shadow-none"
-          disabled={!enabled}
-          title={enabled ? undefined : 'Enable the rule to scan past conversations.'}
-          onclick={() => onBackfill(rule)}
-        >
-          <History class="size-3.5" />
-          Historical scan
-        </Button>
-        {#if dirty}
-          <span class="flex items-center gap-1.5 text-micro text-warning" aria-live="polite">
-            <span class="size-1.5 rounded-full bg-warning" aria-hidden="true"></span>
-            Unsaved
-          </span>
-        {/if}
-      </div>
-      <div class="flex items-center gap-1.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          class="h-8 text-label"
-          disabled={!dirty || saving}
-          onclick={handleReset}
-        >
-          Reset
-        </Button>
-        <Button
-          type="submit"
-          size="sm"
-          class="h-8 min-w-[88px] text-label"
-          disabled={!canSave}
-        >
-          {#if saving}
-            <LoaderCircle class="size-3.5 animate-spin" />
-          {/if}
-          {saving ? 'Saving' : 'Save'}
-        </Button>
       </div>
     </div>
   </form>

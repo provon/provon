@@ -571,6 +571,10 @@
     );
   }
 
+  function handleDiagnosticRulesSaved(rules: DiagnosticRule[]): void {
+    diagnosticRules = rules;
+  }
+
   async function reloadConnectors(): Promise<void> {
     connectors = await listProjectConnectors(apiClient.withProject(data.projectId)).catch(() => []);
   }
@@ -1194,13 +1198,21 @@
     {/snippet}
 
     {#snippet actions()}
-      <DiagnosticRulesDrawer initialRules={diagnosticRules} modelOptions={reviewModelOptions} />
+      <DiagnosticRulesDrawer
+        initialRules={diagnosticRules}
+        modelOptions={reviewModelOptions}
+        onSavedRules={handleDiagnosticRulesSaved}
+      />
       {@render issueTrackers()}
       <VolumeVisibilityToggle bind:show={showFindingVolume} label="finding volume" />
     {/snippet}
 
     {#snippet narrowActions()}
-      <DiagnosticRulesDrawer initialRules={diagnosticRules} modelOptions={reviewModelOptions} />
+      <DiagnosticRulesDrawer
+        initialRules={diagnosticRules}
+        modelOptions={reviewModelOptions}
+        onSavedRules={handleDiagnosticRulesSaved}
+      />
       {@render issueTrackers()}
     {/snippet}
 

@@ -1,9 +1,9 @@
 /**
- * Per-rule configuration draft state for the diagnostic rules drawer.
+ * Per-rule draft state for the diagnostic rules drawer.
  *
- * The drawer renders every rule as an always-expanded card, so each card owns
- * an independent draft instead of one shared form. These pure helpers build
- * the draft from a persisted rule, validate numeric thresholds, detect unsaved
+ * The drawer owns one editor for every rule and batches all changes into a
+ * single Save action. These pure helpers build the draft from a persisted
+ * rule, validate numeric thresholds and the review model, detect unsaved
  * changes, and reconstruct the full configuration payload the API expects.
  */
 import type {
@@ -31,6 +31,12 @@ export interface RuleConfigDraft {
 export interface RuleConfigDraftErrors {
   minSignalScore?: string;
   minDiagnosticConfidence?: string;
+  reviewModel?: string;
+}
+
+export interface RuleEditorState {
+  enabled: boolean;
+  draft: RuleConfigDraft;
 }
 
 export function createRuleConfigDraft(rule: DiagnosticRule): RuleConfigDraft {
@@ -43,6 +49,19 @@ export function createRuleConfigDraft(rule: DiagnosticRule): RuleConfigDraft {
     useDefaultModel: deriveUseDefaultReviewModel(configuration),
     signalOverrides: { ...(configuration.signalOverrides ?? {}) },
   };
+}
+
+export function createRuleEditor(rule: DiagnosticRule): RuleEditorState {
+  return {
+    enabled: rule.status === 'enabled',
+    draft: createRuleConfigDraft(rule),
+  };
+}
+
+export function createRuleEditors(
+  rules: readonly DiagnosticRule[],
+): Record<string, RuleEditorState> {
+  return Object.fromEntries(rules.map((rule) => [rule.id, createRuleEditor(rule)]));
 }
 
 function parseUnitValue(value: string | number | null | undefined): number | null {
@@ -63,6 +82,9 @@ export function validateRuleConfigDraft(draft: RuleConfigDraft): RuleConfigDraft
   const confidence = parseUnitValue(draft.minDiagnosticConfidence);
   if (confidence === null || confidence < 0 || confidence > 1) {
     errors.minDiagnosticConfidence = 'Enter a number between 0 and 1.';
+  }
+  if (!draft.useDefaultModel && draft.reviewModel.trim() === '') {
+    errors.reviewModel = 'Select a review model or turn on the deployment default.';
   }
   return errors;
 }
@@ -136,6 +158,36 @@ export function isRuleConfigDraftDirty(rule: DiagnosticRule, draft: RuleConfigDr
     return true;
   }
   return !sameSignalOverrides(draft.signalOverrides, configuration.signalOverrides);
+}
+
+/** Whether the complete editor differs from the persisted rule. */
+export function isRuleEditorDirty(rule: DiagnosticRule, editor: RuleEditorState): boolean {
+  if (editor.enabled !== (rule.status === 'enabled')) return true;
+  if (Object.keys(validateRuleConfigDraft(editor.draft)).length > 0) return true;
+  return isRuleConfigDraftDirty(rule, editor.draft);
+}
+
+/**
+ * Project a draft into the rule shape used by coverage selectors. Invalid
+ * numeric fields become NaN so global presets report `custom` rather than
+ * silently comparing against a fallback value.
+ */
+export function draftPreviewRule(rule: DiagnosticRule, editor: RuleEditorState): DiagnosticRule {
+  const draft = editor.draft;
+  const minSignalScore = parseUnitValue(draft.minSignalScore);
+  const minDiagnosticConfidence = parseUnitValue(draft.minDiagnosticConfidence);
+  return {
+    ...rule,
+    status: editor.enabled ? 'enabled' : 'disabled',
+    configuration: {
+      ...rule.configuration,
+      keywords: draftKeywords(draft),
+      minSignalScore: minSignalScore ?? Number.NaN,
+      minDiagnosticConfidence: minDiagnosticConfidence ?? Number.NaN,
+      reviewModel: resolveReviewModelUpdate(draft),
+      signalOverrides: draft.signalOverrides,
+    },
+  };
 }
 
 /** Toggle one signal category; re-enabling with no other override drops the key. */

@@ -107,10 +107,18 @@ export interface BuiltinDiagnosticRuleDefinition {
   defaultConfiguration: DiagnosticRuleConfiguration;
 }
 
+/**
+ * Recommended publication confidence for the shipped diagnostic profile. New
+ * projects seed every built-in Rule at this balanced default; the Workbench
+ * noise-level control maps its "Balanced" preset to the same value. It is a
+ * product default, not a detector constant.
+ */
+export const RECOMMENDED_DIAGNOSTIC_CONFIDENCE = 0.5;
+
 const DEFAULT_CONFIGURATION: DiagnosticRuleConfiguration = {
   keywords: [],
   minSignalScore: 0.25,
-  minDiagnosticConfidence: 0.25,
+  minDiagnosticConfidence: RECOMMENDED_DIAGNOSTIC_CONFIDENCE,
   reviewerDiscoveryPolicy: 'candidates_only',
   reviewModel: null,
   signalOverrides: {},
