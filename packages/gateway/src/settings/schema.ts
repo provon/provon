@@ -1,4 +1,3 @@
-import { normalizeGuardrailConfig } from '@provon/guardrails/config';
 import { normalizeGatewayProviderBaseUrl } from '../providers/base-url-policy.js';
 import {
   normalizeGatewayModelPolicyRules,
@@ -13,7 +12,6 @@ import { normalizeGatewayPluginConfigs, type GatewayPluginConfig } from './plugi
 import type { GatewayCircuitBreakerPolicy } from '../attempt/circuit-breaker.js';
 import type { GatewayFallbackPolicy } from '../attempt/fallback-policy.js';
 import type { GatewayRetryPolicy } from '../attempt/retry-policy.js';
-import type { GuardrailConfig } from '@provon/guardrails/types';
 import type {
   GatewayLoadBalancePolicy,
   GatewayLoadBalanceStrategy,
@@ -50,7 +48,6 @@ export interface GatewayProviderConfig {
 export interface GatewayIntegrationConfig {
   providers: GatewayProviderConfig[];
   observability?: GatewayObservabilityConfig;
-  guardrails?: GuardrailConfig;
   plugins?: GatewayPluginConfig[];
   routingPolicy?: GatewayRoutingPolicy;
   /**
@@ -85,10 +82,10 @@ export interface GatewayIntegrationSecret {
   providers: Record<string, GatewayProviderSecret>;
 }
 
-export interface GatewaySettingsRecord {
+export interface GatewaySettingsRecord<TConfig = GatewayIntegrationConfig> {
   projectId: string;
   enabled: boolean;
-  config: GatewayIntegrationConfig;
+  config: TConfig;
   hasSecret: boolean;
   configuredProviders: string[];
   lastError: string | null;
@@ -105,7 +102,6 @@ export function normalizeGatewayConfig(
   const modelPolicies = normalizeGatewayModelPolicyRules(config.modelPolicies);
   const routingPolicy = normalizeGatewayRoutingPolicy(config.routingPolicy);
   const autoRouter = normalizeGatewayAutoRouterConfig(config.autoRouter);
-  const guardrails = normalizeGuardrailConfig(config.guardrails);
   const plugins = normalizeGatewayPluginConfigs(config.plugins);
   return {
     observability: normalizeGatewayObservabilityConfig(config.observability),
@@ -140,7 +136,6 @@ export function normalizeGatewayConfig(
         };
       })
       .filter((provider) => provider.provider.length > 0),
-    guardrails,
     ...(plugins.length > 0 ? { plugins } : {}),
     ...(routingPolicy ? { routingPolicy } : {}),
     ...(modelPolicies.length > 0 ? { modelPolicies } : {}),
@@ -175,10 +170,10 @@ export function normalizeGatewayTraceCaptureConfig(value: unknown): GatewayTrace
 
 /**
  * Persisted observability filters are the generic diagnostic signals only.
- * Guardrail evidence (`block`/`ask`/`audit`/`transform`, failures and reviewer
- * spans) is owned by `guardrails.evidenceCapture` and projected onto the runtime
- * capture config by the API resolver, so those filter shapes are rejected here
- * rather than stored under the observability slice.
+ * Capability-owned evidence signals (for example policy decision actions and
+ * reviewer spans) are owned by each capability's evidence policy and projected
+ * onto the runtime capture config by the API resolver, so those filter shapes
+ * are rejected here rather than stored under the observability slice.
  */
 function normalizeGatewayTraceCaptureFilter(value: unknown): GatewayTraceCaptureFilter[] {
   if (!isRecord(value)) return [];

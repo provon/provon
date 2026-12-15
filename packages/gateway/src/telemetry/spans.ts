@@ -14,12 +14,7 @@ import {
 } from '@provon/observability/telemetry-envelope';
 import { callerContextAttributes, contextStringAttribute } from '../request/context.js';
 import { gatewayOperationNameForPath } from '../providers/endpoints.js';
-import {
-  guardrailAttributes,
-  guardrailEvents,
-  guardrailCheckEvents,
-} from '@provon/guardrails/telemetry';
-import type { GatewayGuardrailParallelChecksSummary, GatewayTelemetryInput } from './types.js';
+import type { GatewayTelemetryInput } from './types.js';
 import type { GatewayUsage } from '../usage/types.js';
 
 type GatewayTraceEnvelope = NormalizedTelemetryEnvelope;
@@ -49,10 +44,8 @@ export function gatewayTraceSpanInputs(
   input: GatewayTelemetryInput,
   attemptSpans: OTelSpan[] = [],
 ): OTelSpanInput[] {
-  const guardEvents = [
-    ...guardrailCheckEvents(input.request.guardrailChecks ?? []),
-    ...guardrailEvents(input.request.guardrailDecisions, input.endedAtMs),
-  ];
+  const contribution = input.request.telemetryContribution;
+  const contributedEvents = contribution?.events ?? [];
   const terminalAttemptSpanId = attemptSpans.at(-1)?.span_id ?? null;
   const traceRootSpanId = input.request.traceRootSpanId ?? null;
   const conversationId = contextStringAttribute(
@@ -72,8 +65,8 @@ export function gatewayTraceSpanInputs(
       start_ms: input.startedAtMs,
       end_ms: input.endedAtMs,
       status: input.response.status >= 400 ? 'ERROR' : 'OK',
-      attributes: gatewayServerAttributes(input),
-      events: guardEvents,
+      attributes: gatewayServerAttributes(input, contribution?.attributes),
+      events: contributedEvents,
     },
     ...attemptSpans.map((span) =>
       gatewayClientOperationSpanInput(input, span, span.span_id === terminalAttemptSpanId),
@@ -154,18 +147,17 @@ export function gatewayTracePayloadDescriptor(requestId: string): TelemetryPaylo
   };
 }
 
-function gatewayServerAttributes(input: GatewayTelemetryInput): Record<string, AttributeValue> {
+function gatewayServerAttributes(
+  input: GatewayTelemetryInput,
+  contributedAttributes?: Record<string, AttributeValue>,
+): Record<string, AttributeValue> {
   const usage = normalizedUsage(input.response.usage);
   const cost = input.cost;
   const contextUserId = contextStringAttribute(input.request.contextAttributes, 'user.id');
   const route = publicGatewayRoute(input.request.path);
   return compactAttributes({
     ...callerContextAttributes(input.request.contextAttributes),
-    ...guardrailAttributes({
-      mode: input.request.guardrailMode ?? 'off',
-      decisions: input.request.guardrailDecisions,
-    }),
-    ...gatewayGuardrailParallelChecksAttributes(input.request.guardrailParallelChecks),
+    ...(contributedAttributes ?? {}),
     'gateway.operation.name': inferOperationName(input.request.path),
     'gateway.provider.name': input.request.upstreamProvider,
     'gateway.request.model': input.request.requestModel ?? null,
@@ -221,17 +213,6 @@ function gatewayServerAttributes(input: GatewayTelemetryInput): Record<string, A
     'gateway.error.confidence': input.response.errorClassification?.confidence ?? null,
     'user.id': contextUserId ?? input.request.actorUserId ?? null,
   });
-}
-
-function gatewayGuardrailParallelChecksAttributes(
-  parallelChecks: GatewayGuardrailParallelChecksSummary | null | undefined,
-): Record<string, AttributeValue> {
-  if (!parallelChecks) return {};
-  return {
-    'provon.guard.parallel.raced': parallelChecks.raced,
-    'provon.guard.parallel.barrier_reason': parallelChecks.barrierReason ?? null,
-    'provon.guard.parallel.fail_open': parallelChecks.failOpen,
-  };
 }
 
 function gatewayClientOperationSpanInput(

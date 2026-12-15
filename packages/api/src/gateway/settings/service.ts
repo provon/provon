@@ -16,7 +16,6 @@ import {
 } from '@provon/gateway/providers/manifest-registry';
 import {
   mergeGatewaySecrets,
-  normalizeGatewayConfig,
   parseGatewaySecretText,
   removeGatewaySecrets,
   serializeGatewaySecret,
@@ -24,6 +23,7 @@ import {
   type GatewaySettingsRecord,
 } from '@provon/gateway/settings/schema';
 import type { GatewaySettingsStore } from '@provon/gateway/settings/store';
+import { normalizeGatewaySettingsDocument, type GatewaySettingsDocument } from './document.js';
 import type { SessionUser } from '@provon/tenancy/session-user';
 import {
   assertProjectOrganizationId,
@@ -31,7 +31,7 @@ import {
 } from '../../auth/session-authorization.js';
 
 export interface GatewaySettingsServiceOptions {
-  store: GatewaySettingsStore;
+  store: GatewaySettingsStore<GatewaySettingsDocument>;
   credentialSecretKey: string;
   providerKeyManager?: GatewayProviderKeyManagementStore;
   baseUrlPolicy?: GatewayBaseUrlPolicy;
@@ -39,7 +39,7 @@ export interface GatewaySettingsServiceOptions {
 }
 
 export class GatewaySettingsService {
-  private readonly store: GatewaySettingsStore;
+  private readonly store: GatewaySettingsStore<GatewaySettingsDocument>;
   private readonly credentialSecretKey: string;
   private readonly providerKeyManager?: GatewayProviderKeyManagementStore;
   private readonly baseUrlPolicy: GatewayBaseUrlPolicy;
@@ -60,7 +60,9 @@ export class GatewaySettingsService {
   }
 
   /** Project-scoped read for API-key callers; the route owns authorization. */
-  getSettingsForProject(projectId: string): Promise<GatewaySettingsRecord | null> {
+  getSettingsForProject(
+    projectId: string,
+  ): Promise<GatewaySettingsRecord<GatewaySettingsDocument> | null> {
     return this.store.get({ projectId });
   }
 
@@ -71,8 +73,8 @@ export class GatewaySettingsService {
    */
   saveSettingsForProject(
     projectId: string,
-    input: { enabled: boolean; config: GatewayIntegrationConfig },
-  ): Promise<GatewaySettingsRecord> {
+    input: { enabled: boolean; config: GatewaySettingsDocument },
+  ): Promise<GatewaySettingsRecord<GatewaySettingsDocument>> {
     return this.store.upsert({
       projectId,
       enabled: input.enabled,
@@ -92,7 +94,7 @@ export class GatewaySettingsService {
     },
   ) {
     assertProjectPermission(user, projectId, 'project:update');
-    const config = normalizeGatewayConfig(input.config, this.providerRegistry);
+    const config = normalizeGatewaySettingsDocument(input.config, this.providerRegistry);
     await this.assertAllowedProviderBaseUrls(config);
 
     const secret =

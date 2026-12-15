@@ -39,6 +39,7 @@ import {
 } from '@provon/meta-store/workspace/workspace-store';
 import { RequestCredentialAuthResolver } from '../auth/auth-providers/credential-request-resolver.js';
 import { createGatewayProjectRuntimeResolver } from '../gateway/runtime/project-resolver.js';
+import { createDocumentGatewaySettingsStore } from '../gateway/settings/document-store.js';
 import {
   cacheGatewayProjectRuntimeResolver,
   createGatewayRuntimeCacheScope,
@@ -47,6 +48,7 @@ import {
 } from '../gateway/runtime/cache.js';
 import { FindingHandoffService } from '@provon/diagnostics/work-items';
 import { FindingWorkItemSyncService } from '@provon/diagnostics/work-items';
+import { createGuardrailToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import { createProviderModelDiscoveryAdapter } from './provider-model-discovery-adapter.js';
 import { GitHubFindingWorkItemAdapter } from '../diagnostics/issue-trackers/github.js';
 import { GitLabFindingWorkItemAdapter } from '../diagnostics/issue-trackers/gitlab.js';
@@ -118,12 +120,15 @@ export function createMetaStoreApiAssemblyAdapters(
     createUserAccessSessionResolver: ({ metaDb, metaSql }) =>
       new DrizzleUserAccessSessionUserResolver(userAccessTokenResolver(metaDb as MetaDb, metaSql)),
     createPlatformStores: ({ metaDb, metaSql }) => {
-      const gatewaySettingsStore = createDrizzleGatewaySettingsStore({
+      const rawGatewaySettingsStore = createDrizzleGatewaySettingsStore({
         db: metaDb as MetaDb,
-        ...(options.gatewayProviderRegistry
-          ? { providerRegistry: options.gatewayProviderRegistry }
-          : {}),
       });
+      // Assembly mapping: the persistence adapter stores raw config JSON; the
+      // API layer composes and normalizes the gateway + guardrails document.
+      const gatewaySettingsStore = createDocumentGatewaySettingsStore(
+        rawGatewaySettingsStore,
+        options.gatewayProviderRegistry,
+      );
       return {
         userStore: createDrizzleUserStore({ db: metaDb as MetaDb }),
         workspaceStore: new DrizzleWorkspaceStore(metaDb as MetaDb),
@@ -257,6 +262,8 @@ export function createMetaStoreApiAssemblyAdapters(
       });
     },
     createGatewayToolCheckSettingsStore: ({ metaDb }) =>
-      createDrizzleGatewayToolCheckSettingsStore({ db: metaDb as MetaDb }),
+      createGuardrailToolCheckPolicySource(
+        createDrizzleGatewayToolCheckSettingsStore({ db: metaDb as MetaDb }),
+      ),
   };
 }

@@ -5,7 +5,7 @@ import type {
   GitLabConnectorConfig,
   ProjectConnectorKind,
   ConnectorConfigByKind,
-} from './types.js';
+} from '@provon/connectors/types';
 import type { ProjectConnectorsStore } from '@provon/meta-store/connectors/types';
 import { isRecord } from '../http/request/payload.js';
 

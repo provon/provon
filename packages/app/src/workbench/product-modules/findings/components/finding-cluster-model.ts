@@ -1,5 +1,5 @@
 import type { FindingSeverity } from '@provon/diagnostics/types';
-import type { FindingListItemWithWorkItem as Finding } from '@provon/api/diagnostics/types';
+import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
 
 /**
  * A cluster of findings that share a `clusterFingerprint`. The list page folds

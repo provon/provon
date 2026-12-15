@@ -32,14 +32,17 @@ import { repositoryRoot } from '../tooling/repository.js';
 const LAYERS: readonly (readonly string[])[] = [
   // Wire formats and static catalogs. Depend on nothing.
   ['telemetry-schema'],
-  // Cross-cutting domains with no downstream domain knowledge.
-  ['auth', 'model-pricing', 'guardrails'],
+  // Cross-cutting foundational domains with no downstream domain knowledge.
+  ['auth', 'model-pricing', 'connectors'],
   // Telemetry: produces the neutral evidence downstream analysis consumes.
   ['observability'],
-  // Capabilities built on telemetry and substrate.
+  // Runtime substrate and orchestration capabilities built on telemetry/substrate.
+  // Gateway composes provider routing and pipeline policy; capability domains
+  // such as guardrails are inverted behind ports and composed by the API layer.
   ['gateway', 'tenancy', 'playground'],
-  // Diagnosis semantics consuming observed evidence.
-  ['diagnostics'],
+  // Product capability domains: guardrail detection/decisions and diagnosis
+  // semantics consuming observed evidence.
+  ['guardrails', 'diagnostics'],
   // Persistence adapters implementing ports declared by the domains above.
   ['meta-store', 'metering-store', 'telemetry-store'],
   // HTTP API and composition root.

@@ -6,7 +6,7 @@ describe('projectGatewayTraceCapture', () => {
     expect(projectGatewayTraceCapture({})).toEqual({
       mode: 'filtered',
       filters: [
-        { type: 'guardrail_action', actions: ['block', 'audit'] },
+        { type: 'decision_action', actions: ['block', 'audit'] },
         { type: 'failed_response' },
       ],
       includeModelReviews: true,
@@ -27,7 +27,7 @@ describe('projectGatewayTraceCapture', () => {
     });
     expect(projected).toEqual({
       mode: 'filtered',
-      filters: [{ type: 'guardrail_action', actions: ['block', 'ask', 'transform'] }],
+      filters: [{ type: 'decision_action', actions: ['block', 'ask', 'transform'] }],
       includeModelReviews: false,
     });
   });
@@ -47,7 +47,7 @@ describe('projectGatewayTraceCapture', () => {
     });
     expect(projected.filters).toEqual([
       { type: 'duration_ms', op: 'gte', value: 1000 },
-      { type: 'guardrail_action', actions: ['audit'] },
+      { type: 'decision_action', actions: ['audit'] },
       { type: 'failed_response' },
     ]);
   });

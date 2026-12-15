@@ -1,6 +1,12 @@
 import { isRecord } from './json.js';
 import { normalizeGuardrailEvidenceCapture } from './evidence-capture.js';
-import type { GuardrailConfig, GuardrailFailureDecision, GuardrailMode } from './types.js';
+import { assertGuardrailConfig } from './validation.js';
+import type {
+  GuardrailConfig,
+  GuardrailFailureDecision,
+  GuardrailMode,
+  GuardrailRule,
+} from './types.js';
 
 export function normalizeGuardrailConfig(value: unknown): GuardrailConfig {
   const record = isRecord(value) ? value : {};
@@ -27,4 +33,48 @@ export function normalizeGuardrailConfig(value: unknown): GuardrailConfig {
  */
 function failureDecision(value: unknown): GuardrailFailureDecision | undefined {
   return value === 'allow' || value === 'deny' || value === 'ask' ? value : undefined;
+}
+
+/**
+ * Normalizes the configured guardrail rule list and rejects invalid rule
+ * parameters at the write boundary. This is the guardrails-owned counterpart of
+ * the generic plugin-shape normalization in `@provon/gateway/settings/plugins`:
+ * gateway must not know rule semantics, so rule validation lives here and the
+ * composition/persistence layer invokes this after the generic shape pass.
+ *
+ * Kept apart from {@link normalizeGuardrailConfig} so readers that only need the
+ * rule list (for example MCP tool checks) do not load the evidence-capture
+ * defaults.
+ */
+export function normalizeGuardrailRules(value: unknown): GuardrailRule[] {
+  const entries = Array.isArray(value) ? value : [];
+  const byId = new Map<string, GuardrailRule>();
+  for (const raw of entries) {
+    if (!isRecord(raw)) continue;
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    if (!id) continue;
+    const priority = normalizePriority(raw.priority);
+    const config = isRecord(raw.config) ? raw.config : undefined;
+    if (raw.enabled !== false) assertGuardrailConfig(id, config);
+    byId.set(id, {
+      id,
+      enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+      ...(priority !== null ? { priority } : {}),
+      ...(config ? { config } : {}),
+    });
+  }
+  return [...byId.values()];
+}
+
+/**
+ * Validates the explicit ordering knob. Out-of-range or non-integer values are
+ * omitted so evaluation-order falls back to the rule's catalog slot rather than
+ * being silently clamped to an extreme boundary. This mirrors the domain-neutral
+ * plugin-shape normalization in `@provon/gateway/settings/plugins`; the two
+ * cannot share a helper because guardrails depends only on telemetry-schema.
+ */
+function normalizePriority(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1_000_000
+    ? value
+    : null;
 }

@@ -19,7 +19,11 @@ import {
   GatewayProjectRuntimeResolver,
   GatewayUpstreamResolver,
 } from '@provon/gateway/routing/types';
-import { GatewayRequestSummary, GatewayResponseSummary } from '@provon/gateway/telemetry/types';
+import {
+  GatewayRequestSummary,
+  GatewayResponseSummary,
+  type GatewayTelemetryContribution,
+} from '@provon/gateway/telemetry/types';
 import { parseGatewayRequest } from '@provon/gateway/request/parse';
 import { GatewayProviderRegistry } from '@provon/gateway/providers/registry';
 import { GatewayTraceCaptureConfig } from '@provon/gateway/telemetry/trace-capture';
@@ -270,8 +274,7 @@ export async function invokeGateway(
         : null,
     contextAttributes,
     genAI: requestMetadata.requestGenAI,
-    guardrailDecisions: [],
-    guardrailMode: 'off',
+    decisionActions: [],
   };
 
   let resolveTraceSpans!: (spans: readonly OTelSpan[]) => void;
@@ -687,6 +690,12 @@ export async function writeGatewayTelemetry(input: {
   blobStore?: BlobStore;
   organizationId: string;
   requestSummary: GatewayRequestSummary;
+  /**
+   * In-memory capability projection factory. Materialized into
+   * `requestSummary.telemetryContribution` after response summaries settle and
+   * before the telemetry envelope is handed to a (possibly serializing) sink.
+   */
+  contributeTelemetry?: (endedAtMs: number) => GatewayTelemetryContribution;
   response: Response;
   responseShape: string;
   attemptSpans: OTelSpan[];
@@ -748,6 +757,15 @@ export async function writeGatewayTelemetry(input: {
   });
   if (!captureTrace) return;
 
+  // Background audits have settled by now (via onResponseSummary) and the final
+  // end timestamp is known. Materialize the capability projection into plain
+  // serializable data on the request copy that enters the envelope, so a
+  // JSON-persisting sink (Node libSQL queue) preserves it for the span worker.
+  const telemetryContribution = input.contributeTelemetry?.(bodyRead.endedAtMs);
+  const telemetryRequest: GatewayRequestSummary = telemetryContribution
+    ? { ...input.requestSummary, telemetryContribution }
+    : input.requestSummary;
+
   const responseSummary: GatewayResponseSummary = {
     ...responseSummaryBase,
     bodyAttachment:
@@ -761,7 +779,7 @@ export async function writeGatewayTelemetry(input: {
   };
 
   const telemetry = {
-    request: input.requestSummary,
+    request: telemetryRequest,
     response: responseSummary,
     startedAtMs: input.startedAtMs,
     endedAtMs: bodyRead.endedAtMs,

@@ -3,6 +3,7 @@
   import { cn } from '$lib/utils';
   import { Badge } from '$lib/components/ui/badge';
   import { Button, type ButtonSize, type ButtonVariant } from '$lib/components/ui/button';
+  import ToolbarChip from '$lib/components/shell/ToolbarChip.svelte';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import * as Tooltip from '$lib/components/ui/tooltip';
   import Check from '@lucide/svelte/icons/check';
@@ -42,6 +43,8 @@
     buttonClass = 'h-8 shrink-0 gap-1.5 rounded-md text-label font-medium shadow-none',
     labelClass = 'hidden sm:inline',
     badgeClass = 'px-1.5 py-0 font-normal sm:ml-1',
+    /** When set, render an icon+text ToolbarChip (container-query collapsible). */
+    label = undefined,
     onReset,
   }: {
     columns: ColumnsMenuColumn[];
@@ -53,6 +56,8 @@
     buttonClass?: string;
     labelClass?: string;
     badgeClass?: string;
+    /** Provide a label to opt into the responsive ToolbarChip trigger. */
+    label?: string;
     onReset?: () => void;
   } = $props();
 
@@ -257,7 +262,7 @@
   </DropdownMenu.Content>
 {/snippet}
 
-{#if iconOnly}
+{#if iconOnly || label}
   <Tooltip.Provider delayDuration={300}>
     <DropdownMenu.Root bind:open={menuOpen}>
       <Tooltip.Root
@@ -270,25 +275,49 @@
             {@const tooltipHover = tooltipProps as TooltipHoverProps}
             <DropdownMenu.Trigger>
               {#snippet child({ props: menuProps })}
-                <Button
-                  {...tooltipProps}
-                  {...menuProps}
-                  variant={buttonVariant}
-                  size={buttonSize}
-                  class={buttonClass}
-                  aria-label={`Columns: ${visibleColumnIds.length} of ${columns.length} shown`}
-                  onpointerenter={(event) => {
-                    tooltipHover.onpointerenter?.(event);
-                    triggerEl = event.currentTarget as HTMLElement;
-                    triggerHovered = true;
-                  }}
-                  onpointerleave={(event) => {
-                    tooltipHover.onpointerleave?.(event);
-                    triggerHovered = false;
-                  }}
-                >
-                  <Columns3 class="size-3.5" />
-                </Button>
+                {#if label}
+                  <ToolbarChip
+                    {...tooltipProps}
+                    {...menuProps}
+                    {label}
+                    count={`${visibleColumnIds.length}/${columns.length}`}
+                    priority="normal"
+                    aria-label={`Columns: ${visibleColumnIds.length} of ${columns.length} shown`}
+                    onpointerenter={(event) => {
+                      tooltipHover.onpointerenter?.(event);
+                      triggerEl = event.currentTarget as HTMLElement;
+                      triggerHovered = true;
+                    }}
+                    onpointerleave={(event) => {
+                      tooltipHover.onpointerleave?.(event);
+                      triggerHovered = false;
+                    }}
+                  >
+                    {#snippet icon()}
+                      <Columns3 class="size-3.5" />
+                    {/snippet}
+                  </ToolbarChip>
+                {:else}
+                  <Button
+                    {...tooltipProps}
+                    {...menuProps}
+                    variant={buttonVariant}
+                    size={buttonSize}
+                    class={buttonClass}
+                    aria-label={`Columns: ${visibleColumnIds.length} of ${columns.length} shown`}
+                    onpointerenter={(event) => {
+                      tooltipHover.onpointerenter?.(event);
+                      triggerEl = event.currentTarget as HTMLElement;
+                      triggerHovered = true;
+                    }}
+                    onpointerleave={(event) => {
+                      tooltipHover.onpointerleave?.(event);
+                      triggerHovered = false;
+                    }}
+                  >
+                    <Columns3 class="size-3.5" />
+                  </Button>
+                {/if}
               {/snippet}
             </DropdownMenu.Trigger>
           {/snippet}

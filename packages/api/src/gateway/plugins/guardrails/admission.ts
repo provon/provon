@@ -1,7 +1,7 @@
 import type { GatewayPlugin } from '@provon/gateway/request/pipeline';
 import { blockingGuardrailDecision } from '@provon/guardrails/decision';
-import { guardrailBlockResponse } from './guardrails/block-response.js';
-import { guardrailDecisionsOf } from './guardrails/state.js';
+import { guardrailBlockResponse } from './block-response.js';
+import { guardrailDecisionsOf } from './state.js';
 
 /** Turn a completed input decision into a response before any upstream attempt. */
 export function createGatewayGuardrailAdmissionPlugin(): GatewayPlugin {

@@ -3,7 +3,7 @@
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import FindingDetailView from './FindingDetailView.svelte';
   import type { HandoffProvider } from './finding-handoff-providers';
-  import type { FindingWithWorkItem as Finding } from '@provon/api/diagnostics/types';
+  import type { FindingWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
   import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
 
   // Drawer presentation for the finding detail. All presentation lives in the shared

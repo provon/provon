@@ -45,6 +45,7 @@
   "dependencies": {
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
+    "@provon/connectors": "workspace:*",
     "@provon/diagnostics": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/model-pricing": "workspace:*",

@@ -15,7 +15,7 @@ function makeCtx(bodyText: string): GatewayPipelineContext {
   } as unknown as GatewayPipelineContext;
   ctx.state.set(GATEWAY_PLUGIN_STATE.observability, { guardrails: { mode: 'enforce' } });
   ctx.state.set(GATEWAY_PLUGIN_STATE.responseTelemetry, {
-    requestSummary: { guardrailMode: 'enforce' },
+    requestSummary: { decisionActions: [] },
   });
   ctx.parsedRequest = { body: {}, bodyText } as never;
   return ctx;

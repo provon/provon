@@ -4,7 +4,7 @@ import { isDecisions } from '@provon/gateway/providers/endpoints';
 import type { GatewayPipelineContext, GatewayPlugin } from '@provon/gateway/request/pipeline';
 import { parseGatewayRequest } from '@provon/gateway/request/parse';
 import { responseEndpointFromPath } from '@provon/gateway/request/response-endpoint';
-import type { GatewayObservabilitySettings } from '@provon/gateway/telemetry/types';
+import type { ComposedGatewayObservabilitySettings } from '../../settings/document.js';
 import type { GatewayServiceRequestInput } from '../../proxy/service-dependencies.js';
 import { gatewayParsedRequest } from '../parsed-request.js';
 import { GATEWAY_PLUGIN_STATE, stateValue } from '../state.js';
@@ -37,7 +37,7 @@ export function createGatewayInputGuardrailPlugin(
         // messages. Content guardrails do not project their state yet, so they
         // stay out of the request path instead of failing closed.
         if (isDecisions(ctx.path)) return;
-        const config = stateValue<GatewayObservabilitySettings | null>(
+        const config = stateValue<ComposedGatewayObservabilitySettings | null>(
           ctx,
           GATEWAY_PLUGIN_STATE.observability,
         )?.guardrails;

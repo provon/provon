@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createClient, type Client } from '@libsql/client';
 import { afterEach, describe, expect, it } from 'vitest';
+import { gatewayTraceSpanInputs } from '@provon/gateway/telemetry/spans';
 import type { GatewayUsagePolicy } from '@provon/gateway/usage/limits';
 import type { IngestJob } from '@provon/observability/ingest/queue';
 import { coordinateSqliteClient } from './platform/libsql/client.js';
@@ -193,6 +194,43 @@ describe('Node server libSQL state backends', () => {
     expect([...claimsA, ...claimsB][0]).toMatchObject({ organizationId, attempts: 1 });
   });
 
+  it('preserves materialized guardrail telemetry across the JSON queue for the span worker', async () => {
+    const database = await jobsDatabase();
+    const queue = new LibsqlGatewayTelemetryQueue({
+      client: await database.openClient(),
+      now: () => 3_000,
+    });
+    const write = createGatewayTelemetryWrite();
+    write.telemetry.request.telemetryContribution = {
+      attributes: {
+        'provon.guard.mode': 'enforce',
+        'provon.guard.action': 'block',
+      },
+      events: [
+        {
+          name: 'provon.guard.match',
+          time_ms: 3_010,
+          attributes: { 'provon.guard.category': 'pii' },
+        },
+      ],
+    };
+    await queue.write(write);
+
+    const [claim] = await queue.claim({ max: 1, lockMs: 1_000, nowMs: 3_001 });
+    expect(claim?.telemetry.request.telemetryContribution).toEqual(
+      write.telemetry.request.telemetryContribution,
+    );
+
+    // The background worker rebuilds spans from the revived payload; the
+    // guardrail projection must survive the JSON boundary.
+    const [serverSpan] = gatewayTraceSpanInputs(claim!.telemetry, claim!.attemptSpans);
+    expect(serverSpan?.attributes).toMatchObject({
+      'provon.guard.mode': 'enforce',
+      'provon.guard.action': 'block',
+    });
+    expect(serverSpan?.events).toMatchObject([{ name: 'provon.guard.match' }]);
+  });
+
   it('claims conversation analysis exactly once across concurrent queue instances', async () => {
     const database = await jobsDatabase();
     const queueA = new LibsqlDiagnosticsQueue({
@@ -348,7 +386,7 @@ function createGatewayTelemetryWrite(): GatewayTelemetrySinkWrite {
         requestModel: 'gpt-4o-mini',
         stream: false,
         bodySizeBytes: 2,
-        guardrailDecisions: [],
+        decisionActions: [],
       },
       response: {
         status: 200,

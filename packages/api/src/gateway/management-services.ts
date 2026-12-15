@@ -3,7 +3,7 @@ import type { GatewayProviderKeyManagementStore } from '@provon/gateway/provider
 import type { GatewayProjectRuntimeResolver } from '@provon/gateway/routing/types';
 import type { GatewayModelUsageHook } from '@provon/gateway/usage/types';
 import type { GatewayUsageLimitStore } from '@provon/gateway/usage/limits';
-import type { GatewayToolCheckSettingsStore } from '@provon/meta-store/gateway/tool-check-settings';
+import type { ToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import type { ModelPricingStore } from '@provon/model-pricing/types';
 import type { ApiAssemblyAdapters } from '../host-adapters/assembly-adapters.js';
 import type { ObservabilityServices } from '../host-adapters/observability-adapters.js';
@@ -36,7 +36,7 @@ export interface GatewayManagementServices {
   /** Neutral model-inference usage hook injected by the deployment. */
   gatewayModelUsageHook?: GatewayModelUsageHook;
   gatewayUsageLimitStore?: GatewayUsageLimitStore;
-  gatewayToolCheckSettingsStore?: GatewayToolCheckSettingsStore;
+  gatewayToolCheckSettingsStore?: ToolCheckPolicySource;
 }
 
 export function createGatewayManagementServices(

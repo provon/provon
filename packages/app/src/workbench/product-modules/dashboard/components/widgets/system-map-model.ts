@@ -1,4 +1,4 @@
-import type { GatewaySystemTopology } from '@provon/gateway/settings/system-topology';
+import type { GatewaySystemTopology } from '@provon/api/workbench/api-types';
 import type { DashboardSystemPulse } from '../dashboard-system-map.svelte';
 import type { SystemTopologyDestination } from './system-topology-navigation';
 

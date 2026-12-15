@@ -1,48 +1,37 @@
 import type { GatewayDb } from '../db/scopes.js';
 import { eq } from 'drizzle-orm';
-import { normalizeGuardrailConfig } from '@provon/guardrails/config';
-import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
-import { normalizeGatewayPluginConfigs } from '@provon/gateway/settings/plugins';
 import { projectGatewaySettings } from '../schema/project-gateway-settings.js';
 
-/** The guardrail policy MCP tool checks need from a project's gateway settings. */
-export interface GatewayToolCheckConfig {
-  config: GuardrailConfig;
-  rules: readonly GuardrailRule[];
-}
-
-export interface GatewayToolCheckSettingsStore {
-  get(input: { projectId: string }): Promise<GatewayToolCheckConfig>;
-}
-
 /**
- * Reads only the rule policy from stored gateway settings.
+ * Raw gateway settings projection for MCP tool checks.
  *
- * Tool checks never need providers, routing, or the model catalog, so this
- * bypasses full gateway config normalization.
+ * The store only reads the persisted `config_json` verbatim; guardrail
+ * configuration/rule normalization belongs to the API mapping layer
+ * (`@provon/api/mcp/tool-check-settings`), so this package must not import
+ * `@provon/guardrails`. A missing row resolves to `null`; the API projection
+ * decides the protection-off default.
  */
+export interface GatewayToolCheckSettingsStore {
+  get(input: { projectId: string }): Promise<Record<string, unknown> | null>;
+}
+
 export function createDrizzleGatewayToolCheckSettingsStore(options: {
   db: GatewayDb;
 }): GatewayToolCheckSettingsStore {
   return {
-    get: (input) => readGatewayToolCheckConfig(options.db, input.projectId),
+    get: (input) => readGatewayToolCheckSettings(options.db, input.projectId),
   };
 }
 
-export async function readGatewayToolCheckConfig(
+export async function readGatewayToolCheckSettings(
   db: GatewayDb,
   projectId: string,
-): Promise<GatewayToolCheckConfig> {
+): Promise<Record<string, unknown> | null> {
   const row = await db
     .select({ configJson: projectGatewaySettings.configJson })
     .from(projectGatewaySettings)
     .where(eq(projectGatewaySettings.projectId, projectId))
     .limit(1)
     .then((rows) => rows[0]);
-  const config = row?.configJson;
-  if (!config) return { config: { mode: 'off' }, rules: [] };
-  return {
-    config: normalizeGuardrailConfig(config.guardrails),
-    rules: normalizeGatewayPluginConfigs(config.plugins),
-  };
+  return row?.configJson ?? null;
 }

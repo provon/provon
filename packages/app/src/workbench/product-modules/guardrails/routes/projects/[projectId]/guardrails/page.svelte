@@ -22,7 +22,10 @@
     serializeSemanticPolicyDrafts,
     type SemanticPolicyDraft,
   } from '../../../../semantic-guardrail-params';
-  import { computeGuardrailModelCoverage } from '../../../../guardrail-model-coverage';
+  import {
+    computeGuardrailModelCoverage,
+    selectGuardrailModelStack,
+  } from '../../../../guardrail-model-coverage';
   import {
     guardrailTemplates,
     type GuardrailTemplate,
@@ -35,6 +38,7 @@
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
   import { Button } from '$lib/components/ui/button';
   import PrimaryAction from '$lib/components/shell/PrimaryAction.svelte';
+  import ToolbarChip from '$lib/components/shell/ToolbarChip.svelte';
   import ResizableDetailDrawer from '$lib/components/shell/ResizableDetailDrawer.svelte';
   import { Segmented } from '$lib/components/ui/segmented';
   import * as Tooltip from '$lib/components/ui/tooltip';
@@ -55,19 +59,20 @@
   import Funnel from '@lucide/svelte/icons/funnel';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { untrack } from 'svelte';
-  import type { GuardrailConfig, GuardrailMode } from '@provon/guardrails/types';
   import type {
-    GatewayIntegrationConfig,
-    GatewayPluginConfig,
+    GuardrailConfig,
+    GuardrailEvidenceCaptureConfig,
+    GuardrailMode,
+  } from '@provon/guardrails/types';
+  import type { GatewayPluginConfig } from '@provon/gateway/settings/schema';
+  import type {
+    GatewaySettingsDocument,
     GatewaySettingsRecord,
-  } from '@provon/gateway/settings/schema';
+  } from '@provon/api/workbench/api-types';
   import { toast } from 'svelte-sonner';
   import { apiClient } from '$lib/api/browser-client';
   import { updateGatewayGuardrails } from '$lib/api/gateway';
-  import {
-    normalizeGuardrailEvidenceCapture,
-    type GuardrailEvidenceCaptureConfig,
-  } from '@provon/guardrails/evidence-capture';
+  import { normalizeGuardrailEvidenceCapture } from '@provon/guardrails/evidence-capture';
   import type { GatewayTraceCaptureMode } from '@provon/gateway/telemetry/trace-capture';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import { openSettings } from '../../../../../settings/settings-url';
@@ -118,8 +123,8 @@
     rules: guardrailRules.filter((rule) => rule.group === group),
   }));
 
-  function gatewayConfig(record: GatewaySettingsRecord | null): GatewayIntegrationConfig {
-    return (record?.config as GatewayIntegrationConfig | undefined) ?? { providers: [] };
+  function gatewayConfig(record: GatewaySettingsRecord | null): GatewaySettingsDocument {
+    return record?.config ?? { providers: [] };
   }
 
   function gatewayGuardrails(record: GatewaySettingsRecord | null): GuardrailConfig {
@@ -350,16 +355,21 @@
   );
 
   const modelButtonGap = $derived(modelCoverage.status === 'gap');
-  const modelButtonLabel = $derived(modelButtonGap ? 'Set up models' : 'Guardrail models');
-
-  // Quiet filter-chip chrome shared by the header status controls: borderless
-  // pills that only wash on hover/active, matching the preset-view chips and
-  // the adjacent ghost icon actions instead of outlined button chrome. The
-  // gh-chip/gh-label/gh-count hooks let the header container query collapse
-  // each chip to an icon-only square when horizontal space is tight.
-  const headerChipClass =
-    'gh-chip h-8 gap-1.5 rounded-full px-3 text-label font-medium text-muted-foreground shadow-none hover:bg-foreground/5 hover:text-foreground aria-expanded:bg-foreground/5 aria-expanded:text-foreground';
-  const headerChipCountClass = 'gh-count shrink-0 text-micro font-medium tabular-nums';
+  // Concrete checker models behind the header Models chip (Trackers-style
+  // avatar stack). Count/+N uses model routes; identical vendor logos collapse
+  // to one overlapping avatar.
+  const modelStack = $derived(selectGuardrailModelStack(modelCoverage, data.modelOptions));
+  const modelAvatars = $derived.by(() => {
+    const seen = new Set<string>();
+    const avatars: Array<{ key: string; iconHref: string; label: string }> = [];
+    for (const entry of modelStack) {
+      const dedupeKey = entry.iconHref || entry.value;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      avatars.push({ key: entry.value, iconHref: entry.iconHref, label: entry.label });
+    }
+    return avatars;
+  });
 
   const modelTooltip = $derived.by(() => {
     const coverage = modelCoverage;
@@ -370,6 +380,7 @@
       );
       const ruleNoun = coverage.gapRuleIds.length === 1 ? 'check' : 'checks';
       return {
+        tone: 'warning' as const,
         title: `${coverage.gapRuleIds.length} model ${ruleNoun} need attention`,
         lines: [
           `${names.join(', ')} ${names.length === 1 ? 'needs' : 'need'} a working checker model.`,
@@ -379,24 +390,32 @@
     }
     if (coverage.status === 'no-demand') {
       return {
+        tone: 'neutral' as const,
         title: 'No model checks running',
-        lines: [`All enabled guardrails run locally. ${coverage.readyModelCount} ready ${modelNoun} available.`],
+        lines: [
+          'All enabled guardrails run locally.',
+          `${coverage.readyModelCount} ready ${modelNoun} available.`,
+        ],
       };
     }
     if (coverage.status === 'unknown') {
       const ruleNoun = coverage.demandRuleCount === 1 ? 'guardrail' : 'guardrails';
       return {
+        tone: 'warning' as const,
         title: 'Model availability unverified',
         lines: [
-          `${coverage.demandRuleCount} model-powered ${ruleNoun} enabled; some checker models could not be verified.`,
+          `${coverage.demandRuleCount} model-powered ${ruleNoun} enabled.`,
+          'Some checker models could not be verified.',
         ],
       };
     }
     const ruleNoun = coverage.demandRuleCount === 1 ? 'guardrail' : 'guardrails';
     return {
+      tone: 'success' as const,
       title: 'Model checks covered',
       lines: [
-        `${coverage.readyModelCount} ready ${modelNoun} · ${coverage.demandRuleCount} model-powered ${ruleNoun} covered.`,
+        `${coverage.readyModelCount} ready ${modelNoun} available.`,
+        `${coverage.demandRuleCount} model-powered ${ruleNoun} covered.`,
         ...(coverage.defaultModelLabel ? [`Default checker: ${coverage.defaultModelLabel}.`] : []),
       ],
     };
@@ -758,7 +777,7 @@
 <div class="flex w-full flex-col gap-6">
   <header class="w-full shrink-0">
     <Tooltip.Provider delayDuration={200}>
-    <div class="guardrail-header-bar flex min-h-10 flex-wrap items-center justify-between gap-3">
+    <div class="toolbar-bar flex min-h-10 flex-wrap items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-2">
         <h1 class="sr-only">Guardrails</h1>
         <Segmented
@@ -781,31 +800,21 @@
         <Tooltip.Root>
           <Tooltip.Trigger>
             {#snippet child({ props })}
-              <Button
+              <ToolbarChip
                 {...props}
-                type="button"
-                variant="ghost"
-                size="sm"
-                class={headerChipClass}
+                label="Capture"
+                priority="normal"
+                count={captureSummary.badge}
+                countTone={captureSummary.tone === 'off' ? 'warning' : 'muted'}
                 aria-haspopup="dialog"
                 aria-expanded={activeSheet === 'evidence'}
                 aria-label={captureSummary.ariaLabel}
                 onclick={() => (activeSheet = 'evidence')}
               >
-                <Funnel class="size-3.5 shrink-0" />
-                <span class="gh-label">Capture</span>
-                <span
-                  class={cn(
-                    headerChipCountClass,
-                    captureSummary.tone === 'off'
-                      ? 'text-warning-muted-foreground'
-                      : 'text-muted-foreground',
-                  )}
-                  aria-hidden="true"
-                >
-                  {captureSummary.badge}
-                </span>
-              </Button>
+                {#snippet icon()}
+                  <Funnel class="size-3.5 shrink-0" />
+                {/snippet}
+              </ToolbarChip>
             {/snippet}
           </Tooltip.Trigger>
           <Tooltip.Content side="bottom" sideOffset={6} class="max-w-72">
@@ -815,51 +824,60 @@
         <Tooltip.Root>
           <Tooltip.Trigger>
             {#snippet child({ props })}
-              <Button
+              <ToolbarChip
                 {...props}
-                type="button"
-                variant="ghost"
-                size="sm"
-                class={cn(
-                  headerChipClass,
-                  modelButtonGap &&
-                    'bg-warning-muted text-warning-muted-foreground hover:bg-warning-muted/80 hover:text-warning-muted-foreground',
-                )}
+                label="Models"
+                priority="normal"
+                fitContent
+                alert={modelButtonGap}
                 aria-label={modelButtonAriaLabel}
                 onclick={() => openSettings(workspaceProjectRoutes.models(data.projectSlug))}
               >
-                {#if modelButtonGap}
-                  <CircleAlert class="size-3.5 shrink-0 text-warning" />
-                {:else}
-                  <Cpu
-                    class={cn(
-                      'size-3.5 shrink-0',
-                      modelCoverage.status === 'covered'
-                        ? 'text-success'
-                        : 'text-muted-foreground/60',
-                    )}
-                  />
-                {/if}
-                <span class="gh-label">{modelButtonLabel}</span>
-                <span
-                  class={cn(
-                    headerChipCountClass,
-                    modelButtonGap
-                      ? 'text-warning-muted-foreground'
-                      : 'text-muted-foreground',
-                  )}
-                  aria-hidden="true"
-                >
-                  {modelCoverage.readyModelCount}
-                </span>
-              </Button>
+                {#snippet icon()}
+                  {#if modelAvatars.length === 0}
+                    <Cpu class="size-3.5 shrink-0" />
+                  {:else}
+                    <span class="flex items-center" aria-hidden="true">
+                      {#each modelAvatars.slice(0, 2) as avatar, index (avatar.key)}
+                        <span
+                          class="flex size-4 items-center justify-center rounded-sm bg-background ring-2 ring-background {index > 0
+                            ? '-ml-1.5'
+                            : ''}"
+                        >
+                          {#if avatar.iconHref}
+                            <img src={avatar.iconHref} alt="" class="size-3.5 object-contain" />
+                          {:else}
+                            <Cpu class="size-3 text-muted-foreground" />
+                          {/if}
+                        </span>
+                      {/each}
+                      {#if modelStack.length > 2}
+                        <span class="ml-0.5 text-micro font-semibold text-muted-foreground">
+                          +{modelStack.length - 2}
+                        </span>
+                      {/if}
+                    </span>
+                  {/if}
+                {/snippet}
+              </ToolbarChip>
             {/snippet}
           </Tooltip.Trigger>
           <Tooltip.Content side="bottom" sideOffset={6} class="max-w-72">
-            <span class="flex flex-col gap-0.5">
-              <span class="font-medium">{modelTooltip.title}</span>
+            <span class="flex flex-col gap-1">
+              <span class="flex items-center gap-1.5">
+                <span
+                  class={cn(
+                    'size-1.5 shrink-0 rounded-full',
+                    modelTooltip.tone === 'success' && 'bg-success',
+                    modelTooltip.tone === 'warning' && 'bg-warning',
+                    modelTooltip.tone === 'neutral' && 'bg-background/50',
+                  )}
+                  aria-hidden="true"
+                ></span>
+                <span class="font-medium">{modelTooltip.title}</span>
+              </span>
               {#each modelTooltip.lines as line}
-                <span>{line}</span>
+                <span class="text-background/70">{line}</span>
               {/each}
             </span>
           </Tooltip.Content>
@@ -867,10 +885,11 @@
         <Tooltip.Root>
           <Tooltip.Trigger>
             {#snippet child({ props })}
-              <Button {...props} type="button" variant="ghost" size="sm" class={cn(headerChipClass, activeSheet === 'test' && 'bg-muted text-foreground hover:bg-muted hover:text-foreground')} aria-pressed={activeSheet === 'test'} aria-label="Toggle guardrail test" onclick={toggleTestDrawer}>
-                <Beaker class="size-3.5 shrink-0" />
-                <span class="gh-label">Test guardrails</span>
-              </Button>
+              <ToolbarChip {...props} label="Test guardrails" priority="normal" active={activeSheet === 'test'} aria-pressed={activeSheet === 'test'} aria-label="Toggle guardrail test" onclick={toggleTestDrawer}>
+                {#snippet icon()}
+                  <Beaker class="size-3.5 shrink-0" />
+                {/snippet}
+              </ToolbarChip>
             {/snippet}
           </Tooltip.Trigger>
           <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">Test guardrails</Tooltip.Content>
@@ -1214,25 +1233,3 @@
   </AlertDialog.Root>
 </div>
 
-<style>
-  /* The header row is the containment context: labels collapse to icons based
-     on the actual available header width (viewport + sidebar), not a global
-     viewport breakpoint. The chip root is the shared Button component rendered
-     through a Tooltip child snippet, so its sizing rule is global to reach it. */
-  .guardrail-header-bar {
-    container-type: inline-size;
-  }
-
-  @container (max-width: 60rem) {
-    :global(.gh-chip) {
-      width: 2.25rem;
-      height: 2.25rem;
-      padding-inline: 0;
-    }
-
-    :global(.gh-label),
-    :global(.gh-count) {
-      display: none;
-    }
-  }
-</style>

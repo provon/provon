@@ -32,6 +32,7 @@
     "@modelcontextprotocol/hono": "2.0.2",
     "@modelcontextprotocol/server": "2.3.1",
     "@provon/auth": "workspace:*",
+    "@provon/connectors": "workspace:*",
     "@provon/diagnostics": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/guardrails": "workspace:*",

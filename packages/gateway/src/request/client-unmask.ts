@@ -1,8 +1,20 @@
-import {
-  hasDanglingRedactionToken,
-  RedactionTokens,
-  RedactionRestoreStream,
-} from '@provon/guardrails/sensitive/redaction-tokens';
+/**
+ * Transport-framing seam for restoring redaction tokens. The owning
+ * capability (guardrails) provides the token grammar and restore semantics
+ * through an adapter; gateway only frames chunks/SSE and must not depend on
+ * that domain.
+ */
+export interface ClientUnmaskTextStream {
+  transform: (chunkText: string) => string;
+  flush: () => string;
+}
+
+export interface ClientUnmaskRedactor {
+  restore: (text: string) => string;
+  hasDanglingToken: (text: string) => boolean;
+  createRestoreStream: () => ClientUnmaskTextStream;
+}
+
 export interface ClientUnmaskTransform {
   transform: (chunk: Uint8Array) => Uint8Array;
   flush: () => Uint8Array | null;
@@ -10,13 +22,13 @@ export interface ClientUnmaskTransform {
 
 /** Decode and restore approved input tokens while preserving response framing. */
 export function createClientUnmaskTransform(
-  vault: RedactionTokens,
+  redactor: ClientUnmaskRedactor,
   eventStream: boolean,
 ): ClientUnmaskTransform {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   if (eventStream) {
-    const sse = createSseUnmaskTransform(vault);
+    const sse = createSseUnmaskTransform(redactor);
     return {
       transform: (chunk) => encoder.encode(sse.transform(decoder.decode(chunk, { stream: true }))),
       flush: () => {
@@ -26,7 +38,7 @@ export function createClientUnmaskTransform(
     };
   }
 
-  const restore = new RedactionRestoreStream(vault);
+  const restore = redactor.createRestoreStream();
   return {
     transform: (chunk) =>
       encoder.encode(restore.transform(decoder.decode(chunk, { stream: true }))),
@@ -49,7 +61,7 @@ const EVENT_BOUNDARY = '\n\n';
  * the surviving event. Any shape the merge cannot prove safe falls back to
  * verbatim passthrough — framing stays valid and nothing is partially unmasked.
  */
-export function createSseUnmaskTransform(vault: RedactionTokens): {
+export function createSseUnmaskTransform(redactor: ClientUnmaskRedactor): {
   transform: (chunkText: string) => string;
   flush: () => string;
 } {
@@ -90,7 +102,7 @@ export function createSseUnmaskTransform(vault: RedactionTokens): {
     const leaves = parsed.map((entry) => singleStringLeaf(entry.value));
     if (leaves.some((leaf) => leaf === null)) return null;
 
-    const merged = vault.restore(leaves.map((leaf) => leaf!.value).join(''));
+    const merged = redactor.restore(leaves.map((leaf) => leaf!.value).join(''));
     const survivor = parsed[parsed.length - 1]!;
     setStringLeaf(survivor.value, leaves[leaves.length - 1]!.path, merged);
     return `${survivor.prefix} ${JSON.stringify(survivor.value)}${EVENT_BOUNDARY}`;
@@ -107,10 +119,10 @@ export function createSseUnmaskTransform(vault: RedactionTokens): {
           const merged = mergeEvents([...held, event]);
           output += merged ?? [...held, event].join('');
           held = [];
-        } else if (hasDanglingRedactionToken(event)) {
+        } else if (redactor.hasDanglingToken(event)) {
           held.push(event);
         } else {
-          output += vault.restore(event);
+          output += redactor.restore(event);
         }
       }
       return output;

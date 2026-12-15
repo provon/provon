@@ -5,14 +5,15 @@ import type { GatewayRequestSummary, GatewayResponseSummary } from './types.js';
 export type GatewayTraceCaptureMode = 'off' | 'all' | 'filtered';
 
 /**
- * Runtime capture signals. The guardrail action vocabulary is intentionally a
- * plain string set here: the guardrails domain owns `block|ask|audit|transform`,
- * and the API composition layer projects its evidence policy into this filter.
- * The generic trace engine never imports the guardrails policy module.
+ * Runtime capture signals. `decision_action` is a domain-neutral match over
+ * action tokens that capability plugins record on the request summary (for
+ * example a guardrail decision vocabulary such as `block`/`audit`). Gateway
+ * only compares opaque strings; the owning capability defines the tokens and
+ * the API composition layer projects its evidence policy into this filter.
  */
 export type GatewayTraceCaptureFilter =
   | { type: 'failed_response' }
-  | { type: 'guardrail_action'; actions: readonly string[] }
+  | { type: 'decision_action'; actions: readonly string[] }
   | { type: 'recovered_request' }
   | { type: 'duration_ms'; op: 'gte'; value: number }
   | { type: 'cost_usd'; op: 'gte'; value: number }
@@ -39,18 +40,19 @@ export interface GatewayTraceCaptureConfig {
 }
 
 /**
- * The generic trace capability ships no opinionated outcome rules. Guardrail
- * evidence rules are projected in by the API runtime resolver from the
- * guardrails evidence policy; diagnostic rules come from the observability
- * settings. An empty baseline means `filtered` with no configured signal retains
- * nothing rather than silently re-adding domain rules.
+ * The generic trace capability ships no opinionated outcome rules.
+ * Capability-owned evidence rules are projected in by the API runtime resolver
+ * from each capability's evidence policy; diagnostic rules come from the
+ * observability settings. An empty baseline means `filtered` with no
+ * configured signal retains nothing rather than silently re-adding domain
+ * rules.
  */
 export const DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS: readonly GatewayTraceCaptureFilter[] = [];
 
 /**
  * Neutral engine fallback used only when no projected config reaches the
  * capture evaluator. Production traffic always receives the resolver projection
- * (master mode + diagnostic filters + guardrail evidence). Hooks, the SDK and
+ * (master mode + diagnostic filters + capability evidence). Hooks, the SDK and
  * the DSH plugin upload their own traces and are not governed by this setting.
  */
 export function defaultGatewayTraceCaptureConfig(): GatewayTraceCaptureConfig {
@@ -116,10 +118,8 @@ function gatewayTraceCaptureFilterMatches(
   if (filter.type === 'failed_response') {
     return input.response.status >= 400 || Boolean(input.response.errorType);
   }
-  if (filter.type === 'guardrail_action') {
-    return (input.request.guardrailDecisions ?? []).some((decision) =>
-      filter.actions.includes(decision.action),
-    );
+  if (filter.type === 'decision_action') {
+    return (input.request.decisionActions ?? []).some((action) => filter.actions.includes(action));
   }
   if (filter.type === 'recovered_request') {
     return input.response.status < 400 && (input.attemptSpans ?? []).some(isErrorAttemptSpan);

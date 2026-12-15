@@ -35,7 +35,7 @@ import {
   toFindingView,
   type FindingWithWorkItem,
   type FindingWorkItemSyncResponse,
-} from './types.js';
+} from '@provon/diagnostics/findings/views';
 import {
   encodeFindingCursor,
   parseEnum,

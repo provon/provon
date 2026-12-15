@@ -1,5 +1,5 @@
 import { encryptSecret, decryptSecret } from '@provon/auth/crypto/secret-sealing';
-import type { ProjectConnectorKind } from './catalog.js';
+import type { ProjectConnectorKind } from '@provon/connectors/catalog';
 
 const CONNECTOR_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 

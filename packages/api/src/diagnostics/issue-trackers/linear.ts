@@ -1,4 +1,4 @@
-import type { LinearConnectorConfig } from '../../connectors/types.js';
+import type { LinearConnectorConfig } from '@provon/connectors/types';
 import type {
   ExternalFindingWorkItemSnapshot,
   FindingWorkItem,

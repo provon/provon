@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { guardrailAttributes, guardrailEvents } from './telemetry.js';
+import {
+  guardrailAttributes,
+  guardrailEvents,
+  guardrailParallelChecksAttributes,
+} from './telemetry.js';
 
 describe('guardrail telemetry events', () => {
   it('projects layer, cache and parallel check evidence into span events', () => {
@@ -52,5 +56,26 @@ describe('guardrail telemetry events', () => {
     expect(guardrailAttributes({ mode: 'audit', decisions })).toEqual({
       'provon.guard.mode': 'audit',
     });
+  });
+
+  it('projects slow-gate parallel outcomes with the stable provon.guard.parallel keys', () => {
+    expect(
+      guardrailParallelChecksAttributes({ raced: true, barrierReason: null, failOpen: false }),
+    ).toEqual({
+      'provon.guard.parallel.raced': true,
+      'provon.guard.parallel.fail_open': false,
+    });
+    expect(
+      guardrailParallelChecksAttributes({
+        raced: false,
+        barrierReason: 'transform_rule',
+        failOpen: true,
+      }),
+    ).toEqual({
+      'provon.guard.parallel.raced': false,
+      'provon.guard.parallel.barrier_reason': 'transform_rule',
+      'provon.guard.parallel.fail_open': true,
+    });
+    expect(guardrailParallelChecksAttributes(null)).toEqual({});
   });
 });

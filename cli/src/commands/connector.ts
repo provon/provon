@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { Command, InvalidArgumentError } from 'commander';
-import { projectConnectorKinds, type ProjectConnectorKind } from '@provon/api/connectors/types';
+import { projectConnectorKinds, type ProjectConnectorKind } from '@provon/connectors/catalog';
 import { CliCommandInputError } from '../cli-errors.js';
 import { type CliRuntime } from '../cli-runtime.js';
 import { configureCommandIo, runApiAction } from '../command-action.js';

@@ -32,19 +32,31 @@ import type {
   GatewayUsagePolicy,
   GatewayUsagePolicyUsageSummary,
 } from '@provon/gateway/usage/limits';
-import type { GatewaySettingsRecord } from '@provon/gateway/settings/schema';
+import type { GatewaySettingsRecord as GatewaySliceSettingsRecord } from '@provon/gateway/settings/schema';
+import type { GatewaySettingsDocument } from '../gateway/settings/document.js';
 
 export type {
   ProjectConnectorConfig,
   ProjectConnectorKind,
   ProjectConnectorRecord,
-} from '../connectors/types.js';
+} from '@provon/connectors/types';
 export type { ApiKeyCapability } from '@provon/auth/credentials/api-key-capabilities';
 export type { MembershipRole } from '@provon/auth/access/roles';
-export type {
-  GatewayIntegrationConfig,
-  GatewaySettingsRecord,
-} from '@provon/gateway/settings/schema';
+export type { GatewayIntegrationConfig } from '@provon/gateway/settings/schema';
+/**
+ * The gateway settings document as served to the Workbench composes the
+ * gateway slice with the guardrails capability slice in one JSON object. The
+ * canonical shape and normalization live with the composition boundary.
+ */
+export type { GatewaySettingsDocument };
+export type GatewaySettingsRecord = Omit<GatewaySliceSettingsRecord, 'config'> & {
+  config: GatewaySettingsDocument;
+};
+/**
+ * The system topology served to the Workbench composes the neutral gateway
+ * facts with the guardrails mode owned by that capability.
+ */
+export type { ProjectSystemTopology as GatewaySystemTopology } from '../gateway/management/system-topology.js';
 export type {
   GatewayUsagePolicy,
   GatewayUsagePolicyUsageSummary,

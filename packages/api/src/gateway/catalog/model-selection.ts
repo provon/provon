@@ -14,7 +14,7 @@ import type {
   GatewayModelSelectionManifest,
   GatewayProviderCatalog,
   GatewayProviderOption,
-} from './types.js';
+} from '@provon/gateway/catalog-view-types';
 
 export interface BuildGatewayModelSelectionManifestInput {
   catalog: GatewayProviderCatalog;

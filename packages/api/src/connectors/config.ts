@@ -7,7 +7,7 @@ import type {
   LinearConnectorConfig,
   ProjectConnectorKind,
   ProjectConnectorConfig,
-} from './types.js';
+} from '@provon/connectors/types';
 import { WorkspaceValidationError } from '@provon/tenancy/workspace-store';
 import { isRecord } from '../http/request/payload.js';
 

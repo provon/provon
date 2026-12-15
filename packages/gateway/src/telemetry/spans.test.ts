@@ -107,40 +107,6 @@ describe('gateway telemetry envelopes', () => {
     });
   });
 
-  it('surfaces slow-gate parallel check outcome and barrier reason on the SERVER span', () => {
-    const raced = telemetryInput();
-    raced.request.guardrailParallelChecks = {
-      raced: true,
-      barrierReason: null,
-      failOpen: false,
-    };
-    const racedSpans = gatewayTraceSpanInputs(raced).map(normalizeTelemetrySpan);
-    expect(racedSpans[0]?.attributes).toMatchObject({
-      'provon.guard.parallel.raced': true,
-      'provon.guard.parallel.fail_open': false,
-    });
-    // Null reasons are compacted out of OTel attributes (no null attribute
-    // values); `raced: true` already implies no barrier was used.
-    expect(racedSpans[0]?.attributes?.['provon.guard.parallel.barrier_reason']).toBeUndefined();
-
-    const barrier = telemetryInput();
-    barrier.request.guardrailParallelChecks = {
-      raced: false,
-      barrierReason: 'transform_rule',
-      failOpen: true,
-    };
-    const barrierSpans = gatewayTraceSpanInputs(barrier).map(normalizeTelemetrySpan);
-    expect(barrierSpans[0]?.attributes).toMatchObject({
-      'provon.guard.parallel.raced': false,
-      'provon.guard.parallel.barrier_reason': 'transform_rule',
-      'provon.guard.parallel.fail_open': true,
-    });
-
-    // Without a registered slow gate the exchange carries no parallel-check attributes.
-    const plainSpans = gatewayTraceSpanInputs(telemetryInput()).map(normalizeTelemetrySpan);
-    expect(plainSpans[0]?.attributes?.['provon.guard.parallel.raced']).toBeUndefined();
-  });
-
   it('keeps gateway envelope ids deterministic and distinguishes duplicate spans by ordinal', () => {
     const span = spanRecord({ trace_id: 'req_1', span_id: 'attempt_1' });
     const first = gatewayNormalizedTraceTelemetry({
@@ -156,6 +122,27 @@ describe('gateway telemetry envelopes', () => {
 
     expect(second.eventIds).toEqual(first.eventIds);
     expect(first.eventIds[0]).not.toBe(first.eventIds[1]);
+  });
+
+  it('merges a materialized, JSON-serializable telemetry contribution into the server span', () => {
+    const input = telemetryInput();
+    input.request.telemetryContribution = {
+      attributes: { 'provon.guard.mode': 'enforce', 'provon.guard.action': 'block' },
+      events: [
+        {
+          name: 'provon.guard.match',
+          time_ms: 250,
+          attributes: { 'provon.guard.plugin.id': 'provon.guard.pii' },
+        },
+      ],
+    };
+
+    const [serverSpan] = gatewayTraceSpanInputs(input);
+    expect(serverSpan?.attributes).toMatchObject({
+      'provon.guard.mode': 'enforce',
+      'provon.guard.action': 'block',
+    });
+    expect(serverSpan?.events).toMatchObject([{ name: 'provon.guard.match' }]);
   });
 });
 
@@ -207,8 +194,7 @@ function requestSummary(): GatewayRequestSummary {
     genAI: {
       inputMessages: [{ role: 'user', parts: [{ type: 'text', content: 'Hello' }] }],
     },
-    guardrailDecisions: [],
-    guardrailMode: 'off',
+    decisionActions: [],
   };
 }
 

@@ -4,6 +4,7 @@ import { GatewayAttemptExecutor } from '@provon/gateway/attempt/executor';
 import type { GatewayServiceRequestInput } from '../proxy/service-dependencies.js';
 import { createGatewayResponseTransformPlugin } from './response-transform.js';
 import { GATEWAY_PLUGIN_STATE } from './state.js';
+import { recordGuardrailParallelChecks } from './guardrails/state.js';
 import type { GatewayResponseTelemetryState } from './telemetry.js';
 
 const TEST_ORG_ID = 'orgtest';
@@ -94,9 +95,38 @@ describe('createGatewayResponseTransformPlugin', () => {
       requestModel: 'gpt-4o',
       upstreamAuthType: 'byok',
       bodyAttachment: null,
-      guardrailMode: 'off',
+      decisionActions: [],
     });
     expect(telemetry.usageReservations).toEqual([]);
     expect(ctx.state.has(GATEWAY_PLUGIN_STATE.modelPricing)).toBe(false);
+  });
+
+  it('projects slow-gate parallel check facts through the capability contribution', async () => {
+    const response = new Response('{"ok":true}');
+    const ctx = makePluginContext({
+      response,
+      execution: {
+        response,
+        attempt: { provider: 'openai', authType: 'byok', upstream: {} },
+        upstreamUrl: 'https://openai.test/v1/chat/completions',
+        responseShape: 'openai',
+        attemptSpans: [],
+      } as never,
+    });
+    recordGuardrailParallelChecks(ctx, {
+      raced: false,
+      barrierReason: 'transform_rule',
+      failOpen: true,
+    });
+    await createGatewayResponseTransformPlugin(makePluginInput()).phases.response_transform!(ctx);
+    const telemetry = ctx.state.get(
+      GATEWAY_PLUGIN_STATE.responseTelemetry,
+    ) as GatewayResponseTelemetryState;
+    const contribution = telemetry.contributeTelemetry?.(2000);
+    expect(contribution?.attributes).toMatchObject({
+      'provon.guard.parallel.raced': false,
+      'provon.guard.parallel.barrier_reason': 'transform_rule',
+      'provon.guard.parallel.fail_open': true,
+    });
   });
 });

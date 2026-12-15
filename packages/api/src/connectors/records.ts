@@ -1,7 +1,7 @@
 import type { ProjectConnectorRecord as StoredConnector } from '@provon/meta-store/connectors/types';
-import { isProjectConnectorKind } from './catalog.js';
+import { isProjectConnectorKind } from '@provon/connectors/catalog';
 import { projectConnectorConfig } from './config.js';
-import type { ProjectConnectorRecord } from './types.js';
+import type { ProjectConnectorRecord } from '@provon/connectors/types';
 
 export function projectConnectorRecord(record: StoredConnector): ProjectConnectorRecord {
   if (!isProjectConnectorKind(record.kind))

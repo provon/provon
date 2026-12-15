@@ -119,6 +119,9 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:../packages/auth
+      '@provon/connectors':
+        specifier: workspace:*
+        version: link:../packages/connectors
       '@provon/diagnostics':
         specifier: workspace:*
         version: link:../packages/diagnostics
@@ -233,6 +236,9 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:../auth
+      '@provon/connectors':
+        specifier: workspace:*
+        version: link:../connectors
       '@provon/diagnostics':
         specifier: workspace:*
         version: link:../diagnostics
@@ -291,6 +297,9 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:../auth
+      '@provon/connectors':
+        specifier: workspace:*
+        version: link:../connectors
       '@provon/diagnostics':
         specifier: workspace:*
         version: link:../diagnostics
@@ -441,6 +450,18 @@ importers:
         specifier: ^4.1.5
         version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@25.6.0)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@25.6.0)(typescript@6.0.3))(vite@8.0.10(@types/node@25.6.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
 
+  packages/connectors:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.17
+        version: 22.19.17
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.5
+        version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@22.19.17)(typescript@6.0.3))(vite@8.0.10(@types/node@22.19.17)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
+
   packages/diagnostics:
     dependencies:
       '@provon/observability':
@@ -471,9 +492,6 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:../auth
-      '@provon/guardrails':
-        specifier: workspace:*
-        version: link:../guardrails
       '@provon/model-pricing':
         specifier: workspace:*
         version: link:../model-pricing
@@ -558,9 +576,6 @@ importers:
       '@provon/gateway':
         specifier: workspace:*
         version: link:../gateway
-      '@provon/guardrails':
-        specifier: workspace:*
-        version: link:../guardrails
       '@provon/mcp':
         specifier: workspace:*
         version: link:../mcp

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GatewaySystemTopology } from '@provon/gateway/settings/system-topology';
+import type { GatewaySystemTopology } from '@provon/api/workbench/api-types';
 import { createDashboardSystemMap } from './dashboard-system-map.svelte';
 
 const mocks = vi.hoisted(() => ({

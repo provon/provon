@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectConnectorRecord } from '@provon/api/connectors/types';
+import type { ProjectConnectorRecord } from '@provon/connectors/types';
 import { issueTrackerTarget } from './issue-tracker-links';
 
 function connector(

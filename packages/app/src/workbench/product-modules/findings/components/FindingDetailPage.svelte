@@ -20,8 +20,8 @@
   import { findingHandoffProviders } from './finding-handoff-providers';
   import { listProjectConnectors } from '$lib/api/project-connectors';
   import { conversationTraceStub } from '$lib/observability/conversation-trace-stub';
-  import type { FindingWithWorkItem as Finding } from '@provon/api/diagnostics/types';
-  import type { ProjectConnectorRecord } from '@provon/api/connectors/types';
+  import type { FindingWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
+  import type { ProjectConnectorRecord } from '@provon/connectors/types';
   import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
   import type { FindingDismissalReason } from '@provon/diagnostics/types';
   import type { TraceListItem } from '$lib/api/observability-read-model';

@@ -103,6 +103,35 @@ export function isProtectedWorkbenchPath(pathname: string): boolean {
   );
 }
 
+/** Health probe served by the API process. */
+export const API_HEALTH_PATH = '/healthz';
+/** Primary JSON API prefix. */
+export const API_V1_PREFIX = '/v1';
+/** OpenAI-compatible gateway endpoint prefix. */
+export const GATEWAY_API_PREFIX = '/gateway/v1';
+/** MCP endpoint prefix. */
+export const MCP_API_PREFIX = '/mcp/v1';
+
+function isPrefixedOrExact(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+/**
+ * Whether a pathname is owned by a backend API surface rather than the
+ * Workbench static UI. The API Workbench bridge and every Host's proxy/Vite
+ * configuration share this predicate so they split traffic identically.
+ */
+export function isApiOwnedPathname(pathname: string): boolean {
+  return (
+    pathname === API_HEALTH_PATH ||
+    isPrefixedOrExact(pathname, API_V1_PREFIX) ||
+    isPrefixedOrExact(pathname, GATEWAY_API_PREFIX) ||
+    isPrefixedOrExact(pathname, MCP_API_PREFIX) ||
+    isAuthBackendRoute(pathname) ||
+    pathname === WORKSPACE_SESSION_PATH
+  );
+}
+
 /**
  * Resolve a same-origin authentication page pathname to its top-level
  * Workbench UI route:

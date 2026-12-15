@@ -4,48 +4,37 @@ import { tmpdir } from 'node:os';
 import { createClient, type Client } from '@libsql/client';
 import { describe, expect, it } from 'vitest';
 import { createMetaDb } from '../db/meta-db.js';
-import { readGatewayToolCheckConfig } from './tool-check-settings.js';
+import { readGatewayToolCheckSettings } from './tool-check-settings.js';
 
-describe('gateway tool check settings', () => {
-  it('treats a project without gateway settings as protection off', async () => {
+describe('gateway tool check settings raw projection', () => {
+  it('returns null when the project has no gateway settings row', async () => {
     const client = createTestClient();
     await createProjectGatewaySettingsSchema(client);
     const db = createMetaDb(client);
 
-    await expect(readGatewayToolCheckConfig(db, 'project_1')).resolves.toEqual({
-      config: { mode: 'off' },
-      rules: [],
-    });
+    await expect(readGatewayToolCheckSettings(db, 'project_1')).resolves.toBeNull();
   });
 
-  it('reads only the guardrail policy from stored settings', async () => {
+  it('returns the stored config_json verbatim without capability normalization', async () => {
     const client = createTestClient();
     await createProjectGatewaySettingsSchema(client);
+    const stored = {
+      providers: [{ provider: 'openai', enabled: true }],
+      guardrails: { mode: 'audit' },
+      plugins: [
+        { id: 'provon.guard.tool-call-denylist', config: { rules: [] } },
+        { id: 'provon.guard.injection', enabled: false, priority: 5 },
+      ],
+    };
     await client.execute({
       sql: `INSERT INTO project_gateway_settings
         (project_id, enabled, config_json, created_at, updated_at)
         VALUES (?, 1, ?, 1, 1)`,
-      args: [
-        'project_1',
-        JSON.stringify({
-          providers: [{ provider: 'openai', enabled: true }],
-          guardrails: { mode: 'audit' },
-          plugins: [
-            { id: 'provon.guard.tool-call-denylist', config: { rules: [] } },
-            { id: 'provon.guard.injection', enabled: false, priority: 5 },
-          ],
-        }),
-      ],
+      args: ['project_1', JSON.stringify(stored)],
     });
     const db = createMetaDb(client);
 
-    await expect(readGatewayToolCheckConfig(db, 'project_1')).resolves.toEqual({
-      config: { mode: 'audit' },
-      rules: [
-        { id: 'provon.guard.tool-call-denylist', enabled: true, config: { rules: [] } },
-        { id: 'provon.guard.injection', enabled: false, priority: 5 },
-      ],
-    });
+    await expect(readGatewayToolCheckSettings(db, 'project_1')).resolves.toEqual(stored);
   });
 });
 

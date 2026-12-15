@@ -4,7 +4,7 @@ import type {
   FindingView,
   FindingWithWorkItem,
   FindingWorkItemSyncResponse,
-} from '@provon/api/diagnostics/types';
+} from '@provon/diagnostics/findings/views';
 import type {
   FindingFilterCounts,
   FindingQueue,

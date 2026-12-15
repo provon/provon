@@ -29,6 +29,7 @@
       "@provon/mcp/*": ["packages/mcp/src/*"],
       "@provon/playground/*": ["packages/playground/src/*"],
       "@provon/model-pricing/*": ["packages/model-pricing/src/*"],
+      "@provon/connectors/*": ["packages/connectors/src/*"],
       "@provon/guardrails/preview": ["packages/guardrails/src/preview.ts"],
       "@provon/guardrails/profile": ["packages/guardrails/src/profile.ts"],
       "@provon/guardrails/tool-checks": ["packages/guardrails/src/tool-checks.ts"],

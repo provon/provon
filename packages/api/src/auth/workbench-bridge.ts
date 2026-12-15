@@ -1,9 +1,9 @@
 import {
   SIGN_IN_UI_PATH,
   WORKSPACE_SESSION_PATH,
+  isApiOwnedPathname,
   isProtectedWorkbenchPath,
 } from '@provon/auth/paths';
-import { isApiOwnedPathname } from '../http/api-owned-path.js';
 import { applySetCookieHeaders, type CookieWriter } from '../http/cookies.js';
 import { withRequestWorkspaceSession } from './request-workspace-session.js';
 import type { Session } from './types.js';

@@ -1,4 +1,4 @@
-import type { GatewaySystemTopology } from '@provon/gateway/settings/system-topology';
+import type { GatewaySystemTopology } from '@provon/api/workbench/api-types';
 import { apiClient } from '$lib/api/browser-client';
 import type { ApiClient } from '$lib/api/client';
 import { getGatewaySystemTopology } from '$lib/api/gateway';

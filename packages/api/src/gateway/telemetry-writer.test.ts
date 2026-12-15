@@ -174,8 +174,7 @@ function gatewayTelemetryWrite(): GatewayTelemetrySinkWrite {
         genAI: {
           inputMessages: [{ role: 'user', content: LARGE_MESSAGE }],
         },
-        guardrailDecisions: [],
-        guardrailMode: 'off',
+        decisionActions: [],
       },
       response: {
         status: 200,

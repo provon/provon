@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isApiOwnedPathname } from './api-owned-path.js';
+import { isApiOwnedPathname } from './paths.js';
 
 describe('isApiOwnedPathname', () => {
   it.each([
@@ -11,6 +11,7 @@ describe('isApiOwnedPathname', () => {
     '/mcp/v1',
     '/mcp/v1/messages',
     '/_workspace/session',
+    '/auth/sign-in',
   ])('treats %s as API-owned', (pathname) => {
     expect(isApiOwnedPathname(pathname)).toBe(true);
   });

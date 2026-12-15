@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decryptConnectorSecret } from './secrets.js';
-import type { ProjectConnectorRecord } from './types.js';
+import type { ProjectConnectorRecord } from '@provon/connectors/types';
 import type {
   ProjectConnectorUpsertInput,
   ProjectConnectorsStore,

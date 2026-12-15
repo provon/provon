@@ -58,7 +58,6 @@ describe('Gateway settings secrets', () => {
       }),
     ).toEqual({
       observability: { traceCapture: defaultGatewayTraceCaptureConfig() },
-      guardrails: { mode: 'enforce' },
       providers: [
         {
           provider: 'openai',
@@ -97,7 +96,6 @@ describe('Gateway settings secrets', () => {
       }),
     ).toEqual({
       observability: { traceCapture: defaultGatewayTraceCaptureConfig() },
-      guardrails: { mode: 'enforce' },
       providers: [
         {
           provider: 'openai',
@@ -181,7 +179,7 @@ describe('Gateway settings secrets', () => {
     });
   });
 
-  it('rejects guardrail evidence fields from the observability slice', () => {
+  it('rejects capability-projected filter types from the persisted observability slice', () => {
     const normalized = normalizeGatewayConfig({
       observability: {
         traceCapture: {
@@ -189,9 +187,9 @@ describe('Gateway settings secrets', () => {
           includeModelReviews: false,
           filters: [
             { type: 'blocked_request' },
-            { type: 'guardrail_audit' },
+            { type: 'capability_audit' },
             { type: 'failed_response' },
-            { type: 'guardrail_action', actions: ['block'] },
+            { type: 'decision_action', actions: ['block'] },
             { type: 'recovered_request' },
           ],
         },
@@ -202,43 +200,9 @@ describe('Gateway settings secrets', () => {
     });
   });
 
-  it('normalizes gateway guardrails settings', () => {
-    expect(normalizeGatewayConfig({ providers: [] }).guardrails).toEqual({
-      mode: 'enforce',
-    });
-    expect(normalizeGatewayConfig({ providers: [], guardrails: {} }).guardrails).toEqual({
-      mode: 'enforce',
-    });
-    expect(
-      normalizeGatewayConfig({
-        providers: [],
-        guardrails: { mode: 'off' },
-      }).guardrails,
-    ).toEqual({
-      mode: 'off',
-    });
-    expect(
-      normalizeGatewayConfig({
-        providers: [],
-        guardrails: {
-          mode: 'enforce',
-        },
-        plugins: [
-          {
-            id: 'provon.guard.estimated-input-tokens',
-            enabled: true,
-            priority: 200,
-            config: { action: 'block', limit: 64000 },
-          },
-          {
-            id: '',
-            enabled: true,
-          },
-        ],
-      }).guardrails,
-    ).toEqual({
-      mode: 'enforce',
-    });
+  it('normalizes the generic plugin list shape without owning rule validation', () => {
+    // Guardrail rule normalization/defaults live in the guardrails package;
+    // gateway only keeps the domain-agnostic plugin shape here.
     expect(
       normalizeGatewayConfig({
         providers: [],
@@ -321,180 +285,5 @@ describe('normalizeGatewayConfig routing policy', () => {
         primary: { provider: 'openai', targetId: 'target_openai' },
       },
     ]);
-  });
-});
-
-describe('guardrail category validation', () => {
-  it('rejects unknown sensitive-content categories instead of silently disabling the guard', () => {
-    expect(() =>
-      normalizeGatewayConfig({
-        providers: [],
-        plugins: [
-          {
-            id: 'provon.guard.pii',
-            enabled: true,
-            config: { action: 'block', categories: ['email', 'emal'] },
-          },
-        ],
-      }),
-    ).toThrow(/unknown pii guardrail category/);
-
-    expect(() =>
-      normalizeGatewayConfig({
-        providers: [],
-        plugins: [
-          {
-            id: 'provon.guard.secret-leak',
-            enabled: true,
-            config: { categories: ['jwt', 'ssn'] },
-          },
-        ],
-      }),
-    ).toThrow(/unknown secret guardrail category/);
-  });
-
-  it('accepts known categories', () => {
-    expect(() =>
-      normalizeGatewayConfig({
-        providers: [],
-        plugins: [
-          {
-            id: 'provon.guard.pii',
-            enabled: true,
-            config: { action: 'audit', categories: ['email', 'credit_card', 'ssn', 'ipv4'] },
-          },
-        ],
-      }),
-    ).not.toThrow();
-  });
-
-  it('rejects unknown stream modes', () => {
-    expect(() =>
-      normalizeGatewayConfig({
-        providers: [],
-        plugins: [
-          {
-            id: 'provon.guard.pii',
-            enabled: true,
-            config: { action: 'block', streamMode: 'inline' },
-          },
-        ],
-      }),
-    ).toThrow(/streamMode must be 'chunk' or 'segment'/);
-  });
-
-  it('rejects unknown redaction modes', () => {
-    expect(() =>
-      normalizeGatewayConfig({
-        providers: [],
-        plugins: [
-          {
-            id: 'provon.guard.pii',
-            enabled: true,
-            config: { action: 'transform', redactionMode: 'stable' },
-          },
-        ],
-      }),
-    ).toThrow(/redactionMode must be one of placeholder, masking, pseudonymization/);
-  });
-
-  it('accepts placeholder, masking and pseudonymization redaction modes', () => {
-    expect(() =>
-      normalizeGatewayConfig({
-        providers: [],
-        plugins: [
-          {
-            id: 'provon.guard.pii',
-            enabled: true,
-            config: { action: 'transform', redactionMode: 'masking' },
-          },
-          {
-            id: 'provon.guard.secret-leak',
-            enabled: true,
-            config: { action: 'block', redactionMode: 'pseudonymization' },
-          },
-        ],
-      }),
-    ).not.toThrow();
-  });
-
-  it('rejects non-boolean unmask settings and accepts explicit booleans', () => {
-    expect(() =>
-      normalizeGatewayConfig({
-        providers: [],
-        plugins: [
-          {
-            id: 'provon.guard.pii',
-            enabled: true,
-            config: { action: 'transform', unmask: 'yes' },
-          },
-        ],
-      }),
-    ).toThrow(/unmask must be a boolean/);
-
-    expect(() =>
-      normalizeGatewayConfig({
-        providers: [],
-        plugins: [
-          {
-            id: 'provon.guard.secret-leak',
-            enabled: true,
-            config: { action: 'block', unmask: false },
-          },
-        ],
-      }),
-    ).not.toThrow();
-  });
-});
-
-describe('guardrail action validation', () => {
-  const normalizeGuardrailPlugin = (config: Record<string, unknown>, id: string) =>
-    normalizeGatewayConfig({
-      providers: [],
-      plugins: [{ id, enabled: true, config }],
-    });
-
-  it('rejects an unrecognized action instead of defaulting it to audit', () => {
-    expect(() => normalizeGuardrailPlugin({ action: 'log_only' }, 'provon.guard.pii')).toThrow(
-      /action must be one of/,
-    );
-  });
-
-  it('rejects transform on a rule with no rewrite path', () => {
-    expect(() =>
-      normalizeGuardrailPlugin(
-        { action: 'transform', maxRepeats: 2 },
-        'provon.guard.same-tool-call',
-      ),
-    ).toThrow(/does not support action 'transform'/);
-  });
-
-  it('rejects transform on the injection and semantic guards', () => {
-    expect(() =>
-      normalizeGuardrailPlugin({ action: 'transform' }, 'provon.guard.injection'),
-    ).toThrow(/does not support action 'transform'/);
-    expect(() =>
-      normalizeGuardrailPlugin({ action: 'transform' }, 'provon.guard.semantic'),
-    ).toThrow(/does not support action 'transform'/);
-  });
-
-  it('accepts the full action vocabulary on the sensitive-content rules', () => {
-    for (const id of ['provon.guard.pii', 'provon.guard.secret-leak']) {
-      for (const action of ['audit', 'block', 'transform']) {
-        expect(() => normalizeGuardrailPlugin({ action }, id)).not.toThrow();
-      }
-    }
-  });
-
-  it('accepts an absent action and ignores non-guardrail plugins', () => {
-    expect(() =>
-      normalizeGuardrailPlugin({ limit: 64_000 }, 'provon.guard.estimated-input-tokens'),
-    ).not.toThrow();
-    expect(() =>
-      normalizeGatewayConfig({
-        providers: [],
-        plugins: [{ id: 'provon.usage-limits', enabled: true, config: { action: 'anything' } }],
-      }),
-    ).not.toThrow();
   });
 });

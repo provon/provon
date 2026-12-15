@@ -1,5 +1,4 @@
 import type { AttributeValue } from '@provon/telemetry-schema';
-import type { GuardrailEvidenceCaptureConfig } from './evidence-capture.js';
 
 export type GuardrailMode = 'off' | 'audit' | 'enforce';
 
@@ -16,6 +15,25 @@ export type GuardrailDecisionAction = GuardrailAction | 'ask';
 
 /** Host action when a review fails before producing a decision. */
 export type GuardrailFailureDecision = 'allow' | 'deny' | 'ask';
+
+/** Decision actions whose exchanges evidence capture may retain. */
+export const GUARDRAIL_EVIDENCE_ACTIONS = ['block', 'ask', 'audit', 'transform'] as const;
+
+export type GuardrailEvidenceAction = (typeof GUARDRAIL_EVIDENCE_ACTIONS)[number];
+
+/**
+ * Guardrail-evidence capture policy: which decision actions are retained,
+ * whether failed exchanges count as supporting evidence, and whether model
+ * review calls are attached as child spans of the retained request trace.
+ */
+export interface GuardrailEvidenceCaptureConfig {
+  /** Decision actions whose requests are retained. Empty means no action-based retention. */
+  actions: readonly GuardrailEvidenceAction[];
+  /** Also retain failed exchanges (4xx/5xx or upstream error) as supporting evidence. */
+  includeFailed: boolean;
+  /** Attach model-review calls as child spans of a retained request trace. */
+  includeModelReviews: boolean;
+}
 
 export interface GuardrailConfig {
   mode: GuardrailMode;

@@ -10,7 +10,7 @@ import type {
   GitLabConnectorConfig,
   JiraConnectorConfig,
   LinearConnectorConfig,
-} from './types.js';
+} from '@provon/connectors/types';
 import { createMetaDb } from '@provon/meta-store/db/meta-db';
 import { createDrizzleProjectConnectorsStore } from '@provon/meta-store/connectors/store';
 

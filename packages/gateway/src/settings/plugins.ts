@@ -1,7 +1,6 @@
-import { assertGuardrailConfig } from '@provon/guardrails/validation';
 import { isRecord } from '../http/json.js';
 
-/** One guardrail rule configured for a project's gateway. */
+/** One gateway plugin configured for a project. */
 export interface GatewayPluginConfig {
   id: string;
   enabled: boolean;
@@ -10,10 +9,14 @@ export interface GatewayPluginConfig {
 }
 
 /**
- * Normalizes the stored guardrail rule list.
+ * Normalizes the stored plugin list shape.
  *
- * Kept apart from `settings/schema.ts` so readers that only need rule policy
- * (for example MCP tool checks) do not load the provider manifest catalog.
+ * This is intentionally domain-agnostic: rule-specific parameter validation is
+ * owned by the capability that defines the plugin (guardrails validates its own
+ * rules via `normalizeGuardrailRules`), and the composition/persistence layer
+ * runs that validation. Kept apart from `settings/schema.ts` so readers that
+ * only need rule policy (for example MCP tool checks) do not load the provider
+ * manifest catalog.
  */
 export function normalizeGatewayPluginConfigs(value: unknown): GatewayPluginConfig[] {
   const configs = Array.isArray(value) ? value : [];
@@ -24,7 +27,6 @@ export function normalizeGatewayPluginConfigs(value: unknown): GatewayPluginConf
     if (!id) continue;
     const priority = clampInteger(raw.priority, 0, 1_000_000);
     const config = isRecord(raw.config) ? raw.config : null;
-    if (raw.enabled !== false) assertGuardrailConfig(id, config ?? undefined);
     byId.set(id, {
       id,
       enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,

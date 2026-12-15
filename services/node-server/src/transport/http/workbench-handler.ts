@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isApiOwnedPathname } from '@provon/api/http/api-owned-path';
+import { isApiOwnedPathname } from '@provon/auth/paths';
 import {
   WORKBENCH_API_FETCH_PROPERTY,
   type WorkbenchApiFetchBinding,

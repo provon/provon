@@ -1,12 +1,7 @@
 import type { RequestContext } from '@provon/auth/request-context';
 import type { UsageCostBreakdown } from '@provon/model-pricing/types';
-import type { AttributeValue, JsonValue } from '@provon/telemetry-schema';
+import type { AttributeValue, JsonValue, SpanEvent } from '@provon/telemetry-schema';
 import type { GatewayErrorClassification } from '../attempt/error-classification.js';
-import type {
-  GuardrailConfig,
-  GuardrailDecision,
-  GuardrailCheckRecord,
-} from '@provon/guardrails/types';
 import type {
   GatewayProviderCredentialSnapshot,
   GatewayProviderKeySnapshot,
@@ -18,10 +13,11 @@ import type { GatewayUsage } from '../usage/types.js';
 /**
  * Runtime observability settings for one project: what to capture and how to
  * evaluate it. This is a projection of integration config, not stored config.
+ * Capability-owned slices (for example guardrails) are composed by the API layer
+ * and never typed here, so gateway stays independent of those domains.
  */
 export interface GatewayObservabilitySettings {
   traceCapture?: GatewayTraceCaptureConfig;
-  guardrails?: GuardrailConfig;
 }
 
 /**
@@ -58,23 +54,23 @@ export interface GatewayRequestSummary {
   bodyAttachment?: GatewayTraceBodyAttachment | null;
   contextAttributes?: Record<string, AttributeValue>;
   genAI?: GatewayRequestGenAI;
-  guardrailChecks?: GuardrailCheckRecord[];
-  guardrailDecisions: GuardrailDecision[];
-  guardrailMode?: GuardrailConfig['mode'];
   /**
-   * How deferred slow input guards were orchestrated for this exchange.
-   * Present only when at least one slow gate was registered (i.e. parallel
-   * checks were enabled and an LLM-layer guard deferred): `raced` says the
-   * upstream ran concurrently; `barrierReason` records why a barrier was used
-   * instead; `failOpen` marks an unexpected gate failure that failed open.
+   * Action tokens produced by capability checks for this exchange (for
+   * example policy decisions from a guardrail plugin). Gateway only matches
+   * these opaque strings for capture filtering; the rich decision shapes and
+   * their vocabulary stay in the owning capability.
    */
-  guardrailParallelChecks?: GatewayGuardrailParallelChecksSummary | null;
-}
-
-export interface GatewayGuardrailParallelChecksSummary {
-  raced: boolean;
-  barrierReason: 'transform_rule' | 'unprotected_endpoint' | null;
-  failOpen: boolean;
+  decisionActions?: readonly string[];
+  /**
+   * Capability-owned span attributes/events already projected into the neutral
+   * telemetry shape (for example guardrail attributes and match/check events).
+   * This is plain serializable data: the summary crosses durable boundaries
+   * (the Node libSQL queue JSON-persists the whole write and rebuilds spans in
+   * a worker), so a live projection function cannot live on the summary. The API
+   * composition layer materializes the projection at finalization, after
+   * background audits settle and with the final end timestamp.
+   */
+  telemetryContribution?: GatewayTelemetryContribution;
 }
 
 export interface GatewayTraceBodyAttachment {
@@ -117,6 +113,11 @@ export interface GatewayResponseSummary {
 
 export interface GatewayResponseGenAI {
   outputMessages?: JsonValue | null;
+}
+
+export interface GatewayTelemetryContribution {
+  attributes?: Record<string, AttributeValue>;
+  events?: SpanEvent[];
 }
 
 export interface GatewayTelemetryInput {

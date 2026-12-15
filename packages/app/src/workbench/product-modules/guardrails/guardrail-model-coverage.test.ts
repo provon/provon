@@ -3,7 +3,11 @@ import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
 import type { GuardrailRuleId } from './guardrail-rules';
 import type { RuleState } from './guardrail-rule-state';
 import { createSemanticPolicyDraft } from './semantic-guardrail-params';
-import { computeGuardrailModelCoverage, MODEL_BACKED_RULE_IDS } from './guardrail-model-coverage';
+import {
+  computeGuardrailModelCoverage,
+  MODEL_BACKED_RULE_IDS,
+  selectGuardrailModelStack,
+} from './guardrail-model-coverage';
 
 function modelOption(overrides: Partial<GatewayModelOption> = {}): GatewayModelOption {
   const value = overrides.value ?? 'openai/gpt-5.1-mini';
@@ -317,5 +321,92 @@ describe('computeGuardrailModelCoverage · semantic policies', () => {
     // The row's separate "Needs setup" state covers an empty policy set.
     expect(result.demandRuleCount).toBe(0);
     expect(result.status).toBe('no-demand');
+  });
+});
+
+describe('selectGuardrailModelStack', () => {
+  const options = [
+    modelOption(),
+    modelOption({
+      value: 'anthropic/haiku',
+      provider: 'anthropic',
+      modelLabel: 'Claude Haiku',
+      iconHref: '/icons/anthropic.svg',
+    }),
+    modelOption({
+      value: 'bytedance/seed',
+      provider: 'bytedance',
+      modelLabel: 'Doubao',
+      iconHref: '/icons/doubao.svg',
+    }),
+  ];
+
+  it('returns nothing when no model-backed rule is active', () => {
+    const result = coverage({ options });
+    expect(selectGuardrailModelStack(result, options)).toEqual([]);
+  });
+
+  it('de-duplicates the shared default across active rules and resolves its icon', () => {
+    const result = coverage({
+      options,
+      ruleStates: ruleStates({
+        injection: { enabled: true, action: 'block' },
+        action_authorization: { enabled: true, action: 'block' },
+      }),
+    });
+    const stack = selectGuardrailModelStack(result, options);
+    expect(stack).toHaveLength(1);
+    expect(stack[0]?.value).toBe('openai/gpt-5.1-mini');
+    expect(stack[0]?.iconHref).toBe('/icons/openai.svg');
+    expect(stack[0]?.ready).toBe(true);
+  });
+
+  it('includes distinct explicit models from semantic policies in order', () => {
+    const result = coverage({
+      options,
+      ruleStates: ruleStates({ semantic: { enabled: true, action: 'audit' } }),
+      semanticPolicies: [
+        createSemanticPolicyDraft({
+          id: 'p1',
+          model: 'anthropic/haiku',
+          policy: 'policy one text',
+        }),
+        createSemanticPolicyDraft({ id: 'p2', model: 'bytedance/seed', policy: 'policy two text' }),
+        createSemanticPolicyDraft({
+          id: 'p3',
+          model: 'anthropic/haiku',
+          policy: 'policy three text',
+        }),
+      ],
+    });
+    const stack = selectGuardrailModelStack(result, options);
+    expect(stack.map((entry) => entry.value)).toEqual(['anthropic/haiku', 'bytedance/seed']);
+    expect(stack[0]?.iconHref).toBe('/icons/anthropic.svg');
+    expect(stack[1]?.iconHref).toBe('/icons/doubao.svg');
+  });
+
+  it('excludes refs from disabled rules', () => {
+    const result = coverage({
+      options,
+      ruleStates: ruleStates({
+        injection: { enabled: false, action: 'block', params: { model: 'anthropic/haiku' } },
+      }),
+    });
+    expect(selectGuardrailModelStack(result, options)).toEqual([]);
+  });
+
+  it('retains unresolved refs with an empty icon so the UI can fall back', () => {
+    const result = coverage({
+      manifestsLoaded: false,
+      options,
+      ruleStates: ruleStates({
+        injection: { enabled: true, action: 'block', params: { model: 'acme/custom-9' } },
+      }),
+    });
+    const stack = selectGuardrailModelStack(result, options);
+    expect(stack).toHaveLength(1);
+    expect(stack[0]?.value).toBe('acme/custom-9');
+    expect(stack[0]?.iconHref).toBe('');
+    expect(stack[0]?.ready).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { normalizedBaseUrl } from '../../connectors/base-url.js';
-import type { GitLabConnectorConfig } from '../../connectors/types.js';
+import type { GitLabConnectorConfig } from '@provon/connectors/types';
 import type {
   ExternalFindingWorkItemSnapshot,
   FindingWorkItem,

@@ -1,27 +1,30 @@
 import type { GatewayDb } from '../db/scopes.js';
 import { eq } from 'drizzle-orm';
-import {
-  normalizeGatewayConfig,
-  type GatewaySettingsRecord,
-} from '@provon/gateway/settings/schema';
-import { GatewayProviderManifestRegistry } from '@provon/gateway/providers/manifest-registry';
+import { type GatewaySettingsRecord } from '@provon/gateway/settings/schema';
 import type { GatewaySettingsStore } from '@provon/gateway/settings/store';
 
 import { projectGatewaySettings } from '../schema/project-gateway-settings.js';
 
+/**
+ * Raw persisted gateway settings document. The column stores the composite
+ * gateway + capability (for example guardrails) JSON; this adapter persists and
+ * returns it verbatim. Composition and normalization belong to the API
+ * use-case/assembly mapping layer (`@provon/api/gateway/settings/document`),
+ * so meta-store must not import guardrails or normalize the document.
+ */
+export type RawGatewaySettingsConfig = Record<string, unknown>;
+
 export interface DrizzleGatewaySettingsStoreOptions {
   db: GatewayDb;
-  providerRegistry?: GatewayProviderManifestRegistry;
 }
 
 export function createDrizzleGatewaySettingsStore({
   db,
-  providerRegistry,
-}: DrizzleGatewaySettingsStoreOptions): GatewaySettingsStore {
+}: DrizzleGatewaySettingsStoreOptions): GatewaySettingsStore<RawGatewaySettingsConfig> {
   return {
-    get: (input) => getGatewaySettings(db, input, providerRegistry),
+    get: (input) => getGatewaySettings(db, input),
     getEncryptedSecret: (input) => getGatewayEncryptedSecret(db, input),
-    upsert: (input) => upsertGatewaySettings(db, input, providerRegistry),
+    upsert: (input) => upsertGatewaySettings(db, input),
     delete: (input) => deleteGatewaySettings(db, input),
   };
 }
@@ -29,22 +32,22 @@ export function createDrizzleGatewaySettingsStore({
 export async function getGatewaySettings(
   db: GatewayDb,
   input: { projectId: string },
-  providerRegistry?: GatewayProviderManifestRegistry,
-): Promise<GatewaySettingsRecord | null> {
+): Promise<GatewaySettingsRecord<RawGatewaySettingsConfig> | null> {
   const row = await selectGatewayRow(db, input.projectId);
-  return row ? rowToGatewaySettings(row, providerRegistry) : null;
+  return row ? rowToGatewaySettings(row) : null;
 }
 
 export async function getCachedGatewaySettings(
   db: GatewayDb,
   input: { projectId: string },
-  options: {
-    nowMs: number;
-    ttlMs: number;
-    providerRegistry?: GatewayProviderManifestRegistry;
-  },
-): Promise<GatewaySettingsRecord | null> {
-  return getGatewaySettings(db, input, options.providerRegistry);
+  _options: {
+    nowMs?: number;
+    ttlMs?: number;
+  } = {},
+): Promise<GatewaySettingsRecord<RawGatewaySettingsConfig> | null> {
+  // The runtime resolver owns the short-TTL cache scope; this lookup always
+  // reads the current row. The options are accepted for call-site symmetry.
+  return getGatewaySettings(db, input);
 }
 
 export async function getGatewayEncryptedSecret(
@@ -65,11 +68,10 @@ export async function upsertGatewaySettings(
   input: {
     projectId: string;
     enabled: boolean;
-    config: GatewaySettingsRecord['config'];
+    config: RawGatewaySettingsConfig;
     encryptedSecret: string | null | undefined;
   },
-  providerRegistry?: GatewayProviderManifestRegistry,
-): Promise<GatewaySettingsRecord> {
+): Promise<GatewaySettingsRecord<RawGatewaySettingsConfig>> {
   const now = Date.now();
   const existing = await db
     .select({
@@ -84,10 +86,7 @@ export async function upsertGatewaySettings(
   const values = {
     projectId: input.projectId,
     enabled: input.enabled,
-    configJson: normalizeGatewayConfig(input.config, providerRegistry) as unknown as Record<
-      string,
-      unknown
-    >,
+    configJson: input.config,
     encryptedSecret:
       input.encryptedSecret === undefined
         ? (existing?.encryptedSecret ?? null)
@@ -112,7 +111,7 @@ export async function upsertGatewaySettings(
 
   const row = await selectGatewayRow(db, input.projectId);
   if (!row) throw new Error('Gateway settings were not saved');
-  return rowToGatewaySettings(row, providerRegistry);
+  return rowToGatewaySettings(row);
 }
 
 export async function deleteGatewaySettings(
@@ -135,12 +134,11 @@ async function selectGatewayRow(db: GatewayDb, projectId: string) {
 
 function rowToGatewaySettings(
   row: NonNullable<Awaited<ReturnType<typeof selectGatewayRow>>>,
-  providerRegistry?: GatewayProviderManifestRegistry,
-): GatewaySettingsRecord {
+): GatewaySettingsRecord<RawGatewaySettingsConfig> {
   return {
     projectId: row.projectId,
     enabled: row.enabled,
-    config: normalizeGatewayConfig(row.configJson, providerRegistry),
+    config: row.configJson,
     hasSecret: Boolean(row.encryptedSecret),
     configuredProviders: [],
     lastError: row.lastError,

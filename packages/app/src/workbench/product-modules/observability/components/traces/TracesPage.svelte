@@ -305,6 +305,7 @@ import type { ListPagination } from '$lib/api/traces';
     initialSearchOpen={Boolean(initialQuery)}
     bind:filtersOpen={showFilters}
     {activeFilterCount}
+    showActionsSeparator={false}
     columns={traceColumns}
     bind:visibleColumnIds
     bind:columnOrderIds

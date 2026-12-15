@@ -50,7 +50,7 @@
   import FindingDismissDialog from '../../../../components/FindingDismissDialog.svelte';
   import FindingStatsChart from '../../../../components/FindingStatsChart.svelte';
   import FindingOccurrenceSparkline from '../../../../components/FindingOccurrenceSparkline.svelte';
-  import DiagnosticRulesPopover from '../../../../components/DiagnosticRulesPopover.svelte';
+  import DiagnosticRulesDrawer from '../../../../components/DiagnosticRulesDrawer.svelte';
   import { mergeReviewModelOptions } from '../../../../components/review-model-options';
   import IssueTrackerPopover from '../../../../components/IssueTrackerPopover.svelte';
   import IssueTrackerSetupDialog from '../../../../components/IssueTrackerSetupDialog.svelte';
@@ -99,8 +99,8 @@
   import type {
     FindingListItemWithWorkItem as Finding,
     FindingWithWorkItem as FindingDetail,
-  } from '@provon/api/diagnostics/types';
-  import type { ProjectConnectorRecord } from '@provon/api/connectors/types';
+  } from '@provon/diagnostics/findings/views';
+  import type { ProjectConnectorRecord } from '@provon/connectors/types';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
   import {
     defaultTimeRange,
@@ -1165,6 +1165,7 @@
     initialSearchOpen={Boolean(data.initialSearchText)}
     bind:filtersOpen={showFilters}
     {activeFilterCount}
+    showActionsSeparator={false}
     {columns}
     bind:visibleColumnIds
     bind:columnOrderIds
@@ -1193,13 +1194,13 @@
     {/snippet}
 
     {#snippet actions()}
-      <DiagnosticRulesPopover initialRules={diagnosticRules} modelOptions={reviewModelOptions} />
+      <DiagnosticRulesDrawer initialRules={diagnosticRules} modelOptions={reviewModelOptions} />
       {@render issueTrackers()}
       <VolumeVisibilityToggle bind:show={showFindingVolume} label="finding volume" />
     {/snippet}
 
     {#snippet narrowActions()}
-      <DiagnosticRulesPopover initialRules={diagnosticRules} modelOptions={reviewModelOptions} />
+      <DiagnosticRulesDrawer initialRules={diagnosticRules} modelOptions={reviewModelOptions} />
       {@render issueTrackers()}
     {/snippet}
 

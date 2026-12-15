@@ -6,11 +6,17 @@ import {
 } from '@provon/gateway/request/context';
 import { defaultGatewayTraceCaptureConfig } from '@provon/gateway/telemetry/trace-capture';
 import type { GatewayParsedRequest } from '@provon/gateway/request/parse';
-import type { GuardrailDecision } from '@provon/guardrails/types';
+import {
+  guardrailAttributes,
+  guardrailCheckEvents,
+  guardrailEvents,
+  guardrailParallelChecksAttributes,
+} from '@provon/guardrails/telemetry';
 import type { GatewayAttemptResult } from '@provon/gateway/attempt/types';
 import type {
   GatewayObservabilitySettings,
   GatewayRequestSummary,
+  GatewayTelemetryContribution,
 } from '@provon/gateway/telemetry/types';
 import type { ModelPrice } from '@provon/model-pricing/types';
 import type { GatewayServiceRequestInput } from '../proxy/service-dependencies.js';
@@ -25,7 +31,12 @@ import {
   usageReservations,
   type GatewayResolvedRequestContext,
 } from './state.js';
-import { GUARDRAIL_STATE, guardrailDecisionsOf } from './guardrails/state.js';
+import {
+  guardrailChecksOf,
+  guardrailDecisionsOf,
+  guardrailMode,
+  guardrailParallelChecksOf,
+} from './guardrails/state.js';
 import { hasGatewayTelemetryWriter, type GatewayResponseTelemetryState } from './telemetry.js';
 
 export function createGatewayResponseTransformPlugin(
@@ -50,8 +61,20 @@ export function createGatewayResponseTransformPlugin(
           GATEWAY_PLUGIN_STATE.observability,
         );
         const guardrailDecisions = guardrailDecisionsOf(ctx);
-        const guardrailMode =
-          stateValue<GatewayRequestSummary['guardrailMode']>(ctx, GUARDRAIL_STATE.mode) ?? 'off';
+        const decisionActions = guardrailDecisions.map((decision) => decision.action);
+        const contributeGuardrailTelemetry = (endedAtMs: number): GatewayTelemetryContribution => {
+          const decisions = guardrailDecisionsOf(ctx);
+          return {
+            attributes: {
+              ...guardrailParallelChecksAttributes(guardrailParallelChecksOf(ctx)),
+              ...guardrailAttributes({ mode: guardrailMode(ctx), decisions }),
+            },
+            events: [
+              ...guardrailCheckEvents(guardrailChecksOf(ctx)),
+              ...guardrailEvents(decisions, endedAtMs),
+            ],
+          };
+        };
         const requestMetadata = gatewayParsedRequest(input, ctx).metadata;
         const contextAttributes = extractGatewayContextAttributes(ctx.request.headers);
         const traceCapture = observability?.traceCapture;
@@ -78,8 +101,7 @@ export function createGatewayResponseTransformPlugin(
           execution,
           contextAttributes,
           previewBytes: input.previewBytes,
-          guardrailDecisions,
-          guardrailMode,
+          decisionActions,
         });
 
         // The HTTP pipeline initialized the client response before response plugins.
@@ -88,6 +110,9 @@ export function createGatewayResponseTransformPlugin(
           organizationId: requestContext.organizationId,
           traceCapture,
           requestSummary,
+          // In-memory only: materialized into the serializable summary at
+          // telemetry finalization so it can cross the durable queue boundary.
+          contributeTelemetry: contributeGuardrailTelemetry,
           responseShape: execution.responseShape,
           attemptSpans: execution.attemptSpans,
           modelCreditReservation:
@@ -115,8 +140,7 @@ function requestSummaryForExecution(input: {
   execution: GatewayAttemptResult;
   contextAttributes: GatewayRequestSummary['contextAttributes'];
   previewBytes: number;
-  guardrailDecisions: GuardrailDecision[];
-  guardrailMode: GatewayRequestSummary['guardrailMode'];
+  decisionActions: readonly string[];
 }): GatewayRequestSummary {
   const traceBoundary = resolveGatewayTraceBoundary(input.request.headers, input.requestId);
   return {
@@ -145,8 +169,7 @@ function requestSummaryForExecution(input: {
     bodyAttachment: input.bodyAttachment,
     contextAttributes: input.contextAttributes,
     genAI: input.requestMetadata.requestGenAI,
-    guardrailDecisions: input.guardrailDecisions,
-    guardrailMode: input.guardrailMode,
+    decisionActions: input.decisionActions,
   };
 }
 

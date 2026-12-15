@@ -22,7 +22,7 @@
   import { findingDismissalReasonLabel } from './finding-dismissal';
   import { findingStageIcon } from './finding-stage-icons';
   import { handoffProviderIcon, handoffProviderName, type HandoffProvider } from './finding-handoff-providers';
-  import type { FindingWithWorkItem as Finding } from '@provon/api/diagnostics/types';
+  import type { FindingWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
   import {
     getFindingOccurrenceDetectionCount,
     getFindingOccurrenceLastDetectedAt,

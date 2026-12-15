@@ -100,8 +100,9 @@ projects default to actions `block` and `audit`, with failed exchanges and model
 the first trace shows a block or audit hit rather than every successful call. The Workbench Capture
 drawer provides presets (all guardrail events, ask + block, blocks only, ask only, audit only) plus
 the failed-exchange and model-review switches. The evidence policy is projected at runtime into a
-generic `guardrail_action` filter and, when `includeFailed` is set, a `failed_response` filter;
-those runtime filters are not stored in the observability slice.
+generic `decision_action` filter (matched against the guardrail action tokens above) and, when
+`includeFailed` is set, a `failed_response` filter; those runtime filters are not stored in the
+observability slice.
 
 **Model review calls.** When a request trace is retained, model-review calls made while serving it
 (the semantic checker, action-authorization, and output guardrail reviews) are attached as child

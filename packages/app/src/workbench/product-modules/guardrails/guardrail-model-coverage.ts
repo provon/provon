@@ -150,6 +150,50 @@ export function computeGuardrailModelCoverage(
   };
 }
 
+/** One distinct checker model rendered in the header avatar stack. */
+export interface GuardrailModelStackEntry {
+  /** Effective model route; the de-duplication key. */
+  value: string;
+  label: string;
+  /** Vendor icon URL resolved from the catalog; empty when unresolved. */
+  iconHref: string;
+  ready: boolean;
+}
+
+/**
+ * Distinct models actually used by *active* model-backed checks, in rule
+ * order. The header Models chip mirrors the Findings Trackers avatar stack:
+ * it must show the concrete checker models rather than every catalog option.
+ * Unresolved (e.g. manifests not loaded) references are retained so the stack
+ * never collapses to an empty glyph on a failed read; the component falls
+ * back to a generic icon for empty `iconHref`.
+ */
+export function selectGuardrailModelStack(
+  coverage: GuardrailModelCoverage,
+  options: readonly GatewayModelOption[],
+): GuardrailModelStackEntry[] {
+  const entries: GuardrailModelStackEntry[] = [];
+  const seen = new Set<string>();
+
+  for (const ruleId of MODEL_BACKED_RULE_IDS) {
+    const rule = coverage.byRule[ruleId];
+    if (!rule?.active) continue;
+    for (const ref of rule.refs) {
+      if (!ref.value || seen.has(ref.value)) continue;
+      seen.add(ref.value);
+      const option = findGatewayModelSelectionOption(options, ref.value);
+      entries.push({
+        value: ref.value,
+        label: option?.modelLabel || ref.label || ref.value,
+        iconHref: option?.iconHref ?? '',
+        ready: ref.ready,
+      });
+    }
+  }
+
+  return entries;
+}
+
 interface ResolveContext {
   options: readonly GatewayModelOption[];
   manifestsLoaded: boolean;

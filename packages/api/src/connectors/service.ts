@@ -1,4 +1,4 @@
-import { isProjectConnectorKind } from './catalog.js';
+import { isProjectConnectorKind } from '@provon/connectors/catalog';
 import { projectConnectorConfig } from './config.js';
 import { projectConnectorRecord } from './records.js';
 import { encryptConnectorSecret } from './secrets.js';
@@ -6,7 +6,7 @@ import type {
   ProjectConnectorConfig,
   ProjectConnectorKind,
   ProjectConnectorRecord,
-} from './types.js';
+} from '@provon/connectors/types';
 import type { ProjectConnectorsStore } from '@provon/meta-store/connectors/types';
 import { WorkspaceValidationError } from '@provon/tenancy/workspace-store';
 import type { SessionUser } from '@provon/tenancy/session-user';

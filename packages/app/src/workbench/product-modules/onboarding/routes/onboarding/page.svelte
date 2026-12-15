@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import type { FindingView } from '@provon/api/diagnostics/types';
+  import type { FindingView } from '@provon/diagnostics/findings/views';
   import type { WorkspaceProject } from '@provon/api/workbench/api-types';
   import type { FindingSeverity } from '@provon/diagnostics/types';
   import type { GuardrailProfile } from '@provon/guardrails/profile';

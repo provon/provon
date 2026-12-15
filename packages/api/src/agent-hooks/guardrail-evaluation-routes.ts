@@ -12,10 +12,7 @@ import {
 import { jsonErrorResponse } from '../http/hono/responses.js';
 import { GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES } from '../http/hono/body-limit.js';
 import { guardrailVerdictCache } from '../gateway/plugins/guardrails/verdict-cache.js';
-import type {
-  GatewayToolCheckConfig,
-  GatewayToolCheckSettingsStore,
-} from '@provon/meta-store/gateway/tool-check-settings';
+import type { GatewayToolCheckPolicy, ToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import type { GatewayModelClient } from '../host-adapters/gateway-model-client.js';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import { guardrailModelCapabilities } from '../host-adapters/guardrail-model-invoker.js';
@@ -34,7 +31,7 @@ const REVIEW_TIMEOUT_MS = 7_000;
 
 export interface AgentHookGuardrailEvaluationRoutesOptions {
   authResolver?: AuthResolver;
-  settings: GatewayToolCheckSettingsStore;
+  settings: ToolCheckPolicySource;
   modelClient?: GatewayModelClient;
   /**
    * Persists model-review spans under the hook's own trace. The hook supplies
@@ -96,7 +93,7 @@ export function createAgentHookGuardrailEvaluationRoutes(
     );
     const reviewSpans: OTelSpan[] = [];
 
-    let policy: GatewayToolCheckConfig;
+    let policy: GatewayToolCheckPolicy;
     try {
       policy = await opts.settings.get({ projectId: requestContext.projectId });
     } catch {

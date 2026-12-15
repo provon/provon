@@ -1,6 +1,6 @@
 import { decodeConnectorState } from './oauth-state.js';
 import type { Context } from 'hono';
-import { type ProjectConnectorKind } from './types.js';
+import { type ProjectConnectorKind } from '@provon/connectors/types';
 import { ConnectorAuthorizationNotConfiguredError } from './authorization-service.js';
 import { workbenchUiUrl } from '../auth/config.js';
 import { assertProjectPermission } from '../auth/session-authorization.js';

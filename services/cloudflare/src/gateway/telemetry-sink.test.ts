@@ -161,8 +161,7 @@ function gatewayTelemetryWrite(output: string): GatewayTelemetrySinkWrite {
           content: requestBody,
           source: 'request_body',
         },
-        guardrailDecisions: [],
-        guardrailMode: 'off',
+        decisionActions: [],
       },
       response: {
         status: 200,

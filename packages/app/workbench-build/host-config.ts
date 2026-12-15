@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { Adapter, Config } from '@sveltejs/kit';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
-import { isApiOwnedPathname } from '@provon/api/http/api-owned-path';
+import { isApiOwnedPathname } from '@provon/auth/paths';
 import type { UserConfig } from 'vite';
 import { workbenchHost } from '../src/workbench/hosts.ts';
 import type { WorkbenchHostDescriptor } from './materialize.ts';

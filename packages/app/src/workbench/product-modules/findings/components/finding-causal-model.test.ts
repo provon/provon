@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FindingWithWorkItem } from '@provon/api/diagnostics/types';
+import type { FindingWithWorkItem } from '@provon/diagnostics/findings/views';
 import type { FindingObservationRelation } from '@provon/diagnostics/types';
 import {
   buildCausalGrouping,

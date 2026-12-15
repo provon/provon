@@ -9,7 +9,7 @@ import type {
 } from '@provon/gateway/routing/types';
 import type { GatewayModelUsageHook } from '@provon/gateway/usage/types';
 import type { GatewayUsageLimitStore } from '@provon/gateway/usage/limits';
-import type { GatewayToolCheckSettingsStore } from '@provon/meta-store/gateway/tool-check-settings';
+import type { ToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import type { ModelPricingStore } from '@provon/model-pricing/types';
 import type { ProviderModelDiscoveryService } from '../gateway/management/provider-model-discovery.js';
 import type { LogStore } from '@provon/observability/log-store';
@@ -46,7 +46,7 @@ export interface GatewayAssemblyAdapters {
   createGatewayUsageLimitStore?(input: GatewayFactoryInput): GatewayUsageLimitStore | undefined;
   createGatewayToolCheckSettingsStore?(
     input: GatewayFactoryInput,
-  ): GatewayToolCheckSettingsStore | undefined;
+  ): ToolCheckPolicySource | undefined;
   /**
    * Provide the circuit breaker state store for gateway upstream targets.
    * Returning `undefined` falls back to a process-local in-memory store, which

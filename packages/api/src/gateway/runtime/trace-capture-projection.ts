@@ -13,7 +13,7 @@ import type {
  * - `observability.traceCapture` owns the single master `mode` and the generic
  *   diagnostic filters (latency/cost/tokens/status/error category/recovery).
  * - `guardrails.evidenceCapture` owns the guardrail evidence policy and is
- *   translated here into the engine's plain `guardrail_action` filter plus the
+ *   translated here into the engine's plain `decision_action` filter plus the
  *   `failed_response` outcome filter and the model-review span switch.
  *
  * `off`/`all` keep their engine semantics: the evaluator short-circuits before
@@ -29,7 +29,7 @@ export function projectGatewayTraceCapture(input: {
 
   const filters: GatewayTraceCaptureFilter[] = [...(persisted?.filters ?? [])];
   if (evidence.actions.length > 0) {
-    filters.push({ type: 'guardrail_action', actions: [...evidence.actions] });
+    filters.push({ type: 'decision_action', actions: [...evidence.actions] });
   }
   if (evidence.includeFailed) {
     filters.push({ type: 'failed_response' });

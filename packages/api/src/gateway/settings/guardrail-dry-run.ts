@@ -9,7 +9,7 @@ import { guardrailRulePriority } from '@provon/guardrails/evaluation-order';
 import { createGuardrailJsonValidator } from '../plugins/guardrails/json-schema.js';
 import { responseContent } from '@provon/gateway/request/response-content';
 import type { GuardrailEndpoint } from '@provon/guardrails/types';
-import type { GatewayIntegrationConfig } from '@provon/gateway/settings/schema';
+import type { GatewaySettingsDocument } from './document.js';
 import {
   applyGatewayGuardrails,
   normalizeGatewayGuardrailsFromJson,
@@ -41,7 +41,7 @@ export interface GatewayGuardrailDryRunServices {
 
 /** API configuration/identity wiring; rule semantics live in the guardrails package. */
 export async function runGatewayGuardrailDryRun(
-  baseConfig: GatewayIntegrationConfig,
+  baseConfig: GatewaySettingsDocument,
   input: GatewayGuardrailDryRunInput,
   services: GatewayGuardrailDryRunServices = {},
 ): Promise<GatewayGuardrailDryRunResponse> {

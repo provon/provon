@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FINDING_STAGES } from '@provon/diagnostics/taxonomy/finding-types';
-import type { FindingWithWorkItem as Finding } from '@provon/api/diagnostics/types';
+import type { FindingWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
 import {
   findingStage,
   findingStageLabels,

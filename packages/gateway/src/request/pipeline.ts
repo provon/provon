@@ -44,14 +44,12 @@ export type GatewayPluginPhase = (typeof GATEWAY_PLUGIN_PHASES)[number];
 export type GatewayAttemptPhase = (typeof GATEWAY_ATTEMPT_PHASES)[number];
 export type GatewayStreamPhase = (typeof GATEWAY_STREAM_PHASES)[number];
 
-export type GatewayPluginCategory =
-  | 'system'
-  | 'usage'
-  | 'guardrail'
-  | 'routing'
-  | 'execution'
-  | 'transform'
-  | 'observability';
+/**
+ * Self-declared grouping label owned by each plugin. Gateway never interprets
+ * the vocabulary: capability plugins (for example guardrails) choose their own
+ * labels, and the composition root or UI may group by them.
+ */
+export type GatewayPluginCategory = string;
 
 export interface GatewayPipelineContext {
   request: Request;
@@ -126,10 +124,10 @@ export type GatewayPluginResult =
   | { kind: 'replace_stream_chunk'; chunk: Uint8Array }
   | { kind: 'drop_stream_chunk' }
   /**
-   * Internal stream-interruption mechanism for a `block` decision that fires
-   * after delivery started. Not a configurable guardrail action: the policy
-   * vocabulary is audit/block/transform, and the runtime chooses this delivery
-   * path when a block can no longer be returned as a clean pre-flight 409.
+   * Interrupt a stream after delivery started (for example a policy decision
+   * that can no longer be returned as a clean pre-flight rejection). The
+   * runtime chooses this delivery path when a plugin blocks an in-flight
+   * response rather than answering before the upstream is called.
    */
   | { kind: 'terminate'; reason?: string };
 

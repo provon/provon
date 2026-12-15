@@ -2,6 +2,7 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { TraceStore } from '@provon/observability/trace/store';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import { TelemetryMeteringRecorder } from '../../bindings/telemetry-metering.js';
+import type { GatewayTelemetrySinkWrite } from '../telemetry-sink.js';
 import { writeGatewayTelemetry } from './invoker.js';
 
 const ORG_ID = 'org_1';
@@ -48,7 +49,7 @@ function requestSummary(
     upstreamUrl: 'https://api.openai.com/v1/chat/completions',
     stream: false,
     bodySizeBytes: 12,
-    guardrailDecisions: [],
+    decisionActions: [],
     ...overrides,
   } as Parameters<typeof writeGatewayTelemetry>[0]['requestSummary'];
 }
@@ -189,5 +190,50 @@ describe('writeGatewayTelemetry capture gate vs usage settlement', () => {
     expect(badStore.appendSpans).toHaveBeenCalledOnce();
     expect(badRecordSpans).toHaveBeenCalledOnce();
     expect(badCommit).toHaveBeenCalled();
+  });
+
+  it('materializes the capability projection into serializable data before a sink write', async () => {
+    const writes: GatewayTelemetrySinkWrite[] = [];
+    const sink = {
+      write: vi.fn(async (write: GatewayTelemetrySinkWrite) => {
+        writes.push(write);
+      }),
+    };
+    const contribution = {
+      attributes: { 'provon.guard.mode': 'audit' },
+      events: [{ name: 'provon.guard.match', time_ms: 1_100 }],
+    };
+    const contributeTelemetry = vi.fn(() => contribution);
+
+    await writeGatewayTelemetry({
+      origin: 'gateway',
+      gatewayTelemetrySink: sink,
+      organizationId: ORG_ID,
+      requestSummary: requestSummary(),
+      contributeTelemetry,
+      response: jsonResponse(200),
+      responseShape: 'json',
+      attemptSpans: [] as OTelSpan[],
+      startedAtMs: 1_000,
+      now: () => 1_100,
+      previewBytes: 0,
+      maxResponseCaptureBytes: 1_000_000,
+      traceCapture: { mode: 'all' },
+      onResponseSummary: vi.fn(async () => undefined),
+    });
+
+    expect(contributeTelemetry).toHaveBeenCalledOnce();
+    const write = writes[0]!;
+    // The factory ran with the final end timestamp and its result is attached as
+    // plain data...
+    expect(contributeTelemetry).toHaveBeenCalledWith(write.telemetry.endedAtMs);
+    expect(write.telemetry.request.telemetryContribution).toEqual(contribution);
+    // ...and the live function is not carried on the serializable summary.
+    expect(
+      (write.telemetry.request as Record<string, unknown>).contributeTelemetry,
+    ).toBeUndefined();
+    // A JSON durable boundary (for example the Node libSQL queue) keeps it.
+    const revived = JSON.parse(JSON.stringify(write)) as GatewayTelemetrySinkWrite;
+    expect(revived.telemetry.request.telemetryContribution).toEqual(contribution);
   });
 });

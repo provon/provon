@@ -5,19 +5,13 @@ import {
   checkToolResult,
   type ToolCheckResult,
 } from '@provon/guardrails/tool-checks';
-import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
 import type { McpGuardrail } from '@provon/mcp/guardrail';
 import type { GatewayModelClient } from '../host-adapters/gateway-model-client.js';
 import { guardrailModelCapabilities } from '../host-adapters/guardrail-model-invoker.js';
 import type { McpToolCaller } from './tool-gateway.js';
+import type { GatewayToolCheckPolicy, ToolCheckPolicySource } from './tool-check-settings.js';
 
-/** Reads the guardrail rule policy applied to MCP tool calls. */
-export interface ToolCheckPolicySource {
-  get(input: { projectId: string }): Promise<{
-    config: GuardrailConfig;
-    rules: readonly GuardrailRule[];
-  }>;
-}
+export type { ToolCheckPolicySource } from './tool-check-settings.js';
 
 /** Request-scoped project policy wiring. Payload budgets and authorization remain with MCP. */
 export function createProjectToolChecks(input: {
@@ -27,12 +21,7 @@ export function createProjectToolChecks(input: {
   modelClient?: GatewayModelClient;
   onChecks?: (result: ToolCheckResult) => void;
 }): McpGuardrail {
-  let configuredPromise:
-    | Promise<{
-        config: GuardrailConfig;
-        rules: readonly GuardrailRule[];
-      }>
-    | undefined;
+  let configuredPromise: Promise<GatewayToolCheckPolicy> | undefined;
   const configured = () =>
     (configuredPromise ??= input.settings.get({ projectId: input.caller.projectId }));
   return {

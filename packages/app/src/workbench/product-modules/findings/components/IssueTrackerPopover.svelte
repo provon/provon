@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button';
+  import ToolbarChip from '$lib/components/shell/ToolbarChip.svelte';
   import * as Popover from '$lib/components/ui/popover';
   import * as Tooltip from '$lib/components/ui/tooltip';
   import type {
@@ -7,7 +8,7 @@
     FindingTrackerCounts,
   } from '@provon/diagnostics/findings/store';
   import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
-  import type { ProjectConnectorRecord } from '@provon/api/connectors/types';
+  import type { ProjectConnectorRecord } from '@provon/connectors/types';
   import type { WebhookEndpoint } from '$lib/api/webhooks';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Ticket from '@lucide/svelte/icons/ticket';
@@ -135,50 +136,41 @@
       {#snippet child({ props: tooltipProps })}
         <Popover.Trigger>
           {#snippet child({ props })}
-            <Button
+            <ToolbarChip
               {...tooltipProps}
               {...props}
-              variant="ghost"
-              size="icon-lg"
-              class="relative mr-1 w-auto min-w-8 shrink-0 px-1.5 text-muted-foreground hover:text-foreground"
+              label="Trackers"
+              priority="normal"
+              fitContent
+              count={failingTotal > 0 ? failingTotal : null}
+              countTone="danger"
+              alert={hasBrokenConnection && failingTotal === 0}
+              class="mr-1 shrink-0"
               aria-label={triggerLabel}
             >
-              {#if rows.length === 0}
-                <Ticket class="size-3.5" />
-              {:else}
-                <span class="flex items-center" aria-hidden="true">
-                  {#each rows.slice(0, 2) as row, index (row.provider.kind)}
-                    <span
-                      class="flex size-4 items-center justify-center rounded-sm bg-background ring-2 ring-background {index > 0
-                        ? '-ml-1.5'
-                        : ''}"
-                    >
-                      <img src={row.provider.icon} alt="" class="size-3.5" />
-                    </span>
-                  {/each}
-                  {#if rows.length > 2}
-                    <span class="ml-0.5 text-micro font-semibold text-muted-foreground">
-                      +{rows.length - 2}
-                    </span>
-                  {/if}
-                </span>
-              {/if}
-              {#if failingTotal > 0}
-                <span
-                  class="absolute -top-0.5 -right-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-1 text-micro font-medium leading-none text-white tabular-nums"
-                  aria-hidden="true"
-                >
-                  {failingTotal}
-                </span>
-              {:else if hasBrokenConnection}
-                <span
-                  class="absolute -top-0.5 -right-0.5 inline-flex size-3.5 items-center justify-center rounded-full bg-warning text-micro font-semibold leading-none text-warning-foreground"
-                  aria-hidden="true"
-                >
-                  !
-                </span>
-              {/if}
-            </Button>
+              {#snippet icon()}
+                {#if rows.length === 0}
+                  <Ticket class="size-3.5" />
+                {:else}
+                  <span class="flex items-center" aria-hidden="true">
+                    {#each rows.slice(0, 2) as row, index (row.provider.kind)}
+                      <span
+                        class="flex size-4 items-center justify-center rounded-sm bg-background ring-2 ring-background {index > 0
+                          ? '-ml-1.5'
+                          : ''}"
+                      >
+                        <img src={row.provider.icon} alt="" class="size-3.5" />
+                      </span>
+                    {/each}
+                    {#if rows.length > 2}
+                      <span class="ml-0.5 text-micro font-semibold text-muted-foreground">
+                        +{rows.length - 2}
+                      </span>
+                    {/if}
+                  </span>
+                {/if}
+              {/snippet}
+            </ToolbarChip>
           {/snippet}
         </Popover.Trigger>
       {/snippet}
@@ -198,10 +190,9 @@
       <div class="text-label font-semibold text-foreground">Issue trackers</div>
       <div class="mt-0.5 text-caption text-muted-foreground">
         {#if rows.length === 0}
-          Hand off a confirmed finding as an issue. Provon syncs its status back and closes the
-          loop when it's fixed.
+          Connect a tracker to hand off confirmed findings as issues.
         {:else}
-          Confirmed findings become issues here. Status syncs back to Provon.
+          Confirmed findings become issues; their status syncs back.
         {/if}
       </div>
     </div>
@@ -325,9 +316,8 @@
     {/if}
 
     <div
-      class="flex items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-caption text-muted-foreground"
+      class="flex items-center justify-end gap-2 border-t border-border px-3 py-1.5 text-caption text-muted-foreground"
     >
-      <span>Counts follow the selected time range</span>
       <button
         type="button"
         onclick={showWebhooks}

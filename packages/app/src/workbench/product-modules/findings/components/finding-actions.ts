@@ -1,7 +1,7 @@
 import type {
   FindingListItemWithWorkItem,
   FindingWithWorkItem,
-} from '@provon/api/diagnostics/types';
+} from '@provon/diagnostics/findings/views';
 import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
 
 export interface FindingActionState {

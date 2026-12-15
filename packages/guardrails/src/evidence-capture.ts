@@ -1,32 +1,25 @@
-import type { GuardrailDecision, GuardrailDecisionAction } from './types.js';
+import { GUARDRAIL_EVIDENCE_ACTIONS } from './types.js';
+import type {
+  GuardrailDecision,
+  GuardrailDecisionAction,
+  GuardrailEvidenceAction,
+  GuardrailEvidenceCaptureConfig,
+} from './types.js';
 
 /**
- * Guardrail-evidence capture policy.
+ * Guardrail-evidence capture policy normalization and selection.
  *
- * This is the guardrails domain's answer to "which requests are worth retaining
- * as evidence of guardrail decisions". The generic capture engine (mode,
- * latency/cost/token/status signals) lives in the trace capability; gateway
- * composes both and owns the runtime decision. Keeping the action vocabulary
- * here means `ask`/`block`/`audit`/`transform` semantics are defined once, next
- * to the decisions that produce them.
+ * The action vocabulary and the `GuardrailEvidenceCaptureConfig` shape live in
+ * `types.ts` next to the decisions that produce them; this module owns the
+ * safe defaults, untrusted-document normalization and request selection. The
+ * generic capture engine (mode, latency/cost/token/status signals) lives in the
+ * trace capability; gateway composes both and owns the runtime decision.
  *
  * A request is retained when ANY of its decisions carries an action in
  * `actions`; a request can hold several decisions (for example an audit hit
  * followed by a block), so selection is a set membership test, not a single
  * boolean per action.
  */
-export const GUARDRAIL_EVIDENCE_ACTIONS = ['block', 'ask', 'audit', 'transform'] as const;
-
-export type GuardrailEvidenceAction = (typeof GUARDRAIL_EVIDENCE_ACTIONS)[number];
-
-export interface GuardrailEvidenceCaptureConfig {
-  /** Decision actions whose requests are retained. Empty means no action-based retention. */
-  actions: readonly GuardrailEvidenceAction[];
-  /** Also retain failed exchanges (4xx/5xx or upstream error) as supporting evidence. */
-  includeFailed: boolean;
-  /** Attach model-review calls as child spans of a retained request trace. */
-  includeModelReviews: boolean;
-}
 
 /**
  * Safe defaults for projects that have not configured evidence capture: keep

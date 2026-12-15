@@ -41,15 +41,12 @@ describe('gateway trace capture pre-body decision', () => {
 
   it('captures when any decision carries a selected action (audit first, block second)', () => {
     const req = requestSummary();
-    req.guardrailDecisions = [
-      { pluginId: 'provon.guard.semantic', action: 'audit', direction: 'output' },
-      { pluginId: 'provon.guard.pii', action: 'block', direction: 'output' },
-    ];
+    req.decisionActions = ['audit', 'block'];
     expect(
       decideGatewayTraceCaptureBeforeResponseBody({
         traceCapture: {
           mode: 'filtered',
-          filters: [{ type: 'guardrail_action', actions: ['block', 'audit'] }],
+          filters: [{ type: 'decision_action', actions: ['block', 'audit'] }],
         },
         request: req,
         response: responseSummary({ status: 200 }),
@@ -59,19 +56,12 @@ describe('gateway trace capture pre-body decision', () => {
 
   it('does not match an audit-only decision against a block-only action set', () => {
     const req = requestSummary();
-    req.guardrailDecisions = [
-      {
-        pluginId: 'provon.guard.semantic',
-        action: 'audit',
-        direction: 'output',
-        wouldAction: 'block',
-      },
-    ];
+    req.decisionActions = ['audit'];
     expect(
       decideGatewayTraceCaptureBeforeResponseBody({
         traceCapture: {
           mode: 'filtered',
-          filters: [{ type: 'guardrail_action', actions: ['block'] }],
+          filters: [{ type: 'decision_action', actions: ['block'] }],
         },
         request: req,
         response: responseSummary({ status: 200 }),
@@ -81,18 +71,11 @@ describe('gateway trace capture pre-body decision', () => {
 
   it('captures audit-mode guardrail matches when audit is a selected action', () => {
     const req = requestSummary();
-    req.guardrailDecisions = [
-      {
-        pluginId: 'provon.guard.semantic',
-        action: 'audit',
-        direction: 'output',
-        wouldAction: 'block',
-      },
-    ];
+    req.decisionActions = ['audit'];
     const input = {
       traceCapture: {
         mode: 'filtered' as const,
-        filters: [{ type: 'guardrail_action' as const, actions: ['audit'] }],
+        filters: [{ type: 'decision_action' as const, actions: ['audit'] }],
       },
       request: req,
       response: responseSummary({ status: 200 }),
@@ -104,14 +87,12 @@ describe('gateway trace capture pre-body decision', () => {
   it('matches ask and transform actions through the same action-set filter', () => {
     for (const action of ['ask', 'transform'] as const) {
       const req = requestSummary();
-      req.guardrailDecisions = [
-        { pluginId: 'provon.guard.action-authorization', action, direction: 'input' },
-      ];
+      req.decisionActions = [action];
       expect(
         shouldCaptureGatewayTrace({
           traceCapture: {
             mode: 'filtered',
-            filters: [{ type: 'guardrail_action', actions: [action] }],
+            filters: [{ type: 'decision_action', actions: [action] }],
           },
           request: req,
           response: responseSummary({ status: 200 }),
@@ -120,11 +101,11 @@ describe('gateway trace capture pre-body decision', () => {
     }
   });
 
-  /** The API projection of the default guardrail evidence policy. */
+  /** The API projection of a capability's default evidence policy. */
   const defaultEvidenceProjection = {
     mode: 'filtered' as const,
     filters: [
-      { type: 'guardrail_action' as const, actions: ['block', 'audit'] },
+      { type: 'decision_action' as const, actions: ['block', 'audit'] },
       { type: 'failed_response' as const },
     ],
   };
@@ -148,14 +129,12 @@ describe('gateway trace capture pre-body decision', () => {
 
   it('captures a blocked request when block is a selected action', () => {
     const req = requestSummary();
-    req.guardrailDecisions = [
-      { pluginId: 'provon.guard.word-list', action: 'block', direction: 'input' },
-    ];
+    req.decisionActions = ['block'];
     expect(
       shouldCaptureGatewayTrace({
         traceCapture: {
           mode: 'filtered',
-          filters: [{ type: 'guardrail_action', actions: ['block'] }],
+          filters: [{ type: 'decision_action', actions: ['block'] }],
         },
         request: req,
         response: responseSummary({ status: 409 }),
@@ -239,8 +218,7 @@ function requestSummary(): GatewayRequestSummary {
     bodyPreview: null,
     bodyAttachment: null,
     contextAttributes: {},
-    guardrailDecisions: [],
-    guardrailMode: 'off',
+    decisionActions: [],
   };
 }
 

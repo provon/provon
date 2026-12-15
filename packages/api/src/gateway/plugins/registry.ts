@@ -2,7 +2,7 @@ import type { GatewayPlugin } from '@provon/gateway/request/pipeline';
 import type { GatewayPluginConfig } from '@provon/gateway/settings/schema';
 import type { GatewayServiceRequestInput } from '../proxy/service-dependencies.js';
 import { BUILTIN_GATEWAY_PLUGIN_IDS, type BuiltinGatewayPluginId } from './builtin-plugin-ids.js';
-import { createGatewayGuardrailAdmissionPlugin } from './guardrail-admission.js';
+import { createGatewayGuardrailAdmissionPlugin } from './guardrails/admission.js';
 import { createAvailabilityPlugin } from './availability.js';
 import { createGatewayObservabilityConfigPlugin } from './observability-config.js';
 import { createGatewayResponseTransformPlugin } from './response-transform.js';

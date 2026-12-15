@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import { normalizeGuardrailConfig, normalizeGuardrailRules } from './config.js';
+
+function normalizeRule(config: Record<string, unknown>, id: string) {
+  return normalizeGuardrailRules([{ id, enabled: true, config }]);
+}
+
+describe('normalizeGuardrailConfig', () => {
+  it('applies the enforce default and accepts explicit modes', () => {
+    expect(normalizeGuardrailConfig({})).toEqual({ mode: 'enforce' });
+    expect(normalizeGuardrailConfig({ mode: 'off' })).toEqual({ mode: 'off' });
+    expect(normalizeGuardrailConfig({ mode: 'audit' })).toEqual({ mode: 'audit' });
+  });
+});
+
+describe('normalizeGuardrailRules shape', () => {
+  it('normalizes entries, drops empty ids and deduplicates by id', () => {
+    expect(
+      normalizeGuardrailRules([
+        {
+          id: 'provon.guard.estimated-input-tokens',
+          enabled: true,
+          priority: 200,
+          config: { action: 'block', limit: 64000 },
+        },
+        { id: '', enabled: true },
+        {
+          id: 'provon.guard.estimated-input-tokens',
+          enabled: false,
+          config: { action: 'audit' },
+        },
+      ]),
+    ).toEqual([
+      {
+        id: 'provon.guard.estimated-input-tokens',
+        enabled: false,
+        config: { action: 'audit' },
+      },
+    ]);
+  });
+
+  it('skips validation for disabled rules', () => {
+    expect(() =>
+      normalizeGuardrailRules([
+        { id: 'provon.guard.pii', enabled: false, config: { action: 'log_only' } },
+      ]),
+    ).not.toThrow();
+  });
+
+  it('keeps in-range integer priority and omits out-of-range or non-integer priority', () => {
+    const rules = normalizeGuardrailRules([
+      { id: 'provon.usage-limits', priority: 200 },
+      { id: 'provon.usage-limits.negative', priority: -5 },
+      { id: 'provon.usage-limits.high', priority: 5_000_000 },
+      { id: 'provon.usage-limits.fraction', priority: 12.5 },
+      { id: 'provon.usage-limits.max', priority: 1_000_000 },
+    ]);
+    expect(rules.map((rule) => [rule.id, rule.priority])).toEqual([
+      ['provon.usage-limits', 200],
+      ['provon.usage-limits.negative', undefined],
+      ['provon.usage-limits.high', undefined],
+      ['provon.usage-limits.fraction', undefined],
+      ['provon.usage-limits.max', 1_000_000],
+    ]);
+  });
+});
+
+describe('guardrail action validation', () => {
+  it('rejects an unrecognized action instead of defaulting it to audit', () => {
+    expect(() => normalizeRule({ action: 'log_only' }, 'provon.guard.pii')).toThrow(
+      /action must be one of/,
+    );
+  });
+
+  it('rejects transform on a rule with no rewrite path', () => {
+    expect(() =>
+      normalizeRule({ action: 'transform', maxRepeats: 2 }, 'provon.guard.same-tool-call'),
+    ).toThrow(/does not support action 'transform'/);
+  });
+
+  it('rejects transform on the injection and semantic guards', () => {
+    expect(() => normalizeRule({ action: 'transform' }, 'provon.guard.injection')).toThrow(
+      /does not support action 'transform'/,
+    );
+    expect(() => normalizeRule({ action: 'transform' }, 'provon.guard.semantic')).toThrow(
+      /does not support action 'transform'/,
+    );
+  });
+
+  it('accepts the full action vocabulary on the sensitive-content rules', () => {
+    for (const id of ['provon.guard.pii', 'provon.guard.secret-leak']) {
+      for (const action of ['audit', 'block', 'transform']) {
+        expect(() => normalizeRule({ action }, id)).not.toThrow();
+      }
+    }
+  });
+
+  it('accepts an absent action and ignores non-guardrail plugins', () => {
+    expect(() =>
+      normalizeRule({ limit: 64_000 }, 'provon.guard.estimated-input-tokens'),
+    ).not.toThrow();
+    expect(() =>
+      normalizeGuardrailRules([
+        { id: 'provon.usage-limits', enabled: true, config: { action: 'anything' } },
+      ]),
+    ).not.toThrow();
+  });
+});
+
+describe('guardrail category validation', () => {
+  it('rejects unknown sensitive-content categories instead of silently disabling the guard', () => {
+    expect(() =>
+      normalizeRule({ action: 'block', categories: ['email', 'emal'] }, 'provon.guard.pii'),
+    ).toThrow(/unknown pii guardrail category/);
+
+    expect(() => normalizeRule({ categories: ['jwt', 'ssn'] }, 'provon.guard.secret-leak')).toThrow(
+      /unknown secret guardrail category/,
+    );
+  });
+
+  it('accepts known categories', () => {
+    expect(() =>
+      normalizeRule(
+        { action: 'audit', categories: ['email', 'credit_card', 'ssn', 'ipv4'] },
+        'provon.guard.pii',
+      ),
+    ).not.toThrow();
+  });
+
+  it('rejects unknown stream modes', () => {
+    expect(() =>
+      normalizeRule({ action: 'block', streamMode: 'inline' }, 'provon.guard.pii'),
+    ).toThrow(/streamMode must be 'chunk' or 'segment'/);
+  });
+
+  it('rejects unknown redaction modes', () => {
+    expect(() =>
+      normalizeRule({ action: 'transform', redactionMode: 'stable' }, 'provon.guard.pii'),
+    ).toThrow(/redactionMode must be one of placeholder, masking, pseudonymization/);
+  });
+
+  it('accepts placeholder, masking and pseudonymization redaction modes', () => {
+    expect(() =>
+      normalizeGuardrailRules([
+        {
+          id: 'provon.guard.pii',
+          enabled: true,
+          config: { action: 'transform', redactionMode: 'masking' },
+        },
+        {
+          id: 'provon.guard.secret-leak',
+          enabled: true,
+          config: { action: 'block', redactionMode: 'pseudonymization' },
+        },
+      ]),
+    ).not.toThrow();
+  });
+
+  it('rejects non-boolean unmask settings and accepts explicit booleans', () => {
+    expect(() => normalizeRule({ action: 'transform', unmask: 'yes' }, 'provon.guard.pii')).toThrow(
+      /unmask must be a boolean/,
+    );
+
+    expect(() =>
+      normalizeRule({ action: 'block', unmask: false }, 'provon.guard.secret-leak'),
+    ).not.toThrow();
+  });
+});

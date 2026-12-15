@@ -25,6 +25,7 @@ import { decryptGatewayCredential } from '@provon/gateway/providers/credential-s
 import type { MetaDb } from '@provon/meta-store/db/meta-db';
 import { createDrizzleGatewayProviderKeyStore } from '@provon/meta-store/gateway/provider-key-store';
 import { getCachedGatewaySettings } from '@provon/meta-store/gateway/settings-store';
+import { normalizeGatewaySettingsDocument } from '../settings/document.js';
 import { cachedValue, cacheKey, type CacheEntry } from './ttl-map-cache.js';
 
 export {
@@ -160,12 +161,10 @@ async function loadConfig(
   nowMs: number,
   ttlMs: number,
 ) {
-  const settings = await getCachedGatewaySettings(
-    options.db,
-    { projectId },
-    { nowMs, ttlMs, providerRegistry: options.providerRegistry },
-  );
-  return settings?.enabled ? settings.config : null;
+  const settings = await getCachedGatewaySettings(options.db, { projectId }, { nowMs, ttlMs });
+  if (!settings?.enabled) return null;
+  // Raw config JSON is composed/normalized at the API assembly boundary.
+  return normalizeGatewaySettingsDocument(settings.config, options.providerRegistry);
 }
 
 function snapshotFor(

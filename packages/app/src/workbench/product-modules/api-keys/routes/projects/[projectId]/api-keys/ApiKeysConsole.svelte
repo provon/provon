@@ -183,6 +183,7 @@
       searchAriaLabel="Search API keys"
       bind:filtersOpen={showFilters}
       {activeFilterCount}
+      showActionsSeparator={false}
       columns={apiKeyColumns}
       bind:visibleColumnIds
       bind:columnOrderIds

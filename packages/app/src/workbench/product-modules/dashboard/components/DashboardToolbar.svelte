@@ -21,6 +21,7 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
   import { autoRefreshOptions } from '$lib/components/ui/auto-refresh/auto-refresh-options';
   import TimeRangeSelect from '$lib/components/ui/time-range-select/TimeRangeSelect.svelte';
   import PageToolbar from '$lib/components/shell/PageToolbar.svelte';
+  import ToolbarChip from '$lib/components/shell/ToolbarChip.svelte';
   import ToolbarScrollTrack from '$lib/components/shell/ToolbarScrollTrack.svelte';
   import PresetViewTabs, {
     type PresetView,
@@ -462,26 +463,19 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
             <Popover.Trigger>
               {#snippet child({ props: popoverProps })}
                 {@const triggerProps = mergeProps(tooltipProps, popoverProps)}
-                <Button
+                <ToolbarChip
                   {...triggerProps}
-                  variant="ghost"
-                  size="icon-lg"
-                  class="relative shrink-0 text-muted-foreground hover:text-foreground {filterPopoverOpen ||
-                  activePageFilterCount > 0
-                    ? 'bg-muted text-foreground'
-                    : ''}"
+                  label="Filters"
+                  priority="high"
+                  count={activePageFilterCount > 0 ? activePageFilterCount : null}
+                  active={filterPopoverOpen || activePageFilterCount > 0}
                   aria-label="Filters"
                   aria-pressed={filterPopoverOpen}
                 >
-                  <Filter class="size-3.5" />
-                  {#if activePageFilterCount > 0}
-                    <span
-                      class="absolute -top-0.5 -right-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-micro font-medium leading-none tabular-nums text-primary-foreground"
-                    >
-                      {activePageFilterCount}
-                    </span>
-                  {/if}
-                </Button>
+                  {#snippet icon()}
+                    <Filter class="size-3.5" />
+                  {/snippet}
+                </ToolbarChip>
               {/snippet}
             </Popover.Trigger>
           {/snippet}
@@ -670,28 +664,29 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
   {/snippet}
 
   {#snippet actions()}
-    <AutoRefreshIntervalMenu bind:value={autoRefreshInterval} />
+    <AutoRefreshIntervalMenu bind:value={autoRefreshInterval} label="Auto-refresh" />
 
     <Tooltip.Root>
       <Tooltip.Trigger>
         {#snippet child({ props })}
-          <Button
+          <ToolbarChip
             {...props}
-            variant="ghost"
-            size="icon-lg"
-            class="shrink-0 text-muted-foreground hover:text-foreground"
+            label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            priority="low"
+            active={isFullscreen}
             onclick={onToggleFullscreen}
             disabled={!fullscreenSupported}
-            title={isFullscreen ? 'Exit dashboard fullscreen' : 'Show dashboard fullscreen'}
             aria-label={isFullscreen ? 'Exit dashboard fullscreen' : 'Show dashboard fullscreen'}
             aria-pressed={isFullscreen}
           >
-            {#if isFullscreen}
-              <Minimize2 class="size-3.5" />
-            {:else}
-              <Maximize2 class="size-3.5" />
-            {/if}
-          </Button>
+            {#snippet icon()}
+              {#if isFullscreen}
+                <Minimize2 class="size-3.5" />
+              {:else}
+                <Maximize2 class="size-3.5" />
+              {/if}
+            {/snippet}
+          </ToolbarChip>
         {/snippet}
       </Tooltip.Trigger>
       <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">
@@ -706,7 +701,7 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
         size="sm"
         onclick={onDiscardChanges}
         disabled={isSaving}
-        class="h-9 shrink-0 gap-1.5 rounded-md px-2.5 text-label font-medium text-muted-foreground hover:text-foreground"
+        class="h-8 shrink-0 gap-1.5 px-3 text-label font-medium text-muted-foreground hover:text-foreground"
         title="Discard dashboard changes"
       >
         <X class="size-3.5" /> Discard
@@ -716,7 +711,7 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
         size="sm"
         onclick={onSave}
         disabled={isSaving}
-        class="h-9 shrink-0 gap-1.5 rounded-md px-3 text-label font-medium shadow-none"
+        class="h-8 shrink-0 gap-1.5 px-3 text-label font-medium shadow-none"
         title="Save dashboard layout"
       >
         {#if isSaving}
@@ -804,9 +799,18 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
           {#snippet child({ props })}
-            <Button {...props} variant="outline" class="h-9 shrink-0 gap-1.5 text-label shadow-none max-lg:aspect-square max-lg:px-0" aria-label="Add widget">
-              <Plus class="size-3.5" /><span class="max-lg:hidden">Add Widget</span>
-            </Button>
+            <ToolbarChip
+              {...props}
+              variant="outline"
+              label="Add Widget"
+              priority="high"
+              class="h-8 shrink-0 text-foreground shadow-none"
+              aria-label="Add widget"
+            >
+              {#snippet icon()}
+                <Plus class="size-3.5" />
+              {/snippet}
+            </ToolbarChip>
           {/snippet}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" class="w-72">

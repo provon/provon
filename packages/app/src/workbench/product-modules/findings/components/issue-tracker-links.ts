@@ -4,7 +4,7 @@ import type {
   JiraConnectorConfig,
   LinearConnectorConfig,
   ProjectConnectorRecord,
-} from '@provon/api/connectors/types';
+} from '@provon/connectors/types';
 import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
 
 /** Label Provon puts on every repair issue it creates (see FINDING_WORK_ITEM_LABELS). */

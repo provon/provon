@@ -10,6 +10,7 @@ import type { GatewayAttemptResult } from '@provon/gateway/attempt/types';
 import type {
   GatewayRequestSummary,
   GatewayResponseSummary,
+  GatewayTelemetryContribution,
 } from '@provon/gateway/telemetry/types';
 import type { GatewayUsage } from '@provon/gateway/usage/types';
 import type {
@@ -39,9 +40,7 @@ import { GATEWAY_PLUGIN_STATE, stateValue } from './state.js';
 import {
   GUARDRAIL_STATE,
   ensureModelReviewSpans,
-  guardrailChecksOf,
   guardrailDecisionsOf,
-  guardrailParallelChecksOf,
 } from './guardrails/state.js';
 import { clientUnmaskTransform } from './guardrails/unmask.js';
 import { responseWithClientUnmask } from '@provon/gateway/request/client-unmask';
@@ -58,6 +57,12 @@ export interface GatewayResponseTelemetryState {
   usageReservations: GatewayUsageReservation[];
   pricingModels?: readonly ModelPrice[];
   loadPricingModels: () => Promise<readonly ModelPrice[] | undefined>;
+  /**
+   * In-memory capability projection factory. Invoked once at telemetry
+   * finalization (after background audits settle, with the final end time) and
+   * materialized into the serializable summary before any sink persists it.
+   */
+  contributeTelemetry?: (endedAtMs: number) => GatewayTelemetryContribution;
 }
 
 interface GatewayResponseBodyRead {
@@ -134,16 +139,16 @@ export function createGatewayTelemetryPlugin(input: GatewayServiceRequestInput):
           for (let index = 0; index < observations.length; index++) {
             await Promise.allSettled([observations[index]!]);
           }
-          // Background audit observations may have appended decisions after the
-          // summary was built; refresh them once before the span is written.
-          requestSummary.guardrailDecisions = guardrailDecisionsOf(ctx);
-          requestSummary.guardrailChecks = guardrailChecksOf(ctx);
+          // Background audit observations may append decisions after the summary
+          // was built; refresh the action vocabulary. The contribution factory
+          // reads the live decision/check state at finalization.
+          requestSummary.decisionActions = guardrailDecisionsOf(ctx).map(
+            (decision) => decision.action,
+          );
         };
-        const requestSummary = {
+        const requestSummary: GatewayRequestSummary = {
           ...telemetry.requestSummary,
-          guardrailChecks: guardrailChecksOf(ctx),
-          guardrailDecisions: guardrailDecisionsOf(ctx),
-          guardrailParallelChecks: guardrailParallelChecksOf(ctx),
+          decisionActions: guardrailDecisionsOf(ctx).map((decision) => decision.action),
         };
         telemetry.requestSummary = requestSummary;
         // Client-only unmasking: the sampler below still stores redacted bytes,
@@ -184,6 +189,7 @@ export function createGatewayTelemetryPlugin(input: GatewayServiceRequestInput):
             traceCapture: telemetry.traceCapture,
             extraSpans: modelReviewSpans,
             requestSummary,
+            contributeTelemetry: telemetry.contributeTelemetry,
             response: responseWithoutBody(ctx.response),
             responseShape: telemetry.responseShape,
             attemptSpans: telemetry.attemptSpans,
@@ -343,6 +349,7 @@ async function captureGatewayTelemetry(input: GatewayTelemetryCaptureInput): Pro
     organizationId: input.organizationId,
     extraSpans: input.extraSpans,
     requestSummary: input.requestSummary,
+    contributeTelemetry: input.contributeTelemetry,
     response: input.response,
     responseShape: input.responseShape,
     attemptSpans: input.attemptSpans,
@@ -398,6 +405,8 @@ interface GatewayTelemetryCaptureInput {
   traceCapture?: GatewayTraceCaptureConfig;
   organizationId: string;
   requestSummary: GatewayRequestSummary;
+  /** In-memory capability projection factory materialized before sink writes. */
+  contributeTelemetry?: (endedAtMs: number) => GatewayTelemetryContribution;
   /** Normalized model-review spans attached under this request trace. */
   extraSpans?: readonly OTelSpan[];
   response: Response;
@@ -459,6 +468,7 @@ function responseWithGatewayTelemetrySampling(args: {
         organizationId: args.telemetry.organizationId,
         extraSpans: args.extraSpans,
         requestSummary: args.requestSummary,
+        contributeTelemetry: args.telemetry.contributeTelemetry,
         response: responseWithoutBody(args.response),
         responseShape: args.telemetry.responseShape,
         attemptSpans: args.telemetry.attemptSpans,

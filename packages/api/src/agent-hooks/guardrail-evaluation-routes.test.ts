@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthResolver } from '@provon/auth/resolver';
 import type { RequestContext } from '@provon/auth/request-context';
-import type { GatewayToolCheckConfig } from '@provon/meta-store/gateway/tool-check-settings';
+import type { GatewayToolCheckPolicy } from '../mcp/tool-check-settings.js';
 import type { GatewayModelClient } from '../host-adapters/gateway-model-client.js';
 import { createAgentHookGuardrailEvaluationRoutes } from './guardrail-evaluation-routes.js';
 
@@ -26,7 +26,7 @@ function authResolver(capabilities: readonly string[]): AuthResolver {
   };
 }
 
-function settings(config: GatewayToolCheckConfig) {
+function settings(config: GatewayToolCheckPolicy) {
   return { get: async () => config };
 }
 
@@ -59,7 +59,7 @@ function envelope(overrides: Record<string, unknown> = {}): Record<string, unkno
   };
 }
 
-function app(config: GatewayToolCheckConfig, modelClient?: GatewayModelClient) {
+function app(config: GatewayToolCheckPolicy, modelClient?: GatewayModelClient) {
   return createAgentHookGuardrailEvaluationRoutes({
     authResolver: authResolver(['guardrails:evaluate']),
     settings: settings(config),

@@ -17,10 +17,17 @@
     value = $bindable('0'),
     options = autoRefreshOptions,
     disabled = false,
+    /**
+     * When provided, the trigger renders as an icon+text toolbar chip that
+     * collapses via the `.toolbar-bar` container contract. Omit to keep the
+     * legacy icon-only square trigger.
+     */
+    label = undefined,
   }: {
     value?: string;
     options?: AutoRefreshOption[];
     disabled?: boolean;
+    label?: string;
   } = $props();
 
   const selectedOption = $derived(findAutoRefreshOption(value));
@@ -41,14 +48,26 @@
                 {...tooltipProps}
                 {...menuProps}
                 variant="ghost"
-                size="icon-lg"
+                size={label ? 'sm' : 'icon-lg'}
                 {disabled}
-                class="relative shrink-0 text-muted-foreground hover:text-foreground {autoRefreshEnabled
-                  ? 'bg-muted text-foreground'
-                  : ''}"
+                data-priority={label ? 'low' : undefined}
+                class={label
+                  ? `toolbar-chip h-8 shrink-0 gap-1.5 rounded-full px-3 text-label font-medium shadow-none ${
+                      autoRefreshEnabled
+                        ? 'bg-foreground/5 text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`
+                  : `relative shrink-0 text-muted-foreground hover:text-foreground ${
+                      autoRefreshEnabled
+                        ? 'bg-muted text-foreground'
+                        : ''
+                    }`}
                 aria-label="Auto-refresh interval"
               >
                 <TimerReset class="size-3.5" />
+                {#if label}
+                  <span class="toolbar-chip-label">{label}</span>
+                {/if}
                 {#if autoRefreshEnabled}
                   <span
                     class="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-primary"

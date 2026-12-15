@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GatewaySystemTopology } from '@provon/gateway/settings/system-topology';
+import type { GatewaySystemTopology } from '@provon/api/workbench/api-types';
 import type { DashboardSystemPulse } from '../dashboard-system-map.svelte';
 import { buildSystemMapNodes, formatSystemMapCount } from './system-map-model';
 

@@ -8,7 +8,7 @@ import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 import Wrench from '@lucide/svelte/icons/wrench';
 import type { DiagnosticRuleKey } from '@provon/diagnostics/rules/definitions';
 import type { FindingStage } from '@provon/diagnostics/taxonomy/finding-types';
-import type { FindingListItemWithWorkItem as Finding } from '@provon/api/diagnostics/types';
+import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
 import { findingStage } from './finding-stage-model';
 
 export type FindingIconComponent = Component<{ class?: string }>;

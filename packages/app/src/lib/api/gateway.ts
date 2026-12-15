@@ -14,7 +14,7 @@ import type {
 import type {
   GatewayModelSelectionManifest,
   GatewayProviderCatalog,
-} from '@provon/api/gateway/catalog/types';
+} from '@provon/gateway/catalog-view-types';
 import type {
   GuardrailDecision,
   GuardrailCheckRecord,
@@ -25,9 +25,9 @@ import type { GuardrailProfile } from '@provon/guardrails/profile';
 import type {
   GatewayIntegrationConfig,
   GatewaySettingsRecord,
+  GatewaySystemTopology,
 } from '@provon/api/workbench/api-types';
 import type { ApiClient } from './client';
-import type { GatewaySystemTopology } from '@provon/gateway/settings/system-topology';
 
 export function getGatewaySystemTopology(
   client: ApiClient,

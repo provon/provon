@@ -7,7 +7,7 @@ import type {
   GatewayModelCatalogEntry,
   GatewayProviderCatalog,
   GatewayProviderOption,
-} from './types.js';
+} from '@provon/gateway/catalog-view-types';
 import type { GatewayProviderKeyRuntimeTargetProjection } from '@provon/gateway/providers/keys';
 
 export type {
@@ -23,7 +23,7 @@ export type {
   GatewayProviderCatalog,
   GatewayProviderModelPattern,
   GatewayProviderOption,
-} from './types.js';
+} from '@provon/gateway/catalog-view-types';
 export {
   buildGatewayModelSelectionManifest,
   type BuildGatewayModelSelectionManifestInput,

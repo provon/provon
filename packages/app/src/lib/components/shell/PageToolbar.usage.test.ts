@@ -15,6 +15,15 @@ const toolbarViews = {
 };
 
 const toolbarSource = readFileSync(resolve(pageComponentsDir, 'PageToolbar.svelte'), 'utf8');
+const toolbarChipSource = readFileSync(resolve(pageComponentsDir, 'ToolbarChip.svelte'), 'utf8');
+const appCssSource = readFileSync(
+  resolve(pageComponentsDir, '../../../lib/styles/app.css'),
+  'utf8',
+);
+const guardrailsPageSource = readFileSync(
+  resolve(productModulesDir, 'guardrails/routes/projects/[projectId]/guardrails/page.svelte'),
+  'utf8',
+);
 
 // Views whose leading cluster carries preset-view tabs directly in the
 // page; those tabs must live inside a ToolbarScrollTrack so they scroll
@@ -111,4 +120,51 @@ describe('PageToolbar reusable page toolbar', () => {
       });
     });
   }
+
+  describe('icon+text toolbar chip contract', () => {
+    it('defines the container query contract in the global stylesheet', () => {
+      expect(appCssSource).toContain('.toolbar-bar');
+      expect(appCssSource).toContain('container-type: inline-size');
+      expect(appCssSource).toContain('@container');
+      expect(appCssSource).toContain("data-priority='low'");
+      expect(appCssSource).toContain("data-priority='normal'");
+      expect(appCssSource).toContain("data-priority='high'");
+    });
+
+    it('renders the shared ToolbarChip atom with label and priority', () => {
+      expect(toolbarChipSource).toContain('toolbar-chip-label');
+      expect(toolbarChipSource).toContain('data-priority={priority}');
+      expect(toolbarChipSource).toContain('label: string');
+    });
+
+    it('upgrades the built-in PageToolbar actions to labeled chips', () => {
+      expect(toolbarSource).toContain('toolbar-bar');
+      expect(toolbarSource).toContain('<ToolbarChip');
+      expect(toolbarSource).toContain('label="Search"');
+      expect(toolbarSource).toContain('label={filtersToggleLabel}');
+      expect(toolbarSource).toContain('label="Columns"');
+      expect(toolbarSource).toContain('label="Rows"');
+      expect(toolbarSource).toContain('label={refreshText}');
+    });
+
+    it('migrates Guardrails off the local gh-chip pattern onto ToolbarChip', () => {
+      expect(guardrailsPageSource).toContain('<ToolbarChip');
+      expect(guardrailsPageSource).toContain('toolbar-bar');
+      expect(guardrailsPageSource).not.toContain('gh-chip');
+      expect(guardrailsPageSource).not.toContain('guardrail-header-bar');
+    });
+
+    it('labels the Findings domain actions with the chip atom', () => {
+      const findingsSource = readFileSync(
+        resolve(productModulesDir, 'findings/components/DiagnosticRulesDrawer.svelte'),
+        'utf8',
+      );
+      const trackersSource = readFileSync(
+        resolve(productModulesDir, 'findings/components/IssueTrackerPopover.svelte'),
+        'utf8',
+      );
+      expect(findingsSource).toContain('label="Rules"');
+      expect(trackersSource).toContain('label="Trackers"');
+    });
+  });
 });

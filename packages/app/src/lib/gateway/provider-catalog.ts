@@ -3,7 +3,7 @@ import type {
   GatewayModelOption,
   GatewayProviderCatalog,
   GatewayProviderOption,
-} from '@provon/api/gateway/catalog/types';
+} from '@provon/gateway/catalog-view-types';
 
 export type {
   GatewayModelCatalogEntry,
@@ -18,7 +18,7 @@ export type {
   GatewayProviderCatalog,
   GatewayProviderModelPattern,
   GatewayProviderOption,
-} from '@provon/api/gateway/catalog/types';
+} from '@provon/gateway/catalog-view-types';
 
 export const EMPTY_GATEWAY_PROVIDER_CATALOG: GatewayProviderCatalog = { providers: [] };
 

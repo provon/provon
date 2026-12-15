@@ -76,6 +76,28 @@ export function guardrailCheckEvents(records: readonly GuardrailCheckRecord[]): 
   }));
 }
 
+/**
+ * Orchestration facts for deferred slow input checks. The barrier reason is a
+ * guardrail-internal scheduling decision; the API plugin state satisfies this
+ * structural shape.
+ */
+export interface GuardrailParallelChecksTelemetry {
+  raced: boolean;
+  barrierReason: 'transform_rule' | 'unprotected_endpoint' | null;
+  failOpen: boolean;
+}
+
+export function guardrailParallelChecksAttributes(
+  parallelChecks: GuardrailParallelChecksTelemetry | null | undefined,
+): Record<string, AttributeValue> {
+  if (!parallelChecks) return {};
+  return compactAttributes({
+    'provon.guard.parallel.raced': parallelChecks.raced,
+    'provon.guard.parallel.barrier_reason': parallelChecks.barrierReason ?? null,
+    'provon.guard.parallel.fail_open': parallelChecks.failOpen,
+  });
+}
+
 function compactAttributes(
   attributes: Record<string, AttributeValue | null | undefined>,
 ): Record<string, AttributeValue> {

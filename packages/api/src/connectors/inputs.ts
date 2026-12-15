@@ -1,4 +1,4 @@
-import { isProjectConnectorKind, type ProjectConnectorKind } from './catalog.js';
+import { isProjectConnectorKind, type ProjectConnectorKind } from '@provon/connectors/catalog';
 import { WorkspaceValidationError } from '@provon/tenancy/workspace-store';
 
 export function projectConnectorKindParam(value: string): ProjectConnectorKind {

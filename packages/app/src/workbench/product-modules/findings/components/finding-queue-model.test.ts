@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FindingWithWorkItem as Finding } from '@provon/api/diagnostics/types';
+import type { FindingWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
 import type { FindingWorkItem } from '@provon/diagnostics/work-items';
 import {
   getFindingLifecycleStage,

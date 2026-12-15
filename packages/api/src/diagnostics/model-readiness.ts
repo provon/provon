@@ -29,7 +29,7 @@ import {
   buildGatewayModelSelectionManifest,
   buildGatewayProviderCatalog,
 } from '../gateway/catalog/index.js';
-import type { GatewayModelSelectionManifest } from '../gateway/catalog/types.js';
+import type { GatewayModelSelectionManifest } from '@provon/gateway/catalog-view-types';
 
 export interface GatewayDiagnosticModelReadinessOptions {
   projectOrganizations: ProjectOrganizationResolver;

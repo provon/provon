@@ -22,7 +22,7 @@ import {
 import { FindingHandoffError, type FindingHandoffService } from '@provon/diagnostics/work-items';
 import type { FindingWorkItemSyncService } from '@provon/diagnostics/work-items';
 import { createDiagnosticsRoutes } from './routes.js';
-import { toFindingListItemView, toFindingView } from './types.js';
+import { toFindingListItemView, toFindingView } from '@provon/diagnostics/findings/views';
 
 const TEST_ORGANIZATION_ID = 'orgtest';
 const TEST_PROJECT_ID = 'protest';

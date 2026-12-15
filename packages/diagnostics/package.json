@@ -74,6 +74,10 @@
       "types": "./dist/findings/store.d.ts",
       "import": "./dist/findings/store.js"
     },
+    "./findings/views": {
+      "types": "./dist/findings/views.d.ts",
+      "import": "./dist/findings/views.js"
+    },
     "./findings/types": {
       "types": "./dist/findings/types.d.ts",
       "import": "./dist/findings/types.js"

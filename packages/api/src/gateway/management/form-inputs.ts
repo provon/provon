@@ -18,6 +18,7 @@ import type {
   GatewayPluginConfig,
 } from '@provon/gateway/settings/schema';
 import { normalizeGatewayTraceCaptureConfig } from '@provon/gateway/settings/schema';
+import type { GatewaySettingsDocument } from '../settings/document.js';
 import type {
   GatewayTraceCaptureFilter,
   GatewayTraceCaptureMode,
@@ -120,7 +121,7 @@ export function normalizeGatewayGuardrailsFromJson(value: unknown): NormalizedGa
 
 /** Projects the stored gateway settings into the transferable Profile document. */
 export function gatewayGuardrailProfile(
-  config: GatewayIntegrationConfig | null | undefined,
+  config: GatewaySettingsDocument | null | undefined,
 ): GuardrailProfile {
   const rules: GuardrailProfileEntry[] = [];
   for (const plugin of config?.plugins ?? []) {
@@ -310,9 +311,9 @@ export function normalizeGatewayGuardrails(formData: FormData): NormalizedGatewa
 }
 
 export function applyGatewayGuardrails(
-  config: GatewayIntegrationConfig,
+  config: GatewaySettingsDocument,
   input: NormalizedGatewayGuardrails,
-): GatewayIntegrationConfig {
+): GatewaySettingsDocument {
   const guardrailPluginIds = new Set(Object.values(GUARDRAIL_PLUGIN_IDS));
   const existingPlugins = (config.plugins ?? []).filter(
     (plugin) => !guardrailPluginIds.has(plugin.id),

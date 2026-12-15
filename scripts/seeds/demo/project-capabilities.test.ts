@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createClient } from '@libsql/client';
 import { decryptConnectorSecret } from '@provon/api/connectors/secrets';
 import { normalizeGatewayConfig } from '@provon/gateway/settings/schema';
+import { normalizeGuardrailConfig } from '@provon/guardrails/config';
 import { createMetaDb, metaSchema, type MetaDb } from '@provon/meta-store/db/meta-db';
 import { describe, expect, it } from 'vitest';
 import { applyMetaDbMigrations } from '../../../services/node-server/src/platform/libsql/migrations/meta.js';
@@ -79,11 +80,15 @@ describe('seedProjectCapabilities', () => {
 
       const config = normalizeGatewayConfig(row!.configJson);
       // The stale `observability: { otelEnabled: true }` shape is gone; the
-      // current model is `observability.traceCapture`.
+      // current model is `observability.traceCapture`. Model-review inclusion
+      // is owned by the guardrails evidence slice, not the gateway slice.
       expect(config.observability).toEqual({
-        traceCapture: { mode: 'all', includeModelReviews: true },
+        traceCapture: { mode: 'all' },
       });
-      expect(config.guardrails).toEqual({ mode: 'enforce' });
+      // The guardrails slice is composed separately from the gateway slice.
+      expect(
+        normalizeGuardrailConfig((row!.configJson as { guardrails?: unknown }).guardrails),
+      ).toEqual({ mode: 'enforce' });
       expect(config.providers.map((provider) => provider.provider)).toEqual([
         'openai',
         'anthropic',

@@ -47,7 +47,7 @@ describe('Gateway workspace input', () => {
     },
   );
 
-  it('drops guardrail evidence fields posted to the observability slice', () => {
+  it('drops capability evidence fields posted to the observability slice', () => {
     expect(
       normalizeGatewayObservabilityFromJson({
         traceCapture: {
@@ -55,9 +55,9 @@ describe('Gateway workspace input', () => {
           includeModelReviews: false,
           filters: [
             { type: 'blocked_request' },
-            { type: 'guardrail_audit' },
+            { type: 'capability_audit' },
             { type: 'failed_response' },
-            { type: 'guardrail_action', actions: ['block'] },
+            { type: 'decision_action', actions: ['block'] },
             { type: 'recovered_request' },
           ],
         },

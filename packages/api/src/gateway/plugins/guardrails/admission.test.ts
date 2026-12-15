@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { GatewayPipelineContext } from '@provon/gateway/request/pipeline';
 import type { GatewayAttempt } from '@provon/gateway/attempt/types';
-import { createGatewayGuardrailAdmissionPlugin } from './guardrail-admission.js';
-import { appendGuardrailDecision } from './guardrails/state.js';
+import { createGatewayGuardrailAdmissionPlugin } from './admission.js';
+import { appendGuardrailDecision } from './state.js';
 
 const TEST_ORG_ID = 'orgtest';
 const TEST_PROJECT_ID = 'protest';

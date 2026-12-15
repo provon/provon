@@ -10,7 +10,7 @@
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
   import { Switch } from '$lib/components/ui/switch';
-  import type { ProjectConnectorRecord } from '@provon/api/connectors/types';
+  import type { ProjectConnectorRecord } from '@provon/connectors/types';
   import { toast } from 'svelte-sonner';
   import Lock from '@lucide/svelte/icons/lock';
   import {

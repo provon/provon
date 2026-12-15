@@ -1,7 +1,10 @@
-/** Safe configuration facts for the project topology; contains no credentials or traffic data. */
+/**
+ * Safe gateway configuration facts for the project topology; contains no
+ * credentials or traffic data. Capability-owned facts (for example the
+ * guardrails mode) are composed by the API layer into its own topology type.
+ */
 export interface GatewaySystemTopology {
   gatewayEnabled: boolean;
-  guardrailMode: 'off' | 'audit' | 'enforce';
   autoRouterEnabled: boolean;
   modelPolicyCount: number;
   configuredProviderCount: number;

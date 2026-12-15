@@ -127,7 +127,7 @@ describe('createGatewayTelemetryPlugin', () => {
     });
     finishObservation();
     await Promise.all(background);
-    expect(telemetry.requestSummary.guardrailDecisions).toHaveLength(1);
+    expect(telemetry.requestSummary.decisionActions).toHaveLength(1);
     expect(settleOrCancelGatewayUsageReservations).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 409,
@@ -177,7 +177,7 @@ describe('createGatewayTelemetryPlugin', () => {
     finishReview();
     await Promise.all(background);
     expect(settled).toBe(true);
-    expect(telemetry.requestSummary.guardrailDecisions).toHaveLength(1);
+    expect(telemetry.requestSummary.decisionActions).toHaveLength(1);
   });
   it('wraps streaming responses without eagerly consuming them when settlement is needed', async () => {
     const input = makePluginInput();

@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 import { repositoryRoot } from '../tooling/repository.js';
 import { isTestSource, sourceImportSpecifiers } from '../tooling/test-boundaries.js';
 
@@ -92,7 +93,16 @@ const zones: BoundaryZone[] = [
   {
     name: '@provon/meta-store',
     dir: 'packages/meta-store',
-    forbidden: ['hono', '@sveltejs/kit', '@provon/api', '@provon/app', '@provon/node-server'],
+    forbidden: [
+      'hono',
+      '@sveltejs/kit',
+      '@provon/api',
+      '@provon/app',
+      '@provon/node-server',
+      // Persistence stores raw capability documents; guardrail config/rule
+      // normalization belongs to the API mapping layer.
+      '@provon/guardrails',
+    ],
   },
   {
     /**
@@ -176,6 +186,8 @@ checkNodeServerDirectoryBoundaries();
 checkTranscriptModuleBoundaries();
 checkGuardrailModuleBoundaries();
 checkGuardrailRuleLayout();
+checkApiLayerBoundaries();
+checkClientApiRuntimeBoundaries();
 
 function checkGuardrailModuleBoundaries(): void {
   const sourceRoot = path.join(root, 'packages/guardrails/src');
@@ -320,6 +332,187 @@ function checkGuardrailRuleLayout(): void {
     if (!ruleDirectories.includes(rule)) {
       violations.push(`checks.ts registers missing guardrail rule rules/${rule}`);
     }
+  }
+}
+
+/**
+ * Enforces the `packages/api` internal split described in the root AGENTS.md
+ * section "API internal layering and naming":
+ *
+ * - `service`/`command` modules are the use-case ring and must not depend on
+ *   Hono or the `src/http` framework layer.
+ * - A value Hono import constructs the HTTP application, so it is only legal
+ *   in route modules (`routes.ts`, `*-routes.ts`, `*-route.ts`, or a `routes/`
+ *   directory) and under `src/http`. Type-only Hono imports (e.g. `Context`)
+ *   stay allowed in wire-parsing adapters such as `inputs.ts`.
+ */
+function checkApiLayerBoundaries(): void {
+  const apiSrc = path.join(root, 'packages', 'api', 'src');
+  if (!existsSync(apiSrc)) return;
+
+  const applicationModule =
+    /^(?:services?|[A-Za-z0-9][A-Za-z0-9-]*-services?|[A-Za-z0-9][A-Za-z0-9-]*-command)\.ts$/;
+  const routeModule = /^(?:routes?|[A-Za-z0-9][A-Za-z0-9-]*-routes?)\.ts$/;
+  const httpRoot = path.join(apiSrc, 'http');
+
+  walk(apiSrc, (file) => {
+    if (!sourceExtensions.has(path.extname(file)) || isTestSource(file)) return;
+    const relativeToApi = path.relative(apiSrc, file);
+    const base = path.basename(file);
+    const contents = readFileSync(file, 'utf8');
+
+    if (applicationModule.test(base)) {
+      for (const specifier of sourceImportSpecifiers(relative(file), contents)) {
+        if (specifier === 'hono' || specifier.startsWith('hono/')) {
+          violations.push(
+            `${relative(file)} application module must not import hono; move HTTP handling to a routes module`,
+          );
+        }
+        if (specifier === '@provon/api/http' || specifier.startsWith('@provon/api/http/')) {
+          violations.push(
+            `${relative(file)} application module must not import the HTTP framework layer (${specifier})`,
+          );
+        }
+        if (specifier.startsWith('.')) {
+          const target = resolveRelativeSource(file, specifier);
+          if (target && target.startsWith(`${httpRoot}${path.sep}`)) {
+            violations.push(
+              `${relative(file)} application module must not import HTTP framework module ${specifier}`,
+            );
+          }
+        }
+      }
+    }
+
+    const isRouteModule =
+      routeModule.test(base) ||
+      relativeToApi.split(path.sep).includes('routes') ||
+      file.startsWith(`${httpRoot}${path.sep}`);
+    if (isRouteModule) return;
+
+    for (const line of findHonoValueImportLines(file, contents)) {
+      violations.push(
+        `${relative(file)}:${line} constructs Hono outside a route module or src/http; name it routes.ts/*-routes.ts/*-route.ts or move it`,
+      );
+    }
+  });
+}
+
+/**
+ * Returns the 1-based lines of value bindings named `Hono` imported from
+ * `hono`. Only value bindings can construct the HTTP application; `import
+ * type` and inline `type` modifiers are erased and must not count. AST
+ * inspection stays accurate for multi-line imports and mixed type/value
+ * specifiers, which a per-line regular expression cannot handle.
+ */
+function findHonoValueImportLines(file: string, contents: string): number[] {
+  const sourceFile = ts.createSourceFile(
+    file,
+    contents,
+    ts.ScriptTarget.Latest,
+    true,
+    path.extname(file) === '.tsx' ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const lines: number[] = [];
+  const lineOf = (node: ts.Node): number =>
+    sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text === 'hono' &&
+      node.importClause &&
+      !node.importClause.isTypeOnly
+    ) {
+      const clause = node.importClause;
+      if (clause.name) lines.push(lineOf(clause.name));
+      const bindings = clause.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) {
+        if (bindings.name.text === 'Hono') lines.push(lineOf(bindings.name));
+      } else if (bindings && ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) {
+          if (element.isTypeOnly) continue;
+          const importedName = element.propertyName?.text ?? element.name.text;
+          if (importedName === 'Hono') lines.push(lineOf(element.name));
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return lines;
+}
+
+/**
+ * CLI and the Workbench UI are API *clients*. They may consume wire types from
+ * `@provon/api` while the DTOs are being sunk into domain packages, but they
+ * must never take a runtime value (constant, function, class, route factory)
+ * from the server package: that drags Hono/AuthJS/MCP server code into the
+ * CLI and browser/tooling graphs. Shared runtime catalogs live in the owning
+ * domain package (for example `@provon/connectors`).
+ */
+function checkClientApiRuntimeBoundaries(): void {
+  const clientRoots = [path.join(root, 'cli/src'), path.join(root, 'packages/app')];
+  const clientExtensions = new Set(['.ts', '.tsx', '.svelte']);
+
+  for (const clientRoot of clientRoots) {
+    if (!existsSync(clientRoot)) continue;
+    walk(clientRoot, (file) => {
+      if (!clientExtensions.has(path.extname(file))) return;
+      let code = readFileSync(file, 'utf8');
+      if (file.endsWith('.svelte')) {
+        code = [...code.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
+          .map((match) => match[1])
+          .join('\n');
+      }
+      const sourceFile = ts.createSourceFile(
+        file,
+        code,
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TS,
+      );
+
+      const report = (node: ts.Node, specifier: string): void => {
+        const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        violations.push(
+          `${relative(file)}:${line + 1} takes a runtime value from ${specifier}; import the shared catalog/DTO from its domain package instead`,
+        );
+      };
+
+      const visit = (node: ts.Node): void => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          const specifier = node.moduleSpecifier.text;
+          if (!specifier.startsWith('@provon/api')) {
+            ts.forEachChild(node, visit);
+            return;
+          }
+          const clause = node.importClause;
+          if (clause?.isTypeOnly) return;
+          const named = clause?.namedBindings;
+          if (!named) {
+            if (clause?.name) report(node, specifier);
+          } else if (ts.isNamedImports(named)) {
+            const hasRuntimeBinding = named.elements.some((element) => !element.isTypeOnly);
+            if (hasRuntimeBinding) report(node, specifier);
+          } else if (ts.isNamespaceImport(named)) {
+            report(node, specifier);
+          }
+        } else if (
+          ts.isCallExpression(node) &&
+          node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+          node.arguments[0] &&
+          ts.isStringLiteral(node.arguments[0]) &&
+          node.arguments[0].text.startsWith('@provon/api')
+        ) {
+          report(node, node.arguments[0].text);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sourceFile);
+    });
   }
 }
 

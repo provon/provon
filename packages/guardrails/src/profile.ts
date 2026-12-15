@@ -1,9 +1,9 @@
 import { GUARDRAIL_CATALOG, GUARDRAIL_PLUGIN_IDS, type GuardrailRuleId } from './catalog.js';
 import { normalizeGuardrailEvidenceCapture } from './evidence-capture.js';
-import type { GuardrailEvidenceCaptureConfig } from './evidence-capture.js';
 import {
   GUARDRAIL_ACTIONS,
   type GuardrailAction,
+  type GuardrailEvidenceCaptureConfig,
   type GuardrailFailureDecision,
   type GuardrailMode,
 } from './types.js';

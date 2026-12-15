@@ -7,7 +7,7 @@ import {
 import { responseEndpointFromPath } from '@provon/gateway/request/response-endpoint';
 import { isDecisions } from '@provon/gateway/providers/endpoints';
 import type { GatewayPipelineContext, GatewayPlugin } from '@provon/gateway/request/pipeline';
-import type { GatewayObservabilitySettings } from '@provon/gateway/telemetry/types';
+import type { ComposedGatewayObservabilitySettings } from '../../settings/document.js';
 import { assembleProtectedSegment } from '@provon/gateway/request/protected-response';
 import { extractResponseMetadata } from '@provon/gateway/request/metadata';
 import {
@@ -60,7 +60,7 @@ export function createGatewayOutputGuardrailPlugin(
         // Reading them as a chat response would fail unsupported-endpoint
         // handling and block every decision call.
         if (isDecisions(ctx.path)) return;
-        const config = stateValue<GatewayObservabilitySettings | null>(
+        const config = stateValue<ComposedGatewayObservabilitySettings | null>(
           ctx,
           GATEWAY_PLUGIN_STATE.observability,
         )?.guardrails;

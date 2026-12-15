@@ -1,6 +1,6 @@
 import { projectConnectorConfig } from './config.js';
 import { encryptConnectorSecret } from './secrets.js';
-import type { ProjectConnectorConfig, ProjectConnectorKind } from './types.js';
+import type { ProjectConnectorConfig, ProjectConnectorKind } from '@provon/connectors/types';
 import type { ProjectConnectorsStore } from '@provon/meta-store/connectors/types';
 
 const GITHUB_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';

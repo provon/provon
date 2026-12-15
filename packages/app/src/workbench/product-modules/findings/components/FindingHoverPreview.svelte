@@ -3,7 +3,7 @@
   import * as Tooltip from '$lib/components/ui/tooltip';
   import { findingActionState } from './finding-actions';
   import { findingObservationRoleBadge } from './finding-causal-model';
-  import type { FindingListItemWithWorkItem as Finding } from '@provon/api/diagnostics/types';
+  import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
   import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import BadgeCheck from '@lucide/svelte/icons/badge-check';

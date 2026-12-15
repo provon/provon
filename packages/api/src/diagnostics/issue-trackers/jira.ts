@@ -1,4 +1,4 @@
-import type { JiraConnectorConfig } from '../../connectors/types.js';
+import type { JiraConnectorConfig } from '@provon/connectors/types';
 import type {
   ExternalFindingWorkItemSnapshot,
   FindingWorkItem,

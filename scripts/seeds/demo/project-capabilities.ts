@@ -153,10 +153,13 @@ const gatewayGuardrailPlugins: GatewayPluginConfig[] = [
 ];
 
 /**
- * The `gateway` project capability holds the project's {@link GatewayIntegrationConfig}.
- * Every key must survive `normalizeGatewayConfig`: unknown keys are dropped, so the
- * routing tree that used to live here (`routing: { kind: 'fallback', children }`)
- * has been replaced with the scorer/policy shape the gateway actually reads.
+ * The `gateway` project capability holds the project's composite gateway
+ * settings document: the gateway-owned {@link GatewayIntegrationConfig} slice
+ * plus the guardrails slice. The gateway slice keys must survive
+ * `normalizeGatewayConfig` (unknown keys are dropped), so the routing tree that
+ * used to live here (`routing: { kind: 'fallback', children }`) has been
+ * replaced with the scorer/policy shape the gateway actually reads; the
+ * guardrails slice is normalized by the composition/persistence layer.
  */
 function gatewayIntegrationConfig(): Record<string, unknown> {
   return {

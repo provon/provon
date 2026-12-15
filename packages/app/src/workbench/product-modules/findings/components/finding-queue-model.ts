@@ -1,4 +1,4 @@
-import type { FindingListItemWithWorkItem as Finding } from '@provon/api/diagnostics/types';
+import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
 import type { FindingFilterCounts, FindingQueue } from '@provon/diagnostics/findings/store';
 
 /**

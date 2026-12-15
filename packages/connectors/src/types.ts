@@ -1,5 +1,5 @@
-export { projectConnectorKinds, isProjectConnectorKind } from './catalog.js';
 import type { ProjectConnectorKind } from './catalog.js';
+
 export type { ProjectConnectorKind } from './catalog.js';
 
 export interface GitHubConnectorConfig {
@@ -39,6 +39,7 @@ export interface ConnectorConfigByKind {
   jira: JiraConnectorConfig;
   huggingface: HuggingFaceConnectorConfig;
 }
+
 export type ProjectConnectorConfig = ConnectorConfigByKind[ProjectConnectorKind];
 export type ProjectConnectorStatus = 'not_configured' | 'configured' | 'error';
 

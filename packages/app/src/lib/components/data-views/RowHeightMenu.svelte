@@ -18,6 +18,7 @@
     labelClass = '',
     size = 'icon',
     variant = 'outline',
+    priority = undefined,
   }: {
     rowHeight?: RowHeight;
     buttonClass?: string;
@@ -26,6 +27,8 @@
     labelClass?: string;
     size?: ButtonSize;
     variant?: ButtonVariant;
+    /** Container-query collapse tier for the labeled chip trigger. */
+    priority?: 'high' | 'normal' | 'low';
   } = $props();
 
   const selectedRowHeightOption = $derived(
@@ -97,6 +100,7 @@
           {variant}
           {size}
           class={buttonClass}
+          data-priority={priority}
           aria-label={`Row height: ${selectedRowHeightOption.label}`}
           {...props}
         >

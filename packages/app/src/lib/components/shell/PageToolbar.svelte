@@ -8,6 +8,7 @@
   import RowHeightMenu from '../data-views/RowHeightMenu.svelte';
   import { rowHeightOptions } from '../data-views/row-height-options';
   import type { RowHeight } from '../data-views/types';
+  import ToolbarChip from './ToolbarChip.svelte';
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
   import Filter from '@lucide/svelte/icons/filter';
@@ -90,6 +91,8 @@
     refreshing = false,
     refreshAriaLabel = 'Refresh',
     refreshLabel = 'Refresh',
+    /** Short visible chip label; the longer `refreshLabel` names the menu item/tooltip. */
+    refreshText = 'Refresh',
     /** Shows a busy dot on the narrow overflow trigger (e.g. a background run). */
     overflowBusy = false,
     /** Set false when this page has no narrow overflow entries at all. */
@@ -132,6 +135,7 @@
     refreshing?: boolean;
     refreshAriaLabel?: string;
     refreshLabel?: string;
+    refreshText?: string;
     overflowBusy?: boolean;
     showOverflowMenu?: boolean;
     /** Hide the wide-only hairline separating query controls from secondary actions. */
@@ -202,7 +206,7 @@
   );
 </script>
 
-<header class="shrink-0">
+<header class="toolbar-bar shrink-0">
   <!--
     Responsive toolbar: one non-wrapping row at every width. The leading
     cluster flexes and absorbs overflow through its own scroll tracks; the
@@ -289,17 +293,18 @@
           <Tooltip.Root>
             <Tooltip.Trigger>
               {#snippet child({ props })}
-                <Button
+                <ToolbarChip
                   {...props}
-                  variant="ghost"
-                  size="icon-lg"
-                  class={ghostIconButtonClass}
+                  label="Search"
+                  priority="high"
                   aria-label={searchAriaLabel}
                   aria-expanded={false}
                   onclick={openSearch}
                 >
-                  <Search class="size-3.5" />
-                </Button>
+                  {#snippet icon()}
+                    <Search class="size-3.5" />
+                  {/snippet}
+                </ToolbarChip>
               {/snippet}
             </Tooltip.Trigger>
             <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">Search</Tooltip.Content>
@@ -316,26 +321,20 @@
             <Tooltip.Root>
               <Tooltip.Trigger>
                 {#snippet child({ props })}
-                  <Button
+                  <ToolbarChip
                     {...props}
-                    variant="ghost"
-                    size="icon-lg"
-                    class="relative {ghostIconButtonClass} {filtersOpen
-                      ? 'bg-muted text-foreground'
-                      : ''}"
+                    label={filtersToggleLabel}
+                    priority="high"
+                    count={activeFilterCount > 0 ? activeFilterCount : null}
+                    active={filtersOpen || activeFilterCount > 0}
                     onclick={() => (filtersOpen = !filtersOpen)}
                     aria-label={filtersOpen ? `Hide ${filtersToggleLabel.toLowerCase()}` : `Show ${filtersToggleLabel.toLowerCase()}`}
                     aria-pressed={filtersOpen}
                   >
-                    <Filter class="size-3.5" />
-                    {#if activeFilterCount > 0}
-                      <span
-                        class="absolute -top-0.5 -right-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-micro font-medium leading-none tabular-nums text-primary-foreground"
-                      >
-                        {activeFilterCount}
-                      </span>
-                    {/if}
-                  </Button>
+                    {#snippet icon()}
+                      <Filter class="size-3.5" />
+                    {/snippet}
+                  </ToolbarChip>
                 {/snippet}
               </Tooltip.Trigger>
               <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">
@@ -360,7 +359,7 @@
                 bind:columnOrderIds
                 buttonVariant="ghost"
                 buttonSize="icon-lg"
-                buttonClass={ghostIconButtonClass}
+                label="Columns"
                 onReset={onResetColumns}
               />
             {/if}
@@ -369,8 +368,12 @@
               <RowHeightMenu
                 bind:rowHeight
                 variant="ghost"
-                size="icon-lg"
-                buttonClass={ghostIconButtonClass}
+                size="sm"
+                showLabel
+                label="Rows"
+                priority="low"
+                labelClass="toolbar-chip-label"
+                buttonClass="toolbar-chip h-8 shrink-0 gap-1.5 rounded-full px-3 text-label font-medium text-muted-foreground shadow-none hover:text-foreground"
               />
             {/if}
 
@@ -382,17 +385,18 @@
               <Tooltip.Root>
                 <Tooltip.Trigger>
                   {#snippet child({ props })}
-                    <Button
+                    <ToolbarChip
                       {...props}
-                      variant="ghost"
-                      size="icon-lg"
-                      class={ghostIconButtonClass}
+                      label={refreshText}
+                      priority="normal"
                       onclick={() => onRefresh?.()}
                       disabled={refreshing}
                       aria-label={refreshAriaLabel}
                     >
-                      <RefreshCw class="size-3.5 {refreshing ? 'animate-spin' : ''}" />
-                    </Button>
+                      {#snippet icon()}
+                        <RefreshCw class="size-3.5 {refreshing ? 'animate-spin' : ''}" />
+                      {/snippet}
+                    </ToolbarChip>
                   {/snippet}
                 </Tooltip.Trigger>
                 <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">

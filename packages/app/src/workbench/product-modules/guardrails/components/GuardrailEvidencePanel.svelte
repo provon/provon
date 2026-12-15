@@ -7,7 +7,7 @@
     GUARDRAIL_EVIDENCE_ACTIONS,
     type GuardrailEvidenceAction,
     type GuardrailEvidenceCaptureConfig,
-  } from '@provon/guardrails/evidence-capture';
+  } from '@provon/guardrails/types';
   import Ban from '@lucide/svelte/icons/ban';
   import Bot from '@lucide/svelte/icons/bot';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';

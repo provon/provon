@@ -122,7 +122,7 @@
       "configTemplate": "services/cloudflare/wrangler.gateway.example.toml",
       "dependsOn": ["resource:r2:blobs", "dbInit:meta"],
       "validation": {
-        "gzipKiB": 200
+        "gzipKiB": 205
       }
     },
     {

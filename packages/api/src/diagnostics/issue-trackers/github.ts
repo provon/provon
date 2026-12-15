@@ -1,4 +1,4 @@
-import type { GitHubConnectorConfig } from '../../connectors/types.js';
+import type { GitHubConnectorConfig } from '@provon/connectors/types';
 import type {
   ExternalFindingWorkItemSnapshot,
   FindingWorkItem,
