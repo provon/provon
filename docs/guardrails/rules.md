@@ -72,11 +72,11 @@ and action, and there is no project-wide mode:
 
 ## Where settings are managed
 
-| Surface     | Entry point                                                                                                                                                                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Workbench   | **Rules** page, filter **Guardrails** (`/rules?family=guardrails`): per-rule action and status, failure strategy, per-rule editors, per-rule Record destination (Findings + Traces / Traces only), Add Rule catalog, templates, Test, and bulk Observe/Pause |
-| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]` and `PUT .../rules/family-settings/enforcement` (`rules:read`/`rules:write`)                                                                                                                             |
-| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` profile document; backed by the same unified Rules store                                                                                                                                                |
+| Surface     | Entry point                                                                                                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workbench   | **Rules** page, filter **Guardrails** (`/rules?family=guardrails`): per-rule action and status, failure strategy, per-rule editors, Add Rule catalog, templates, Test, and bulk Observe/Pause |
+| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]` and `PUT .../rules/family-settings/enforcement` (`rules:read`/`rules:write`)                                                              |
+| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` profile document; backed by the same unified Rules store                                                                                 |
 
 The unified Rules document stores enforcement settings and rules together; the profile-shaped
 document contains the rule list and family settings (parallel checks, evaluation failure policy,

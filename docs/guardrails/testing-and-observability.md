@@ -50,13 +50,11 @@ Records are bounded and contain no raw sample, policy text, or replacement value
 streaming passes are sampled once per rule and direction. One request can produce one decision event
 per evaluated rule; the first blocking decision decides whether the exchange is intercepted.
 
-Which requests are retained and whether a hit becomes a Finding is configured per Rule. Expand a
-Rule in Workbench **Rules** and choose **Record → Findings + Traces** or **Traces only**
-(`recordDestination: finding | trace`). Every enabled guardrail Rule retains its matching requests;
-a Rule set to **Findings + Traces** additionally publishes a `safety-policy-block` Finding from the
-structured match event. The family setting `guardrails.evidenceCapture` only keeps the supporting
-toggles for failed exchanges and model-review child spans. The runtime projects the enabled Rule
-ids together with the global trace capture mode and diagnostic filters. See
+Expand a Rule in Workbench **Rules** to set its action and policy. Every enabled guardrail Rule
+retains its matching requests and publishes a `safety-policy-block` Finding from the structured
+match event; the family setting `guardrails.evidenceCapture` only keeps the supporting toggles for
+failed exchanges and model-review child spans. The runtime projects the enabled Rule ids together
+with the global trace capture mode and diagnostic filters. See
 [Model request capture rules](../tracing/production.md#model-request-capture-rules) for the full
 contract.
 

@@ -16,7 +16,12 @@ import {
   DiagnosticDiscoveryError,
   type DiagnosticRuleEnqueuer,
 } from '../diagnostics/diagnostic-rule-service.js';
-import { parseEvalRequest, toToolCallPreEvidence } from './eval-request.js';
+import { buildToolCallEvidence, parseEvalRequest } from './eval-request.js';
+import {
+  decodeEvalCursor,
+  encodeEvalCursor,
+  mergeIncrementalConversation,
+} from './incremental-conversation.js';
 import type { ConversationSettledEvalResponse } from './eval-types.js';
 import {
   evaluateToolCallPre,
@@ -80,10 +85,38 @@ async function handleEval(
     if (accessError) return accessError;
 
     if (!options.toolCallPre) return stageUnavailableResponse('tool_call_pre');
+    const envelope = parsed.value;
+    const cursorState = decodeEvalCursor(envelope.cursor);
+    if (
+      envelope.cursor &&
+      (!cursorState || cursorState.conversationId !== envelope.conversationId)
+    ) {
+      return jsonErrorResponse(
+        400,
+        'INVALID_EVAL_REQUEST',
+        'cursor does not match conversationId',
+        {
+          field: 'cursor',
+        },
+      );
+    }
     try {
+      const stored = options.toolCallPre.historyReader
+        ? await options.toolCallPre.historyReader.read(
+            requestContext.projectId,
+            envelope.conversationId,
+          )
+        : null;
+      const conversation = mergeIncrementalConversation({
+        stored,
+        delta: envelope.delta,
+        retainedUserInstructions: envelope.retainedUserInstructions,
+        isCompacted: envelope.isCompacted,
+      });
+      const evidence = buildToolCallEvidence(envelope, conversation);
       const guardrailResponse = await evaluateToolCallPre(options.toolCallPre, {
         context: requestContext,
-        evidence: toToolCallPreEvidence(parsed.value),
+        evidence,
         traceHeaders: {
           traceId: c.req.header('x-otel-trace-id'),
           parentSpanId: c.req.header('x-otel-parent-span-id'),
@@ -97,7 +130,12 @@ async function handleEval(
           }
         },
       });
-      return c.json({ ...guardrailResponse, stage: 'tool_call_pre' });
+      const cursor = encodeEvalCursor({
+        v: 1,
+        conversationId: envelope.conversationId,
+        ...(cursorState?.watermark !== undefined ? { watermark: cursorState.watermark } : {}),
+      });
+      return c.json({ ...guardrailResponse, stage: 'tool_call_pre', cursor });
     } catch (error) {
       if (error instanceof ToolCallPolicyUnavailableError)
         return jsonErrorResponse(503, 'SETTINGS_UNAVAILABLE', error.message);

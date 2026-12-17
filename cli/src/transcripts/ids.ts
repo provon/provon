@@ -22,6 +22,16 @@ export function deriveTranscriptTraceId(source: string, sessionId: string): stri
   return `${fnv1a64(`trace:0:${input}`)}${fnv1a64(`trace:1:${input}`)}`;
 }
 
+/**
+ * Stable OTel `gen_ai.conversation.id` for a transcript source and the raw
+ * host session id. Every parser (and the guard eval envelope, which must land
+ * in the same conversation as the ingested trace) derives the id through this
+ * one rule so the prefix can never drift between capture paths.
+ */
+export function transcriptConversationId(source: string, sessionId: string): string {
+  return `${source}:${sessionId}`;
+}
+
 /** W3C span id (16 hex chars) derived from the supplied part list. */
 export function deriveTranscriptSpanId(parts: readonly string[]): string {
   return fnv1a64(parts.join(':'));

@@ -31,6 +31,7 @@ EVALUATE_URL = "https://api.provon.dev/v1/eval"
 SAMPLE_RESPONSE: Dict[str, Any] = {
     "evaluationId": "rev_01J9Z8Y6R7Q3M2V5",
     "status": "completed",
+    "cursor": "cur_sample_1",
     "decision": "ask",
     "mode": "enforce",
     "callId": "call_2",
@@ -107,6 +108,7 @@ def test_evaluate_tool_call_sends_url_bearer_and_stage() -> None:
 
     result = client.evaluate_tool_call(
         name="bash",
+        conversation_id="conv_1",
         kind="shell",
         arguments={"command": "npm test"},
     )
@@ -120,23 +122,25 @@ def test_evaluate_tool_call_sends_url_bearer_and_stage() -> None:
 
     body = recorder.last_body()
     assert body["stage"] == "tool_call_pre"
+    assert body["conversationId"] == "conv_1"
     assert body["toolCall"] == {
         "kind": "shell",
         "name": "bash",
         "arguments": {"command": "npm test"},
     }
     assert "conversation" not in body
-    assert "source" not in body
     assert "sessionId" not in body
+    assert "source" not in body
 
     assert isinstance(result, EvaluateResult)
+    assert result.cursor == "cur_sample_1"
 
 
 def test_kind_defaults_to_native_tool() -> None:
     recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
     client = recorder.client()
 
-    client.evaluate_tool_call(name="some_host_tool")
+    client.evaluate_tool_call(name="some_host_tool", conversation_id="conv_1")
 
     assert recorder.last_body()["toolCall"]["kind"] == "native_tool"
 
@@ -147,18 +151,21 @@ def test_optional_pending_fields_are_included_when_provided() -> None:
 
     client.evaluate_tool_call(
         name="Bash",
+        conversation_id="conv_123",
+        cursor="cur_prev",
         kind="shell",
         arguments={"command": "rm -rf build"},
         call_id="call_9",
         cwd="/repo",
         justification="Clean the build directory.",
-        session_id="session_123",
         source="claude",
     )
 
     body = recorder.last_body()
+    assert body["conversationId"] == "conv_123"
+    assert body["cursor"] == "cur_prev"
     assert body["source"] == "claude"
-    assert body["sessionId"] == "session_123"
+    assert "sessionId" not in body
     assert body["toolCall"] == {
         "kind": "shell",
         "name": "Bash",
@@ -169,47 +176,69 @@ def test_optional_pending_fields_are_included_when_provided() -> None:
     }
 
 
-def test_friendly_transcript_is_mapped_to_wire_shape() -> None:
+def test_delta_is_mapped_to_wire_shape_at_top_level() -> None:
     recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
     client = recorder.client()
 
     client.evaluate_tool_call(
         name="bash",
-        transcript=[
-            {"role": "user", "content": "Run the test suite"},
-            {"role": "assistant", "content": "Running it now."},
+        conversation_id="conv_1",
+        delta=[
+            {"id": "msg_1", "role": "user", "content": "Run the test suite"},
+            {"id": "msg_2", "role": "assistant", "content": "Running it now."},
         ],
     )
 
-    assert recorder.last_body()["conversation"] == {
-        "transcript": [
-            {"kind": "user", "source": "root_user", "text": "Run the test suite"},
-            {"kind": "assistant", "text": "Running it now."},
-        ]
-    }
+    body = recorder.last_body()
+    assert body["delta"] == [
+        {"id": "msg_1", "kind": "user", "source": "root_user", "text": "Run the test suite"},
+        {"id": "msg_2", "kind": "assistant", "text": "Running it now."},
+    ]
+    assert "conversation" not in body
 
 
-def test_transcript_accepts_text_key_as_content_alias() -> None:
+def test_delta_accepts_text_key_as_content_alias() -> None:
     recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
     client = recorder.client()
 
     client.evaluate_tool_call(
         name="bash",
-        transcript=[{"role": "user", "text": "hello"}],
+        conversation_id="conv_1",
+        delta=[{"role": "user", "text": "hello"}],
     )
 
-    entry = recorder.last_body()["conversation"]["transcript"][0]
+    entry = recorder.last_body()["delta"][0]
     assert entry == {"kind": "user", "source": "root_user", "text": "hello"}
 
 
-def test_unknown_transcript_role_raises_provon_error() -> None:
+def test_unknown_delta_role_raises_provon_error() -> None:
     client = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE)).client()
 
     with pytest.raises(ProvonError):
         client.evaluate_tool_call(
             name="bash",
-            transcript=[{"role": "system", "content": "you are helpful"}],
+            conversation_id="conv_1",
+            delta=[{"role": "system", "content": "you are helpful"}],
         )
+
+
+def test_incremental_compaction_fields_pass_through_at_top_level() -> None:
+    recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
+    client = recorder.client()
+
+    client.evaluate_tool_call(
+        name="bash",
+        conversation_id="conv_1",
+        cursor="cur_1",
+        retained_user_instructions=["Do not touch migrations."],
+        is_compacted=True,
+    )
+
+    body = recorder.last_body()
+    assert body["cursor"] == "cur_1"
+    assert body["retainedUserInstructions"] == ["Do not touch migrations."]
+    assert body["isCompacted"] is True
+    assert "conversation" not in body
 
 
 def test_optional_evidence_sections_pass_through() -> None:
@@ -223,6 +252,7 @@ def test_optional_evidence_sections_pass_through() -> None:
 
     client.evaluate_tool_call(
         name="write_file",
+        conversation_id="conv_1",
         kind="file_write",
         runtime=runtime,
         agent=agent,
@@ -241,7 +271,7 @@ def test_base_url_trailing_slash_is_normalized() -> None:
     recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
     client = recorder.client(base_url="https://example.test/")
 
-    client.evaluate_tool_call(name="bash")
+    client.evaluate_tool_call(name="bash", conversation_id="conv_1")
 
     assert str(recorder.requests[0].url) == "https://example.test/v1/eval"
 
@@ -252,22 +282,23 @@ def test_evaluate_raw_envelope_is_sent_unchanged() -> None:
 
     envelope = {
         "stage": "tool_call_pre",
+        "conversationId": "conv_1",
+        "cursor": "cur_prev",
         "source": "cursor",
         "toolCall": {
             "kind": "network",
             "name": "curl",
             "network": {"host": "example.com", "protocol": "https"},
         },
-        "conversation": {
-            "transcript": [
-                {
-                    "kind": "tool_call",
-                    "callId": "c1",
-                    "name": "Bash",
-                    "arguments": {"command": "ls"},
-                }
-            ]
-        },
+        "delta": [
+            {
+                "id": "entry_1",
+                "kind": "tool_call",
+                "callId": "c1",
+                "name": "Bash",
+                "arguments": {"command": "ls"},
+            }
+        ],
     }
 
     result = client.evaluate(envelope)
@@ -289,10 +320,11 @@ def test_empty_api_key_is_rejected() -> None:
 def test_response_is_projected_into_dataclasses() -> None:
     client = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE)).client()
 
-    result = client.evaluate_tool_call(name="bash")
+    result = client.evaluate_tool_call(name="bash", conversation_id="conv_1")
 
     assert result.review_id == "rev_01J9Z8Y6R7Q3M2V5"
     assert result.status == "completed"
+    assert result.cursor == "cur_sample_1"
     assert result.decision == "ask"
     assert result.mode == "enforce"
     assert result.call_id == "call_2"
@@ -325,6 +357,13 @@ def test_response_is_projected_into_dataclasses() -> None:
     assert result.allowed is False
     assert result.denied is False
     assert result.requires_confirmation is True
+
+
+def test_cursor_is_projected_including_null() -> None:
+    assert EvaluateResult.from_wire({**SAMPLE_RESPONSE, "cursor": "cur_next"}).cursor == "cur_next"
+    assert EvaluateResult.from_wire({**SAMPLE_RESPONSE, "cursor": None}).cursor is None
+    without_cursor = {k: v for k, v in SAMPLE_RESPONSE.items() if k != "cursor"}
+    assert EvaluateResult.from_wire(without_cursor).cursor is None
 
 
 def test_allow_decision_helpers() -> None:
@@ -398,7 +437,7 @@ def test_nested_error_body_raises_api_error_with_code_and_field() -> None:
 
     client = RecordingTransport(handler).client()
     with pytest.raises(ProvonAPIError) as exc_info:
-        client.evaluate_tool_call(name="bash", kind="bogus")
+        client.evaluate_tool_call(name="bash", conversation_id="conv_1", kind="bogus")
 
     error = exc_info.value
     assert isinstance(error, ProvonError)
@@ -416,7 +455,7 @@ def test_flat_error_body_raises_api_error_with_code() -> None:
 
     client = RecordingTransport(handler).client()
     with pytest.raises(ProvonAPIError) as exc_info:
-        client.evaluate_tool_call(name="bash")
+        client.evaluate_tool_call(name="bash", conversation_id="conv_1")
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.code == "UNAUTHORIZED"
@@ -429,7 +468,7 @@ def test_5xx_with_non_json_body_uses_fallback_message() -> None:
 
     client = RecordingTransport(handler).client()
     with pytest.raises(ProvonAPIError) as exc_info:
-        client.evaluate_tool_call(name="bash")
+        client.evaluate_tool_call(name="bash", conversation_id="conv_1")
 
     assert exc_info.value.status_code == 503
     assert exc_info.value.code is None
@@ -442,7 +481,7 @@ def test_timeout_is_wrapped_as_provon_timeout() -> None:
 
     client = RecordingTransport(handler).client(timeout=0.01)
     with pytest.raises(ProvonTimeout):
-        client.evaluate_tool_call(name="bash")
+        client.evaluate_tool_call(name="bash", conversation_id="conv_1")
 
 
 def test_network_error_is_wrapped_as_provon_network_error() -> None:
@@ -451,13 +490,13 @@ def test_network_error_is_wrapped_as_provon_network_error() -> None:
 
     client = RecordingTransport(handler).client()
     with pytest.raises(ProvonNetworkError):
-        client.evaluate_tool_call(name="bash")
+        client.evaluate_tool_call(name="bash", conversation_id="conv_1")
 
 
 def test_context_manager_closes_client() -> None:
     transport = httpx.MockTransport(lambda request: json_response(SAMPLE_RESPONSE))
     with Provon(api_key=API_KEY, transport=transport) as client:
-        result = client.evaluate_tool_call(name="bash")
+        result = client.evaluate_tool_call(name="bash", conversation_id="conv_1")
         assert result.decision == "ask"
 
 

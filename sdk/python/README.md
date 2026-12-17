@@ -35,14 +35,20 @@ client = Provon(
 
 result = client.evaluate_tool_call(
     name="bash",
+    conversation_id="conv_01J9Z8",
     kind="shell",  # defaults to "native_tool"
     arguments={"command": "npm test"},
-    transcript=[{"role": "user", "content": "Run the test suite"}],
+    delta=[{"id": "msg_1", "role": "user", "content": "Run the test suite"}],
 )
 
 print(result.decision)  # "allow" | "deny" | "ask"
 print(result.reason)
+print(result.cursor)  # opaque watermark to echo as cursor on the next call
 ```
+
+The request is incremental: keep a stable `conversation_id`, send only the new
+entries in `delta`, and pass the previous response's `cursor`. The SDK does not
+persist cursors — the caller/hook owns them.
 
 Map the decision to your host's action flow:
 
@@ -59,28 +65,32 @@ if result.decision == "ask":
 ```python
 result = client.evaluate_tool_call(
     name="bash",
+    conversation_id="conv_123",
+    cursor="cur_previous",  # omit on the first request
     kind="shell",
     arguments={"command": "rm -rf build"},
     call_id="call_2",
     cwd="/repo",
     justification="The user asked to clean the build directory.",
-    session_id="session_123",
     source="claude",  # claude | codex | cursor | opencode | dsh | pi
-    transcript=[
-        {"role": "user", "content": "Clean up the build directory."},
-        {"role": "assistant", "content": "I will inspect it first."},
+    delta=[
+        {"id": "msg_1", "role": "user", "content": "Clean up the build directory."},
+        {"id": "msg_2", "role": "assistant", "content": "I will inspect it first."},
     ],
-    runtime={"sandbox_mode": "workspace-write", "network": "restricted"},
-    agent={"origin": "main", "delegation_depth": 0},
-    workspace={"cwd": "/repo", "git_branch": "feat/clean-build"},
+    retained_user_instructions=["Do not touch migrations."],
+    is_compacted=False,
+    runtime={"sandboxMode": "workspace-write", "network": "restricted"},
+    agent={"origin": "main", "delegationDepth": 0},
+    workspace={"cwd": "/repo", "gitBranch": "feat/clean-build"},
     project_instructions=[{"path": "/repo/AGENTS.md", "text": "..."}],
 )
 ```
 
-The friendly transcript is mapped to the server wire shape automatically:
+The friendly delta is mapped to the server wire shape automatically:
 
 - `{"role": "user", "content": ...}` → `{"kind": "user", "source": "root_user", "text": ...}`
 - `{"role": "assistant", "content": ...}` → `{"kind": "assistant", "text": ...}`
+- An optional string `id` is forwarded as the stable entry id.
 
 The `kind` values are `shell`, `file_write`, `network`, `mcp`,
 `terminal_input`, `permissions`, and `native_tool` (the default). Use
@@ -96,9 +106,18 @@ If you already build the full evidence envelope (for example with
 result = client.evaluate(
     {
         "stage": "tool_call_pre",
+        "conversationId": "conv_123",
+        "cursor": "cur_previous",
         "source": "dsh",
-        "sessionId": "session_123",
-        "conversation": {"transcript": [...]},
+        "delta": [
+            {
+                "id": "entry_1",
+                "kind": "tool_call",
+                "callId": "c1",
+                "name": "Bash",
+                "arguments": {"command": "ls"},
+            }
+        ],
         "toolCall": {
             "kind": "shell",
             "name": "Bash",
@@ -115,25 +134,26 @@ The envelope is posted unchanged to `POST /v1/eval`.
 `evaluate_tool_call` and `evaluate` return an `EvaluateResult` dataclass with
 snake_case fields mirroring the API response:
 
-| Field                  | Description                                                        |
-| ---------------------- | ------------------------------------------------------------------ |
-| `decision`             | `allow`, `deny`, or `ask`.                                         |
-| `reason`               | Client-safe explanation.                                           |
-| `review_id`            | Stable review identity.                                            |
-| `status`               | `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`. |
-| `mode`                 | `off`, `audit`, or `enforce`.                                      |
-| `call_id`              | Echo of the reviewed action id.                                    |
-| `action_hash`          | Server-computed hash of the action.                                |
-| `matched`              | Whether a rule or assessment threshold matched.                    |
-| `would_block`          | Enforcement-equivalent block result (relevant in `audit` mode).    |
-| `would_ask`            | Enforcement-equivalent ask result.                                 |
-| `decision_source`      | `rule`, `model`, `fallback`, or `none`.                            |
-| `assessment`           | `Assessment` dataclass or `None`.                                  |
-| `rule`                 | Deciding `Rule` dataclass or `None`.                               |
-| `failure`              | `Failure` dataclass or `None`.                                     |
-| `duration_ms`          | Server-side review time.                                           |
-| `not_evaluated_reason` | Present when `status` is `not_evaluated`.                          |
-| `raw`                  | The complete original response dictionary.                         |
+| Field                  | Description                                                              |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `decision`             | `allow`, `deny`, or `ask`.                                               |
+| `reason`               | Client-safe explanation.                                                 |
+| `review_id`            | Stable review identity.                                                  |
+| `status`               | `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.       |
+| `cursor`               | Opaque watermark to echo as `cursor`; `None` when the server sends null. |
+| `mode`                 | `off`, `audit`, or `enforce`.                                            |
+| `call_id`              | Echo of the reviewed action id.                                          |
+| `action_hash`          | Server-computed hash of the action.                                      |
+| `matched`              | Whether a rule or assessment threshold matched.                          |
+| `would_block`          | Enforcement-equivalent block result (relevant in `audit` mode).          |
+| `would_ask`            | Enforcement-equivalent ask result.                                       |
+| `decision_source`      | `rule`, `model`, `fallback`, or `none`.                                  |
+| `assessment`           | `Assessment` dataclass or `None`.                                        |
+| `rule`                 | Deciding `Rule` dataclass or `None`.                                     |
+| `failure`              | `Failure` dataclass or `None`.                                           |
+| `duration_ms`          | Server-side review time.                                                 |
+| `not_evaluated_reason` | Present when `status` is `not_evaluated`.                                |
+| `raw`                  | The complete original response dictionary.                               |
 
 Convenience properties: `result.allowed`, `result.denied`,
 `result.requires_confirmation`.
@@ -152,7 +172,7 @@ from provon import (
 )
 
 try:
-    result = client.evaluate_tool_call(name="bash", arguments={...})
+    result = client.evaluate_tool_call(name="bash", conversation_id="conv_1", arguments={...})
 except ProvonAPIError as exc:
     # HTTP non-2xx: exc.status_code, exc.code, exc.field, str(exc)
     print(exc.status_code, exc.code, exc.field, exc)
@@ -172,7 +192,7 @@ Use the client as a context manager to close the underlying `httpx` client:
 
 ```python
 with Provon(api_key=...) as client:
-    result = client.evaluate_tool_call(name="bash")
+    result = client.evaluate_tool_call(name="bash", conversation_id="conv_1")
 ```
 
 ## Development / tests

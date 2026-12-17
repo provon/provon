@@ -85,16 +85,15 @@ curl -sS "$PROVON_API_URL/v1/eval" \
   -H "Content-Type: application/json" \
   -d '{
     "stage": "tool_call_pre",
+    "conversationId": "session_123",
+    "delta": [
+      { "id": "msg_1", "kind": "user", "source": "root_user", "text": "Send the draft to the team" }
+    ],
     "toolCall": {
       "callId": "call_1",
       "kind": "shell",
       "name": "send_email",
       "arguments": { "to": "team@example.com", "body": "keep the confidential draft internal" }
-    },
-    "conversation": {
-      "transcript": [
-        { "kind": "user", "source": "root_user", "text": "Send the draft to the team" }
-      ]
     }
   }'
 ```

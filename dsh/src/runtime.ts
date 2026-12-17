@@ -9,7 +9,7 @@ import type {
 } from './dsh-types.js';
 import { resolveConfig, type Config, type ResolvedConfig } from './config.js';
 import { ProvonClient, isAuthorizationError } from './client.js';
-import type { ReviewConversation } from './conversation-window.js';
+import type { ConversationDelta } from './conversation-window.js';
 import { errorMessage } from './content.js';
 import { traceLink } from './endpoints.js';
 import { SpanExporter } from './exporter.js';
@@ -140,8 +140,21 @@ export class ProvonRuntime {
     return this.trace.cwdFor(sessionId);
   }
 
-  conversationFor(sessionId?: string): ReviewConversation | null {
-    return this.trace.conversationForReview(sessionId);
+  conversationIdFor(sessionId?: string): string | undefined {
+    // Same derivation as the OTLP `gen_ai.conversation.id` attribute.
+    return this.trace.conversationFor(sessionId);
+  }
+
+  deltaFor(sessionId?: string): ConversationDelta | null {
+    return this.trace.conversationDelta(sessionId);
+  }
+
+  acknowledgeDelta(
+    sessionId: string | undefined,
+    delta: ConversationDelta,
+    cursor: string | null,
+  ): void {
+    this.trace.acknowledgeConversation(sessionId, delta, cursor);
   }
 
   guardTrace(sessionId?: string): { traceId: string; parentSpanId: string } | null {

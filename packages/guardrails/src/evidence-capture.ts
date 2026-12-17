@@ -3,12 +3,12 @@ import type { GuardrailEvidenceCaptureConfig } from './types.js';
 /**
  * Supporting-evidence policy normalization.
  *
- * Which rule hits are retained is owned by each rule's
- * `recordDestination`; this module only normalizes the incidental retention
- * toggles that accompany a retained request (failed exchanges and model-review
- * child spans). The generic capture engine (mode, latency/cost/token/status
- * signals) lives in the trace capability; gateway composes both and owns the
- * runtime decision.
+ * Every enabled rule retains its hits in the request trace and publishes a
+ * Finding; this module only normalizes the incidental retention toggles that
+ * accompany a retained request (failed exchanges and model-review child
+ * spans). The generic capture engine (mode, latency/cost/token/status signals)
+ * lives in the trace capability; gateway composes both and owns the runtime
+ * decision.
  */
 
 /**

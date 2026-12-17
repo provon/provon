@@ -1,12 +1,10 @@
 import { GUARDRAIL_CATALOG, GUARDRAIL_PLUGIN_IDS, type GuardrailRuleId } from './catalog.js';
 import { normalizeGuardrailEvidenceCapture } from './evidence-capture.js';
-import { normalizeGuardrailRecordDestination } from './recording.js';
 import {
   GUARDRAIL_ACTIONS,
   type GuardrailAction,
   type GuardrailEvidenceCaptureConfig,
   type GuardrailFailureDecision,
-  type GuardrailRecordDestination,
 } from './types.js';
 
 /** Versioned document exchanged by Workbench, API and CLI. */
@@ -17,8 +15,6 @@ export interface GuardrailProfileEntry {
   enabled: boolean;
   action: GuardrailAction;
   params: Record<string, unknown>;
-  /** Where hits are recorded; defaults to trace on parse. */
-  recordDestination?: GuardrailRecordDestination;
 }
 
 export interface GuardrailProfile {
@@ -119,14 +115,11 @@ export function parseGuardrailProfile(value: unknown): GuardrailProfile {
       throw new GuardrailProfileError(`${path}.params`, 'must be an object');
     }
 
-    const recordDestination = normalizeGuardrailRecordDestination(entry.recordDestination);
-
     rules.push({
       rule: ruleId,
       enabled: entry.enabled !== false,
       action: action as GuardrailAction,
       params: isRecord(entry.params) ? entry.params : {},
-      ...(recordDestination === 'finding' ? { recordDestination } : {}),
     });
   });
 
@@ -152,13 +145,11 @@ export function serializeGuardrailProfile(profile: GuardrailProfile): string {
         ? {}
         : { evidenceCapture: profile.evidenceCapture }),
       rules: orderGuardrailProfileEntries(profile.rules).map((entry) => {
-        const recordDestination = normalizeGuardrailRecordDestination(entry.recordDestination);
         return {
           rule: entry.rule,
           enabled: entry.enabled,
           action: entry.action,
           params: entry.params,
-          ...(recordDestination === 'finding' ? { recordDestination } : {}),
         };
       }),
     },

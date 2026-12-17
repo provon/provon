@@ -10,8 +10,11 @@ import type {
 } from './types.js';
 
 /**
- * Maps the friendly camelCase call input onto the canonical evaluation
- * envelope enforced by the unified evaluation endpoint parser.
+ * Maps the friendly camelCase call input onto the canonical incremental
+ * evaluation envelope enforced by the unified evaluation endpoint parser.
+ *
+ * The request only carries the new `delta` entries for the stable
+ * `conversationId`; cursor persistence is owned by the caller.
  *
  * This function is pure and exported so host adapters and tests can inspect
  * the exact wire payload without performing a request.
@@ -21,6 +24,7 @@ export function buildGuardrailEvaluationRequest(
 ): GuardrailEvaluationRequest {
   const request: GuardrailEvaluationRequest = {
     stage: 'tool_call_pre',
+    conversationId: input.conversationId,
     toolCall: {
       kind: input.kind ?? 'native_tool',
       name: input.name,
@@ -31,11 +35,13 @@ export function buildGuardrailEvaluationRequest(
     },
   };
 
+  if (input.cursor !== undefined) request.cursor = input.cursor;
   if (input.source !== undefined) request.source = input.source;
-  if (input.sessionId !== undefined) request.sessionId = input.sessionId;
-
-  const conversation = buildConversation(input);
-  if (conversation !== undefined) request.conversation = conversation;
+  if (input.delta !== undefined) request.delta = input.delta.map(toTranscriptEntry);
+  if (input.retainedUserInstructions !== undefined) {
+    request.retainedUserInstructions = input.retainedUserInstructions;
+  }
+  if (input.isCompacted !== undefined) request.isCompacted = input.isCompacted;
 
   if (input.runtime !== undefined) request.runtime = toRuntimeRequest(input.runtime);
   if (input.agent !== undefined) request.agent = toAgentRequest(input.agent);
@@ -47,39 +53,21 @@ export function buildGuardrailEvaluationRequest(
   return request;
 }
 
-function buildConversation(
-  input: EvaluateToolCallInput,
-): GuardrailEvaluationRequest['conversation'] {
-  if (
-    input.transcript === undefined &&
-    input.retainedUserInstructions === undefined &&
-    input.isCompacted === undefined
-  ) {
-    return undefined;
-  }
-
-  return {
-    ...(input.transcript !== undefined
-      ? { transcript: input.transcript.map(toTranscriptEntry) }
-      : {}),
-    ...(input.retainedUserInstructions !== undefined
-      ? { retainedUserInstructions: input.retainedUserInstructions }
-      : {}),
-    ...(input.isCompacted !== undefined ? { isCompacted: input.isCompacted } : {}),
-  };
-}
-
 /**
  * The friendly transcript only distinguishes user and assistant turns. Direct
  * user messages are the authoritative authorization evidence, so they are
  * tagged `root_user`. Parent-agent or automation messages should be sent
  * through the raw {@link GuardrailEvaluationRequest} escape hatch.
+ *
+ * A stable message `id` is forwarded when present so the server can de-duplicate
+ * retried delta deliveries.
  */
 export function toTranscriptEntry(message: ConversationMessage): TranscriptEntryRequest {
+  const id = message.id !== undefined ? { id: message.id } : {};
   if (message.role === 'user') {
-    return { kind: 'user', source: 'root_user', text: message.content };
+    return { ...id, kind: 'user', source: 'root_user', text: message.content };
   }
-  return { kind: 'assistant', text: message.content };
+  return { ...id, kind: 'assistant', text: message.content };
 }
 
 function toRuntimeRequest(runtime: NonNullable<EvaluateToolCallInput['runtime']>): RuntimeRequest {

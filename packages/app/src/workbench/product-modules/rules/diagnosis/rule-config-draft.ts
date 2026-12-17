@@ -23,8 +23,6 @@ export interface RuleConfigDraft {
   // null when cleared; accept the seeded strings plus those runtime values.
   minSignalScore: string | number | null;
   minDiagnosticConfidence: string | number | null;
-  /** Where confirmed detections are recorded; diagnostics default to finding. */
-  recordDestination: 'trace' | 'finding';
   reviewModel: string;
   useDefaultModel: boolean;
   signalOverrides: Partial<Record<string, SignalOverride>>;
@@ -47,7 +45,6 @@ export function createRuleConfigDraft(rule: DiagnosticRule): RuleConfigDraft {
     keywordsText: configuration.keywords.join('\n'),
     minSignalScore: String(configuration.minSignalScore),
     minDiagnosticConfidence: String(configuration.minDiagnosticConfidence),
-    recordDestination: configuration.recordDestination ?? 'finding',
     reviewModel: configuration.reviewModel ?? '',
     useDefaultModel: deriveUseDefaultReviewModel(configuration),
     signalOverrides: { ...(configuration.signalOverrides ?? {}) },
@@ -113,7 +110,6 @@ export function draftToConfiguration(
     keywords: draftKeywords(draft),
     minSignalScore: Number(draft.minSignalScore),
     minDiagnosticConfidence: Number(draft.minDiagnosticConfidence),
-    recordDestination: draft.recordDestination,
     reviewerDiscoveryPolicy: current.reviewerDiscoveryPolicy,
     reviewModel: resolveReviewModelUpdate({
       useDefaultModel: draft.useDefaultModel,
@@ -153,7 +149,6 @@ export function isRuleConfigDraftDirty(rule: DiagnosticRule, draft: RuleConfigDr
   if (Number(draft.minDiagnosticConfidence) !== configuration.minDiagnosticConfidence) {
     return true;
   }
-  if (draft.recordDestination !== configuration.recordDestination) return true;
   if (
     resolveReviewModelUpdate({
       useDefaultModel: draft.useDefaultModel,

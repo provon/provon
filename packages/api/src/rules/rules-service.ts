@@ -38,7 +38,6 @@ export interface EnforcementRulePatch {
   enabled?: boolean;
   priority?: number | null;
   config?: Record<string, unknown>;
-  recordDestination?: 'trace' | 'finding';
   expectedRevision?: number;
 }
 
@@ -115,11 +114,6 @@ export class RulesService {
         ? { config: patch.config }
         : native.config !== undefined
           ? { config: native.config }
-          : {}),
-      ...(patch.recordDestination !== undefined
-        ? { recordDestination: patch.recordDestination }
-        : native.recordDestination !== undefined
-          ? { recordDestination: native.recordDestination }
           : {}),
     };
 

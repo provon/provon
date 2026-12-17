@@ -4,12 +4,6 @@ import { BUILTIN_LEXICON_TABLES } from '@provon/diagnostics/lexicon';
 import { jsonErrorResponse } from '../http/hono/responses.js';
 import { isRecord } from '../http/request/payload.js';
 
-const RECORD_DESTINATIONS = ['trace', 'finding'] as const;
-
-function isRecordDestination(value: unknown): value is (typeof RECORD_DESTINATIONS)[number] {
-  return typeof value === 'string' && (RECORD_DESTINATIONS as readonly string[]).includes(value);
-}
-
 /**
  * Strict wire validation for the unified Rules write boundary. The service
  * merges a diagnosis patch over the stored configuration, so only provided
@@ -97,13 +91,6 @@ function parseConfiguration(value: unknown): Record<string, unknown> | Response 
       }
       configuration[field] = value[field];
     }
-  }
-
-  if (value['recordDestination'] !== undefined) {
-    if (!isRecordDestination(value['recordDestination'])) {
-      return invalid("configuration.recordDestination must be 'trace' or 'finding'.");
-    }
-    configuration['recordDestination'] = value['recordDestination'];
   }
 
   if (value['reviewModel'] !== undefined) {
@@ -273,7 +260,6 @@ export interface ParsedEnforcementRulePatch {
   enabled?: boolean;
   priority?: number | null;
   config?: Record<string, unknown>;
-  recordDestination?: 'trace' | 'finding';
   expectedRevision?: number;
 }
 
@@ -287,13 +273,6 @@ export function parseEnforcementRulePatch(body: unknown): ParsedEnforcementRuleP
       return invalid('enabled must be a boolean.');
     }
     patch.enabled = body['enabled'];
-  }
-
-  if (body['recordDestination'] !== undefined) {
-    if (!isRecordDestination(body['recordDestination'])) {
-      return invalid("recordDestination must be 'trace' or 'finding'.");
-    }
-    patch.recordDestination = body['recordDestination'];
   }
 
   if (body['priority'] !== undefined) {
@@ -321,13 +300,8 @@ export function parseEnforcementRulePatch(body: unknown): ParsedEnforcementRuleP
     patch.expectedRevision = body['expectedRevision'];
   }
 
-  if (
-    patch.enabled === undefined &&
-    patch.priority === undefined &&
-    patch.config === undefined &&
-    patch.recordDestination === undefined
-  ) {
-    return invalid('Request must set enabled, priority, config, and/or recordDestination.');
+  if (patch.enabled === undefined && patch.priority === undefined && patch.config === undefined) {
+    return invalid('Request must set enabled, priority, and/or config.');
   }
   return patch;
 }

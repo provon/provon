@@ -15,7 +15,13 @@ import {
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
-import { buildGuardEvaluationRequest, pendingToolCallPayload } from './guard-evidence.js';
+import {
+  buildGuardEvaluationRequest,
+  prepareGuardConversation,
+  pendingToolCallPayload,
+  type PreparedGuardConversation,
+} from './guard-evidence.js';
+import { createGuardCursorStore, type GuardCursorStore } from './guard-cursor-store.js';
 import { debugLog, isTraceEnabled, loadTraceConfig, type ResolvedTraceTarget } from './identity.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -47,6 +53,8 @@ interface GuardApiResponse {
   reason: string | null;
   failure: { kind: string; retryable: boolean; message: string } | null;
   durationMs: number;
+  /** Opaque incremental cursor to echo on the next delta request. */
+  cursor?: string | null;
 }
 
 interface GuardDecision {
@@ -67,7 +75,8 @@ interface GuardReport {
   source: string;
   hook: string;
   toolName: string;
-  sessionId?: string;
+  /** Aligned with the eval conversationId and the trace `gen_ai.conversation.id`. */
+  conversationId?: string;
   cwd?: string;
   startedAtMs: number;
   endedAtMs: number;
@@ -127,16 +136,21 @@ function normalizePayload(payload: any): {
   };
 }
 
+interface GuardEvaluationContext {
+  toolName: string;
+  arguments: unknown;
+  source: string;
+  cwd?: string;
+  transcriptPath?: string;
+  conversation: PreparedGuardConversation;
+  cursor?: string;
+  deliveredIds: readonly string[];
+}
+
 async function evaluateTarget(
   target: ResolvedTraceTarget,
-  input: {
-    toolName: string;
-    arguments: unknown;
-    source: string;
-    sessionId?: string;
-    cwd?: string;
-    transcriptPath?: string;
-  },
+  context: GuardEvaluationContext,
+  cursorStore: GuardCursorStore,
 ): Promise<GuardDecision> {
   const traceId = randomBytes(16).toString('hex');
   const spanId = randomBytes(8).toString('hex');
@@ -151,6 +165,16 @@ async function evaluateTarget(
       spanId,
     };
   }
+  const requestBody = buildGuardEvaluationRequest({
+    source: context.source,
+    toolName: context.toolName,
+    arguments: context.arguments,
+    ...(context.cwd ? { cwd: context.cwd } : {}),
+    ...(context.transcriptPath ? { transcriptPath: context.transcriptPath } : {}),
+    prepared: context.conversation,
+    ...(context.cursor ? { cursor: context.cursor } : {}),
+    deliveredIds: context.deliveredIds,
+  });
   try {
     const response = await fetch(`${apiBase(target.apiUrl)}/v1/eval`, {
       method: 'POST',
@@ -160,7 +184,7 @@ async function evaluateTarget(
         'x-otel-trace-id': traceId,
         'x-otel-parent-span-id': spanId,
       },
-      body: JSON.stringify(buildGuardEvaluationRequest(input)),
+      body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (response.status === 401 || response.status === 403) {
@@ -196,9 +220,21 @@ async function evaluateTarget(
       );
     }
     const body = (await response.json()) as GuardApiResponse;
+    // The server accepted and merged the delta, so advance the durable
+    // watermark even if the action-hash check below rejects the decision. A
+    // persistence failure is non-fatal: the next hook re-sends the bounded
+    // window and the server de-duplicates by stable entry id.
+    try {
+      cursorStore.recordDelivered(context.conversation.conversationId, {
+        cursor: body.cursor ?? null,
+        ids: requestBody.delta.map((entry) => entry.id),
+      });
+    } catch (error) {
+      debugLog(`guard cursor persist: ${error instanceof Error ? error.message : String(error)}`);
+    }
     // The action hash is the server's echo of what it reviewed. A mismatch
     // means the decision was not made for this action, so it must not run.
-    if (body.actionHash !== (await actionHash(actionForHash(input)))) {
+    if (body.actionHash !== (await actionHash(actionForHash(context)))) {
       return {
         decision: 'deny',
         reason: 'Provon guard returned a decision for a different action.',
@@ -309,13 +345,15 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
     // A gated (ask) or denied call is not a clean evaluation outcome, matching
     // the dsh guard-record projection so error-rate dashboards count both.
     status: report.decision.decision === 'allow' ? 'OK' : 'ERROR',
-    conversation_id: report.sessionId ?? null,
+    conversation_id: report.conversationId ?? null,
     user_id: null,
     attributes: {
       // The OTLP encoder serializes attributes only; the first-class
       // conversation_id field is dropped on the wire, so mirror it onto the
       // GenAI attribute the ingest normalizer projects onto the trace summary.
-      ...(report.sessionId ? { 'gen_ai.conversation.id': report.sessionId } : {}),
+      // This is the same prefixed conversationId sent to /v1/eval and derived
+      // by the transcript parsers, so the guard span joins the trace session.
+      ...(report.conversationId ? { 'gen_ai.conversation.id': report.conversationId } : {}),
       'provon.source': report.source,
       'provon.hook': report.hook,
       'provon.tool.name': report.toolName,
@@ -401,7 +439,11 @@ function spawnReporter(report: GuardReport): void {
 }
 
 /** argv after `provon guard evaluate`: `[source, hook]`. */
-export async function dispatchGuard(rawArgv: string[], rawInput?: string): Promise<void> {
+export async function dispatchGuard(
+  rawArgv: string[],
+  rawInput?: string,
+  deps: { cursorStore?: GuardCursorStore } = {},
+): Promise<void> {
   const config = loadTraceConfig();
   const targets = config.targets.filter(isTraceEnabled);
   if (targets.length === 0) {
@@ -452,17 +494,46 @@ export async function dispatchGuard(rawArgv: string[], rawInput?: string): Promi
   if (!input) return;
   const hookName = String(payload.hook_event_name || rawArgv[1] || 'PreToolUse');
   const startedAtMs = Date.now();
+
+  // One transcript read + conversation id per hook process. The id is derived
+  // exactly like the trace ingest conversation id, so eval history and traces
+  // key the same conversation.
+  const conversation = prepareGuardConversation({
+    source,
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
+  });
+
+  // Persisted delta watermark. A missing/unreadable state file degrades to an
+  // empty delivered set: the request then carries the bounded recent window,
+  // and stable entry ids make any overlap idempotent.
+  const cursorStore = deps.cursorStore ?? createGuardCursorStore();
+  let persisted: ReturnType<GuardCursorStore['load']> = null;
+  try {
+    persisted = cursorStore.load(conversation.conversationId);
+  } catch (error) {
+    debugLog(`guard cursor load: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const cursor = persisted?.cursor;
+  const deliveredIds = persisted?.sentIds ?? [];
+
   const evaluated = await Promise.all(
     targets.map(async (target) => ({
       target,
-      decision: await evaluateTarget(target, {
-        toolName: input.toolName,
-        arguments: input.arguments,
-        source,
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-        ...(input.cwd ? { cwd: input.cwd } : {}),
-        ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
-      }),
+      decision: await evaluateTarget(
+        target,
+        {
+          toolName: input.toolName,
+          arguments: input.arguments,
+          source,
+          conversation,
+          ...(cursor ? { cursor } : {}),
+          deliveredIds,
+          ...(input.cwd ? { cwd: input.cwd } : {}),
+          ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
+        },
+        cursorStore,
+      ),
     })),
   );
   const denied = evaluated.find((item) => item.decision.decision === 'deny');
@@ -481,7 +552,7 @@ export async function dispatchGuard(rawArgv: string[], rawInput?: string): Promi
       source,
       hook: hookName,
       toolName: input.toolName,
-      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      conversationId: conversation.conversationId,
       ...(input.cwd ? { cwd: input.cwd } : {}),
       startedAtMs,
       endedAtMs: Date.now(),

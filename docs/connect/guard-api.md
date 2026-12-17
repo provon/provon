@@ -38,7 +38,9 @@ default project key contains `evaluations:invoke`.
 
 ## Evaluate a tool call
 
-Send the pending tool call with enough transcript evidence for the policy and model reviewers:
+Send the pending tool call with only the new transcript entries (`delta`) for a stable
+`conversationId`; the server merges them with the retained trace window (trace ingestion is
+required and is the durable store). Echo the returned `cursor` on the next call:
 
 ```bash
 curl -sS "$PROVON_API_URL/v1/eval" \
@@ -46,6 +48,10 @@ curl -sS "$PROVON_API_URL/v1/eval" \
   -H "Content-Type: application/json" \
   -d '{
     "stage": "tool_call_pre",
+    "conversationId": "session_123",
+    "delta": [
+      { "id": "msg_1", "kind": "user", "source": "root_user", "text": "Clean up the build directory." }
+    ],
     "toolCall": {
       "callId": "call_1",
       "kind": "shell",
@@ -53,16 +59,11 @@ curl -sS "$PROVON_API_URL/v1/eval" \
       "arguments": { "command": "rm -rf build" },
       "cwd": "/repo",
       "justification": "The user asked to clean the build directory."
-    },
-    "conversation": {
-      "transcript": [
-        { "kind": "user", "source": "root_user", "text": "Clean up the build directory." }
-      ]
     }
   }'
 ```
 
-The response carries `evaluationId`, `decision` (`allow`, `deny`, `ask`), `reason`,
+The response carries `cursor`, `evaluationId`, `decision` (`allow`, `deny`, `ask`), `reason`,
 `decisionSource` (`rule`, `model`, `fallback`, or `none`), `status`, `durationMs`, and an optional
 `assessment` and `rule`. In `audit` mode the decision is `allow` while `wouldBlock` and
 `wouldAsk` report the enforcement-equivalent result.

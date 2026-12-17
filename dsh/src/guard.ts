@@ -2,7 +2,7 @@ import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
 import type { Logger, PreToolDecision, ToolExecution } from './dsh-types.js';
 import type { GuardEvaluation, GuardRequest, ProvonClient } from './client.js';
 import { isAuthorizationError } from './client.js';
-import type { ReviewConversation } from './conversation-window.js';
+import type { ConversationDelta } from './conversation-window.js';
 import { boundReason, errorMessage } from './content.js';
 import type { ResolvedConfig } from './config.js';
 import { guardAttributes, guardEvents, type GuardDecisionRecord } from './guard-record.js';
@@ -26,8 +26,19 @@ export interface GuardHost {
   recordGuard(exec: ToolExecution, task: Promise<GuardDecisionRecord>): void;
   recordLastDecision(decision: LastGuardDecision): void;
   sessionCwd(sessionId?: string): string | undefined;
-  /** Bounded conversation window for the session, or null when nothing is known. */
-  conversationFor?(sessionId?: string): ReviewConversation | null;
+  /**
+   * Stable conversation identity shared with OTLP `gen_ai.conversation.id`
+   * (the root session id; a subagent reuses its parent's).
+   */
+  conversationIdFor?(sessionId?: string): string | undefined;
+  /** New transcript entries since the last acknowledged send, with its cursor. */
+  deltaFor?(sessionId?: string): ConversationDelta | null;
+  /** Advance the send watermark and cache the cursor after an accepted eval. */
+  acknowledgeDelta?(
+    sessionId: string | undefined,
+    delta: ConversationDelta,
+    cursor: string | null,
+  ): void;
   /** Active turn trace for the session, when a turn is open. */
   guardTrace?(sessionId?: string): { traceId: string; parentSpanId: string } | null;
   markInvalidKey(): void;
@@ -67,17 +78,25 @@ export class ToolGuard {
     const startedAt = Date.now();
     const cwd = this.resolveCwd(exec);
     const guardTrace = this.host.guardTrace?.(exec.agent?.id) ?? null;
+    const sessionId = exec.agent?.id;
+    const conversationId = this.host.conversationIdFor?.(sessionId) ?? sessionId;
+    const delta = this.host.deltaFor?.(sessionId) ?? null;
     const request: GuardRequest = {
       toolName: exec.name,
       arguments: exec.arguments,
-      ...(exec.agent?.id ? { sessionId: exec.agent.id } : {}),
+      // dsh always carries the session id on a tool execution; the fallback
+      // keeps the required field bounded when a host omits agent identity.
+      conversationId: conversationId ?? 'deepseek-harness',
+      ...(delta?.cursor ? { cursor: delta.cursor } : {}),
+      delta: delta?.entries ?? [],
+      ...(delta ? { retainedUserInstructions: delta.retainedUserInstructions } : {}),
+      ...(delta?.isCompacted ? { isCompacted: true } : {}),
       ...(exec.signal ? { signal: exec.signal } : {}),
-      conversation: this.host.conversationFor?.(exec.agent?.id) ?? null,
       cwd,
       ...(guardTrace ? { trace: guardTrace } : {}),
     };
 
-    const task = this.evaluate(exec, request, startedAt, cwd);
+    const task = this.evaluate(exec, request, startedAt, cwd, sessionId, delta);
     this.host.recordGuard(exec, task);
     if (config.mode === 'observe') return next();
 
@@ -103,11 +122,17 @@ export class ToolGuard {
     request: GuardRequest,
     startedAt: number,
     cwd: string,
+    sessionId: string | undefined,
+    delta: ConversationDelta | null,
   ): Promise<GuardDecisionRecord> {
     const client = this.host.client;
     if (!client) return failureRecord(new Error('Provon is not connected.'), startedAt, cwd);
     try {
       const evaluation = await client.evaluate(request);
+      // Advance the watermark only once the server accepted the batch. A
+      // thrown HTTP/network error leaves it pending so the next call replays
+      // the same stable ids.
+      if (delta) this.host.acknowledgeDelta?.(sessionId, delta, evaluation.cursor);
       const record = evaluationRecord(evaluation, startedAt, cwd);
       this.host.recordLastDecision(lastDecision(exec, record));
       return record;

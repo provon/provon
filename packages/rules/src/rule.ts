@@ -183,13 +183,6 @@ export interface Rule {
   evaluators: Evaluator[];
   adjudication: Adjudication;
   actions: PolicyAction[];
-  /**
-   * Opaque token selecting where a confirmed hit is retained. The allowed
-   * vocabulary and the absent-value default are owned and interpreted by the
-   * executing capability family; the contract only preserves the token
-   * verbatim so a newer sink survives an older reader.
-   */
-  recordDestination?: string;
   /** Rule-level extension fields, preserved on export. */
   extensions?: Readonly<Record<string, unknown>>;
 }

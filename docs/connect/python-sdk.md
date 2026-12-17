@@ -44,17 +44,21 @@ with Provon(api_key=os.environ["PROVON_API_KEY"]) as client:
 
 ```python
 result = client.evaluate_tool_call(
+    conversation_id="session_123",
     name="Bash",
     kind="shell",  # defaults to "native_tool"
     arguments={"command": "rm -rf build"},
     call_id="call_2",
     cwd="/repo",
     justification="The user asked to clean the build directory.",
-    transcript=[
+    delta=[
         {"role": "user", "content": "Clean up the build directory."},
         {"role": "assistant", "content": "I will confirm the contents first."},
     ],
 )
+
+# Echo result.cursor as cursor= on the next call for this conversation.
+cursor = result.cursor
 
 if result.decision == "deny":
     raise PermissionError(result.reason)
@@ -68,13 +72,13 @@ Pass the full evidence set when available:
 
 ```python
 result = client.evaluate_tool_call(
+    conversation_id="session_123",
     name="send_email",
     kind="network",
     arguments={"to": "team@example.com", "subject": "Deploy notes"},
-    session_id="session_123",
     source="codex",  # claude | codex | cursor | opencode | dsh | pi
     cwd="/repo",
-    transcript=[{"role": "user", "content": "Send the deploy notes to the team."}],
+    delta=[{"role": "user", "content": "Send the deploy notes to the team."}],
     runtime={"sandbox_mode": "workspace-write", "network": "restricted"},
     agent={"origin": "main", "delegation_depth": 0},
     workspace={"cwd": "/repo", "git_branch": "feat/release"},
@@ -82,19 +86,21 @@ result = client.evaluate_tool_call(
 )
 ```
 
-## Transcript format
+## Delta format
 
-The friendly transcript accepts `{"role": "user" | "assistant", "content": "..."}` entries and is
-mapped automatically:
+The friendly `delta` accepts `{"role": "user" | "assistant", "content": "...", "id"?}` entries for
+only the new items since the last `cursor` and is mapped automatically:
 
 - `user` → `{"kind": "user", "source": "root_user", "text": ...}` — direct human input is treated
   as authoritative root-user evidence.
 - `assistant` → `{"kind": "assistant", "text": ...}`.
 
-The `kind` values are `shell`, `file_write`, `network`, `mcp`, `terminal_input`, `permissions`,
-and `native_tool` (the default). Use `native_tool` only when no more specific kind fits. For
-`tool_call`/`tool_output` history, non-root sources such as `parent_agent` or `automation`, or
-compaction flags, use the raw `evaluate` method.
+Keep `conversation_id` stable and pass the previous response's `cursor`. The server merges the delta
+with the durable trace window (trace ingestion is required). The `kind` values are `shell`,
+`file_write`, `network`, `mcp`, `terminal_input`, `permissions`, and `native_tool` (the default).
+Use `native_tool` only when no more specific kind fits. For `tool_call`/`tool_output` history,
+non-root sources such as `parent_agent` or `automation`, or compaction flags, use the raw
+`evaluate` method.
 
 ## Result fields
 
@@ -107,6 +113,7 @@ mirror the HTTP response:
 | `reason`                    | Client-safe explanation.                                                                       |
 | `decision_source`           | `rule`, `model`, `fallback`, or `none`.                                                        |
 | `review_id`                 | Stable review identity.                                                                        |
+| `cursor`                    | Opaque watermark to pass as `cursor=` on the next call for this conversation.                  |
 | `status`                    | `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.                             |
 | `duration_ms`               | Server-side review time in milliseconds.                                                       |
 | `mode`                      | `off`, `audit`, or `enforce`.                                                                  |
@@ -131,15 +138,16 @@ result = client.evaluate(
     {
         "stage": "tool_call_pre",
         "source": "dsh",
-        "sessionId": "session_123",
+        "conversationId": "session_123",
+        "cursor": previous_cursor,
+        "delta": [
+            {"kind": "user", "source": "root_user", "text": "List the directory."},
+        ],
         "toolCall": {
             "kind": "shell",
             "name": "Bash",
             "arguments": {"command": "ls"},
         },
-        "conversation": {"transcript": [
-            {"kind": "user", "source": "root_user", "text": "List the directory."},
-        ]},
     }
 )
 ```

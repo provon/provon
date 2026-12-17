@@ -4,26 +4,6 @@ import type { LexiconOverrides } from '../lexicon/types.js';
 import type { DetectorSettingsOverrides } from '../detectors/settings.js';
 import { REVIEWER_DISCOVERY_POLICIES, type ReviewerDiscoveryPolicy } from '../review/coverage.js';
 
-/**
- * Where a confirmed diagnostic detection is retained. `finding` publishes a
- * Finding (the diagnostic default); `trace` keeps it in the retained
- * conversation trace and run telemetry only. The sink vocabulary is owned by
- * the diagnostic family; the neutral rule contract carries it as an opaque
- * token.
- */
-export const DIAGNOSTIC_RECORD_DESTINATIONS = ['trace', 'finding'] as const;
-
-export type DiagnosticRecordDestination = (typeof DIAGNOSTIC_RECORD_DESTINATIONS)[number];
-
-export function isDiagnosticRecordDestination(
-  value: unknown,
-): value is DiagnosticRecordDestination {
-  return (
-    typeof value === 'string' &&
-    (DIAGNOSTIC_RECORD_DESTINATIONS as readonly string[]).includes(value)
-  );
-}
-
 export const DIAGNOSTIC_RULE_KEYS = [
   'runtime-reliability',
   'tool-correctness',
@@ -75,12 +55,6 @@ export interface DiagnosticRuleConfiguration {
    * diagnosis completes.
    */
   minDiagnosticConfidence: number;
-  /**
-   * Where confirmed detections are recorded. `finding` (default) publishes
-   * Findings; `trace` keeps the detection in the retained conversation trace
-   * and analysis-run telemetry but suppresses Finding publication.
-   */
-  recordDestination: DiagnosticRecordDestination;
   /**
    * Internal reviewer discovery policy (production Rules always run the
    * reviewed-diagnosis profile). `candidates_only` adjudicates only the
@@ -145,7 +119,6 @@ const DEFAULT_CONFIGURATION: DiagnosticRuleConfiguration = {
   keywords: [],
   minSignalScore: 0.25,
   minDiagnosticConfidence: RECOMMENDED_DIAGNOSTIC_CONFIDENCE,
-  recordDestination: 'finding',
   reviewerDiscoveryPolicy: 'candidates_only',
   reviewModel: null,
   signalOverrides: {},
@@ -213,7 +186,6 @@ export function defaultDiagnosticRuleConfiguration(): DiagnosticRuleConfiguratio
     keywords: [],
     minSignalScore: DEFAULT_CONFIGURATION.minSignalScore,
     minDiagnosticConfidence: DEFAULT_CONFIGURATION.minDiagnosticConfidence,
-    recordDestination: DEFAULT_CONFIGURATION.recordDestination,
     reviewerDiscoveryPolicy: DEFAULT_CONFIGURATION.reviewerDiscoveryPolicy,
     reviewModel: null,
     signalOverrides: {},
@@ -243,16 +215,10 @@ export function normalizeDiagnosticRuleConfiguration(
     ? configuration.reviewerDiscoveryPolicy
     : 'candidates_only';
   const signalOverrides = normalizeSignalOverrides(configuration.signalOverrides);
-  const recordDestination: DiagnosticRecordDestination = isDiagnosticRecordDestination(
-    configuration.recordDestination,
-  )
-    ? configuration.recordDestination
-    : DEFAULT_CONFIGURATION.recordDestination;
   return {
     keywords,
     minSignalScore: configuration.minSignalScore,
     minDiagnosticConfidence: configuration.minDiagnosticConfidence,
-    recordDestination,
     reviewerDiscoveryPolicy,
     reviewModel: model,
     signalOverrides,

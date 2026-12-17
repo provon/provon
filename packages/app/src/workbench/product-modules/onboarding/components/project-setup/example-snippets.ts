@@ -27,11 +27,13 @@ const provon = new Provon({
 });
 
 // Evaluate a tool call before the agent executes it.
+// Keep conversationId stable for the whole session and echo decision.cursor.
 const decision = await provon.evaluateToolCall({
+  conversationId: 'session_123',
   name: 'send_email',
   kind: 'shell',
   arguments: { to: 'team@example.com', body: 'Please keep the confidential draft internal.' },
-  transcript: [{ role: 'user', content: 'Send the report to the team' }],
+  delta: [{ role: 'user', content: 'Send the report to the team' }],
 });
 
 if (decision.decision === 'deny') {
@@ -46,11 +48,13 @@ from provon import Provon
 provon = Provon(api_key="${apiKey}", base_url="${input.apiBaseUrl}")
 
 # Evaluate a tool call before the agent executes it.
+# Keep conversation_id stable and echo result.cursor on the next call.
 decision = provon.evaluate_tool_call(
+    conversation_id="session_123",
     name="send_email",
     kind="shell",
     arguments={"to": "team@example.com", "body": "Please keep the confidential draft internal."},
-    transcript=[{"role": "user", "content": "Send the report to the team"}],
+    delta=[{"role": "user", "content": "Send the report to the team"}],
 )
 
 if decision.decision == "deny":
@@ -64,7 +68,10 @@ curl -X POST ${input.apiBaseUrl}/v1/eval \\
   -d '{
     "stage": "tool_call_pre",
     "source": "claude",
-    "sessionId": "<SESSION_ID>",
+    "conversationId": "<CONVERSATION_ID>",
+    "delta": [
+      { "id": "msg_1", "kind": "user", "source": "root_user", "text": "Send the report to the team" }
+    ],
     "toolCall": {
       "kind": "shell",
       "name": "send_email",
@@ -73,11 +80,6 @@ curl -X POST ${input.apiBaseUrl}/v1/eval \\
         "to": "team@example.com",
         "body": "Please keep the confidential draft internal."
       }
-    },
-    "conversation": {
-      "transcript": [
-        { "kind": "user", "source": "root_user", "text": "Send the report to the team" }
-      ]
     }
   }'`;
 }

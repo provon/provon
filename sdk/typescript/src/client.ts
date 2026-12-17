@@ -132,6 +132,7 @@ export function projectEvaluationResponse(wire: GuardrailEvaluationResponseBody)
   return {
     evaluationId: wire.evaluationId,
     status: wire.status,
+    cursor: wire.cursor ?? null,
     decision: wire.decision,
     mode: wire.mode,
     callId: wire.callId,

@@ -68,10 +68,8 @@ function toolCallBody(overrides: Record<string, unknown> = {}): Record<string, u
   return {
     stage: 'tool_call_pre',
     source: 'claude',
-    sessionId: 'session_1',
-    conversation: {
-      transcript: [{ kind: 'user', source: 'root_user', text: 'List files.' }],
-    },
+    conversationId: 'conversation_1',
+    delta: [{ id: 'msg_1', kind: 'user', source: 'root_user', text: 'List files.' }],
     toolCall: {
       callId: 'call_1',
       kind: 'shell',

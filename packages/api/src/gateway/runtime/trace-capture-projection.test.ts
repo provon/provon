@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { projectGatewayTraceCapture } from './trace-capture-projection.js';
 
-const rule = (id: string, enabled: boolean, recordDestination?: 'trace' | 'finding') => ({
+const rule = (id: string, enabled: boolean) => ({
   id,
   enabled,
-  ...(recordDestination ? { recordDestination } : {}),
 });
 
 describe('projectGatewayTraceCapture', () => {
@@ -16,11 +15,11 @@ describe('projectGatewayTraceCapture', () => {
     });
   });
 
-  it('builds a rule-scoped filter from enabled rules regardless of destination', () => {
+  it('builds a rule-scoped filter from enabled rules', () => {
     const projected = projectGatewayTraceCapture({
       guardrails: { evidenceCapture: { includeFailed: false, includeModelReviews: false } },
       rules: [
-        rule('provon.guard.pii', true, 'finding'),
+        rule('provon.guard.pii', true),
         rule('provon.guard.word-list', true),
         rule('provon.guard.secret-leak', false),
       ],

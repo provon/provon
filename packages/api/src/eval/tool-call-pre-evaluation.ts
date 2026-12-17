@@ -1,6 +1,6 @@
 import { actionHash } from '@provon/guardrails/agent-tool-evidence';
 import { checkAgentToolCall, type ToolCheckResult } from '@provon/guardrails/tool-checks';
-import type { AgentToolEvidence } from '@provon/guardrails/types';
+import type { AgentToolEvidence, ToolCallConversation } from '@provon/guardrails/types';
 import type { RequestContext } from '@provon/auth/request-context';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import { guardrailModelCapabilities } from '../host-adapters/guardrail-model-invoker.js';
@@ -19,9 +19,19 @@ import {
  */
 const REVIEW_TIMEOUT_MS = 7_000;
 
+/**
+ * Reads the durable trace-backed conversation window for an incremental eval.
+ * OTLP/trace ingestion is the only write path; the eval request never persists.
+ */
+export interface ToolCallConversationHistoryReader {
+  read(projectId: string, conversationId: string): Promise<ToolCallConversation | null>;
+}
+
 export interface ToolCallPreEvaluationOptions {
   settings: ToolCheckPolicySource;
   modelClient?: GatewayModelClient;
+  /** Durable trace history merged with the request delta before evaluation. */
+  historyReader?: ToolCallConversationHistoryReader;
   /**
    * Persists model-review spans under the hook's own trace. The caller supplies
    * `x-otel-trace-id` and `x-otel-parent-span-id`; without both, review spans

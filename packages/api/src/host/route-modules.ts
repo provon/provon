@@ -6,6 +6,7 @@ import type { CreateApiHostAssemblyOptions } from './options.js';
 import type { ApiHostResources } from './resources.js';
 import { FindingsDashboardQueryService } from '../dashboards/findings-query-service.js';
 import { ViewRoutingDashboardQueryService } from '../dashboards/view-routing-query-service.js';
+import { TraceBackedToolCallHistoryReader } from '../eval/trace-tool-call-history.js';
 import { commitGatewayTelemetryRecords } from '../gateway/telemetry-commit.js';
 import { RulesService } from '../rules/rules-service.js';
 import type { OTelSpan } from '@provon/telemetry-schema';
@@ -107,11 +108,19 @@ export function createApiHostRouteModules(
     });
   };
 
+  // The same conversation evidence port that backs diagnostic scheduling;
+  // Node (DuckDB) and Cloudflare (Basin) both provide it. Deployments without
+  // the query service keep the eval delta-only path.
+  const toolCallHistoryReader = observability.conversationEvidenceQueryService
+    ? new TraceBackedToolCallHistoryReader(observability.conversationEvidenceQueryService)
+    : undefined;
+
   const toolCallPreOptions = gatewayManagement.gatewayToolCheckPolicySource
     ? {
         settings: gatewayManagement.gatewayToolCheckPolicySource,
         ...(resources.modelInvoker ? { modelClient: resources.modelInvoker } : {}),
         writeModelReviewTrace: writeGuardrailModelReviewTrace,
+        ...(toolCallHistoryReader ? { historyReader: toolCallHistoryReader } : {}),
       }
     : undefined;
 

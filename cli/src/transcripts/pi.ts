@@ -13,7 +13,7 @@ import {
   timestampMsFromValue,
   type TranscriptEventContext,
 } from './transcript-event.js';
-import { deriveTranscriptTraceId } from './ids.js';
+import { deriveTranscriptTraceId, transcriptConversationId } from './ids.js';
 import type {
   AgentTranscript,
   AgentTranscriptEvent,
@@ -100,7 +100,7 @@ export function parsePiTranscript(input: ParsePiTranscriptInput): AgentTranscrip
   const pairedEvents = dropUnmatchedToolResults(events, warnings);
   const resolvedSessionId = sessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
   const normalized = normalizeTranscriptEvents(pairedEvents, { cwd, version });
-  const conversationId = `${source}:${resolvedSessionId}`;
+  const conversationId = transcriptConversationId(source, resolvedSessionId);
 
   return {
     source,

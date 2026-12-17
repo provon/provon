@@ -1,17 +1,9 @@
 import type { AttributeValue } from '@provon/telemetry-schema';
 
 /**
- * Per-rule recording destination. `trace` retains the hit in the request
- * trace only; `finding` additionally publishes a Finding referencing it. The
- * vocabulary is owned by the guardrail family even though other families may
- * share the same sink tokens.
- */
-export type GuardrailRecordDestination = 'trace' | 'finding';
-
-/**
- * Supporting-evidence retention toggles. Which rule hits are retained is owned
- * by each rule's {@link GuardrailRule.recordDestination}; this family setting
- * only governs incidental exchanges and review spans.
+ * Supporting-evidence retention toggles. Every enabled rule retains its hits
+ * in the request trace and publishes a Finding; this family setting only
+ * governs incidental exchanges and review spans.
  */
 export interface GuardrailEvidenceCaptureConfig {
   /** Also retain failed exchanges (4xx/5xx or upstream error) as supporting evidence. */
@@ -140,11 +132,6 @@ export interface GuardrailRule {
   /** Optional advanced override; omitted rules use the engine evaluation order. */
   priority?: number;
   config?: Record<string, unknown>;
-  /**
-   * Where hits of this rule are recorded. Defaults to `trace` (retain the
-   * request trace only); `finding` additionally publishes a Finding.
-   */
-  recordDestination?: GuardrailRecordDestination;
 }
 
 /** The real gateway response endpoints this protection can reassemble. */
@@ -316,6 +303,9 @@ export interface ToolCallConversation {
 /** Bounded evidence envelope for one pre-execution tool-call review. */
 export interface AgentToolEvidence {
   source?: AgentHookSource;
+  /** Stable conversation identity aligned with OTel `gen_ai.conversation.id`. */
+  conversationId?: string;
+  /** @deprecated Use conversationId; retained for provenance compatibility. */
   sessionId?: string;
   conversation: ToolCallConversation | null;
   pendingToolCall: PendingToolAction;

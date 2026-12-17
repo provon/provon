@@ -45,7 +45,22 @@ export interface HookSetupOptions {
 
 type HookSetupKind = 'guard' | 'ingest';
 
-const COMPONENTS_BY_KIND: Record<HookSetupKind, HookComponent[]> = {
+/**
+ * Install sets. The incremental eval contract keys the server-side conversation
+ * window on the OTel trace stream, so installing guard also installs the trace
+ * capture component for the same agents. `ingest` installs trace alone.
+ */
+export const COMPONENTS_BY_KIND: Record<HookSetupKind, HookComponent[]> = {
+  guard: ['guard', 'trace'],
+  ingest: ['trace'],
+};
+
+/**
+ * Uninstall stays scoped to the command's own component: removing guard must
+ * not tear down trace the user installed (or that guard's companion install
+ * added) independently; `provon setup ingest --uninstall` owns trace removal.
+ */
+const UNINSTALL_COMPONENTS_BY_KIND: Record<HookSetupKind, HookComponent[]> = {
   guard: ['guard'],
   ingest: ['trace'],
 };
@@ -114,9 +129,10 @@ export async function runHookSetup(
   command: Command,
   options: HookSetupOptions,
   components: HookComponent[],
+  uninstallComponents: HookComponent[] = components,
 ): Promise<void> {
   if (options.uninstall === true) {
-    runHookUninstall(runtime, options, components);
+    runHookUninstall(runtime, options, uninstallComponents);
     return;
   }
 
@@ -311,7 +327,13 @@ export function createHookSetupCommand(kind: HookSetupKind, runtime: CliRuntime)
   }
   command.action((options: HookSetupOptions) =>
     runCommandAction(runtime, () =>
-      runHookSetup(runtime, command, options, COMPONENTS_BY_KIND[kind]),
+      runHookSetup(
+        runtime,
+        command,
+        options,
+        COMPONENTS_BY_KIND[kind],
+        UNINSTALL_COMPONENTS_BY_KIND[kind],
+      ),
     ),
   );
   configureCommandIo(command, runtime);

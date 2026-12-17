@@ -19,6 +19,7 @@ const testAPIKey = "pvk_test_secret_key"
 var successResponse = map[string]any{
 	"evaluationId":   "rev_01J9Z8Y6R7Q3M2V5",
 	"status":         "completed",
+	"cursor":         "cur_test_1",
 	"decision":       "ask",
 	"mode":           "enforce",
 	"callId":         "call_2",
@@ -126,12 +127,18 @@ func TestEvaluateToolCallSendsURLBearerAndDefaultEnvelope(t *testing.T) {
 	server, requests := newRecordingServer(t, jsonHandler(t, successResponse, http.StatusOK))
 	client := newTestClient(t, server.URL)
 
-	result, err := client.EvaluateToolCall(context.Background(), EvaluateToolCallInput{Name: "bash"})
+	result, err := client.EvaluateToolCall(context.Background(), EvaluateToolCallInput{
+		Name:           "bash",
+		ConversationID: "conv_1",
+	})
 	if err != nil {
 		t.Fatalf("EvaluateToolCall: %v", err)
 	}
 	if result.Decision != DecisionAsk {
 		t.Fatalf("Decision = %q, want ask", result.Decision)
+	}
+	if result.Cursor == nil || *result.Cursor != "cur_test_1" {
+		t.Fatalf("Cursor = %v, want cur_test_1", result.Cursor)
 	}
 
 	if len(*requests) != 1 {
@@ -158,7 +165,8 @@ func TestEvaluateToolCallSendsURLBearerAndDefaultEnvelope(t *testing.T) {
 	}
 
 	assertJSONEqual(t, req.body, map[string]any{
-		"stage": "tool_call_pre",
+		"stage":          "tool_call_pre",
+		"conversationId": "conv_1",
 		"toolCall": map[string]any{
 			"kind": "native_tool",
 			"name": "bash",
@@ -188,19 +196,21 @@ func TestFriendlyInputMapsToFullSnakeCaseEnvelope(t *testing.T) {
 	client := newTestClient(t, server.URL)
 
 	input := EvaluateToolCallInput{
-		Name:          "Bash",
-		Kind:          KindShell,
-		Arguments:     map[string]any{"command": "rm -rf build"},
-		CallID:        "call_2",
-		CWD:           "/repo",
-		Justification: "The user asked to clean build artifacts.",
-		SessionID:     "session_123",
-		Source:        SourceDSH,
-		Transcript: []ConversationMessage{
-			{Role: RoleUser, Content: "Clean up the build directory."},
-			{Role: RoleAssistant, Content: "I will inspect it first."},
+		Name:           "Bash",
+		ConversationID: "conv_123",
+		Cursor:         "cur_prev",
+		Kind:           KindShell,
+		Arguments:      map[string]any{"command": "rm -rf build"},
+		CallID:         "call_2",
+		CWD:            "/repo",
+		Justification:  "The user asked to clean build artifacts.",
+		Source:         SourceDSH,
+		Delta: []ConversationMessage{
+			{ID: "msg_1", Role: RoleUser, Content: "Clean up the build directory."},
+			{ID: "msg_2", Role: RoleAssistant, Content: "I will inspect it first."},
 		},
 		RetainedUserInstructions: []string{"Do not touch migrations."},
+		IsCompacted:              false,
 		Runtime: &RuntimePosture{
 			SandboxMode:    SandboxWorkspaceWrite,
 			ApprovalPolicy: ApprovalOnRequest,
@@ -227,9 +237,10 @@ func TestFriendlyInputMapsToFullSnakeCaseEnvelope(t *testing.T) {
 	}
 
 	assertJSONEqual(t, (*requests)[0].body, map[string]any{
-		"stage":     "tool_call_pre",
-		"source":    "dsh",
-		"sessionId": "session_123",
+		"stage":          "tool_call_pre",
+		"conversationId": "conv_123",
+		"cursor":         "cur_prev",
+		"source":         "dsh",
 		"toolCall": map[string]any{
 			"kind":          "shell",
 			"name":          "Bash",
@@ -238,13 +249,11 @@ func TestFriendlyInputMapsToFullSnakeCaseEnvelope(t *testing.T) {
 			"cwd":           "/repo",
 			"justification": "The user asked to clean build artifacts.",
 		},
-		"conversation": map[string]any{
-			"transcript": []any{
-				map[string]any{"kind": "user", "source": "root_user", "text": "Clean up the build directory."},
-				map[string]any{"kind": "assistant", "text": "I will inspect it first."},
-			},
-			"retainedUserInstructions": []any{"Do not touch migrations."},
+		"delta": []any{
+			map[string]any{"id": "msg_1", "kind": "user", "source": "root_user", "text": "Clean up the build directory."},
+			map[string]any{"id": "msg_2", "kind": "assistant", "text": "I will inspect it first."},
 		},
+		"retainedUserInstructions": []any{"Do not touch migrations."},
 		"runtime": map[string]any{
 			"sandboxMode":    "workspace-write",
 			"approvalPolicy": "on-request",
@@ -267,14 +276,20 @@ func TestFriendlyInputMapsToFullSnakeCaseEnvelope(t *testing.T) {
 	})
 }
 
-func TestIsCompactedTrueIsSerialized(t *testing.T) {
+func TestIncrementalFirstRequestOmitsCursorAndConversation(t *testing.T) {
 	envelope := BuildEvaluationRequest(EvaluateToolCallInput{
-		Name:        "bash",
-		Transcript:  []ConversationMessage{{Role: RoleUser, Content: "hi"}},
-		IsCompacted: true,
+		Name:           "bash",
+		ConversationID: "conv_1",
+		Delta:          []ConversationMessage{{ID: "e1", Role: RoleUser, Content: "hi"}},
 	})
-	if envelope.Conversation == nil || !envelope.Conversation.IsCompacted {
-		t.Fatalf("expected compacted conversation, got %+v", envelope.Conversation)
+	if envelope.Cursor != "" {
+		t.Fatalf("Cursor = %q, want empty", envelope.Cursor)
+	}
+	if envelope.ConversationID != "conv_1" {
+		t.Fatalf("ConversationID = %q", envelope.ConversationID)
+	}
+	if len(envelope.Delta) != 1 || envelope.Delta[0].ID != "e1" {
+		t.Fatalf("Delta = %+v", envelope.Delta)
 	}
 	body, err := json.Marshal(envelope)
 	if err != nil {
@@ -284,9 +299,55 @@ func TestIsCompactedTrueIsSerialized(t *testing.T) {
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	conversation := decoded["conversation"].(map[string]any)
-	if conversation["isCompacted"] != true {
-		t.Fatalf("is_compacted = %v, want true", conversation["isCompacted"])
+	for _, key := range []string{"conversation", "sessionId", "cursor"} {
+		if _, present := decoded[key]; present {
+			t.Fatalf("expected %q to be omitted, body=%s", key, body)
+		}
+	}
+}
+
+func TestCursorIsPassedThrough(t *testing.T) {
+	envelope := BuildEvaluationRequest(EvaluateToolCallInput{
+		Name:           "bash",
+		ConversationID: "conv_1",
+		Cursor:         "cur_next",
+	})
+	if envelope.Cursor != "cur_next" {
+		t.Fatalf("Cursor = %q, want cur_next", envelope.Cursor)
+	}
+	body, err := json.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["cursor"] != "cur_next" {
+		t.Fatalf("cursor = %v, want cur_next", decoded["cursor"])
+	}
+}
+
+func TestIsCompactedTrueIsSerialized(t *testing.T) {
+	envelope := BuildEvaluationRequest(EvaluateToolCallInput{
+		Name:           "bash",
+		ConversationID: "conv_1",
+		Delta:          []ConversationMessage{{Role: RoleUser, Content: "hi"}},
+		IsCompacted:    true,
+	})
+	if !envelope.IsCompacted {
+		t.Fatalf("expected compacted envelope, got %+v", envelope)
+	}
+	body, err := json.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["isCompacted"] != true {
+		t.Fatalf("isCompacted = %v, want true", decoded["isCompacted"])
 	}
 }
 
@@ -294,27 +355,33 @@ func TestOmitsOptionalSectionsWhenAbsent(t *testing.T) {
 	server, requests := newRecordingServer(t, jsonHandler(t, successResponse, http.StatusOK))
 	client := newTestClient(t, server.URL)
 
-	if _, err := client.EvaluateToolCall(context.Background(), EvaluateToolCallInput{Name: "read_file"}); err != nil {
+	if _, err := client.EvaluateToolCall(context.Background(), EvaluateToolCallInput{
+		Name:           "read_file",
+		ConversationID: "conv_read",
+	}); err != nil {
 		t.Fatalf("EvaluateToolCall: %v", err)
 	}
 	var body map[string]any
 	if err := json.Unmarshal((*requests)[0].body, &body); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"conversation", "runtime", "agent", "workspace", "projectInstructions", "source", "sessionId"} {
+	for _, key := range []string{"conversation", "sessionId", "delta", "cursor", "retainedUserInstructions", "isCompacted", "runtime", "agent", "workspace", "projectInstructions", "source"} {
 		if _, present := body[key]; present {
 			t.Fatalf("expected %q to be omitted, body=%s", key, string((*requests)[0].body))
 		}
 	}
+	if body["conversationId"] != "conv_read" {
+		t.Fatalf("conversationId = %v, want conv_read", body["conversationId"])
+	}
 }
 
-func TestTranscriptMapping(t *testing.T) {
-	entry := TranscriptEntryFromMessage(ConversationMessage{Role: RoleUser, Content: "hello"})
-	if entry.Kind != "user" || entry.Source != "root_user" || entry.Text != "hello" {
+func TestDeltaMapping(t *testing.T) {
+	entry := TranscriptEntryFromMessage(ConversationMessage{ID: "m_1", Role: RoleUser, Content: "hello"})
+	if entry.Kind != "user" || entry.Source != "root_user" || entry.Text != "hello" || entry.ID != "m_1" {
 		t.Fatalf("user entry = %+v", entry)
 	}
 	entry = TranscriptEntryFromMessage(ConversationMessage{Role: RoleAssistant, Content: "hi"})
-	if entry.Kind != "assistant" || entry.Source != "" || entry.Text != "hi" {
+	if entry.Kind != "assistant" || entry.Source != "" || entry.Text != "hi" || entry.ID != "" {
 		t.Fatalf("assistant entry = %+v", entry)
 	}
 }
@@ -331,6 +398,7 @@ func TestResponseIsProjectedWithNestedObjects(t *testing.T) {
 
 	if result.EvaluationID != "rev_01J9Z8Y6R7Q3M2V5" ||
 		result.Status != StatusCompleted ||
+		result.Cursor == nil || *result.Cursor != "cur_test_1" ||
 		result.Decision != DecisionAsk ||
 		result.Mode != ModeEnforce ||
 		result.CallID != "call_2" ||
@@ -430,8 +498,9 @@ func TestEvaluateRawEnvelopeIsSentUnchanged(t *testing.T) {
 	client := newTestClient(t, server.URL)
 
 	envelope := EvaluationRequest{
-		Stage:  "tool_call_pre",
-		Source: SourceClaude,
+		Stage:          "tool_call_pre",
+		ConversationID: "conv_raw",
+		Source:         SourceClaude,
 		ToolCall: PendingToolCall{
 			Kind: KindMCP,
 			Name: "mcp__srv__tool",
@@ -441,13 +510,48 @@ func TestEvaluateRawEnvelopeIsSentUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertJSONEqual(t, (*requests)[0].body, map[string]any{
-		"stage":  "tool_call_pre",
-		"source": "claude",
+		"stage":          "tool_call_pre",
+		"conversationId": "conv_raw",
+		"source":         "claude",
 		"toolCall": map[string]any{
 			"kind": "mcp",
 			"name": "mcp__srv__tool",
 		},
 	})
+}
+
+func TestCursorNullDecodesToNil(t *testing.T) {
+	payload := map[string]any{
+		"evaluationId":   "rev_null_cursor",
+		"status":         "completed",
+		"cursor":         nil,
+		"decision":       "allow",
+		"mode":           "enforce",
+		"callId":         "call_1",
+		"actionHash":     "sha256:z",
+		"matched":        false,
+		"wouldBlock":     false,
+		"wouldAsk":       false,
+		"decisionSource": "rule",
+		"assessment":     nil,
+		"rule":           nil,
+		"reason":         nil,
+		"failure":        nil,
+		"durationMs":     1,
+	}
+	server, _ := newRecordingServer(t, jsonHandler(t, payload, http.StatusOK))
+	client := newTestClient(t, server.URL)
+
+	result, err := client.EvaluateToolCall(context.Background(), EvaluateToolCallInput{
+		Name:           "bash",
+		ConversationID: "conv_1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Cursor != nil {
+		t.Fatalf("Cursor = %v, want nil for JSON null", *result.Cursor)
+	}
 }
 
 func TestCanonicalErrorDetailsField(t *testing.T) {
@@ -729,8 +833,9 @@ func ExampleClient_EvaluateToolCall() {
 
 	client, _ := NewClient("pvk_test", WithBaseURL(server.URL))
 	result, err := client.EvaluateToolCall(context.Background(), EvaluateToolCallInput{
-		Name: "bash",
-		Kind: KindShell,
+		Name:           "bash",
+		ConversationID: "conv_example",
+		Kind:           KindShell,
 	})
 	if err != nil {
 		fmt.Println("error:", err)

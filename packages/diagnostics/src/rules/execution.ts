@@ -326,46 +326,20 @@ export class DiagnosticRuleConfigurationConflictError extends Error {
 }
 
 /**
- * Category keys owned by rules configured to keep detections trace-only.
- * Built-in rule category sets are disjoint, so a candidate category maps to at
- * most one rule; unknown/model-discovered categories are never suppressed here.
- */
-export function traceOnlyCategoryKeys(
-  rules: readonly Pick<ExecutableDiagnosticRule, 'categoryKeys' | 'configuration'>[],
-): Set<string> {
-  const keys = new Set<string>();
-  for (const rule of rules) {
-    if (rule.configuration.recordDestination === 'trace') {
-      for (const categoryKey of rule.categoryKeys) keys.add(categoryKey);
-    }
-  }
-  return keys;
-}
-
-/**
  * Split candidates into publishable Findings and suppressed ones.
  *
- * Two non-overlap dimensions are enforced:
- * - `traceOnlyCategories`: categories owned by a diagnostic Rule configured to
- *   record traces only (no Finding).
- * - `guardrailOwnedTraces`: traces that contain a structured decision from a
- *   guardrail Rule configured to publish a Finding. The guardrail recorder is
- *   the single authority for those decisions, so the generic
- *   `safety-policy-block` detector must not emit a second Finding for them.
+ * The guardrail-owned dimension is enforced here: traces that contain a
+ * structured decision from an enabled guardrail Rule already produce a
+ * deterministic Finding via the guardrail recorder, so the generic
+ * `safety-policy-block` detector must not emit a second Finding for them.
  */
-export function partitionFindingsByRecordingPolicy(
+export function partitionFindingsByGuardrailOwnership(
   findings: readonly FindingCandidate[],
-  traceOnlyCategories: ReadonlySet<string>,
-  options: { guardrailOwnedTraces?: ReadonlySet<string> } = {},
+  guardrailOwnedTraces: ReadonlySet<string> = new Set(),
 ): { published: FindingCandidate[]; suppressed: FindingCandidate[] } {
-  const guardrailOwnedTraces = options.guardrailOwnedTraces ?? new Set<string>();
   const published: FindingCandidate[] = [];
   const suppressed: FindingCandidate[] = [];
   for (const finding of findings) {
-    if (traceOnlyCategories.has(finding.categoryKey)) {
-      suppressed.push(finding);
-      continue;
-    }
     if (
       finding.categoryKey === 'safety-policy-block' &&
       referencesGuardrailOwnedTrace(finding, guardrailOwnedTraces)

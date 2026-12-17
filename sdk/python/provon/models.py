@@ -127,6 +127,7 @@ class EvaluateResult:
 
     review_id: Optional[str] = None
     status: Optional[str] = None
+    cursor: Optional[str] = None
     decision: Optional[str] = None
     mode: Optional[str] = None
     call_id: Optional[str] = None
@@ -152,6 +153,7 @@ class EvaluateResult:
         return cls(
             review_id=data.get("evaluationId"),
             status=data.get("status"),
+            cursor=data.get("cursor") if isinstance(data.get("cursor"), str) else None,
             decision=data.get("decision"),
             mode=data.get("mode"),
             call_id=data.get("callId"),

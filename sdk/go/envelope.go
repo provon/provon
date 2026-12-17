@@ -1,10 +1,12 @@
 package provon
 
-// BuildEvaluationRequest maps the friendly camelCase-free EvaluateToolCallInput
-// onto the snake_case EvaluationRequest envelope enforced by the server.
+// BuildEvaluationRequest maps the friendly EvaluateToolCallInput onto the
+// incremental EvaluationRequest envelope enforced by the server.
 //
-// It is pure and exported so host adapters and tests can inspect the exact wire
-// payload without performing a request.
+// It is pure and exported so host adapters and tests can inspect the exact
+// wire payload without performing a request. The request carries only the
+// new Delta entries for ConversationID; cursor persistence stays with the
+// caller.
 func BuildEvaluationRequest(input EvaluateToolCallInput) EvaluationRequest {
 	kind := input.Kind
 	if kind == "" {
@@ -12,7 +14,12 @@ func BuildEvaluationRequest(input EvaluateToolCallInput) EvaluationRequest {
 	}
 
 	request := EvaluationRequest{
-		Stage:     "tool_call_pre",
+		Stage:                    "tool_call_pre",
+		ConversationID:           input.ConversationID,
+		Cursor:                   input.Cursor,
+		Source:                   input.Source,
+		RetainedUserInstructions: input.RetainedUserInstructions,
+		IsCompacted:              input.IsCompacted,
 		ToolCall: PendingToolCall{
 			Kind:          kind,
 			Name:          input.Name,
@@ -21,12 +28,13 @@ func BuildEvaluationRequest(input EvaluateToolCallInput) EvaluationRequest {
 			CWD:           input.CWD,
 			Justification: input.Justification,
 		},
-		Source:    input.Source,
-		SessionID: input.SessionID,
 	}
 
-	if conversation := buildConversation(input); conversation != nil {
-		request.Conversation = conversation
+	if len(input.Delta) > 0 {
+		request.Delta = make([]TranscriptEntry, 0, len(input.Delta))
+		for _, message := range input.Delta {
+			request.Delta = append(request.Delta, TranscriptEntryFromMessage(message))
+		}
 	}
 	if input.Runtime != nil {
 		request.Runtime = &Runtime{
@@ -65,31 +73,20 @@ func BuildEvaluationRequest(input EvaluateToolCallInput) EvaluationRequest {
 	return request
 }
 
-func buildConversation(input EvaluateToolCallInput) *Conversation {
-	if input.Transcript == nil && input.RetainedUserInstructions == nil && !input.IsCompacted {
-		return nil
-	}
-
-	conversation := &Conversation{
-		RetainedUserInstructions: input.RetainedUserInstructions,
-		IsCompacted:              input.IsCompacted,
-	}
-	if len(input.Transcript) > 0 {
-		conversation.Transcript = make([]TranscriptEntry, 0, len(input.Transcript))
-		for _, message := range input.Transcript {
-			conversation.Transcript = append(conversation.Transcript, TranscriptEntryFromMessage(message))
-		}
-	}
-	return conversation
-}
-
-// TranscriptEntryFromMessage maps one friendly message to its wire transcript
-// entry. User messages are tagged root_user because only direct human input is
-// authoritative authorization evidence. Parent-agent or automation messages
-// must be sent through the raw EvaluationRequest escape hatch.
+// TranscriptEntryFromMessage maps one friendly delta message to its wire
+// entry. User messages are tagged root_user because only direct human input
+// is authoritative authorization evidence. Parent-agent or automation
+// messages must be sent through the raw EvaluationRequest escape hatch.
+// The stable message ID is forwarded when present.
 func TranscriptEntryFromMessage(message ConversationMessage) TranscriptEntry {
+	entry := TranscriptEntry{ID: message.ID}
 	if message.Role == RoleUser {
-		return TranscriptEntry{Kind: "user", Source: string(UserSourceRootUser), Text: message.Content}
+		entry.Kind = "user"
+		entry.Source = string(UserSourceRootUser)
+		entry.Text = message.Content
+		return entry
 	}
-	return TranscriptEntry{Kind: "assistant", Text: message.Content}
+	entry.Kind = "assistant"
+	entry.Text = message.Content
+	return entry
 }

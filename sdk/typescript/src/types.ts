@@ -71,22 +71,17 @@ export interface PendingToolCallRequest {
 }
 
 export type TranscriptEntryRequest =
-  | { kind: 'user'; source: UserMessageSource; text: string }
-  | { kind: 'assistant'; text: string }
-  | { kind: 'tool_call'; name: string; callId?: string; arguments?: unknown }
+  | { id?: string; kind: 'user'; source: UserMessageSource; text: string }
+  | { id?: string; kind: 'assistant'; text: string }
+  | { id?: string; kind: 'tool_call'; callId?: string; name: string; arguments?: unknown }
   | {
+      id?: string;
       kind: 'tool_output';
       callId: string;
       name?: string;
       text: string;
       isError?: boolean;
     };
-
-export interface ConversationRequest {
-  transcript?: TranscriptEntryRequest[];
-  retainedUserInstructions?: string[];
-  isCompacted?: boolean;
-}
 
 export interface RuntimeRequest {
   sandboxMode?: SandboxMode;
@@ -116,15 +111,26 @@ export interface ProjectInstructionRequest {
 
 /**
  * Raw evaluation envelope accepted by the API. `stage` is always
- * `"tool_call_pre"` for this endpoint. Use {@link Provon.evaluate} to send an
- * envelope that was already assembled (for example by a host adapter).
+ * `"tool_call_pre"` for this endpoint. The request is incremental:
+ * `conversationId` identifies the stable conversation and `delta` carries
+ * only the new entries since the last `cursor`. Use {@link Provon.evaluate}
+ * to send an envelope that was already assembled (for example by a host
+ * adapter).
  */
 export interface GuardrailEvaluationRequest {
   stage: 'tool_call_pre';
+  /** Stable conversation identity (max 256 characters). */
+  conversationId: string;
+  /** Opaque cursor from the previous response; omitted on the first request. */
+  cursor?: string;
   source?: AgentHookSource;
-  sessionId?: string;
+  /** Only the new transcript entries produced since the last cursor. */
+  delta?: TranscriptEntryRequest[];
+  /** Instructions that survived compaction, oldest first. */
+  retainedUserInstructions?: string[];
+  /** Whether earlier turns were compacted away. */
+  isCompacted?: boolean;
   toolCall: PendingToolCallRequest;
-  conversation?: ConversationRequest;
   runtime?: RuntimeRequest;
   agent?: AgentRequest;
   workspace?: WorkspaceRequest;
@@ -170,6 +176,8 @@ export interface GuardrailFailureResponseBody {
 export interface GuardrailEvaluationResponseBody {
   evaluationId: string;
   status: EvaluationStatus;
+  /** Opaque watermark to echo as `cursor` on the next incremental delta. */
+  cursor: string | null;
   decision: Decision;
   mode: GuardrailMode;
   callId: string;
@@ -190,6 +198,8 @@ export interface GuardrailEvaluationResponseBody {
 
 /** A single conversation message. User messages are mapped to `root_user`. */
 export interface ConversationMessage {
+  /** Optional stable entry id used for retry-safe de-duplication. */
+  id?: string;
   role: 'user' | 'assistant';
   content: string;
 }
@@ -235,10 +245,17 @@ export interface EvaluateToolCallInput {
   cwd?: string;
   /** Host- or agent-supplied reason. Untrusted evidence, never authorization. */
   justification?: string;
-  sessionId?: string;
+  /** Stable identity of the conversation; required by the incremental contract. */
+  conversationId: string;
+  /** Opaque cursor returned by the previous evaluation for this conversation. */
+  cursor?: string;
   source?: AgentHookSource;
-  /** Recent conversation. User entries are sent as `source: 'root_user'`. */
-  transcript?: ConversationMessage[];
+  /**
+   * Only the new conversation entries since the last cursor. User entries are
+   * sent as `source: 'root_user'`. Use {@link Provon.evaluate} with a raw
+   * envelope for `tool_call`/`tool_output` entries or non-root sources.
+   */
+  delta?: ConversationMessage[];
   /** Instructions that survived compaction, oldest first. */
   retainedUserInstructions?: string[];
   /** Whether earlier turns were compacted away. */
@@ -287,6 +304,8 @@ export interface EvaluationFailure {
 export interface EvaluateResult {
   evaluationId: string;
   status: EvaluationStatus;
+  /** Opaque watermark to echo as `cursor` on the next incremental delta. */
+  cursor: string | null;
   decision: Decision;
   mode: GuardrailMode;
   callId: string;

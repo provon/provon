@@ -10,7 +10,6 @@
   import { FINDING_SEVERITIES, type FindingSeverity } from '@provon/diagnostics/types';
   import { findingTypeDescriptor } from '@provon/diagnostics/taxonomy/finding-types';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
-  import RuleRecordingControl from '../RuleRecordingControl.svelte';
   import {
     draftKeywords,
     validateRuleConfigDraft,
@@ -147,18 +146,6 @@
         <p class="text-micro leading-tight text-destructive">{errors.minSignalScore}</p>
       {/if}
     </div>
-  </div>
-
-  <div class="space-y-1.5">
-    <span class="text-caption font-medium text-foreground">Record</span>
-    <RuleRecordingControl
-      value={draft.recordDestination}
-      disabled={saving}
-      onChange={(next) => {
-        draft.recordDestination = next;
-        onDraftChange?.();
-      }}
-    />
   </div>
 
   <div class="space-y-2 rounded-lg bg-card p-3">

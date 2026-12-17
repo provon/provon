@@ -19,7 +19,7 @@ import type {
 
 /**
  * Server-side projection of structured guardrail decisions into deterministic
- * Findings for rules configured with `recordDestination: 'finding'`.
+ * Findings for every enabled rule.
  *
  * It is deliberately surface-agnostic: every entry point (gateway, agent hooks,
  * SDK/DSH uploads) reports the same `provon.guard.match` span events, so the
@@ -52,9 +52,9 @@ export interface FindingRulePolicy {
 }
 
 /**
- * Load the guardrail rules that own Findings for this project: enabled rules
- * explicitly configured with `recordDestination: 'finding'`. The diagnostic
- * pipeline uses the same set so it never double-reports a trace the guardrail
+ * Load the guardrail rules that own Findings for this project: every enabled
+ * enforcement rule publishes its structured matches. The diagnostic pipeline
+ * uses the same set so it never double-reports a trace the guardrail
  * dimension owns.
  */
 export async function loadGuardrailFindingPolicies(
@@ -65,7 +65,7 @@ export async function loadGuardrailFindingPolicies(
   const policies = new Map<string, FindingRulePolicy>();
   for (const entry of stored) {
     const rule = entry.rule;
-    if (!rule.enabled || rule.recordDestination !== 'finding') continue;
+    if (!rule.enabled) continue;
     const ruleId = rule.key ?? rule.id;
     policies.set(ruleId, { ruleId, label: guardrailRuleLabel(ruleId) });
   }
@@ -121,7 +121,7 @@ export class GuardrailFindingRecorder {
   constructor(private readonly deps: GuardrailFindingRecorderDependencies) {}
 
   /**
-   * Promotes finding-destination guardrail matches for the given traces. Safe
+   * Promotes enabled guardrail matches for the given traces. Safe
    * to re-run after materialization: findings cluster by stable fingerprint
    * and occurrences dedupe.
    */

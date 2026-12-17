@@ -122,12 +122,8 @@ function hookEnvelope(): Record<string, unknown> {
   return {
     stage: 'tool_call_pre',
     source: 'claude',
-    sessionId: 'session_1',
-    conversation: {
-      transcript: [{ kind: 'user', source: 'root_user', text: 'Run the shell command.' }],
-      isCompacted: false,
-      transcriptTruncated: false,
-    },
+    conversationId: 'conversation_1',
+    delta: [{ id: 'msg_1', kind: 'user', source: 'root_user', text: 'Run the shell command.' }],
     toolCall: {
       callId: 'call_1',
       kind: 'shell',

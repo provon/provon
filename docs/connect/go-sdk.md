@@ -53,13 +53,14 @@ result:
 
 ```go
 result, err := client.EvaluateToolCall(ctx, provon.EvaluateToolCallInput{
-    Name: "Bash",
-    Kind: provon.KindShell, // defaults to provon.KindNativeTool
-    Arguments: map[string]any{"command": "rm -rf build"},
-    CallID:    "call_2",
-    CWD:       "/repo",
-    Justification: "The user asked to clean the build directory.",
-    Transcript: []provon.ConversationMessage{
+    ConversationID: "session_123",
+    Name:           "Bash",
+    Kind:           provon.KindShell, // defaults to provon.KindNativeTool
+    Arguments:      map[string]any{"command": "rm -rf build"},
+    CallID:         "call_2",
+    CWD:            "/repo",
+    Justification:  "The user asked to clean the build directory.",
+    Delta: []provon.ConversationMessage{
         {Role: provon.RoleUser, Content: "Clean up the build directory."},
         {Role: provon.RoleAssistant, Content: "I will confirm the contents first."},
     },
@@ -86,13 +87,13 @@ Pass the full evidence set when available:
 
 ```go
 result, err := client.EvaluateToolCall(ctx, provon.EvaluateToolCallInput{
-    Name:      "send_email",
-    Kind:      provon.KindNetwork,
-    Arguments: map[string]any{"to": "team@example.com", "subject": "Deploy notes"},
-    SessionID: "session_123",
-    Source:    provon.SourceCodex, // claude | codex | cursor | opencode | dsh | pi
-    CWD:       "/repo",
-    Transcript: []provon.ConversationMessage{
+    ConversationID: "session_123",
+    Name:           "send_email",
+    Kind:           provon.KindNetwork,
+    Arguments:      map[string]any{"to": "team@example.com", "subject": "Deploy notes"},
+    Source:         provon.SourceCodex, // claude | codex | cursor | opencode | dsh | pi
+    CWD:            "/repo",
+    Delta: []provon.ConversationMessage{
         {Role: provon.RoleUser, Content: "Send the deploy notes to the team."},
     },
     Runtime: &provon.RuntimePosture{
@@ -113,21 +114,23 @@ result, err := client.EvaluateToolCall(ctx, provon.EvaluateToolCallInput{
 })
 ```
 
-## Transcript format
+## Delta format
 
-The friendly transcript accepts only two roles:
+The friendly `Delta` accepts only two roles for entries new since the last `Cursor`:
 
 ```go
 []provon.ConversationMessage{{Role: provon.RoleUser | provon.RoleAssistant, Content: "..."}}
 ```
 
-The SDK maps entries to the wire contract automatically:
+Keep `ConversationID` stable and pass the previous response's `Cursor`. The SDK maps entries to the
+wire contract automatically:
 
 - `provon.RoleUser` → `{kind: "user", source: "root_user", text: ...}` — direct human input is
   treated as authoritative root-user evidence.
 - `provon.RoleAssistant` → `{kind: "assistant", text: ...}`.
 
-The `Kind` values are `KindShell`, `KindFileWrite`, `KindNetwork`, `KindMCP`,
+The server merges the delta with the durable trace window (trace ingestion is required). The
+`Kind` values are `KindShell`, `KindFileWrite`, `KindNetwork`, `KindMCP`,
 `KindTerminalInput`, `KindPermissions`, and `KindNativeTool` (the default). Use
 `KindNativeTool` only when no more specific kind fits. For `tool_call`/`tool_output` history,
 non-root sources such as `parent_agent` or `automation`, or compaction flags, use the raw
@@ -167,18 +170,17 @@ If your host already builds the wire payload, post it unchanged with `Evaluate`:
 
 ```go
 result, err := client.Evaluate(ctx, provon.EvaluationRequest{
-    Stage: "tool_call_pre",
-    Source:    provon.SourceDSH,
-    SessionID: "session_123",
+    Stage:          "tool_call_pre",
+    Source:         provon.SourceDSH,
+    ConversationID: "session_123",
+    Cursor:         previousCursor,
     ToolCall: provon.PendingToolCall{
         Kind:      provon.KindShell,
         Name:      "Bash",
         Arguments: map[string]any{"command": "ls"},
     },
-    Conversation: &provon.Conversation{
-        Transcript: []provon.TranscriptEntry{
-            {Kind: "user", Source: string(provon.UserSourceRootUser), Text: "List the directory."},
-        },
+    Delta: []provon.TranscriptEntry{
+        {Kind: "user", Source: string(provon.UserSourceRootUser), Text: "List the directory."},
     },
 })
 ```

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApiHostRouteModules } from './route-modules.js';
 import type { ApiHostResources } from './resources.js';
 import type { CreateApiHostAssemblyOptions } from './options.js';
@@ -42,5 +42,35 @@ describe('MCP route exposure gate', () => {
       resources(),
     );
     expect(modules.mcpProxy).toBeUndefined();
+  });
+
+  it('injects the trace-backed eval history reader when evidence is available', () => {
+    const conversationEvidenceQueryService = {
+      conversationActivity: vi.fn(),
+      conversationTrajectoryEvidence: vi.fn(),
+    };
+    const modules = createApiHostRouteModules(
+      options(),
+      resources({
+        gatewayManagement: {
+          gatewayToolCheckPolicySource: { get: vi.fn() },
+        } as never,
+        observability: { conversationEvidenceQueryService } as never,
+      }),
+    );
+    expect(modules.eval?.toolCallPre?.historyReader).toBeDefined();
+  });
+
+  it('keeps eval delta-only when no conversation evidence service exists', () => {
+    const modules = createApiHostRouteModules(
+      options(),
+      resources({
+        gatewayManagement: {
+          gatewayToolCheckPolicySource: { get: vi.fn() },
+        } as never,
+        observability: {},
+      }),
+    );
+    expect(modules.eval?.toolCallPre?.historyReader).toBeUndefined();
   });
 });

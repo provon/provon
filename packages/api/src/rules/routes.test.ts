@@ -196,44 +196,6 @@ describe('rules routes', () => {
     expect(body.rule.configuration.minDiagnosticConfidence).toBe(0.8);
   });
 
-  it('patches the enforcement record destination and rejects unknown values', async () => {
-    const { app } = await setupApp();
-    const res = await app.request(`/v1/projects/${PROJECT}/rules/provon.guard.pii`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ recordDestination: 'finding' }),
-    });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.rule.recordDestination).toBe('finding');
-
-    const bad = await app.request(`/v1/projects/${PROJECT}/rules/provon.guard.pii`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ recordDestination: 'everything' }),
-    });
-    expect(bad.status).toBe(400);
-  });
-
-  it('patches the diagnosis record destination to trace and back to finding', async () => {
-    const { app } = await setupApp();
-    const ruleId = await diagnosisRuleId(app);
-    const trace = await app.request(`/v1/projects/${PROJECT}/rules/${ruleId}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ configuration: { recordDestination: 'trace' } }),
-    });
-    expect(trace.status).toBe(200);
-    expect((await trace.json()).rule.configuration.recordDestination).toBe('trace');
-
-    const bad = await app.request(`/v1/projects/${PROJECT}/rules/${ruleId}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ configuration: { recordDestination: 'nope' } }),
-    });
-    expect(bad.status).toBe(400);
-  });
-
   it('rejects an unsupported guardrail action with 400', async () => {
     const { app } = await setupApp();
     const res = await app.request(`/v1/projects/${PROJECT}/rules/provon.guard.pii`, {

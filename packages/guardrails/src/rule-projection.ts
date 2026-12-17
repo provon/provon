@@ -1,7 +1,6 @@
 import type { PolicyAction, Rule, RuleFamilySettings, Trigger } from '@provon/rules';
 import { guardrailDescriptor, type GuardrailDescriptor } from './catalog.js';
 import { normalizeGuardrailConfig } from './config.js';
-import { normalizeGuardrailRecordDestination } from './recording.js';
 import type {
   GuardrailConfig,
   GuardrailDirection,
@@ -40,19 +39,18 @@ function primaryTrigger(descriptor: GuardrailDescriptor | null): Trigger {
   return 'model_request_pre';
 }
 
-function derivedActions(
-  config: Record<string, unknown> | undefined,
-  recordDestination: GuardrailRule['recordDestination'],
-): PolicyAction[] {
-  const actions: PolicyAction[] = [{ verb: 'record', target: CHECK_RECORD_TARGET }];
+function derivedActions(config: Record<string, unknown> | undefined): PolicyAction[] {
+  const actions: PolicyAction[] = [
+    { verb: 'record', target: CHECK_RECORD_TARGET },
+    // Every enabled rule records its hits as Findings in addition to the
+    // retained check record/trace.
+    { verb: 'emit', target: FINDINGS_TARGET },
+  ];
   const action = config?.['action'];
   if (action === 'block') {
     actions.unshift({ verb: 'enforce', decision: 'deny' });
   } else if (action === 'transform') {
     actions.unshift({ verb: 'enforce', decision: 'transform' });
-  }
-  if (recordDestination === 'finding') {
-    actions.push({ verb: 'emit', target: FINDINGS_TARGET });
   }
   return actions;
 }
@@ -65,7 +63,6 @@ function derivedFailPolicy(config: Record<string, unknown> | undefined): 'closed
 export function guardrailRuleToCanonical(plugin: GuardrailRule): Rule {
   const descriptor = guardrailDescriptor(plugin.id);
   const config = plugin.config;
-  const recordDestination = normalizeGuardrailRecordDestination(plugin.recordDestination);
   const directions: readonly GuardrailDirection[] | undefined = descriptor
     ? [...descriptor.directions]
     : undefined;
@@ -87,8 +84,7 @@ export function guardrailRuleToCanonical(plugin: GuardrailRule): Rule {
       },
     ],
     adjudication: { failPolicy: derivedFailPolicy(config) },
-    actions: derivedActions(config, recordDestination),
-    recordDestination,
+    actions: derivedActions(config),
     ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
   };
 }
@@ -99,15 +95,12 @@ export function canonicalToGuardrailRule(rule: Rule): GuardrailRule {
   const deterministic = rule.evaluators.find((evaluator) => evaluator.kind === 'deterministic');
   const params = deterministic?.params;
   const priority = rule.extensions?.['priority'];
-  const recordDestination = normalizeGuardrailRecordDestination(rule.recordDestination);
 
   const plugin: GuardrailRule = {
     id,
     enabled: rule.enabled,
     ...(typeof priority === 'number' ? { priority } : {}),
     ...(params ? { config: { ...params } } : {}),
-    // The safe default is implicit; only an explicit Finding policy is carried.
-    ...(recordDestination === 'finding' ? { recordDestination } : {}),
   };
   return plugin;
 }

@@ -9,9 +9,10 @@ Example::
     client = Provon(api_key="pvk_...")
     result = client.evaluate_tool_call(
         name="bash",
+        conversation_id="conv_...",
         kind="shell",
         arguments={"command": "npm test"},
-        transcript=[{"role": "user", "content": "Run the test suite"}],
+        delta=[{"role": "user", "content": "Run the test suite"}],
     )
     if result.decision == "deny":
         raise RuntimeError(result.reason)

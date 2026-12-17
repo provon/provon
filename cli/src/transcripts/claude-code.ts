@@ -12,7 +12,7 @@ import {
   timestampMsFromValue,
   type TranscriptEventContext,
 } from './transcript-event.js';
-import { deriveTranscriptTraceId } from './ids.js';
+import { deriveTranscriptTraceId, transcriptConversationId } from './ids.js';
 import type {
   AgentTranscript,
   AgentTranscriptEvent,
@@ -85,34 +85,20 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
     parsedLines.push({ record: parsed, lineNumber });
   }
 
-  const standaloneSidechain =
-    parsedLines.some(
-      ({ record }) => isConversationalRecord(record) && record.isSidechain === true,
-    ) &&
-    !parsedLines.some(
-      ({ record }) => isConversationalRecord(record) && record.isSidechain !== true,
-    );
-  const standaloneAgentIds = new Set(
-    standaloneSidechain
-      ? parsedLines
-          .map(({ record }) => stringField(record, 'agentId'))
-          .filter((value): value is string => Boolean(value))
-      : [],
+  const identity = identityFromClaudeRecords(
+    parsedLines.map(({ record }) => record),
+    input.filePath,
   );
-  if (standaloneAgentIds.size > 1) {
-    throw new Error(`Claude Code subagent transcript contains multiple agent ids.`);
-  }
-  const standaloneAgentId = [...standaloneAgentIds][0] ?? null;
 
   for (const { record: parsed, lineNumber } of parsedLines) {
     const type = stringField(parsed, 'type');
-    if (parsed.isSidechain === true && !standaloneSidechain) {
+    if (parsed.isSidechain === true && !identity.standaloneSidechain) {
       warnings.push(`Line ${lineNumber}: dropped Claude Code sidechain record.`);
       continue;
     }
     if (type && TRANSPORT_TYPES.has(type)) continue;
     const parsedSessionId =
-      standaloneAgentId ??
+      identity.standaloneAgentId ??
       stringField(parsed, 'sessionId') ??
       inferSessionIdFromPath(input.filePath);
     if (parsedSessionId) sessionId ??= parsedSessionId;
@@ -132,7 +118,7 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
 
   const resolvedSessionId = sessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
   const normalized = normalizeTranscriptEvents(events);
-  const conversationId = `claude-code:${resolvedSessionId}`;
+  const conversationId = transcriptConversationId('claude-code', resolvedSessionId);
 
   return {
     source: 'claude-code',
@@ -495,6 +481,67 @@ function inferSessionIdFromPath(path: string | undefined): string | null {
   if (!basename) return null;
   const withoutExtension = basename.replace(/\.jsonl$/i, '');
   return withoutExtension.length > 0 ? withoutExtension : null;
+}
+
+export interface ClaudeCodeIdentity {
+  /** True when every conversational record in the file is a sidechain. */
+  standaloneSidechain: boolean;
+  /** The single subagent id for a standalone sidechain transcript, else null. */
+  standaloneAgentId: string | null;
+  /** Resolved raw session id (never empty; `unknown` fallback). */
+  resolvedSessionId: string;
+}
+
+/**
+ * Authoritative Claude Code session identity for the whole transcript. The
+ * standalone-sidechain decision depends on whether ANY main conversational
+ * record exists in the file, so callers must scan every record rather than a
+ * tail window. The guard hook reuses this to keep its eval conversationId
+ * aligned with the id trace ingestion writes.
+ */
+export function resolveClaudeCodeIdentityFromText(
+  text: string,
+  filePath?: string,
+): ClaudeCodeIdentity {
+  const warnings: string[] = [];
+  const records: Record<string, unknown>[] = [];
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (!line || line.trim().length === 0) return;
+    const parsed = parseJsonLine(line, index + 1, warnings);
+    if (parsed) records.push(parsed);
+  });
+  return identityFromClaudeRecords(records, filePath);
+}
+
+function identityFromClaudeRecords(
+  records: readonly Record<string, unknown>[],
+  filePath: string | undefined,
+): ClaudeCodeIdentity {
+  const standaloneSidechain =
+    records.some((record) => isConversationalRecord(record) && record.isSidechain === true) &&
+    !records.some((record) => isConversationalRecord(record) && record.isSidechain !== true);
+  const standaloneAgentIds = new Set(
+    standaloneSidechain
+      ? records
+          .map((record) => stringField(record, 'agentId'))
+          .filter((value): value is string => Boolean(value))
+      : [],
+  );
+  if (standaloneAgentIds.size > 1) {
+    throw new Error(`Claude Code subagent transcript contains multiple agent ids.`);
+  }
+  const standaloneAgentId = [...standaloneAgentIds][0] ?? null;
+  let sessionId: string | null = null;
+  for (const record of records) {
+    const candidate =
+      standaloneAgentId ?? stringField(record, 'sessionId') ?? inferSessionIdFromPath(filePath);
+    if (candidate) sessionId ??= candidate;
+  }
+  return {
+    standaloneSidechain,
+    standaloneAgentId,
+    resolvedSessionId: sessionId ?? inferSessionIdFromPath(filePath) ?? 'unknown',
+  };
 }
 
 function errorMessage(error: unknown): string {

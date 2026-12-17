@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Provon, ProvonError } from './index.js';
+import {
+  buildGuardrailEvaluationRequest,
+  Provon,
+  ProvonError,
+  toTranscriptEntry,
+} from './index.js';
 import type { GuardrailEvaluationResponseBody } from './types.js';
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
@@ -12,6 +17,7 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 const successBody: GuardrailEvaluationResponseBody = {
   evaluationId: 'rev_01J9Z8Y6R7Q3M2V5',
   status: 'completed',
+  cursor: 'cur_01J9Z8',
   decision: 'ask',
   mode: 'enforce',
   callId: 'call_2',
@@ -49,7 +55,7 @@ describe('Provon.evaluateToolCall', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(successBody));
     const client = new Provon({ apiKey: 'sk_test_123', fetch: fetchMock });
 
-    await client.evaluateToolCall({ name: 'bash' });
+    await client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
@@ -63,10 +69,11 @@ describe('Provon.evaluateToolCall', () => {
 
     const envelope = JSON.parse(String(init?.body)) as Record<string, unknown>;
     expect(envelope.stage).toBe('tool_call_pre');
+    expect(envelope.conversationId).toBe('conv_default');
     expect(envelope.toolCall).toEqual({ kind: 'native_tool', name: 'bash' });
   });
 
-  it('maps the friendly input onto the snake_case envelope', async () => {
+  it('maps the friendly input onto the incremental snake_case envelope', async () => {
     const fetchMock = createFetchMock();
     fetchMock.mockResolvedValueOnce(jsonResponse(successBody));
     const client = new Provon({ apiKey: 'key', fetch: fetchMock });
@@ -78,11 +85,12 @@ describe('Provon.evaluateToolCall', () => {
       callId: 'call_2',
       cwd: '/repo',
       justification: 'The user asked to clean build artifacts.',
-      sessionId: 'session_123',
+      conversationId: 'conv_123',
+      cursor: 'cur_prev',
       source: 'dsh',
-      transcript: [
-        { role: 'user', content: 'Clean up the build directory.' },
-        { role: 'assistant', content: 'I will inspect it first.' },
+      delta: [
+        { id: 'msg_1', role: 'user', content: 'Clean up the build directory.' },
+        { id: 'msg_2', role: 'assistant', content: 'I will inspect it first.' },
       ],
       retainedUserInstructions: ['Do not touch migrations.'],
       isCompacted: false,
@@ -105,8 +113,9 @@ describe('Provon.evaluateToolCall', () => {
     const [, init] = fetchMock.mock.calls[0]!;
     expect(JSON.parse(String(init?.body))).toEqual({
       stage: 'tool_call_pre',
+      conversationId: 'conv_123',
+      cursor: 'cur_prev',
       source: 'dsh',
-      sessionId: 'session_123',
       toolCall: {
         kind: 'shell',
         name: 'Bash',
@@ -115,14 +124,12 @@ describe('Provon.evaluateToolCall', () => {
         cwd: '/repo',
         justification: 'The user asked to clean build artifacts.',
       },
-      conversation: {
-        transcript: [
-          { kind: 'user', source: 'root_user', text: 'Clean up the build directory.' },
-          { kind: 'assistant', text: 'I will inspect it first.' },
-        ],
-        retainedUserInstructions: ['Do not touch migrations.'],
-        isCompacted: false,
-      },
+      delta: [
+        { id: 'msg_1', kind: 'user', source: 'root_user', text: 'Clean up the build directory.' },
+        { id: 'msg_2', kind: 'assistant', text: 'I will inspect it first.' },
+      ],
+      retainedUserInstructions: ['Do not touch migrations.'],
+      isCompacted: false,
       runtime: {
         sandboxMode: 'workspace-write',
         approvalPolicy: 'on-request',
@@ -140,16 +147,21 @@ describe('Provon.evaluateToolCall', () => {
     });
   });
 
-  it('omits optional conversation sections when no conversation evidence is given', async () => {
+  it('omits optional incremental sections when no delta evidence is given', async () => {
     const fetchMock = createFetchMock();
     fetchMock.mockResolvedValueOnce(jsonResponse(successBody));
     const client = new Provon({ apiKey: 'key', fetch: fetchMock });
 
-    await client.evaluateToolCall({ name: 'read_file' });
+    await client.evaluateToolCall({ name: 'read_file', conversationId: 'conv_read' });
 
     const [, init] = fetchMock.mock.calls[0]!;
     const envelope = JSON.parse(String(init?.body));
     expect(envelope).not.toHaveProperty('conversation');
+    expect(envelope).not.toHaveProperty('sessionId');
+    expect(envelope).not.toHaveProperty('delta');
+    expect(envelope).not.toHaveProperty('cursor');
+    expect(envelope).not.toHaveProperty('retainedUserInstructions');
+    expect(envelope).not.toHaveProperty('isCompacted');
     expect(envelope).not.toHaveProperty('runtime');
     expect(envelope).not.toHaveProperty('agent');
     expect(envelope).not.toHaveProperty('workspace');
@@ -161,10 +173,11 @@ describe('Provon.evaluateToolCall', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(successBody));
     const client = new Provon({ apiKey: 'key', fetch: fetchMock });
 
-    const result = await client.evaluateToolCall({ name: 'bash' });
+    const result = await client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' });
 
     expect(result.evaluationId).toBe('rev_01J9Z8Y6R7Q3M2V5');
     expect(result.status).toBe('completed');
+    expect(result.cursor).toBe('cur_01J9Z8');
     expect(result.decision).toBe('ask');
     expect(result.mode).toBe('enforce');
     expect(result.callId).toBe('call_2');
@@ -199,6 +212,7 @@ describe('Provon.evaluateToolCall', () => {
       jsonResponse({
         evaluationId: 'rev_2',
         status: 'timed_out',
+        cursor: null,
         decision: 'ask',
         mode: 'enforce',
         callId: 'call_9',
@@ -217,8 +231,9 @@ describe('Provon.evaluateToolCall', () => {
     );
     const client = new Provon({ apiKey: 'key', fetch: fetchMock });
 
-    const result = await client.evaluateToolCall({ name: 'bash' });
+    const result = await client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' });
     expect(result.status).toBe('timed_out');
+    expect(result.cursor).toBeNull();
     expect(result.decisionSource).toBe('fallback');
     expect(result.failure).toEqual({ kind: 'timeout', retryable: true, message: 'deadline' });
     expect(result.notEvaluatedReason).toBe('missing_transcript');
@@ -233,6 +248,7 @@ describe('Provon.evaluate raw envelope', () => {
 
     const envelope = {
       stage: 'tool_call_pre' as const,
+      conversationId: 'conv_raw',
       source: 'claude' as const,
       toolCall: { kind: 'mcp' as const, name: 'mcp__srv__tool' },
     };
@@ -240,6 +256,59 @@ describe('Provon.evaluate raw envelope', () => {
 
     const [, init] = fetchMock.mock.calls[0]!;
     expect(JSON.parse(String(init?.body))).toEqual(envelope);
+  });
+});
+
+describe('buildGuardrailEvaluationRequest incremental contract', () => {
+  it('omits cursor on the first request and carries only the delta', () => {
+    const envelope = buildGuardrailEvaluationRequest({
+      name: 'bash',
+      conversationId: 'conv_1',
+      delta: [{ id: 'e1', role: 'user', content: 'List files.' }],
+    });
+
+    expect(envelope.conversationId).toBe('conv_1');
+    expect(envelope.cursor).toBeUndefined();
+    expect(envelope.delta).toEqual([
+      { id: 'e1', kind: 'user', source: 'root_user', text: 'List files.' },
+    ]);
+    expect(envelope).not.toHaveProperty('conversation');
+    expect(envelope).not.toHaveProperty('sessionId');
+  });
+
+  it('passes the previous cursor through and forwards stable entry ids', () => {
+    const envelope = buildGuardrailEvaluationRequest({
+      name: 'bash',
+      conversationId: 'conv_1',
+      cursor: 'cur_next',
+      delta: [
+        { id: 'e2', role: 'assistant', content: 'Done.' },
+        { role: 'user', content: 'Now remove it.' },
+      ],
+      retainedUserInstructions: ['Keep migrations.'],
+      isCompacted: true,
+    });
+
+    expect(envelope.cursor).toBe('cur_next');
+    expect(envelope.delta).toEqual([
+      { id: 'e2', kind: 'assistant', text: 'Done.' },
+      { kind: 'user', source: 'root_user', text: 'Now remove it.' },
+    ]);
+    expect(envelope.retainedUserInstructions).toEqual(['Keep migrations.']);
+    expect(envelope.isCompacted).toBe(true);
+  });
+
+  it('maps a friendly message id onto the wire entry', () => {
+    expect(toTranscriptEntry({ id: 'm_1', role: 'user', content: 'hi' })).toEqual({
+      id: 'm_1',
+      kind: 'user',
+      source: 'root_user',
+      text: 'hi',
+    });
+    expect(toTranscriptEntry({ role: 'assistant', content: 'hello' })).toEqual({
+      kind: 'assistant',
+      text: 'hello',
+    });
   });
 });
 
@@ -260,7 +329,9 @@ describe('Provon error handling', () => {
     );
     const client = new Provon({ apiKey: 'key', fetch: fetchMock });
 
-    await expect(client.evaluateToolCall({ name: 'bash' })).rejects.toMatchObject({
+    await expect(
+      client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' }),
+    ).rejects.toMatchObject({
       name: 'ProvonError',
       code: 'INVALID_REQUEST',
       status: 400,
@@ -276,12 +347,14 @@ describe('Provon error handling', () => {
     );
     const client = new Provon({ apiKey: 'bad', fetch: fetchMock });
 
-    const error = await client.evaluateToolCall({ name: 'bash' }).then(
-      () => {
-        throw new Error('expected rejection');
-      },
-      (caught: unknown) => caught,
-    );
+    const error = await client
+      .evaluateToolCall({ name: 'bash', conversationId: 'conv_default' })
+      .then(
+        () => {
+          throw new Error('expected rejection');
+        },
+        (caught: unknown) => caught,
+      );
     expect(error).toBeInstanceOf(ProvonError);
     expect(error).toMatchObject({ code: 'UNAUTHORIZED', status: 401, message: 'Invalid API key.' });
   });
@@ -296,7 +369,9 @@ describe('Provon error handling', () => {
     );
     const client = new Provon({ apiKey: 'key', fetch: fetchMock });
 
-    await expect(client.evaluateToolCall({ name: 'bash' })).rejects.toMatchObject({
+    await expect(
+      client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' }),
+    ).rejects.toMatchObject({
       code: 'INVALID_REQUEST',
       field: 'toolCall.cwd',
     });
@@ -307,7 +382,9 @@ describe('Provon error handling', () => {
     fetchMock.mockResolvedValueOnce(new Response('boom', { status: 502 }));
     const client = new Provon({ apiKey: 'key', fetch: fetchMock });
 
-    await expect(client.evaluateToolCall({ name: 'bash' })).rejects.toMatchObject({
+    await expect(
+      client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' }),
+    ).rejects.toMatchObject({
       code: 'HTTP_502',
       status: 502,
     });
@@ -318,12 +395,14 @@ describe('Provon error handling', () => {
     fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
     const client = new Provon({ apiKey: 'key', fetch: fetchMock });
 
-    const error = await client.evaluateToolCall({ name: 'bash' }).then(
-      () => {
-        throw new Error('expected rejection');
-      },
-      (caught: unknown) => caught,
-    );
+    const error = await client
+      .evaluateToolCall({ name: 'bash', conversationId: 'conv_default' })
+      .then(
+        () => {
+          throw new Error('expected rejection');
+        },
+        (caught: unknown) => caught,
+      );
     expect(error).toBeInstanceOf(ProvonError);
     expect((error as ProvonError).code).toBe('network_error');
     expect((error as ProvonError).cause).toBeInstanceOf(TypeError);
@@ -343,7 +422,7 @@ describe('Provon error handling', () => {
       fetch: fetchMock,
     });
 
-    const pending = client.evaluateToolCall({ name: 'bash' });
+    const pending = client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' });
     const signal = fetchMock.mock.calls[0]![1]?.signal;
     await expect(pending).rejects.toMatchObject({ code: 'timeout' });
     expect(signal?.aborted).toBe(true);
@@ -362,7 +441,7 @@ describe('Provon error handling', () => {
       fetch: fetchMock,
     });
 
-    await client.evaluateToolCall({ name: 'bash' });
+    await client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' });
     expect(fetchMock.mock.calls[0]![0]).toBe('https://staging.provon.dev/v1/eval');
   });
 });

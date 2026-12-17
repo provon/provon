@@ -29,7 +29,7 @@ function guardMatchSpan(overrides: Record<string, unknown> = {}) {
 }
 
 function recorderWith(options: {
-  rules: Array<{ id: string; enabled: boolean; recordDestination?: 'trace' | 'finding' }>;
+  rules: Array<{ id: string; enabled: boolean }>;
   spans?: unknown[];
 }) {
   const listRules = vi.fn(async () =>
@@ -39,7 +39,6 @@ function recorderWith(options: {
         id: rule.id,
         key: rule.id,
         enabled: rule.enabled,
-        recordDestination: rule.recordDestination,
       },
     })),
   );
@@ -57,12 +56,12 @@ function recorderWith(options: {
 }
 
 describe('GuardrailFindingRecorder', () => {
-  it('records a deterministic finding only for finding-destination enabled rules', async () => {
+  it('records a deterministic finding for enabled rules and ignores disabled ones', async () => {
     const { recorder, recordFindingAnalysis } = recorderWith({
       rules: [
-        { id: 'provon.guard.pii', enabled: true, recordDestination: 'finding' },
-        { id: 'provon.guard.word-list', enabled: true, recordDestination: 'trace' },
-        { id: 'provon.guard.secret-leak', enabled: false, recordDestination: 'finding' },
+        { id: 'provon.guard.pii', enabled: true },
+        { id: 'provon.guard.word-list', enabled: true },
+        { id: 'provon.guard.secret-leak', enabled: false },
       ],
     });
 
@@ -85,9 +84,9 @@ describe('GuardrailFindingRecorder', () => {
     expect(finding.evidenceRefs[0]?.location?.spanId).toBe('span-1');
   });
 
-  it('skips when no rule opts into findings', async () => {
+  it('skips when no rule is enabled', async () => {
     const { recorder, recordFindingAnalysis } = recorderWith({
-      rules: [{ id: 'provon.guard.pii', enabled: true }],
+      rules: [{ id: 'provon.guard.pii', enabled: false }],
     });
     const result = await recorder.recordTraces('project_1', ['trace-1']);
     expect(result.factsMatched).toBe(0);
@@ -96,7 +95,7 @@ describe('GuardrailFindingRecorder', () => {
 
   it('ignores traces without matching facts', async () => {
     const { recorder } = recorderWith({
-      rules: [{ id: 'provon.guard.pii', enabled: true, recordDestination: 'finding' }],
+      rules: [{ id: 'provon.guard.pii', enabled: true }],
       spans: [],
     });
     const result = await recorder.recordTraces('project_1', ['trace-1']);
@@ -114,7 +113,7 @@ describe('GuardrailFindingRecorder', () => {
   });
 
   function multiTraceHarness(traceSpans: Record<string, unknown[]>) {
-    const rules = [{ id: 'provon.guard.pii', enabled: true, recordDestination: 'finding' }];
+    const rules = [{ id: 'provon.guard.pii', enabled: true }];
     const listRules = vi.fn(async () =>
       rules.map((rule) => ({
         owner: 'enforcement',
@@ -122,7 +121,6 @@ describe('GuardrailFindingRecorder', () => {
           id: rule.id,
           key: rule.id,
           enabled: rule.enabled,
-          recordDestination: rule.recordDestination,
         },
       })),
     );
@@ -173,7 +171,7 @@ describe('GuardrailFindingRecorder', () => {
     expect(second.findings[0].finding.detectedAt).toBe(first.findings[0].finding.detectedAt);
   });
 
-  it('collects only traces owned by finding-destination guardrail rules', async () => {
+  it('collects traces with matches from enabled guardrail rules', async () => {
     const listRules = vi.fn(async () => [
       {
         owner: 'enforcement',
@@ -181,7 +179,6 @@ describe('GuardrailFindingRecorder', () => {
           id: 'provon.guard.pii',
           key: 'provon.guard.pii',
           enabled: true,
-          recordDestination: 'finding',
         },
       },
       {
@@ -190,7 +187,6 @@ describe('GuardrailFindingRecorder', () => {
           id: 'provon.guard.word-list',
           key: 'provon.guard.word-list',
           enabled: true,
-          recordDestination: 'trace',
         },
       },
     ]);
@@ -220,6 +216,6 @@ describe('GuardrailFindingRecorder', () => {
       projectId: 'project_1',
       traceIds: ['trace-pii', 'trace-word', 'trace-missing'],
     });
-    expect([...owned]).toEqual(['trace-pii']);
+    expect([...owned]).toEqual(['trace-pii', 'trace-word']);
   });
 });

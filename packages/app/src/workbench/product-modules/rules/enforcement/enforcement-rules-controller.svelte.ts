@@ -150,7 +150,6 @@ export function createEnforcementController(data: EnforcementControllerData) {
       enabled: record?.enabled ?? false,
       action: savedAction && rule.actions.includes(savedAction) ? savedAction : rule.defaultAction,
       params: normalizeRuleParams(rule, params, data.defaultCheckerModel),
-      recordDestination: record?.recordDestination ?? 'trace',
     };
   }
 
@@ -159,7 +158,6 @@ export function createEnforcementController(data: EnforcementControllerData) {
       enabled: false,
       action: rule.defaultAction,
       params: normalizeRuleParams(rule, {}, data.defaultCheckerModel),
-      recordDestination: 'trace',
     };
   }
 
@@ -468,9 +466,6 @@ export function createEnforcementController(data: EnforcementControllerData) {
             enabled: state?.enabled ?? false,
             action: state?.action ?? rule.defaultAction,
             params: buildGuardrailParams(rule),
-            ...(state?.recordDestination === 'finding'
-              ? { recordDestination: 'finding' as const }
-              : {}),
           };
         }),
     };
@@ -556,7 +551,6 @@ export function createEnforcementController(data: EnforcementControllerData) {
     const patch = {
       enabled: state?.enabled ?? false,
       config: ruleNativeConfig(rule),
-      recordDestination: state?.recordDestination ?? 'trace',
     };
     pendingSaves += 1;
     setRuleSaveState(ruleKey, 'saving');
@@ -585,7 +579,6 @@ export function createEnforcementController(data: EnforcementControllerData) {
       patch: {
         enabled: ruleState[rule.rule]?.enabled ?? false,
         config: ruleNativeConfig(rule),
-        recordDestination: ruleState[rule.rule]?.recordDestination ?? 'trace',
       },
     }));
     pendingSaves += 1;
@@ -626,13 +619,11 @@ export function createEnforcementController(data: EnforcementControllerData) {
             enabled: entry.enabled,
             action: entry.action,
             params: normalizeRuleParams(rule, entry.params, data.defaultCheckerModel),
-            recordDestination: entry.recordDestination ?? 'trace',
           }
         : {
             enabled: false,
             action: rule.defaultAction,
             params: normalizeRuleParams(rule, {}, data.defaultCheckerModel),
-            recordDestination: 'trace',
           };
     }
     ruleState = next;
@@ -669,17 +660,6 @@ export function createEnforcementController(data: EnforcementControllerData) {
     const state = ruleState[ruleKey];
     if (!state || state.action === action) return;
     state.action = action;
-    await persistRule(ruleKey);
-  }
-
-  /** Change one rule's recording destination from its card Record control. */
-  async function setRuleRecording(
-    ruleKey: GuardrailRuleId,
-    destination: 'trace' | 'finding',
-  ): Promise<void> {
-    const state = ruleState[ruleKey];
-    if (!state || state.recordDestination === destination) return;
-    state.recordDestination = destination;
     await persistRule(ruleKey);
   }
 
@@ -1032,9 +1012,8 @@ export function createEnforcementController(data: EnforcementControllerData) {
     get onEvaluationFailure() {
       return onEvaluationFailure;
     },
-    // Per-rule action and recording destination plus bulk posture.
+    // Per-rule action plus bulk posture.
     setRuleAction,
-    setRuleRecording,
     bulkSetAction,
     bulkSetEnabled,
     requestBulk,

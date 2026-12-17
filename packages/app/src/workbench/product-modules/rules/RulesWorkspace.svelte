@@ -5,7 +5,6 @@
   import Plus from '@lucide/svelte/icons/plus';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
-  import ShieldAlert from '@lucide/svelte/icons/shield-alert';
   import History from '@lucide/svelte/icons/history';
   import { Button } from '$lib/components/ui/button';
   import PageToolbar from '$lib/components/shell/PageToolbar.svelte';
@@ -39,7 +38,6 @@
   } from './rule-roster';
   import { deriveRuleStatus } from './rule-status';
   import RuleCard from './RuleCard.svelte';
-  import RuleRecordingControl from './RuleRecordingControl.svelte';
   import RuleStatusBadge from './RuleStatusBadge.svelte';
   import AddRuleSheet from './AddRuleSheet.svelte';
   import { createEnforcementController } from './enforcement/enforcement-rules-controller.svelte';
@@ -326,15 +324,6 @@
                       />
                     {/snippet}
                     {#snippet chips()}
-                      {#if estate.recordDestination === 'finding'}
-                        <span
-                          class="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-px text-micro font-medium leading-4 text-primary"
-                          title="Records hits as Findings and keeps the trace."
-                        >
-                          <ShieldAlert class="size-2.5 shrink-0" />
-                          Finding
-                        </span>
-                      {/if}
                       {#if def.rule === 'tool_call_denylist' && ec.hasEmptyToolCallDenylistRule()}
                         <span
                           class="inline-flex shrink-0 items-center gap-1 text-caption text-warning"
@@ -439,16 +428,6 @@
                         onDraftInput={() => ec.handleRuleDraftInput(def.rule)}
                       />
                     </div>
-                    <section class="mt-2 rounded-xl bg-muted/40 p-3">
-                      <span class="text-caption font-medium text-foreground">Record</span>
-                      <div class="mt-1.5">
-                        <RuleRecordingControl
-                          value={estate.recordDestination ?? 'trace'}
-                          disabled={ec.saveStates[def.rule]?.phase === 'saving'}
-                          onChange={(next) => void ec.setRuleRecording(def.rule, next)}
-                        />
-                      </div>
-                    </section>
                   </RuleCard>
                 {/if}
               {:else}

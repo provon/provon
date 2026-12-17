@@ -179,14 +179,14 @@ is stored in the unified `rules` and `rule_family_settings` tables and managed t
 Authentication accepts a project API key with `rules:read` / `rules:write`, or a signed-in session
 with `project:read` / `project:update`.
 
-| Method  | Path                                                        | Purpose                                                                                                                                                               |
-| ------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`   | `/v1/projects/:projectId/rules`                             | Full document: `{ enforcement: { settings, rules }, diagnosis: { rules } }`                                                                                           |
-| `GET`   | `/v1/projects/:projectId/rules/:ruleId`                     | One rule view `{ owner, revision, rule }`                                                                                                                             |
-| `PATCH` | `/v1/projects/:projectId/rules/:ruleId`                     | Update one enforcement or diagnosis rule (below)                                                                                                                      |
-| `PUT`   | `/v1/projects/:projectId/rules/family-settings/enforcement` | Replace the enforcement `GuardrailConfig` (failure policy, supporting capture toggles, parallel checks, …); per-rule action and `recordDestination` live on each rule |
-| `PUT`   | `/v1/projects/:projectId/rules/family-settings/diagnosis`   | Replace diagnosis family settings (currently `scheduling`)                                                                                                            |
-| `POST`  | `/v1/projects/:projectId/rules/reset`                       | Restore every built-in rule and family setting to defaults                                                                                                            |
+| Method  | Path                                                        | Purpose                                                                                                                                        |
+| ------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/v1/projects/:projectId/rules`                             | Full document: `{ enforcement: { settings, rules }, diagnosis: { rules } }`                                                                    |
+| `GET`   | `/v1/projects/:projectId/rules/:ruleId`                     | One rule view `{ owner, revision, rule }`                                                                                                      |
+| `PATCH` | `/v1/projects/:projectId/rules/:ruleId`                     | Update one enforcement or diagnosis rule (below)                                                                                               |
+| `PUT`   | `/v1/projects/:projectId/rules/family-settings/enforcement` | Replace the enforcement `GuardrailConfig` (failure policy, supporting capture toggles, parallel checks, …); per-rule action lives on each rule |
+| `PUT`   | `/v1/projects/:projectId/rules/family-settings/diagnosis`   | Replace diagnosis family settings (currently `scheduling`)                                                                                     |
+| `POST`  | `/v1/projects/:projectId/rules/reset`                       | Restore every built-in rule and family setting to defaults                                                                                     |
 
 `GET /rules` provisions the built-in catalog on first open and returns:
 
@@ -211,25 +211,24 @@ with `project:read` / `project:update`.
   "enabled": true,
   "priority": 10,
   "config": {},
-  "recordDestination": "finding",
   "expectedRevision": 3
 }
 ```
 
-`recordDestination` is `trace` (default; retain the request trace only) or `finding` (also publish a
-Finding). Diagnosis rules accept:
+Every enabled enforcement rule retains its matches in the request trace and publishes a Finding
+from the structured match event. Diagnosis rules accept:
 
 ```json
 {
   "status": "enabled",
-  "configuration": { "minDiagnosticConfidence": 0.5, "recordDestination": "finding" },
+  "configuration": { "minDiagnosticConfidence": 0.5 },
   "expectedRevision": 3
 }
 ```
 
 Diagnosis `configuration` keys merge into the stored configuration and are normalized; `status` is
-`enabled` or `disabled`. The diagnosis `recordDestination` defaults to `finding`; `trace` keeps
-detections in trace/run telemetry without publishing Findings. Both forms return
+`enabled` or `disabled`. Every enabled diagnosis rule publishes reviewed detections as Findings
+while its analysis run is recorded in trace telemetry. Both forms return
 `{ "revision": 4, "rule": { … } }`. An unknown rule returns `404 RULE_NOT_FOUND`, invalid bodies
 return `400 INVALID_RULE_REQUEST`, and a stale `expectedRevision` returns
 `409 RULE_REVISION_CONFLICT`.

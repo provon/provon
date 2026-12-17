@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { ProvonHttpError, type GuardEvaluation, type ProvonClient } from './client.js';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ProvonHttpError,
+  type GuardEvaluation,
+  type GuardRequest,
+  type ProvonClient,
+} from './client.js';
 import { resolveConfig, type Config } from './config.js';
+import type { ConversationDelta } from './conversation-window.js';
 import type { GuardHost, LastGuardDecision } from './guard.js';
 import { ToolGuard } from './guard.js';
 import type { GuardDecisionRecord } from './guard-record.js';
@@ -24,11 +30,30 @@ const baseConfig: Config = {
 
 const denial: GuardEvaluation = {
   decision: 'deny',
+  status: 'completed',
   mode: 'enforce',
   matched: true,
   wouldBlock: true,
+  wouldAsk: false,
+  assessment: null,
   rule: { pluginId: 'provon.guard.secret-leak', action: 'block' },
   reason: 'reads an SSH private key',
+  cursor: null,
+};
+
+const sampleDelta: ConversationDelta = {
+  entries: [
+    {
+      id: 'dsh-entry-1',
+      kind: 'user',
+      source: 'root_user',
+      text: 'Show me the deploy script.',
+    },
+  ],
+  cursor: 'cursor-0',
+  lastEntryId: 'dsh-entry-1',
+  retainedUserInstructions: [],
+  isCompacted: false,
 };
 
 function makeHost(options: {
@@ -37,18 +62,23 @@ function makeHost(options: {
   client?: boolean;
   overrides?: Partial<Config>;
   sessionCwd?: string;
+  conversationId?: string;
+  delta?: ConversationDelta | null;
 }) {
   const decisions: LastGuardDecision[] = [];
   const guards: Array<{ exec: ToolExecution; task: Promise<GuardDecisionRecord> }> = [];
+  const requests: GuardRequest[] = [];
+  const acknowledgeDelta = vi.fn();
   let invalidKey = false;
   const client =
     options.client === false
       ? null
       : ({
-          evaluate: async () => {
+          evaluate: vi.fn(async (request: GuardRequest) => {
+            requests.push(request);
             if (options.error) throw options.error;
             return options.evaluation ?? denial;
-          },
+          }),
         } as unknown as ProvonClient);
   const host: GuardHost = {
     config: resolveConfig({ ...baseConfig, apiKey: 'key', ...options.overrides }, {}),
@@ -60,11 +90,21 @@ function makeHost(options: {
     },
     recordLastDecision: (decision) => decisions.push(decision),
     sessionCwd: () => options.sessionCwd,
+    conversationIdFor: () => options.conversationId,
+    deltaFor: () => (options.delta === undefined ? null : options.delta),
+    acknowledgeDelta,
     markInvalidKey: () => {
       invalidKey = true;
     },
   };
-  return { host, decisions, guards, isInvalid: () => invalidKey };
+  return {
+    host,
+    decisions,
+    guards,
+    requests,
+    acknowledgeDelta,
+    isInvalid: () => invalidKey,
+  };
 }
 
 const exec: ToolExecution = {
@@ -147,5 +187,40 @@ describe('ToolGuard', () => {
 
     expect(result.kind).toBe('deny');
     if (result.kind === 'deny') expect(result.reason).toContain('not connected');
+  });
+
+  it('maps the session to the OTLP conversation id and sends the delta with its cursor', async () => {
+    const { host, requests, acknowledgeDelta } = makeHost({
+      conversationId: 'root-session',
+      delta: sampleDelta,
+      evaluation: { ...denial, cursor: 'cursor-1' },
+    });
+
+    await new ToolGuard(host).handle(exec, next);
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.conversationId).toBe('root-session');
+    expect(requests[0]?.cursor).toBe('cursor-0');
+    expect(requests[0]?.delta).toBe(sampleDelta.entries);
+    expect(requests[0]?.retainedUserInstructions).toEqual([]);
+    expect(acknowledgeDelta).toHaveBeenCalledWith('session-1', sampleDelta, 'cursor-1');
+  });
+
+  it('falls back to the dsh session id when the host has no conversation mapping', async () => {
+    const { host, requests } = makeHost({ delta: sampleDelta });
+
+    await new ToolGuard(host).handle(exec, next);
+
+    expect(requests[0]?.conversationId).toBe('session-1');
+  });
+
+  it('does not acknowledge the batch when evaluation fails so the retry replays it', async () => {
+    const { host, acknowledgeDelta } = makeHost({
+      error: new Error('network down'),
+      delta: sampleDelta,
+    });
+
+    await new ToolGuard(host).handle(exec, next);
+    expect(acknowledgeDelta).not.toHaveBeenCalled();
   });
 });

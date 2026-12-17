@@ -17,36 +17,45 @@ from .models import EvaluateResult
 DEFAULT_BASE_URL = "https://api.provon.dev"
 EVALUATE_PATH = "/v1/eval"
 
-# Friendly transcript roles accepted by :meth:`Provon.evaluate_tool_call`.
+# Friendly delta roles accepted by :meth:`Provon.evaluate_tool_call`.
 _VALID_ROLES = ("user", "assistant")
 
 
-def _friendly_transcript_entry(message: Mapping[str, Any]) -> Dict[str, Any]:
+def _friendly_delta_entry(message: Mapping[str, Any]) -> Dict[str, Any]:
     role = message.get("role")
     text = message.get("content", message.get("text", ""))
     if role == "user":
         # Only direct human input is authoritative. The friendly helper
         # attributes it to the root user by default.
-        return {"kind": "user", "source": "root_user", "text": text}
-    if role == "assistant":
-        return {"kind": "assistant", "text": text}
-    raise ProvonError(
-        "Unsupported transcript role "
-        f"{role!r}; expected one of: {', '.join(_VALID_ROLES)}."
-    )
+        entry: Dict[str, Any] = {"kind": "user", "source": "root_user", "text": text}
+    elif role == "assistant":
+        entry = {"kind": "assistant", "text": text}
+    else:
+        raise ProvonError(
+            "Unsupported delta role "
+            f"{role!r}; expected one of: {', '.join(_VALID_ROLES)}."
+        )
+    # Stable caller-owned entry id enables retry-safe server de-duplication.
+    entry_id = message.get("id")
+    if isinstance(entry_id, str) and entry_id:
+        entry["id"] = entry_id
+    return entry
 
 
 def _build_envelope(
     *,
     name: str,
+    conversation_id: str,
     kind: str,
     arguments: Optional[Dict[str, Any]],
     call_id: Optional[str],
     cwd: Optional[str],
     justification: Optional[str],
-    session_id: Optional[str],
+    cursor: Optional[str],
     source: Optional[str],
-    transcript: Optional[Sequence[Mapping[str, Any]]],
+    delta: Optional[Sequence[Mapping[str, Any]]],
+    retained_user_instructions: Optional[Sequence[str]],
+    is_compacted: Optional[bool],
     runtime: Optional[Dict[str, Any]],
     agent: Optional[Dict[str, Any]],
     workspace: Optional[Dict[str, Any]],
@@ -64,16 +73,19 @@ def _build_envelope(
 
     envelope: Dict[str, Any] = {
         "stage": "tool_call_pre",
+        "conversationId": conversation_id,
         "toolCall": tool_call,
     }
+    if cursor is not None:
+        envelope["cursor"] = cursor
     if source is not None:
         envelope["source"] = source
-    if session_id is not None:
-        envelope["sessionId"] = session_id
-    if transcript is not None:
-        envelope["conversation"] = {
-            "transcript": [_friendly_transcript_entry(message) for message in transcript]
-        }
+    if delta is not None:
+        envelope["delta"] = [_friendly_delta_entry(message) for message in delta]
+    if retained_user_instructions is not None:
+        envelope["retainedUserInstructions"] = list(retained_user_instructions)
+    if is_compacted is not None:
+        envelope["isCompacted"] = is_compacted
     if runtime is not None:
         envelope["runtime"] = runtime
     if agent is not None:
@@ -123,14 +135,17 @@ class Provon:
     def evaluate_tool_call(
         self,
         name: str,
+        conversation_id: str,
         kind: str = "native_tool",
         arguments: Optional[Dict[str, Any]] = None,
         call_id: Optional[str] = None,
         cwd: Optional[str] = None,
         justification: Optional[str] = None,
-        session_id: Optional[str] = None,
+        cursor: Optional[str] = None,
         source: Optional[str] = None,
-        transcript: Optional[Sequence[Mapping[str, Any]]] = None,
+        delta: Optional[Sequence[Mapping[str, Any]]] = None,
+        retained_user_instructions: Optional[Sequence[str]] = None,
+        is_compacted: Optional[bool] = None,
         runtime: Optional[Dict[str, Any]] = None,
         agent: Optional[Dict[str, Any]] = None,
         workspace: Optional[Dict[str, Any]] = None,
@@ -138,22 +153,29 @@ class Provon:
     ) -> EvaluateResult:
         """Evaluate a tool call before it executes.
 
-        The friendly ``transcript`` form accepts ``{"role": "user"|"assistant",
-        "content": "..."}`` entries and is mapped to the server transcript
-        shape (user messages become ``source="root_user"``).
+        The request is incremental: ``conversation_id`` identifies the stable
+        conversation and ``delta`` contains only the new entries since the
+        previous ``cursor``. The friendly ``delta`` form accepts
+        ``{"role": "user"|"assistant", "content": "...", "id"?: "..."}``
+        entries and is mapped to the server entry shape (user messages become
+        ``source="root_user"``). Cursor persistence is the caller's
+        responsibility; pass the previous response's ``cursor`` back.
 
         For full control over the evidence envelope, use :meth:`evaluate`.
         """
         envelope = _build_envelope(
             name=name,
+            conversation_id=conversation_id,
             kind=kind,
             arguments=arguments,
             call_id=call_id,
             cwd=cwd,
             justification=justification,
-            session_id=session_id,
+            cursor=cursor,
             source=source,
-            transcript=transcript,
+            delta=delta,
+            retained_user_instructions=retained_user_instructions,
+            is_compacted=is_compacted,
             runtime=runtime,
             agent=agent,
             workspace=workspace,

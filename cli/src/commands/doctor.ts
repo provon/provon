@@ -1,6 +1,9 @@
 import { Command } from 'commander';
 import { createApiClient } from '../api-client-factory.js';
-import { hookInstallationStatuses } from '../agent-hooks/installation-status.js';
+import {
+  guardTraceCompanionWarnings,
+  hookInstallationStatuses,
+} from '../agent-hooks/installation-status.js';
 import { CliCommandInputError } from '../cli-errors.js';
 import type { CliRuntime } from '../cli-runtime.js';
 import { configureCommandIo, runCommandAction } from '../command-action.js';
@@ -25,6 +28,7 @@ export function registerDoctorCommand(program: Command, runtime: CliRuntime): vo
   doctor.action(() =>
     runCommandAction(runtime, async () => {
       const client = await createApiClient(runtime, doctor);
+      const hooks = hookInstallationStatuses();
       const report = {
         api: {
           url: client.resolvedApiUrl,
@@ -40,7 +44,7 @@ export function registerDoctorCommand(program: Command, runtime: CliRuntime): vo
           accessible: false,
           role: null as string | null,
         },
-        hooks: hookInstallationStatuses(),
+        hooks,
       };
 
       let projects: DoctorProject[] = [];
@@ -74,6 +78,8 @@ export function registerDoctorCommand(program: Command, runtime: CliRuntime): vo
           { exitCode: 7, retryable: true, details: report },
         );
       }
+
+      warnings.push(...guardTraceCompanionWarnings(hooks));
 
       writeSuccess(runtime, report, { warnings });
     }),

@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe('ProvonClient', () => {
-  it('sends the pre-tool-use evidence envelope', async () => {
+  it('sends the incremental tool-call-pre envelope', async () => {
     const fetchMock = vi.fn(
       echoResponse({
         status: 'completed',
@@ -60,25 +60,42 @@ describe('ProvonClient', () => {
         rule: { pluginId: 'secret-access', action: 'block' },
         reason: 'reads a secret',
         failure: null,
+        cursor: 'cursor-1',
       }),
     );
     vi.stubGlobal('fetch', fetchMock);
 
+    const delta = [
+      {
+        id: 'entry-1',
+        kind: 'user' as const,
+        source: 'root_user' as const,
+        text: 'Show me the deploy script.',
+      },
+      {
+        id: 'entry-2',
+        kind: 'tool_call' as const,
+        callId: 'call_1',
+        name: 'Read',
+        arguments: { path: 'deploy.sh' },
+      },
+      {
+        id: 'entry-3',
+        kind: 'tool_output' as const,
+        callId: 'call_1',
+        text: 'set -e',
+        isError: false,
+      },
+    ];
     const evaluation = await client().evaluate({
       toolName: 'Bash',
       arguments: { command: 'cat ~/.ssh/id_rsa' },
-      sessionId: 'session-1',
+      conversationId: 'session-1',
+      cursor: 'cursor-0',
+      delta,
+      retainedUserInstructions: ['Show me the deploy script.'],
+      isCompacted: false,
       cwd: '/workspace',
-      conversation: {
-        transcript: [
-          { kind: 'user', source: 'root_user', text: 'Show me the deploy script.' },
-          { kind: 'tool_call', callId: 'call_1', name: 'Read', arguments: { path: 'deploy.sh' } },
-          { kind: 'tool_output', callId: 'call_1', text: 'set -e', isError: false },
-        ],
-        retainedUserInstructions: [],
-        isCompacted: false,
-        transcriptTruncated: false,
-      },
     });
 
     expect(evaluation).toMatchObject({
@@ -86,25 +103,32 @@ describe('ProvonClient', () => {
       status: 'completed',
       mode: 'enforce',
       rule: { pluginId: 'secret-access', action: 'block' },
+      cursor: 'cursor-1',
     });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://api.provon.dev/v1/eval');
     const body = JSON.parse(String(init.body)) as {
       stage: string;
       source: string;
-      sessionId: string;
-      conversation: { transcript: Array<Record<string, unknown>> };
+      conversationId: string;
+      cursor: string;
+      delta: Array<Record<string, unknown>>;
+      retainedUserInstructions: string[];
+      isCompacted?: boolean;
       toolCall: { kind: string; name: string; arguments: unknown; cwd: string };
       workspace: { cwd: string };
+      sessionId?: string;
+      conversation?: unknown;
     };
     expect(body.stage).toBe('tool_call_pre');
     expect(body.source).toBe('dsh');
-    expect(body.sessionId).toBe('session-1');
-    expect(body.conversation.transcript).toEqual([
-      { kind: 'user', source: 'root_user', text: 'Show me the deploy script.' },
-      { kind: 'tool_call', callId: 'call_1', name: 'Read', arguments: { path: 'deploy.sh' } },
-      { kind: 'tool_output', callId: 'call_1', text: 'set -e', isError: false },
-    ]);
+    expect(body.conversationId).toBe('session-1');
+    expect(body.cursor).toBe('cursor-0');
+    expect(body.delta).toEqual(delta);
+    expect(body.retainedUserInstructions).toEqual(['Show me the deploy script.']);
+    // The cumulative legacy fields are gone for good.
+    expect(body).not.toHaveProperty('sessionId');
+    expect(body).not.toHaveProperty('conversation');
     expect(body.toolCall).toMatchObject({
       kind: 'shell',
       name: 'Bash',
@@ -115,6 +139,91 @@ describe('ProvonClient', () => {
     const headers = init.headers as Record<string, string>;
     expect(headers.authorization).toBe('Bearer test-key');
     expect(headers['x-provon-project-id']).toBe('project-1');
+  });
+
+  it('omits the cursor on the first request and defaults delta to an empty array', async () => {
+    const fetchMock = vi.fn(echoResponse({ cursor: null }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const evaluation = await client().evaluate({
+      toolName: 'Bash',
+      arguments: { command: 'ls' },
+      conversationId: 'session-9',
+    });
+
+    expect(evaluation.cursor).toBeNull();
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)) as Record<string, unknown>;
+    expect(body.conversationId).toBe('session-9');
+    expect(body.delta).toEqual([]);
+    expect(body).not.toHaveProperty('cursor');
+  });
+
+  it('echoes the cursor returned by the previous response on the next request', async () => {
+    let callIndex = 0;
+    const fetchMock = vi.fn(async (_url: string, init?: { body?: string }) => {
+      const request = JSON.parse(String(init?.body)) as {
+        toolCall: { kind: string; name: string; arguments: unknown };
+      };
+      const action: PendingToolAction = {
+        kind: request.toolCall.kind as PendingToolAction['kind'],
+        name: request.toolCall.name,
+        arguments: request.toolCall.arguments,
+        argumentsTruncated: false,
+      };
+      callIndex += 1;
+      return jsonResponse({
+        actionHash: await actionHash(action),
+        cursor: callIndex === 1 ? 'cursor-a' : 'cursor-b',
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const provon = client();
+
+    const first = await provon.evaluate({
+      toolName: 'Bash',
+      arguments: { command: 'ls' },
+      conversationId: 'session-1',
+      delta: [{ id: 'e1', kind: 'user', source: 'root_user', text: 'list' }],
+    });
+    expect(first.cursor).toBe('cursor-a');
+
+    await provon.evaluate({
+      toolName: 'Bash',
+      arguments: { command: 'rm -rf /' },
+      conversationId: 'session-1',
+      cursor: first.cursor,
+      delta: [{ id: 'e2', kind: 'assistant', text: 'ok' }],
+    });
+
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1]![1]!.body)) as {
+      cursor: string;
+      delta: Array<{ id: string }>;
+    };
+    expect(secondBody.cursor).toBe('cursor-a');
+    expect(secondBody.delta.map((entry) => entry.id)).toEqual(['e2']);
+  });
+
+  it('keeps identical stable ids when the same delta is retried', async () => {
+    const fetchMock = vi.fn(echoResponse({ cursor: 'cursor-1' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const delta = [
+      { id: 'call-1', kind: 'tool_call' as const, callId: 'call_1', name: 'Read', arguments: {} },
+    ];
+
+    const request = {
+      toolName: 'Read',
+      arguments: {},
+      conversationId: 'session-1',
+      delta,
+    };
+    await client().evaluate(request);
+    await client().evaluate(request);
+
+    const bodies = fetchMock.mock.calls.map((call) => JSON.parse(String(call[1]!.body))) as Array<{
+      delta: Array<{ id: string }>;
+    }>;
+    expect(bodies[0]!.delta).toEqual(bodies[1]!.delta);
+    expect(bodies[0]!.delta[0]!.id).toBe('call-1');
   });
 
   it('evaluates before project discovery by deriving the project from the API key', async () => {
@@ -141,7 +250,11 @@ describe('ProvonClient', () => {
       guardTimeoutMs: 3000,
     });
 
-    await client.evaluate({ toolName: 'Bash', arguments: { command: 'ls' } });
+    await client.evaluate({
+      toolName: 'Bash',
+      arguments: { command: 'ls' },
+      conversationId: 'session-1',
+    });
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://api.provon.dev/v1/eval');
@@ -174,7 +287,11 @@ describe('ProvonClient', () => {
       ),
     );
 
-    const evaluation = await client().evaluate({ toolName: 'Bash', arguments: {} });
+    const evaluation = await client().evaluate({
+      toolName: 'Bash',
+      arguments: {},
+      conversationId: 'session-1',
+    });
     expect(evaluation).toMatchObject({
       decision: 'ask',
       wouldAsk: true,
@@ -203,7 +320,11 @@ describe('ProvonClient', () => {
       ),
     );
 
-    const evaluation = await client().evaluate({ toolName: 'Bash', arguments: { command: 'ls' } });
+    const evaluation = await client().evaluate({
+      toolName: 'Bash',
+      arguments: { command: 'ls' },
+      conversationId: 'session-1',
+    });
 
     expect(evaluation).toMatchObject({
       decision: 'deny',
@@ -231,9 +352,21 @@ describe('ProvonClient', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await client().evaluate({ toolName: 'web_search', arguments: { query: 'provon guards' } });
-    await client().evaluate({ toolName: 'mcp__github__search', arguments: { q: 'provon' } });
-    await client().evaluate({ toolName: 'TodoWrite', arguments: { url: 'https://example.com' } });
+    await client().evaluate({
+      toolName: 'web_search',
+      arguments: { query: 'provon guards' },
+      conversationId: 'session-1',
+    });
+    await client().evaluate({
+      toolName: 'mcp__github__search',
+      arguments: { q: 'provon' },
+      conversationId: 'session-1',
+    });
+    await client().evaluate({
+      toolName: 'TodoWrite',
+      arguments: { url: 'https://example.com' },
+      conversationId: 'session-1',
+    });
 
     const [searchBody, mcpBody, nativeBody] = fetchMock.mock.calls.map((call) =>
       JSON.parse(String((call[1] as RequestInit).body)),
@@ -268,7 +401,7 @@ describe('ProvonClient', () => {
       }),
     ]);
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://otel.provon.dev/v1/traces');
     const headers = init.headers as Record<string, string>;
     expect(headers.authorization).toBe('Bearer test-key');

@@ -47,8 +47,7 @@ import {
 import {
   DiagnosticRuleConfigurationConflictError,
   executeDiagnosticRules,
-  partitionFindingsByRecordingPolicy,
-  traceOnlyCategoryKeys,
+  partitionFindingsByGuardrailOwnership,
 } from '@provon/diagnostics/rules/execution';
 import {
   normalizeDiagnosticRuleConfiguration,
@@ -755,7 +754,7 @@ export class DiagnosticRuleService extends DiagnosticRuleEnqueuer {
           attributes: {
             ...diagnosisFunnelTelemetryAttributes(execution.funnel),
             'finding.ids': JSON.stringify(execution.findings.map((finding) => finding.id)),
-            'findings.suppressed_by_recording_policy': execution.suppressedByRecordingPolicy,
+            'findings.suppressed_by_guardrail_ownership': execution.suppressedByGuardrailOwnership,
           },
         }
       : execution;
@@ -771,7 +770,7 @@ export class DiagnosticRuleService extends DiagnosticRuleEnqueuer {
         status: 'completed';
         findings: Finding[];
         funnel: DiagnosisStageCounters;
-        suppressedByRecordingPolicy: number;
+        suppressedByGuardrailOwnership: number;
       }
     | { status: 'skipped'; skipReason: DiagnosticRuleSkipReason }
   > {
@@ -803,18 +802,16 @@ export class DiagnosticRuleService extends DiagnosticRuleEnqueuer {
     if (execution.status === 'skipped') {
       return { status: 'skipped', skipReason: execution.skipReason };
     }
-    // Trace-only rules keep their detections in the retained trace/run
-    // telemetry but must not publish Findings. Traces owned by a
-    // finding-publishing guardrail Rule are likewise suppressed here so the
-    // same guardrail decision is not reported by both dimensions.
-    const traceOnlyCategories = traceOnlyCategoryKeys(rules);
+    // Traces owned by an enabled guardrail Rule are reported by the
+    // guardrail recorder as deterministic Findings; suppress the generic
+    // safety-policy-block candidate on those traces so the same decision is
+    // not reported by both dimensions.
     const guardrailOwnedTraces = this.opts.guardrailTraceOwnership
       ? await this.opts.guardrailTraceOwnership(projectId, trajectory.traceIds)
       : new Set<string>();
-    const { published, suppressed } = partitionFindingsByRecordingPolicy(
+    const { published, suppressed } = partitionFindingsByGuardrailOwnership(
       execution.findings,
-      traceOnlyCategories,
-      { guardrailOwnedTraces },
+      guardrailOwnedTraces,
     );
     const findings = await this.recordPromotedFindings(
       projectId,
@@ -826,7 +823,7 @@ export class DiagnosticRuleService extends DiagnosticRuleEnqueuer {
       status: 'completed',
       findings,
       funnel: summarizeDiagnosisFunnel(execution.diagnosis),
-      suppressedByRecordingPolicy: suppressed.length,
+      suppressedByGuardrailOwnership: suppressed.length,
     };
   }
 

@@ -47,6 +47,24 @@ export function hookInstallationStatuses(projectDir?: string): HookTargetStatus[
   }));
 }
 
+/**
+ * Guard now requires the trace companion for the incremental conversation
+ * window. Existing guard-only installs (created before the bundle) are reported
+ * so `doctor` can guide a re-install. dsh's trace component is intentionally
+ * not installed by the CLI orchestration (its own harness ships capture), so it
+ * is excluded from this CLI-side guidance.
+ */
+export function guardTraceCompanionWarnings(statuses: readonly HookTargetStatus[]): string[] {
+  return statuses
+    .filter(
+      (status) => status.target !== 'dsh' && status.guard.installed && !status.trace.installed,
+    )
+    .map(
+      (status) =>
+        `Agent ${status.agent} has guard hooks but no trace capture. Run \`provon setup guard --agent ${status.agent}\` to install the required trace component.`,
+    );
+}
+
 function componentStatus(
   target: TargetName,
   component: HookComponent,

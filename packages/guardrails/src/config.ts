@@ -1,6 +1,5 @@
 import { isRecord } from './json.js';
 import { normalizeGuardrailEvidenceCapture } from './evidence-capture.js';
-import { normalizeGuardrailRecordDestination } from './recording.js';
 import { assertGuardrailConfig } from './validation.js';
 import type { GuardrailConfig, GuardrailFailureDecision, GuardrailRule } from './types.js';
 
@@ -53,13 +52,11 @@ export function normalizeGuardrailRules(value: unknown): GuardrailRule[] {
     const priority = normalizePriority(raw.priority);
     const config = isRecord(raw.config) ? raw.config : undefined;
     if (raw.enabled !== false) assertGuardrailConfig(id, config);
-    const recordDestination = normalizeGuardrailRecordDestination(raw.recordDestination);
     byId.set(id, {
       id,
       enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
       ...(priority !== null ? { priority } : {}),
       ...(config ? { config } : {}),
-      ...(recordDestination === 'finding' ? { recordDestination } : {}),
     });
   }
   return [...byId.values()];

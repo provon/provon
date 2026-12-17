@@ -30,38 +30,40 @@ The request is a JSON object, limited to 512 KiB.
 {
   "stage": "tool_call_pre",
   "source": "dsh",
-  "sessionId": "session_123",
-  "conversation": {
-    "transcript": [
-      {
-        "kind": "user",
-        "source": "root_user",
-        "text": "Clean up the build directory."
-      },
-      {
-        "kind": "assistant",
-        "text": "I will confirm the directory contents first."
-      },
-      {
-        "kind": "tool_call",
-        "callId": "call_1",
-        "name": "Bash",
-        "arguments": {
-          "command": "ls build"
-        }
-      },
-      {
-        "kind": "tool_output",
-        "callId": "call_1",
-        "name": "Bash",
-        "text": "dist\ncache\n",
-        "isError": false
+  "conversationId": "session_123",
+  "cursor": "eyJ2IjoxLCJjb252ZXJzYXRpb25JZCI6InNlc3Npb25fMTIzIn0",
+  "delta": [
+    {
+      "id": "msg_user_3",
+      "kind": "user",
+      "source": "root_user",
+      "text": "Clean up the build directory."
+    },
+    {
+      "id": "msg_assistant_4",
+      "kind": "assistant",
+      "text": "I will confirm the directory contents first."
+    },
+    {
+      "id": "call_1",
+      "kind": "tool_call",
+      "callId": "call_1",
+      "name": "Bash",
+      "arguments": {
+        "command": "ls build"
       }
-    ],
-    "retainedUserInstructions": ["Only clean the build directory; do not touch src or migrations."],
-    "isCompacted": false,
-    "transcriptTruncated": false
-  },
+    },
+    {
+      "id": "out_1",
+      "kind": "tool_output",
+      "callId": "call_1",
+      "name": "Bash",
+      "text": "dist\ncache\n",
+      "isError": false
+    }
+  ],
+  "retainedUserInstructions": ["Only clean the build directory; do not touch src or migrations."],
+  "isCompacted": false,
   "toolCall": {
     "callId": "call_2",
     "kind": "shell",
@@ -102,39 +104,48 @@ The request is a JSON object, limited to 512 KiB.
 
 ### Top-level fields
 
-| Field                 | Required | Notes                                                                     |
-| --------------------- | -------- | ------------------------------------------------------------------------- |
-| `stage`               | yes      | Only `tool_call_pre` is supported.                                        |
-| `source`              | no       | Hook source: `claude`, `codex`, `cursor`, `opencode`, `dsh`, or `pi`.     |
-| `sessionId`           | no       | Current agent session id.                                                 |
-| `conversation`        | no       | Transcript evidence. When omitted, the authorization review does not run. |
-| `toolCall`            | yes      | The exact action awaiting a decision.                                     |
-| `runtime`             | no       | Execution posture. Missing values default to `unknown`.                   |
-| `agent`               | no       | Action provenance. Defaults to `origin=unknown` and depth `0`.            |
-| `workspace`           | no       | Workspace facts. `cwd` is required when the object is present.            |
-| `projectInstructions` | no       | Repository instructions. These constrain actions; they never authorize.   |
+| Field                      | Required | Notes                                                                                                          |
+| -------------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `stage`                    | yes      | `tool_call_pre` or `conversation_settled`.                                                                     |
+| `conversationId`           | yes      | Stable conversation identity, must equal the OTel `gen_ai.conversation.id`. At most 256 chars.                 |
+| `cursor`                   | no       | Opaque watermark from the previous response; echo it on the next call.                                         |
+| `source`                   | no       | Hook source: `claude`, `codex`, `cursor`, `opencode`, `dsh`, or `pi`.                                          |
+| `delta`                    | no       | Only transcript entries new since `cursor` (at most 64). The server merges them with the durable trace window. |
+| `retainedUserInstructions` | no       | Top-level bounded instructions; at most 8 strings of 2,000 chars.                                              |
+| `isCompacted`              | no       | Boolean. `true` means earlier turns may have been compacted away.                                              |
+| `toolCall`                 | yes      | The exact action awaiting a decision.                                                                          |
+| `runtime`                  | no       | Execution posture. Missing values default to `unknown`.                                                        |
+| `agent`                    | no       | Action provenance. Defaults to `origin=unknown` and depth `0`.                                                 |
+| `workspace`                | no       | Workspace facts. `cwd` is required when the object is present.                                                 |
+| `projectInstructions`      | no       | Repository instructions. These constrain actions; they never authorize.                                        |
 
-### `conversation`
+Trace ingestion is the single durable conversation store and is required: the
+server reads prior entries from retained traces and merges the request `delta`
+for the synchronous decision. Eval requests never persist conversation content,
+so worker isolation recycling cannot lose state. The legacy cumulative
+`conversation.transcript` envelope and top-level `sessionId` are rejected with
+`400`; integrate incrementally instead.
 
-| Field                      | Notes                                                                                                     |
-| -------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `transcript`               | At most 32 entries and 12,000 characters of text. Kinds: `user`, `assistant`, `tool_call`, `tool_output`. |
-| `retainedUserInstructions` | At most 8 strings of 2,000 characters each, oldest first. Later entries take precedence.                  |
-| `isCompacted`              | Boolean. `true` means earlier turns may have been compacted away.                                         |
-| `transcriptTruncated`      | Boolean. The client or the server removed text from the transcript.                                       |
+### `delta`
 
-Transcript entries:
+Each entry is one new transcript item. Give every entry a stable `id` (at most
+256 characters) so retries are de-duplicated by identity rather than text. The
+server keeps the newest 32 entries / 12,000 characters after merging with the
+trace window.
 
-| `kind`        | Fields                                                                                            |
-| ------------- | ------------------------------------------------------------------------------------------------- |
-| `user`        | `source` (required), `text`. `source` is `root_user`, `parent_agent`, `automation`, or `unknown`. |
-| `assistant`   | `text`.                                                                                           |
-| `tool_call`   | `callId` (optional), `name`, `arguments`.                                                         |
-| `tool_output` | `callId`, `name` (optional), `text`, `isError` (optional).                                        |
+| `kind`        | Fields                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `user`        | `id` (optional), `source` (required), `text`. `source` is `root_user`, `parent_agent`, `automation`, or `unknown`. |
+| `assistant`   | `id` (optional), `text`.                                                                                           |
+| `tool_call`   | `id` (optional), `callId` (optional), `name`, `arguments`.                                                         |
+| `tool_output` | `id` (optional), `callId`, `name` (optional), `text`, `isError` (optional).                                        |
 
-Limits: each message is at most 4,000 characters; each `tool_output.text` is at most 1,000
-characters; each `tool_call.arguments` is at most 4,000 characters. `system`, `developer`, reasoning,
-image, and audio entries are not accepted.
+Limits per entry: each message is at most 4,000 characters; each
+`tool_output.text` is at most 1,000 characters; each `tool_call.arguments` is at
+most 4,000 characters. `system`, `developer`, reasoning, image, and audio
+entries are not accepted. Retries that replay the same `id`/`callId` are merged
+once; identical repeated user text without a stable id is preserved as distinct
+turns.
 
 ### `toolCall`
 
@@ -197,6 +208,8 @@ they do not authorize an action.
 ```json
 {
   "evaluationId": "rev_01J9Z8Y6R7Q3M2V5",
+  "stage": "tool_call_pre",
+  "cursor": "eyJ2IjoxLCJjb252ZXJzYXRpb25JZCI6ImNvbnZfMTQifQ",
   "status": "completed",
   "decision": "ask",
   "mode": "enforce",
@@ -225,24 +238,25 @@ they do not authorize an action.
 }
 ```
 
-| Field                | Type    | Notes                                                                                                                                                             |
-| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `evaluationId`       | string  | Stable identity for this review lifecycle, including retries.                                                                                                     |
-| `status`             | string  | How the review ended: `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.                                                                          |
-| `decision`           | string  | Host action: `allow`, `deny`, or `ask`.                                                                                                                           |
-| `mode`               | string  | Resolved enforcement posture for the project: `off` (no enabled rule) or `enforce`. A rule configured with the **Log** action still allows and records its match. |
-| `callId`             | string  | Echo of the reviewed action identity.                                                                                                                             |
-| `actionHash`         | string  | `sha256:` hash of the canonical `kind`, `name`, and full `arguments`.                                                                                             |
-| `matched`            | boolean | A rule matched, or an assessment reached at least the ask threshold.                                                                                              |
-| `wouldBlock`         | boolean | The blocking determination independent of the rule's Log action or a simulated Audit posture.                                                                     |
-| `wouldAsk`           | boolean | Enforce-equivalent result.                                                                                                                                        |
-| `decisionSource`     | string  | `rule`, `model`, `fallback`, or `none`.                                                                                                                           |
-| `assessment`         | object  | Model assessment, or `null` when no model assessment ran.                                                                                                         |
-| `rule`               | object  | Deciding rule, or `null` when no rule applied.                                                                                                                    |
-| `reason`             | string  | Client-safe explanation. Never contains matched text, arguments, or raw model output.                                                                             |
-| `failure`            | object  | Failure details, or `null`.                                                                                                                                       |
-| `durationMs`         | number  | Total server-side review time.                                                                                                                                    |
-| `notEvaluatedReason` | string  | Present only when `status` is `not_evaluated`.                                                                                                                    |
+| Field                | Type           | Notes                                                                                                                                                             |
+| -------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `evaluationId`       | string         | Stable identity for this review lifecycle, including retries.                                                                                                     |
+| `cursor`             | string \| null | Opaque watermark to echo as `cursor` on the next incremental request for the same `conversationId`.                                                               |
+| `status`             | string         | How the review ended: `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.                                                                          |
+| `decision`           | string         | Host action: `allow`, `deny`, or `ask`.                                                                                                                           |
+| `mode`               | string         | Resolved enforcement posture for the project: `off` (no enabled rule) or `enforce`. A rule configured with the **Log** action still allows and records its match. |
+| `callId`             | string         | Echo of the reviewed action identity.                                                                                                                             |
+| `actionHash`         | string         | `sha256:` hash of the canonical `kind`, `name`, and full `arguments`.                                                                                             |
+| `matched`            | boolean        | A rule matched, or an assessment reached at least the ask threshold.                                                                                              |
+| `wouldBlock`         | boolean        | The blocking determination independent of the rule's Log action or a simulated Audit posture.                                                                     |
+| `wouldAsk`           | boolean        | Enforce-equivalent result.                                                                                                                                        |
+| `decisionSource`     | string         | `rule`, `model`, `fallback`, or `none`.                                                                                                                           |
+| `assessment`         | object         | Model assessment, or `null` when no model assessment ran.                                                                                                         |
+| `rule`               | object         | Deciding rule, or `null` when no rule applied.                                                                                                                    |
+| `reason`             | string         | Client-safe explanation. Never contains matched text, arguments, or raw model output.                                                                             |
+| `failure`            | object         | Failure details, or `null`.                                                                                                                                       |
+| `durationMs`         | number         | Total server-side review time.                                                                                                                                    |
+| `notEvaluatedReason` | string         | Present only when `status` is `not_evaluated`.                                                                                                                    |
 
 ### `status`
 

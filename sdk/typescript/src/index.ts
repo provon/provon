@@ -17,7 +17,6 @@ export type {
   Assessment,
   AssessmentOutcome,
   ConversationMessage,
-  ConversationRequest,
   Decision,
   DecisionSource,
   EvaluateResult,

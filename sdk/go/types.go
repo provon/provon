@@ -195,13 +195,15 @@ type PendingToolCall struct {
 	Justification string       `json:"justification,omitempty"`
 }
 
-// TranscriptEntry is one entry in the wire conversation transcript.
+// TranscriptEntry is one entry in the incremental delta.
 //
 // The Kind discriminates the entry shape; only the fields relevant to that kind
-// are populated. The friendly EvaluateToolCallInput transcript only produces
-// user and assistant entries; use EvaluationRequest directly for tool_call and
-// tool_output history or non-root user sources.
+// are populated. ID is the optional stable caller-owned entry identity used
+// for retry-safe de-duplication. The friendly EvaluateToolCallInput delta only
+// produces user and assistant entries; use EvaluationRequest directly for
+// tool_call and tool_output history or non-root user sources.
 type TranscriptEntry struct {
+	ID        string `json:"id,omitempty"`
 	Kind      string `json:"kind"`
 	Source    string `json:"source,omitempty"`
 	Text      string `json:"text,omitempty"`
@@ -209,13 +211,6 @@ type TranscriptEntry struct {
 	CallID    string `json:"callId,omitempty"`
 	Arguments any    `json:"arguments,omitempty"`
 	IsError   bool   `json:"isError,omitempty"`
-}
-
-// Conversation is the recent dialogue evidence.
-type Conversation struct {
-	Transcript               []TranscriptEntry `json:"transcript,omitempty"`
-	RetainedUserInstructions []string          `json:"retainedUserInstructions,omitempty"`
-	IsCompacted              bool              `json:"isCompacted,omitempty"`
 }
 
 // Runtime is the client-reported execution posture.
@@ -248,19 +243,26 @@ type ProjectInstruction struct {
 	Text string `json:"text"`
 }
 
-// EvaluationRequest is the raw envelope accepted by
+// EvaluationRequest is the raw incremental envelope accepted by
 // POST /v1/eval. Stage is always "tool_call_pre". Send it with
 // Client.Evaluate when your adapter already builds the wire contract.
+//
+// The request is incremental: ConversationID identifies the stable
+// conversation and Delta carries only the new entries since Cursor. The
+// client does not persist cursors; the caller owns them.
 type EvaluationRequest struct {
-	Stage               string               `json:"stage"`
-	Source              AgentHookSource      `json:"source,omitempty"`
-	SessionID           string               `json:"sessionId,omitempty"`
-	ToolCall            PendingToolCall      `json:"toolCall"`
-	Conversation        *Conversation        `json:"conversation,omitempty"`
-	Runtime             *Runtime             `json:"runtime,omitempty"`
-	Agent               *Agent               `json:"agent,omitempty"`
-	Workspace           *Workspace           `json:"workspace,omitempty"`
-	ProjectInstructions []ProjectInstruction `json:"projectInstructions,omitempty"`
+	Stage                    string               `json:"stage"`
+	ConversationID           string               `json:"conversationId"`
+	Cursor                   string               `json:"cursor,omitempty"`
+	Source                   AgentHookSource      `json:"source,omitempty"`
+	Delta                    []TranscriptEntry    `json:"delta,omitempty"`
+	RetainedUserInstructions []string             `json:"retainedUserInstructions,omitempty"`
+	IsCompacted              bool                 `json:"isCompacted,omitempty"`
+	ToolCall                 PendingToolCall      `json:"toolCall"`
+	Runtime                  *Runtime             `json:"runtime,omitempty"`
+	Agent                    *Agent               `json:"agent,omitempty"`
+	Workspace                *Workspace           `json:"workspace,omitempty"`
+	ProjectInstructions      []ProjectInstruction `json:"projectInstructions,omitempty"`
 }
 
 /* ---------------------------- wire response body --------------------------- */
@@ -308,8 +310,11 @@ type EvaluationFailure struct {
 // identifiers. Raw retains the complete original payload for forward
 // compatibility; numbers are decoded with json.Number.
 type EvaluateResult struct {
-	EvaluationID       string             `json:"evaluationId"`
-	Status             EvaluationStatus   `json:"status"`
+	EvaluationID string           `json:"evaluationId"`
+	Status       EvaluationStatus `json:"status"`
+	// Cursor is the opaque watermark to echo as Cursor on the next delta. It
+	// is nil when the server returns null.
+	Cursor             *string            `json:"cursor"`
 	Decision           Decision           `json:"decision"`
 	Mode               GuardrailMode      `json:"mode"`
 	CallID             string             `json:"callId"`
@@ -341,9 +346,11 @@ func (r *EvaluateResult) RequiresConfirmation() bool { return r.Decision == Deci
 
 /* --------------------------- friendly input shape -------------------------- */
 
-// ConversationMessage is one friendly transcript message. User messages are
+// ConversationMessage is one friendly delta message. User messages are
 // mapped to source root_user because only direct human input authorizes.
+// ID is the optional stable entry identity forwarded on the wire.
 type ConversationMessage struct {
+	ID      string      `json:"id,omitempty"`
 	Role    MessageRole `json:"role"`
 	Content string      `json:"content"`
 }
@@ -380,12 +387,18 @@ type ProjectInstructionInput struct {
 
 // EvaluateToolCallInput is the friendly input for Client.EvaluateToolCall.
 //
-// Only Name is required. Kind defaults to native_tool. The friendly transcript
-// distinguishes user and assistant turns; use Client.Evaluate for the full
-// wire transcript (tool calls, tool output, non-root sources).
+// Name and ConversationID are required by the incremental contract. The
+// friendly Delta distinguishes user and assistant turns; use Client.Evaluate
+// for the full wire delta (tool calls, tool output, non-root sources).
+// Cursor is the opaque value from the previous response; the SDK never
+// persists it.
 type EvaluateToolCallInput struct {
 	// Name is the host tool name, for example "bash" or "Bash".
 	Name string
+	// ConversationID is the stable identity of the conversation.
+	ConversationID string
+	// Cursor is the previous response cursor; omit on the first request.
+	Cursor string
 	// Kind is the action class. Defaults to KindNativeTool.
 	Kind ToolCallKind
 	// Arguments are the raw tool arguments and must be JSON-serializable.
@@ -397,12 +410,10 @@ type EvaluateToolCallInput struct {
 	// Justification is host- or agent-supplied reason. Untrusted evidence,
 	// never authorization.
 	Justification string
-	// SessionID ties the action to a conversation session.
-	SessionID string
 	// Source is the originating hook surface.
 	Source AgentHookSource
-	// Transcript is the recent user/assistant conversation.
-	Transcript []ConversationMessage
+	// Delta is only the new user/assistant entries since the last cursor.
+	Delta []ConversationMessage
 	// RetainedUserInstructions are instructions that survived compaction,
 	// oldest first.
 	RetainedUserInstructions []string

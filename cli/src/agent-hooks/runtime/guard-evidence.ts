@@ -1,27 +1,64 @@
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import type {
   PendingToolCallKind,
   PendingToolNetworkTarget,
   ToolCallTranscriptEntry,
   UserMessageOrigin,
 } from '@provon/guardrails/types';
+import { resolveClaudeCodeIdentityFromText } from '../../transcripts/claude-code.js';
+import { transcriptConversationId } from '../../transcripts/ids.js';
 
 /**
  * Builds the pre-execution evidence envelope from a host hook payload.
  *
+ * The eval endpoint is incremental: the hook sends a stable `conversationId`
+ * (aligned with the OTel `gen_ai.conversation.id` the trace ingest derives) and
+ * only the transcript entries not already delivered (`delta`). Each delta
+ * entry carries a client-stable `id` so a retried/duplicate delivery is
+ * de-duplicated server-side. The delivered set and the opaque server cursor are
+ * persisted by {@link ./guard-cursor-store.ts}; this module stays a pure
+ * projection over one transcript read.
+ *
  * Hooks differ in how much context they expose; the envelope is filled only
- * with facts the host actually reported. A missing transcript is left out
- * rather than synthesized, so the server can report `not_evaluated` instead of
- * reviewing invented context.
+ * with facts the host actually reported. A missing transcript leaves `delta`
+ * empty rather than synthesizing context, so the server can report
+ * `not_evaluated` instead of reviewing invented context.
  */
 
 const MAX_TRANSCRIPT_BYTES = 128 * 1024;
 
-const MAX_TRANSCRIPT_ENTRIES = 32;
+/** Server rejects a delta larger than 64 entries. */
+const MAX_DELTA_ENTRIES = 64;
 
 const MAX_MESSAGE_CHARS = 4_000;
 
 const MAX_TOOL_OUTPUT_CHARS = 1_000;
+
+// Mirror the server retained-instruction contract (at most 8 x 2,000 chars).
+const MAX_RETAINED_INSTRUCTIONS = 8;
+
+const MAX_RETAINED_INSTRUCTION_CHARS = 2_000;
+
+const MAX_CONVERSATION_ID_CHARS = 256;
+
+const MAX_ITEM_ID_CHARS = 256;
+
+/** A transcript entry with the client-stable event id used for idempotency. */
+export type GuardDeltaEntry = ToolCallTranscriptEntry & { id: string };
+
+export interface GuardTranscript {
+  /** Transcript entries in chronological order, each with a stable id. */
+  entries: GuardDeltaEntry[];
+  compacted: boolean;
+  /** Raw host session id recovered from the transcript records (may be null). */
+  sessionId: string | null;
+}
+
+export interface PreparedGuardConversation {
+  conversationId: string;
+  transcript: GuardTranscript | null;
+}
 
 export interface GuardEvidenceInput {
   source: string;
@@ -31,19 +68,147 @@ export interface GuardEvidenceInput {
   cwd?: string;
   /** Claude Code passes a JSONL transcript path in the hook payload. */
   transcriptPath?: string;
+  /** Opaque cursor from the previous eval response, persisted on disk. */
+  cursor?: string;
+  /** Stable ids already delivered for this conversation. */
+  deliveredIds?: readonly string[];
+  /** Reused transcript/conversation read when one dispatch serves targets. */
+  prepared?: PreparedGuardConversation;
 }
 
-export function buildGuardEvaluationRequest(input: GuardEvidenceInput): Record<string, unknown> {
-  const conversation = readConversation(input.transcriptPath);
+export interface GuardEvaluationRequest {
+  stage: 'tool_call_pre';
+  conversationId: string;
+  cursor?: string;
+  source?: string;
+  delta: GuardDeltaEntry[];
+  retainedUserInstructions: string[];
+  isCompacted: boolean;
+  toolCall: Record<string, unknown>;
+  workspace?: { cwd: string };
+}
+
+export function buildGuardEvaluationRequest(input: GuardEvidenceInput): GuardEvaluationRequest {
+  const prepared = input.prepared ?? prepareGuardConversation(input);
   const source = normalizeSource(input.source);
+  const delivered = new Set(input.deliveredIds ?? []);
+  const entries = prepared.transcript?.entries ?? [];
+  const delta = entries.filter((entry) => !delivered.has(entry.id));
+  const deltaIds = new Set(delta.map((entry) => entry.id));
   return {
     stage: 'tool_call_pre',
+    conversationId: prepared.conversationId,
+    ...(input.cursor ? { cursor: input.cursor } : {}),
     ...(source ? { source } : {}),
-    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-    ...(conversation ? { conversation } : {}),
+    delta,
+    // Root authority is client-attested: the durable trace window cannot carry
+    // user-message origin and maps those turns to non-authoritative `unknown`.
+    // Roots absent from this delta (already watermarked) are re-attested here;
+    // roots carried by the delta are already authoritative as root_user entries
+    // and are not duplicated.
+    retainedUserInstructions: selectRetainedUserInstructions(entries, deltaIds),
+    isCompacted: prepared.transcript?.compacted ?? false,
     toolCall: pendingToolCallPayload(input),
     ...(input.cwd ? { workspace: { cwd: input.cwd } } : {}),
   };
+}
+
+function selectRetainedUserInstructions(
+  entries: readonly GuardDeltaEntry[],
+  deltaIds: ReadonlySet<string>,
+): string[] {
+  const roots = entries.filter(
+    (entry): entry is Extract<GuardDeltaEntry, { kind: 'user' }> =>
+      entry.kind === 'user' && entry.source === 'root_user' && !deltaIds.has(entry.id),
+  );
+  return roots
+    .slice(-MAX_RETAINED_INSTRUCTIONS)
+    .map((entry) => bound(entry.text, MAX_RETAINED_INSTRUCTION_CHARS));
+}
+
+/**
+ * Read the transcript once and resolve the conversation id through the same
+ * source/id rule the trace parsers use. The runtime calls this once per hook
+ * process, keys its cursor state by the returned id, and passes the result back
+ * into {@link buildGuardEvaluationRequest}.
+ */
+export function prepareGuardConversation(input: {
+  source: string;
+  sessionId?: string;
+  transcriptPath?: string;
+}): PreparedGuardConversation {
+  const transcript = readGuardTranscript(input.transcriptPath);
+  // The Claude parser decides standalone-subagent identity from the WHOLE file;
+  // the bounded evidence tail cannot reproduce that predicate. Reuse the exact
+  // resolver for the Claude family so the eval id joins the trace conversation.
+  const authoritativeSessionId =
+    transcriptNamespace(input.source) === 'claude-code' && input.transcriptPath
+      ? readClaudeAuthoritativeSessionId(input.transcriptPath)
+      : null;
+  const conversationId = resolveGuardConversationId({
+    source: input.source,
+    sessionId: input.sessionId,
+    transcriptPath: input.transcriptPath,
+    transcriptSessionId: authoritativeSessionId ?? transcript?.sessionId ?? null,
+  });
+  return { conversationId, transcript };
+}
+
+function readClaudeAuthoritativeSessionId(transcriptPath: string): string | null {
+  try {
+    return resolveClaudeCodeIdentityFromText(readFileSync(transcriptPath, 'utf8'), transcriptPath)
+      .resolvedSessionId;
+  } catch {
+    // Unreadable/oversized/multi-agent transcript: fall back to the tail id and
+    // let the decision proceed on the bounded evidence.
+    return null;
+  }
+}
+
+/**
+ * Resolve the stable conversation id aligned with `gen_ai.conversation.id`.
+ *
+ * Trace ingest builds `${parserSource}:${resolvedSessionId}` (see
+ * `transcripts/ids.ts` and the Claude/Codex/Pi parsers). The transcript record
+ * session wins because that is what the parser uses; the hook payload session
+ * and the transcript file basename are the same host identity when the tail no
+ * longer carries the session record. The `unknown` fallback mirrors the
+ * parsers, so a session without identity still joins the same bucket.
+ */
+export function resolveGuardConversationId(input: {
+  source: string;
+  sessionId?: string;
+  transcriptPath?: string;
+  transcriptSessionId?: string | null;
+}): string {
+  const namespace = transcriptNamespace(input.source);
+  const rawSessionId =
+    trimToUndefined(input.transcriptSessionId) ??
+    trimToUndefined(input.sessionId) ??
+    sessionIdFromPath(input.transcriptPath) ??
+    'unknown';
+  // Keep the full `${namespace}:${id}` within the server's 256-char limit.
+  const budget = MAX_CONVERSATION_ID_CHARS - namespace.length - 1;
+  const bounded =
+    rawSessionId.length > budget ? rawSessionId.slice(0, Math.max(1, budget)) : rawSessionId;
+  return transcriptConversationId(namespace, bounded);
+}
+
+/**
+ * Map a hook source to the transcript parser source whose
+ * `gen_ai.conversation.id` the ingest path writes. Claude/Cursor/dsh feed
+ * Claude-Code-shaped JSONL through the generic transcript detector; Codex and Pi
+ * have their own parsers; OpenCode messages project through the generic parser.
+ */
+function transcriptNamespace(source: string): string {
+  const normalized = source.toLowerCase();
+  if (normalized === 'claude' || normalized === 'claude-code') return 'claude-code';
+  if (normalized === 'codex') return 'codex';
+  if (normalized === 'pi') return 'pi';
+  if (normalized === 'opencode') return 'generic';
+  if (normalized === 'cursor' || normalized === 'cursor-agent') return 'claude-code';
+  if (normalized === 'dsh' || normalized === 'deepseek-harness') return 'claude-code';
+  return normalized || 'unknown';
 }
 
 /**
@@ -168,20 +333,13 @@ function fileTargets(arguments_: unknown): string[] {
     .slice(0, 32);
 }
 
-type ConversationEnvelope = {
-  transcript: ToolCallTranscriptEntry[];
-  retainedUserInstructions: string[];
-  isCompacted: boolean;
-  transcriptTruncated: boolean;
-};
-
 /**
  * Reads the newest part of a Claude Code JSONL transcript. The file grows with
  * the session, so only the tail is read and only the last entries are kept.
- * Any read or parse failure degrades to "no conversation" rather than failing
+ * Any read or parse failure degrades to "no transcript" rather than failing
  * the guard: the server then reports `not_evaluated`.
  */
-export function readConversation(path: string | undefined): ConversationEnvelope | null {
+export function readGuardTranscript(path: string | undefined): GuardTranscript | null {
   if (!path) return null;
   const tail = readFileTail(path);
   if (!tail) return null;
@@ -190,25 +348,36 @@ export function readConversation(path: string | undefined): ConversationEnvelope
   // line. When the whole file fits the budget there is no cut line to drop,
   // and a truncated first line is also ignored by JSON.parse below.
   if (tail.truncated) lines.shift();
-  const entries: ToolCallTranscriptEntry[] = [];
+  const entries: GuardDeltaEntry[] = [];
   let compacted = false;
+  let sessionId: string | null = null;
+  let sawMainConversation = false;
+  const sidechainAgentIds = new Set<string>();
   for (const line of lines) {
     const parsed = parseTranscriptLine(line);
     if (!parsed) continue;
     if (parsed.compacted) compacted = true;
+    if (parsed.sessionId && !sessionId) sessionId = parsed.sessionId;
+    if (parsed.conversational) {
+      if (parsed.sidechain) {
+        if (parsed.agentId) sidechainAgentIds.add(parsed.agentId);
+      } else {
+        sawMainConversation = true;
+      }
+    }
     entries.push(...parsed.entries);
   }
-  if (entries.length === 0) return null;
-  const bounded = entries.slice(Math.max(0, entries.length - MAX_TRANSCRIPT_ENTRIES));
+  if (entries.length === 0 && !compacted) return null;
+  // Mirror the Claude parser's standalone-sidechain resolution: a transcript
+  // that contains only one subagent's records identifies the conversation by
+  // that agent id rather than the parent session id.
+  const standaloneAgentId =
+    !sawMainConversation && sidechainAgentIds.size === 1 ? [...sidechainAgentIds][0]! : null;
+  const bounded = entries.slice(Math.max(0, entries.length - MAX_DELTA_ENTRIES));
   return {
-    transcript: bounded,
-    retainedUserInstructions: [],
-    // The compaction summary itself is never retained as an instruction, so the
-    // reviewer treats a compacted session without root instructions as unknown.
-    isCompacted: compacted,
-    // Byte-tail loss and entry-cap loss both leave the reviewer with less than
-    // the host recorded; either must force the incomplete-evidence ask path.
-    transcriptTruncated: tail.truncated || bounded.length !== entries.length,
+    entries: bounded,
+    compacted,
+    sessionId: standaloneAgentId ?? sessionId,
   };
 }
 
@@ -229,10 +398,14 @@ function readFileTail(path: string): { text: string; truncated: boolean } | null
   }
 }
 
-type ParsedTranscriptLine = {
-  entries: ToolCallTranscriptEntry[];
+interface ParsedTranscriptLine {
+  entries: GuardDeltaEntry[];
   compacted: boolean;
-};
+  sessionId: string | null;
+  agentId: string | null;
+  sidechain: boolean;
+  conversational: boolean;
+}
 
 function parseTranscriptLine(line: string): ParsedTranscriptLine | null {
   const trimmed = line.trim();
@@ -246,12 +419,62 @@ function parseTranscriptLine(line: string): ParsedTranscriptLine | null {
   if (!isRecord(record)) return null;
   const compacted = isCompactionRecord(record);
   const message = isRecord(record.message) ? record.message : null;
-  if (!message) return compacted ? { entries: [], compacted: true } : null;
+  const sessionId = stringField(record, 'sessionId');
+  const agentId = stringField(record, 'agentId');
+  const sidechain = record.isSidechain === true;
+  if (!message) {
+    // Keep identity/compaction metadata even for transport/system records that
+    // carry no message; their empty entry list contributes nothing to delta.
+    return { entries: [], compacted, sessionId, agentId, sidechain, conversational: false };
+  }
   const role = typeof message.role === 'string' ? message.role : record.type;
   const content = message.content;
-  if (role === 'user') return { entries: userEntries(content, userOrigin(record)), compacted };
-  if (role === 'assistant') return { entries: assistantEntries(content), compacted };
-  return compacted ? { entries: [], compacted: true } : null;
+  let projected: ToolCallTranscriptEntry[];
+  if (role === 'user') projected = userEntries(content, userOrigin(record));
+  else if (role === 'assistant') projected = assistantEntries(content);
+  else projected = [];
+  const recordKey = stableRecordKey(record, trimmed);
+  const entries: GuardDeltaEntry[] = projected.map((entry, index) => ({
+    ...entry,
+    id: stableEntryId(recordKey, index),
+  }));
+  const conversational = role === 'user' || role === 'assistant';
+  return { entries, compacted, sessionId, agentId, sidechain, conversational };
+}
+
+/**
+ * Stable per-record key. Claude records carry a globally unique `uuid`; hosts
+ * whose tail records lack one are keyed by the immutable raw line bytes.
+ */
+function stableRecordKey(record: Record<string, unknown>, rawLine: string): string {
+  const uuid = stringField(record, 'uuid');
+  if (uuid) return uuid;
+  return `h${createHash('sha256').update(rawLine).digest('hex').slice(0, 24)}`;
+}
+
+function stableEntryId(recordKey: string, index: number): string {
+  const id = `${recordKey}#e${index}`;
+  return id.length > MAX_ITEM_ID_CHARS ? id.slice(0, MAX_ITEM_ID_CHARS) : id;
+}
+
+function stringField(record: Record<string, unknown>, key: string): string | null {
+  const value = record[key];
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+function trimToUndefined(value: string | null | undefined): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+/** Claude names a transcript file after its session id (`<sessionId>.jsonl`). */
+function sessionIdFromPath(path: string | undefined): string | undefined {
+  if (!path) return undefined;
+  const basename = path.split(/[\\/]/).at(-1);
+  if (!basename) return undefined;
+  const withoutExtension = basename.replace(/\.jsonl$/i, '');
+  return withoutExtension.length > 0 ? withoutExtension : undefined;
 }
 
 /**

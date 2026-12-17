@@ -12,7 +12,7 @@ import {
   timestampMsFromValue,
   type TranscriptEventContext,
 } from './transcript-event.js';
-import { deriveTranscriptTraceId } from './ids.js';
+import { deriveTranscriptTraceId, transcriptConversationId } from './ids.js';
 import type {
   AgentTranscript,
   AgentTranscriptEvent,
@@ -127,7 +127,7 @@ export function parseCodexJsonlTranscript(input: ParseCodexJsonlInput): AgentTra
     .map(({ event }) => event);
   const resolvedSessionId = sessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
   const normalized = normalizeTranscriptEvents(events, { cwd, version });
-  const conversationId = `codex:${resolvedSessionId}`;
+  const conversationId = transcriptConversationId('codex', resolvedSessionId);
 
   return {
     source: 'codex',

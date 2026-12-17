@@ -1,8 +1,12 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actionHash } from '@provon/guardrails/agent-tool-evidence';
 import type { PendingToolAction } from '@provon/guardrails/types';
 import { dispatchGuard } from './guard.js';
 import { pendingToolCallPayload } from './guard-evidence.js';
+import { createGuardCursorStore } from './guard-cursor-store.js';
 
 vi.mock('../../ingest/otlp-upload.js', () => ({
   postOtlpTraces: vi.fn(async () => undefined),
@@ -95,9 +99,14 @@ async function guardResponse(
 }
 
 let stdout: string;
+let stateDir: string;
+const stateDirectories: string[] = [];
 
 beforeEach(() => {
   stdout = '';
+  stateDir = mkdtempSync(path.join(tmpdir(), 'provon-guard-test-state-'));
+  stateDirectories.push(stateDir);
+  process.env.PROVON_GUARD_STATE_FILE = path.join(stateDir, 'cursors.json');
   process.env.PROVON_TRACE_SYNC = '1';
   process.env.PROVON_TRACE_CONFIG = config();
   vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, callback?: unknown) => {
@@ -113,6 +122,8 @@ afterEach(() => {
   delete process.env.PROVON_TRACE_SYNC;
   delete process.env.PROVON_TRACE_CONFIG;
   delete process.env.PROVON_GUARD_REPORT;
+  delete process.env.PROVON_GUARD_STATE_FILE;
+  for (const dir of stateDirectories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('guard hook dispatch', () => {
@@ -179,7 +190,10 @@ describe('guard hook dispatch', () => {
     expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body!)).toEqual({
       stage: 'tool_call_pre',
       source: 'claude',
-      sessionId: 'session_1',
+      conversationId: 'claude-code:session_1',
+      delta: [],
+      retainedUserInstructions: [],
+      isCompacted: false,
       toolCall: {
         kind: 'shell',
         name: 'Bash',
@@ -211,11 +225,12 @@ describe('guard hook dispatch', () => {
     expect(otlpStringAttribute(span, 'provon.guard.decision')).toBe('deny');
     expect(otlpStringAttribute(span, 'error.type')).toBe('provon_guard_denied');
     // The hook session must reach the trace summary via the GenAI attribute
-    // the OTLP encoder carries; the first-class field alone is dropped.
-    expect(otlpStringAttribute(span, 'gen_ai.conversation.id')).toBe('session_1');
+    // the OTLP encoder carries; the first-class field alone is dropped. It uses
+    // the same prefixed id as the eval conversationId and the trace parser.
+    expect(otlpStringAttribute(span, 'gen_ai.conversation.id')).toBe('claude-code:session_1');
   });
 
-  it('does not invent a conversation attribute when the hook has no session id', async () => {
+  it('uses the parser fallback conversation id when the hook has no session id', async () => {
     const hookPayload = payload({ session_id: undefined });
     vi.stubGlobal(
       'fetch',
@@ -247,7 +262,8 @@ describe('guard hook dispatch', () => {
 
     expect(upload).toHaveBeenCalledOnce();
     const span = uploadedOtlpSpan();
-    expect(otlpStringAttribute(span, 'gen_ai.conversation.id')).toBeUndefined();
+    // No host identity: the same `unknown` fallback the transcript parsers use.
+    expect(otlpStringAttribute(span, 'gen_ai.conversation.id')).toBe('claude-code:unknown');
   });
 
   it('asks through the Claude confirmation flow', async () => {
@@ -666,6 +682,123 @@ describe('guard hook dispatch', () => {
         permissionDecisionReason: 'Provon guard returned a decision for a different action.',
       },
     });
+  });
+
+  it('persists the cursor and delivered ids across invocations and sends only new delta', async () => {
+    const transcriptFile = path.join(stateDir, 'session.jsonl');
+    writeFileSync(
+      transcriptFile,
+      `${JSON.stringify({
+        uuid: 'u1',
+        sessionId: 'sess-persist',
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'text', text: 'First prompt' }] },
+      })}\n`,
+    );
+    const hookPayload = JSON.stringify({
+      session_id: 'sess-persist',
+      cwd: '/repo',
+      transcript_path: transcriptFile,
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'ls' },
+    });
+
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          await guardResponse(
+            {
+              status: 'completed',
+              decision: 'allow',
+              mode: 'enforce',
+              matched: false,
+              wouldBlock: false,
+              wouldAsk: false,
+              decisionSource: 'none',
+              assessment: null,
+              rule: null,
+              reason: null,
+              failure: null,
+              cursor: 'srv-cursor-1',
+            },
+            hookPayload,
+          ),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await dispatchGuard(['claude', 'PreToolUse'], hookPayload);
+    const firstBody = JSON.parse(fetchMock.mock.calls[0]![1]!.body!) as {
+      conversationId: string;
+      cursor?: string;
+      delta: unknown[];
+    };
+    expect(firstBody.conversationId).toBe('claude-code:sess-persist');
+    expect(firstBody.delta).toHaveLength(1);
+    expect(firstBody.cursor).toBeUndefined();
+
+    writeFileSync(
+      transcriptFile,
+      `${JSON.stringify({
+        uuid: 'u2',
+        sessionId: 'sess-persist',
+        type: 'assistant',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'New step' }] },
+      })}\n`,
+      { flag: 'a' },
+    );
+
+    // A fresh process would construct the default disk-backed store; dispatch
+    // reads the same PROVON_GUARD_STATE_FILE the first call wrote.
+    await dispatchGuard(['claude', 'PreToolUse'], hookPayload);
+    const secondBody = JSON.parse(fetchMock.mock.calls[1]![1]!.body!) as {
+      cursor?: string;
+      delta: Array<{ kind: string; text?: string }>;
+    };
+    expect(secondBody.cursor).toBe('srv-cursor-1');
+    expect(secondBody.delta).toHaveLength(1);
+    expect(secondBody.delta[0]).toMatchObject({ kind: 'assistant', text: 'New step' });
+
+    const disk = JSON.parse(readFileSync(process.env.PROVON_GUARD_STATE_FILE!, 'utf8')) as {
+      conversations: Record<string, { cursor: string; sentIds: string[] }>;
+    };
+    const persisted = disk.conversations['claude-code:sess-persist'];
+    expect(persisted?.cursor).toBe('srv-cursor-1');
+    expect(persisted?.sentIds).toHaveLength(2);
+  });
+
+  it('does not crash or duplicate when the cursor store cannot be written', async () => {
+    const blocked = path.join(stateDir, 'blocked');
+    writeFileSync(blocked, 'i am a file');
+    const store = createGuardCursorStore({ filePath: path.join(blocked, 'nested', 'state.json') });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            await guardResponse({
+              status: 'completed',
+              decision: 'allow',
+              mode: 'enforce',
+              matched: false,
+              wouldBlock: false,
+              wouldAsk: false,
+              decisionSource: 'none',
+              assessment: null,
+              rule: null,
+              reason: null,
+              failure: null,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    await expect(
+      dispatchGuard(['claude', 'PreToolUse'], payload(), { cursorStore: store }),
+    ).resolves.toBeUndefined();
   });
 });
 

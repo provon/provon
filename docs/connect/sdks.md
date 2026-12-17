@@ -20,8 +20,9 @@ envelope.
 
 All three SDKs expose the same two methods:
 
-- `evaluateToolCall(...)` — the friendly workflow: tool name, kind, arguments, and a simple
-  `{ role, content }` transcript.
+- `evaluateToolCall(...)` — the friendly workflow: stable `conversationId`, tool name, kind,
+  arguments, and an incremental `delta` of simple `{ role, content }` entries; echo the returned
+  `cursor` on the next call.
 - `evaluate(envelope)` — the raw, fully assembled camelCase request envelope for host adapters that
   already speak the [Guardrail Evaluation API](../api/guardrail-evaluation.md) wire contract.
 

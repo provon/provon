@@ -41,7 +41,6 @@ export interface EnforcementRulePatch {
   enabled?: boolean;
   priority?: number | null;
   config?: Record<string, unknown>;
-  recordDestination?: 'trace' | 'finding';
   expectedRevision?: number;
 }
 

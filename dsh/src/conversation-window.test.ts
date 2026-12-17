@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Session, SessionEvent } from './dsh-types.js';
-import { ConversationWindow } from './conversation-window.js';
+import { ConversationWindow, type ReviewTranscriptEntry } from './conversation-window.js';
 
 function session(id = 'session-1', header?: Session['header']): Session {
   return { id, ...(header ? { header } : {}) };
@@ -28,6 +28,13 @@ function message(role: 'user' | 'assistant', text: string, source?: { kind: stri
   return { message: { role, content: contentBlocks(text) } };
 }
 
+function contentOf(entries: readonly ReviewTranscriptEntry[]) {
+  return entries.map((entry) => {
+    const { id: _id, ...content } = entry;
+    return content;
+  });
+}
+
 describe('ConversationWindow', () => {
   it('records only direct human prompts as root authority', () => {
     const window = new ConversationWindow();
@@ -42,11 +49,20 @@ describe('ConversationWindow', () => {
     );
     window.handle(active, event('assistant/message', message('assistant', 'On it.'), 3));
 
-    expect(window.reviewFor('session-1')?.transcript).toEqual([
+    expect(contentOf(window.deltaFor('session-1').entries)).toEqual([
       { kind: 'user', source: 'root_user', text: 'Clean build/' },
       { kind: 'user', source: 'unknown', text: 'AGENTS.md contents' },
       { kind: 'assistant', text: 'On it.' },
     ]);
+  });
+
+  it('assigns a stable id to every entry', () => {
+    const window = new ConversationWindow();
+    window.handle(session(), event('user/message', message('user', 'Hi', { kind: 'user' }), 1));
+    const entries = window.deltaFor('session-1').entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.id).toBeTruthy();
+    expect(typeof entries[0]?.id).toBe('string');
   });
 
   it('records tool calls and results as their own entries', () => {
@@ -65,7 +81,7 @@ describe('ConversationWindow', () => {
       ),
     );
 
-    expect(window.reviewFor('session-1')?.transcript).toEqual([
+    expect(contentOf(window.deltaFor('session-1').entries)).toEqual([
       { kind: 'tool_call', callId: 'call_1', name: 'Bash', arguments: { command: 'ls' } },
       { kind: 'tool_output', callId: 'call_1', text: 'dist' },
     ]);
@@ -80,22 +96,28 @@ describe('ConversationWindow', () => {
     const child = session('child', { origin: 'subagent', parentSession: 'root' });
     window.handle(child, event('user/message', message('user', 'Check deps.', { kind: 'user' })));
 
-    expect(window.reviewFor('child')?.transcript).toEqual([
+    const rootEntry = window.deltaFor('root').entries[0];
+    const childEntries = window.deltaFor('child').entries;
+    expect(contentOf(childEntries)).toEqual([
       { kind: 'user', source: 'root_user', text: 'Audit the repo.' },
       { kind: 'user', source: 'parent_agent', text: 'Check deps.' },
     ]);
+    // The inherited parent entry keeps its identity so the shared conversation
+    // de-duplicates it when both sessions report it.
+    expect(childEntries[0]?.id).toBe(rootEntry?.id);
   });
 
-  it('returns null before anything is observed and after a clear', () => {
+  it('returns an empty delta before anything is observed and after a clear', () => {
     const window = new ConversationWindow();
-    expect(window.reviewFor('session-1')).toBeNull();
+    expect(window.deltaFor('session-1').entries).toEqual([]);
     const active = session();
     window.handle(active, event('user/message', message('user', 'Hi', { kind: 'user' })));
     window.clear('session-1');
-    expect(window.reviewFor('session-1')).toBeNull();
+    expect(window.deltaFor('session-1').entries).toEqual([]);
+    expect(window.deltaFor('session-1').cursor).toBeNull();
   });
 
-  it('bounds the window and reports truncation', () => {
+  it('bounds the window and drops the oldest entries', () => {
     const window = new ConversationWindow();
     const active = session();
     for (let index = 0; index < 40; index += 1) {
@@ -104,10 +126,9 @@ describe('ConversationWindow', () => {
         event('assistant/message', message('assistant', `step ${index}`), index),
       );
     }
-    const review = window.reviewFor('session-1');
-    expect(review?.transcript).toHaveLength(32);
-    expect(review?.transcript[0]).toEqual({ kind: 'assistant', text: 'step 8' });
-    expect(review?.transcriptTruncated).toBe(true);
+    const delta = window.deltaFor('session-1');
+    expect(delta.entries).toHaveLength(32);
+    expect(delta.entries[0]).toMatchObject({ kind: 'assistant', text: 'step 8' });
   });
 
   it('reads root text from the real top-level user payload', () => {
@@ -127,8 +148,7 @@ describe('ConversationWindow', () => {
       ),
     );
 
-    const entry = window.reviewFor('session-1')?.transcript[0];
-    expect(entry).toEqual({
+    expect(window.deltaFor('session-1').entries[0]).toMatchObject({
       kind: 'user',
       source: 'root_user',
       text: 'Delete the staging directory.',
@@ -150,7 +170,7 @@ describe('ConversationWindow', () => {
       ),
     );
 
-    expect(window.reviewFor('session-1')?.transcript[0]).toMatchObject({
+    expect(window.deltaFor('session-1').entries[0]).toMatchObject({
       kind: 'user',
       text: 'Nested prompt.',
     });
@@ -172,9 +192,9 @@ describe('ConversationWindow', () => {
       ),
     );
 
-    const transcript = window.reviewFor('session-1')?.transcript ?? [];
-    expect(transcript).toHaveLength(1);
-    expect(transcript[0]).toMatchObject({ kind: 'user', text: 'Real ask.' });
+    const entries = window.deltaFor('session-1').entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ kind: 'user', text: 'Real ask.' });
   });
 
   it('marks tool results failed from data.error and bash exit markers', () => {
@@ -228,12 +248,88 @@ describe('ConversationWindow', () => {
     );
 
     const toolOutputs = window
-      .reviewFor('session-1')!
-      .transcript.filter((entry) => entry.kind === 'tool_output');
+      .deltaFor('session-1')
+      .entries.filter((entry) => entry.kind === 'tool_output');
     expect(toolOutputs.map((entry) => ('isError' in entry ? entry.isError : false))).toEqual([
       true,
       true,
       false,
     ]);
+  });
+
+  describe('incremental send position', () => {
+    it('sends only entries appended after acknowledgement on the next delta', () => {
+      const window = new ConversationWindow();
+      const active = session();
+      window.handle(
+        active,
+        event('user/message', message('user', 'First ask.', { kind: 'user' }), 1),
+      );
+      const first = window.deltaFor('session-1');
+      expect(first.entries).toHaveLength(1);
+      window.acknowledge('session-1', first, 'cursor-1');
+
+      window.handle(active, event('assistant/message', message('assistant', 'On it.'), 2));
+      const second = window.deltaFor('session-1');
+      expect(second.entries).toHaveLength(1);
+      expect(second.entries[0]).toMatchObject({ kind: 'assistant', text: 'On it.' });
+      expect(second.cursor).toBe('cursor-1');
+
+      window.acknowledge('session-1', second, 'cursor-2');
+      expect(window.deltaFor('session-1').entries).toEqual([]);
+      expect(window.deltaFor('session-1').cursor).toBe('cursor-2');
+    });
+
+    it('re-attests acknowledged root instructions via retained on later deltas', () => {
+      const window = new ConversationWindow();
+      const active = session();
+      window.handle(
+        active,
+        event('user/message', message('user', 'First ask.', { kind: 'user' }), 1),
+      );
+      const first = window.deltaFor('session-1');
+      // The root is carried in the first delta, so it is not duplicated.
+      expect(first.retainedUserInstructions).toEqual([]);
+      window.acknowledge('session-1', first, 'cursor-1');
+
+      window.handle(active, event('assistant/message', message('assistant', 'On it.'), 2));
+      const second = window.deltaFor('session-1');
+      expect(second.entries).toHaveLength(1);
+      expect(second.retainedUserInstructions).toEqual(['First ask.']);
+
+      // Once the assistant batch is acknowledged and nothing new arrived, the
+      // empty delta still re-attests the root so authority survives.
+      window.acknowledge('session-1', second, 'cursor-2');
+      expect(window.deltaFor('session-1').retainedUserInstructions).toEqual(['First ask.']);
+    });
+
+    it('replays the same batch with identical ids while unacknowledged (retry safe)', () => {
+      const window = new ConversationWindow();
+      const active = session();
+      window.handle(active, event('user/message', message('user', 'Do it.', { kind: 'user' }), 1));
+      window.handle(active, event('assistant/message', message('assistant', 'Working.'), 2));
+
+      const attempt = window.deltaFor('session-1');
+      // The HTTP attempt failed before acknowledgement: the next attempt must
+      // carry the exact same stable ids so the server de-duplicates.
+      const retry = window.deltaFor('session-1');
+      expect(retry.entries.map((entry) => entry.id)).toEqual(attempt.entries.map((e) => e.id));
+      expect(retry.entries).toEqual(attempt.entries);
+
+      window.acknowledge('session-1', attempt, 'cursor-1');
+      expect(window.deltaFor('session-1').entries).toEqual([]);
+    });
+
+    it('keeps the watermark per session', () => {
+      const window = new ConversationWindow();
+      window.handle(session('a'), event('user/message', message('user', 'A', { kind: 'user' }), 1));
+      window.handle(session('b'), event('user/message', message('user', 'B', { kind: 'user' }), 1));
+      const deltaA = window.deltaFor('a');
+      window.acknowledge('a', deltaA, 'cursor-a');
+
+      expect(window.deltaFor('a').entries).toEqual([]);
+      expect(window.deltaFor('b').entries).toHaveLength(1);
+      expect(window.deltaFor('b').cursor).toBeNull();
+    });
   });
 });

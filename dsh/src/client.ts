@@ -6,7 +6,7 @@ import type {
   PendingToolNetworkTarget,
 } from '@provon/guardrails/types';
 import type { OTelSpan } from '@provon/telemetry-schema';
-import type { ReviewConversation } from './conversation-window.js';
+import type { ReviewTranscriptEntry } from './conversation-window.js';
 import { asRecord, stringField } from './content.js';
 import { evaluationEndpoint, projectsEndpoint } from './endpoints.js';
 
@@ -29,15 +29,22 @@ export interface GuardEvaluation {
   assessment: GuardAssessment | null;
   rule: { pluginId: string; action: string; category?: string } | null;
   reason: string | null;
+  /** Opaque server watermark to echo on the next delta; null when absent. */
+  cursor: string | null;
 }
 
 export interface GuardRequest {
   toolName: string;
   arguments: unknown;
-  sessionId?: string;
+  /** Stable conversation identity; identical to the OTLP gen_ai.conversation.id. */
+  conversationId: string;
+  /** Last cursor from the server for this conversation. */
+  cursor?: string | null;
+  /** New entries since the last acknowledged send. */
+  delta?: readonly ReviewTranscriptEntry[];
+  retainedUserInstructions?: readonly string[];
+  isCompacted?: boolean;
   cwd?: string;
-  /** Bounded conversation window; omitted when nothing has been observed yet. */
-  conversation?: ReviewConversation | null;
   /**
    * The turn trace the guard decision belongs to. Sending it lets the server
    * attach its model-review spans to that trace instead of creating a trace.
@@ -120,8 +127,13 @@ export class ProvonClient {
       body: JSON.stringify({
         stage: 'tool_call_pre',
         source: 'dsh',
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-        ...(input.conversation ? { conversation: input.conversation } : {}),
+        conversationId: input.conversationId,
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+        delta: input.delta ?? [],
+        ...(input.retainedUserInstructions
+          ? { retainedUserInstructions: input.retainedUserInstructions }
+          : {}),
+        ...(input.isCompacted === true ? { isCompacted: true } : {}),
         toolCall: pending,
         ...(input.cwd ? { workspace: { cwd: input.cwd } } : {}),
       }),
@@ -135,6 +147,7 @@ export class ProvonClient {
     }
 
     const body = asRecord((await response.json()) as unknown);
+    const cursor = stringField(body, 'cursor') ?? null;
     // The action hash is the server's echo of what it reviewed. A mismatch
     // means the decision was not made for this action, so it must not run.
     if (body?.actionHash !== (await actionHash(actionForHash(pending, input.toolName)))) {
@@ -151,6 +164,7 @@ export class ProvonClient {
         assessment: null,
         rule: null,
         reason: 'Provon guard returned a decision for a different action.',
+        cursor,
       };
     }
     const status = stringField(body, 'status') ?? 'completed';
@@ -184,6 +198,7 @@ export class ProvonClient {
           }
         : null,
       reason: stringField(body, 'reason') ?? null,
+      cursor,
     };
   }
 

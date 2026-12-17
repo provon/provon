@@ -51,7 +51,6 @@ function ruleStates(
       enabled: false,
       action: 'audit',
       params: {},
-      recordDestination: 'trace',
     };
   }
   for (const [rule, patch] of Object.entries(overrides) as [

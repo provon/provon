@@ -46,17 +46,22 @@ camelCase result:
 
 ```ts
 const decision = await provon.evaluateToolCall({
+  conversationId: 'session_123',
   name: 'Bash',
   kind: 'shell', // defaults to 'native_tool'
   arguments: { command: 'rm -rf build' },
   callId: 'call_2',
   cwd: '/repo',
   justification: 'The user asked to clean the build directory.',
-  transcript: [
+  delta: [
     { role: 'user', content: 'Clean up the build directory.' },
     { role: 'assistant', content: 'I will confirm the contents first.' },
   ],
 });
+
+// Keep decision.cursor and echo it as `cursor` on the next call for this
+// conversation so only new entries are sent.
+let cursor = decision.cursor;
 
 if (decision.decision === 'deny') {
   throw new Error(`Tool blocked: ${decision.reason}`);
@@ -75,11 +80,11 @@ A complete example with evidence fields:
 
 ```ts
 const result = await provon.evaluateToolCall({
+  conversationId: 'session_123',
   name: 'send_email',
   kind: 'network',
   arguments: { to: 'team@example.com', subject: 'Deploy', body: '...' },
-  transcript: [{ role: 'user', content: 'Send the deploy notes to the team.' }],
-  sessionId: 'session_123',
+  delta: [{ role: 'user', content: 'Send the deploy notes to the team.' }],
   source: 'codex',
   cwd: '/repo',
   runtime: { sandboxMode: 'workspace-write', network: 'restricted' },
@@ -89,12 +94,12 @@ const result = await provon.evaluateToolCall({
 });
 ```
 
-## Transcript format
+## Delta format
 
-The friendly `transcript` accepts only two roles:
+The friendly `delta` accepts only two roles and carries the entries new since the last `cursor`:
 
 ```ts
-transcript?: { role: 'user' | 'assistant'; content: string }[]
+delta?: { role: 'user' | 'assistant'; content: string; id?: string }[]
 ```
 
 The SDK maps entries to the wire contract automatically:
@@ -103,7 +108,9 @@ The SDK maps entries to the wire contract automatically:
   direct human input is treated as authoritative root-user evidence.
 - `{ role: 'assistant', content }` becomes `{ kind: 'assistant', text: content }`.
 
-For richer history — `tool_call` and `tool_output` entries, non-root user sources such as
+Keep `conversationId` stable for the whole session and echo the previous response's `cursor`.
+The server merges the delta with the durable trace window; trace ingestion is required. For richer
+history — `tool_call` and `tool_output` entries, non-root user sources such as
 `parent_agent` or `automation`, retained instructions, or compacted/truncated flags — use the raw
 `evaluate` method with the full envelope described in the
 [Guardrail Evaluation API](../api/guardrail-evaluation.md).
@@ -118,6 +125,7 @@ The resolved `EvaluateResult` uses camelCase and projects the server response:
 | `reason`                  | Client-safe explanation; never contains matched text or raw arguments.                          |
 | `decisionSource`          | `'rule'`, `'model'`, `'fallback'`, or `'none'`.                                                 |
 | `evaluationId`            | Stable evaluation identity for retries and support.                                             |
+| `cursor`                  | Opaque watermark to echo on the next incremental request for this `conversationId`.             |
 | `status`                  | `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.                              |
 | `durationMs`              | Server-side review time in milliseconds.                                                        |
 | `mode`                    | Project mode: `off`, `audit`, or `enforce`.                                                     |
@@ -139,12 +147,12 @@ If your host already builds the wire payload, post it unchanged:
 const result = await provon.evaluate({
   stage: 'tool_call_pre',
   source: 'dsh',
+  conversationId: 'session_123',
+  cursor: previousCursor,
+  delta: [
+    /* only new full wire entries */
+  ],
   toolCall: { kind: 'shell', name: 'Bash', arguments: { command: 'ls' } },
-  conversation: {
-    transcript: [
-      /* full wire entries */
-    ],
-  },
 });
 ```
 

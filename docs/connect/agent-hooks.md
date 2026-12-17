@@ -83,11 +83,13 @@ less important than preventing unguarded execution during an outage.
 
 ## Decision semantics
 
-The hook calls `POST /v1/eval` with a `tool_call_pre` envelope: the exact pending tool
-call plus a bounded evidence pack (transcript, runtime posture, workspace facts, and project
-instructions). The request is not an OpenAI chat request body and does not contain the pending call
-inside the transcript. See [Guardrail Evaluation API](../api/guardrail-evaluation.md) for the full
-contract.
+The hook calls `POST /v1/eval` with a `tool_call_pre` envelope: a stable `conversationId`, the exact
+pending tool call, and only the new `delta` transcript entries since the previous `cursor`, plus
+runtime posture, workspace facts, and project instructions. The server merges the delta with the
+durable trace window (trace ingestion is required and is the single store); the hook persists its
+cursor on disk so short-lived hook processes do not resend or duplicate entries. The request is not
+an OpenAI chat request body and does not contain the pending call inside the transcript. See
+[Guardrail Evaluation API](../api/guardrail-evaluation.md) for the full contract.
 
 | Case                                  | Hook result                                                                                              |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |

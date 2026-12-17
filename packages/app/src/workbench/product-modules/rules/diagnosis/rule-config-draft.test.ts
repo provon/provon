@@ -25,7 +25,6 @@ function makeRule(overrides: Partial<DiagnosticRule['configuration']> = {}): Dia
       keywords: ['timeout', 'payment failed'],
       minSignalScore: 0.25,
       minDiagnosticConfidence: 0.5,
-      recordDestination: 'finding',
       reviewerDiscoveryPolicy: 'candidates_only',
       reviewModel: null,
       signalOverrides: {
@@ -43,15 +42,8 @@ describe('createRuleConfigDraft', () => {
     expect(draft.keywordsText).toBe('timeout\npayment failed');
     expect(draft.minSignalScore).toBe('0.25');
     expect(draft.minDiagnosticConfidence).toBe('0.5');
-    expect(draft.recordDestination).toBe('finding');
     expect(draft.useDefaultModel).toBe(true);
     expect(draft.signalOverrides['safety-policy-block']).toEqual({ severity: 'high' });
-  });
-
-  it('defaults recording destination to finding when the saved config omits it', () => {
-    const rule = makeRule();
-    delete (rule.configuration as Partial<DiagnosticRule['configuration']>).recordDestination;
-    expect(createRuleConfigDraft(rule).recordDestination).toBe('finding');
   });
 
   it('treats a concrete review model as "not default"', () => {
@@ -135,17 +127,9 @@ describe('draftToConfiguration', () => {
     draft.keywordsText = ' timeout \n\n payment failed \n';
     const config = draftToConfiguration(rule, draft);
     expect(config.keywords).toEqual(['timeout', 'payment failed']);
-    expect(config.recordDestination).toBe('finding');
     expect(config.reviewerDiscoveryPolicy).toBe('candidates_only');
     expect(config.lexicon).toEqual({});
     expect(config.reviewModel).toBeNull();
-  });
-
-  it('carries a switched recording destination into the configuration payload', () => {
-    const rule = makeRule();
-    const draft = createRuleConfigDraft(rule);
-    draft.recordDestination = 'trace';
-    expect(draftToConfiguration(rule, draft).recordDestination).toBe('trace');
   });
 
   it('resolves a concrete model only when default is off', () => {
@@ -168,10 +152,6 @@ describe('isRuleConfigDraftDirty', () => {
     const keywordDraft = createRuleConfigDraft(rule);
     keywordDraft.keywordsText = 'other';
     expect(isRuleConfigDraftDirty(rule, keywordDraft)).toBe(true);
-
-    const destinationDraft = createRuleConfigDraft(rule);
-    destinationDraft.recordDestination = 'trace';
-    expect(isRuleConfigDraftDirty(rule, destinationDraft)).toBe(true);
 
     const scoreDraft = createRuleConfigDraft(rule);
     scoreDraft.minSignalScore = '0.8';

@@ -65,10 +65,10 @@ Model request retention is composed from two owned settings slices:
   `mode` plus generic diagnostic filters (recovery, latency, cost, tokens, status, error
   category). This is the trace capability's capture contract, updated through
   `POST /v1/projects/:projectId/gateway/observability`.
-- **Per-rule recording destination** lives on each Rule (`recordDestination: trace | finding`).
-  Guardrail and diagnostic Rules are configured in Workbench **Rules** by expanding a Rule and
-  choosing **Record → Findings + Traces** or **Traces only**; the value is saved through
-  `PATCH /v1/projects/:projectId/rules/:ruleId`. The supporting-evidence toggles
+- **Per-rule hits** always stay in the retained request/conversation trace, and every enabled
+  Guardrail or diagnostic Rule additionally publishes its confirmed hits as Findings. Rules are
+  configured in Workbench **Rules** (enable/disable, action, thresholds and policies) and saved
+  through `PATCH /v1/projects/:projectId/rules/:ruleId`. The supporting-evidence toggles
   (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) remain family settings
   saved with the enforcement settings through
   `PUT /v1/projects/:projectId/rules/family-settings/enforcement` (the compatible
@@ -88,24 +88,19 @@ the per-rule recording policy is evaluated server-side after those traces materi
 | `filtered` (default) | Capture only requests matching a diagnostic filter or an enabled guardrail Rule |
 | `off`                | Capture no request traces; stops both slices                                    |
 
-**Per-rule recording.** Every Rule carries one recording destination:
+**Per-rule recording.** Every enabled Rule retains its matches in the trace and creates a Finding:
 
-| Destination                      | Trace retained | Finding created                                 |
-| -------------------------------- | -------------- | ----------------------------------------------- |
-| `trace` (default for guardrails) | Yes            | No                                              |
-| `finding`                        | Yes            | Yes (deterministic, with the trace as evidence) |
-
-The policy is attached to the Rule, so it applies to every decision that Rule emits — `block`,
-`ask`, `audit`, and `transform` — rather than to a global action list. A request carrying a
-decision from any enabled guardrail Rule is retained; the runtime projects the enabled Rule ids
-into a generic `decision_rule` filter matched against the decision's `provon.guard.plugin.id`.
-Rules set to `finding` additionally produce a `safety-policy-block` Finding from the structured
-`provon.guard.match` event after trace materialization, tagged
-`metadata.source = "guardrail-rule"` with the rule id, action and evidence location. This
-projection is entry-point agnostic: gateway, agent-hook, SDK and DSH traces emit the same match
-events. Diagnostic Rules default to `finding`; setting one to `trace` keeps its detections in the
-retained trace and analysis-run telemetry but suppresses Finding publication for the categories it
-owns.
+- Guardrail Rules produce a deterministic `safety-policy-block` Finding from the structured
+  `provon.guard.match` event after trace materialization, tagged
+  `metadata.source = "guardrail-rule"` with the rule id, action and evidence location. The policy
+  applies to every decision that Rule emits — `block`, `ask`, `audit`, and `transform` — rather
+  than to a global action list. A request carrying a decision from any enabled guardrail Rule is
+  retained; the runtime projects the enabled Rule ids into a generic `decision_rule` filter matched
+  against the decision's `provon.guard.plugin.id`. This projection is entry-point agnostic:
+  gateway, agent-hook, SDK and DSH traces emit the same match events.
+- Diagnostic Rules publish their reviewed detections as Findings; the analysis run itself is
+  recorded in trace telemetry. Candidates on traces already owned by a guardrail Rule are
+  suppressed so the same decision is not reported twice.
 
 `includeFailed` also retains failed exchanges (response status `>= 400` or an upstream error) as
 supporting evidence. `includeModelReviews` attaches model-review calls to the retained trace. Both

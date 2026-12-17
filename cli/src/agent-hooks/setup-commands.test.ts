@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 describe('provon setup guard|ingest', () => {
-  it('installs guard and ingest hooks independently and removes them by component', async () => {
+  it('installs guard together with the required trace companion and removes guard alone', async () => {
     const home = tempDir();
     const projectDir = tempDir();
 
@@ -79,7 +79,9 @@ describe('provon setup guard|ingest', () => {
     ).toBe(0);
     let hooks = hooksOf(projectDir);
     expect(hooks?.PreToolUse).toBeDefined();
-    expect(hooks?.PostToolUse).toBeUndefined();
+    // Guard's incremental contract needs the trace capture, so `setup guard`
+    // installs the trace component as a companion.
+    expect(hooks?.PostToolUse).toBeDefined();
 
     expect(
       (await runSetup(['ingest', '--agent', 'claude-code', '--project-dir', projectDir], home))
@@ -98,8 +100,38 @@ describe('provon setup guard|ingest', () => {
       ).code,
     ).toBe(0);
     hooks = hooksOf(projectDir);
+    // `setup guard --uninstall` removes only guard; trace stays independently.
     expect(hooks?.PreToolUse).toBeUndefined();
     expect(hooks?.PostToolUse).toBeDefined();
+  });
+
+  it('reports the bundled components in the guard setup result', async () => {
+    const home = tempDir();
+    const projectDir = tempDir();
+    const chunks: string[] = [];
+    const code = await runCli(
+      [
+        '--api-key',
+        'sk_test',
+        '--project',
+        'project_1',
+        'setup',
+        'guard',
+        '--agent',
+        'claude-code',
+        '--project-dir',
+        projectDir,
+      ],
+      {
+        env: { HOME: home, SHELL: '/bin/zsh' },
+        authStore,
+        stdout: (chunk) => chunks.push(chunk),
+        stderr: (chunk) => chunks.push(chunk),
+      },
+    );
+    expect(code).toBe(0);
+    const output = JSON.parse(chunks.join('')) as { data: { components: string[] } };
+    expect(output.data.components).toEqual(['guard', 'trace']);
   });
 
   it('rejects agents without hook support', async () => {
@@ -196,7 +228,20 @@ describe('provon setup guard|ingest', () => {
     expect(output.data.scope).toBe('project');
     expect(output.data.agents.find((agent) => agent.agent === 'claude-code')).toMatchObject({
       guard: { installed: true, path: path.join(projectDir, '.claude', 'settings.json') },
-      trace: { installed: false },
+      trace: { installed: true, path: path.join(projectDir, '.claude', 'settings.json') },
     });
+  });
+
+  it('reports the dsh trace companion skip when installing guard', async () => {
+    const home = tempDir();
+    const dshHome = tempDir();
+    const result = await runSetup(['guard', '--agent', 'deepseek-harness'], home, {
+      DSH_HOME: dshHome,
+    });
+
+    expect(result.code).toBe(0);
+    // Guard itself is installed; the CLI orchestration still skips dsh trace.
+    expect(result.output).toContain('provon-guard-plugin.mjs');
+    expect(result.output).toContain('dsh trace capture is not available');
   });
 });

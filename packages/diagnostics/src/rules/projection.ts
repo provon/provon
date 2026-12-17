@@ -36,7 +36,6 @@ export interface DiagnosticRuleProjection {
 export function diagnosticRuleToCanonical(input: DiagnosticRuleProjection): Rule {
   const configuration = input.configuration;
   const reviewModel = configuration.reviewModel?.trim() || undefined;
-  const recordDestination = configuration.recordDestination ?? 'finding';
   return {
     id: input.id,
     key: input.key,
@@ -70,13 +69,8 @@ export function diagnosticRuleToCanonical(input: DiagnosticRuleProjection): Rule
     },
     actions: [
       { verb: 'record', target: TELEMETRY_TARGET },
-      // Trace-only rules still run and record analysis telemetry but do not
-      // declare the findings sink.
-      ...(recordDestination === 'finding'
-        ? [{ verb: 'emit' as const, target: FINDINGS_TARGET, options: { ruleKey: input.key } }]
-        : []),
+      { verb: 'emit', target: FINDINGS_TARGET, options: { ruleKey: input.key } },
     ],
-    recordDestination,
   };
 }
 
@@ -105,7 +99,6 @@ export function canonicalToDiagnosticConfiguration(rule: Rule): DiagnosticRuleCo
       typeof rule.adjudication.threshold === 'number' ? rule.adjudication.threshold : 0.25,
     minDiagnosticConfidence:
       typeof rule.adjudication.minConfidence === 'number' ? rule.adjudication.minConfidence : 0.5,
-    recordDestination: rule.recordDestination ?? 'finding',
     reviewerDiscoveryPolicy,
     reviewModel,
     signalOverrides:

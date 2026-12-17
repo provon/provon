@@ -12,8 +12,6 @@ export interface RuleState {
   enabled: boolean;
   action: GuardrailAction;
   params: Record<string, number | string | boolean | string[]>;
-  /** Where rule hits are recorded; the saved rule omits this for `trace`. */
-  recordDestination: 'trace' | 'finding';
 }
 
 export type ToolCallDenylistOperator =

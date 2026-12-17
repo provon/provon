@@ -1,7 +1,7 @@
 import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
 import type { Session, SessionEvent } from './dsh-types.js';
 import type { GuardDecisionRecord } from './guard-record.js';
-import { ConversationWindow, type ReviewConversation } from './conversation-window.js';
+import { ConversationWindow, type ConversationDelta } from './conversation-window.js';
 import { stringField } from './content.js';
 import { SessionTrace, type SubagentCatalogEntry } from './session-trace.js';
 
@@ -55,8 +55,16 @@ export class TraceManager {
     this.conversation.handle(session, event);
   }
 
-  conversationForReview(sessionId: string | undefined): ReviewConversation | null {
-    return sessionId ? this.conversation.reviewFor(sessionId) : null;
+  conversationDelta(sessionId: string | undefined): ConversationDelta | null {
+    return sessionId ? this.conversation.deltaFor(sessionId) : null;
+  }
+
+  acknowledgeConversation(
+    sessionId: string | undefined,
+    delta: ConversationDelta,
+    cursor: string | null,
+  ): void {
+    if (sessionId) this.conversation.acknowledge(sessionId, delta, cursor);
   }
 
   async dispose(session: Session): Promise<void> {

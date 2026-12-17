@@ -1,4 +1,4 @@
-import type { AgentToolEvidence, PendingToolAction } from '@provon/guardrails/types';
+import type { ToolCallPreEnvelope } from './tool-call-pre-request.js';
 import type {
   GuardrailEvaluationMode,
   GuardrailEvaluationStatus,
@@ -9,10 +9,14 @@ export const EVAL_STAGES = ['tool_call_pre', 'conversation_settled'] as const;
 
 export type EvalStage = (typeof EVAL_STAGES)[number];
 
-export interface ToolCallPreEvalRequest extends Omit<AgentToolEvidence, 'pendingToolCall'> {
+/**
+ * Incremental tool-call evaluation request. The client sends only the new
+ * `delta` entries for a stable `conversationId`; the server merges them with
+ * the durable trace window.
+ */
+export type ToolCallPreEvalRequest = ToolCallPreEnvelope & {
   stage: 'tool_call_pre';
-  toolCall: PendingToolAction;
-}
+};
 
 export interface ConversationSettledEvalRequest {
   stage: 'conversation_settled';
@@ -62,6 +66,8 @@ export interface ToolCallPreEvalResponse {
   evaluationId: string;
   stage: 'tool_call_pre';
   status: GuardrailEvaluationStatus;
+  /** Opaque watermark the client echoes as `cursor` on its next delta. */
+  cursor: string | null;
   decision: ToolCallDecision;
   mode: GuardrailEvaluationMode;
   callId: string;

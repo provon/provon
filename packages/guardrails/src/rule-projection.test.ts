@@ -132,27 +132,19 @@ describe('guardrail rule projection', () => {
     expect(restored).toEqual(config);
   });
 
-  it('projects the finding destination onto the emit action and canonical field', () => {
-    const finding = guardrailRuleToCanonical({
-      id: 'provon.guard.pii',
-      enabled: true,
-      config: { action: 'block' },
-      recordDestination: 'finding',
-    });
-    expect(finding.recordDestination).toBe('finding');
-    expect(finding.actions.some((a) => a.verb === 'emit' && a.target === 'findings')).toBe(true);
-
-    const trace = guardrailRuleToCanonical({
+  it('always projects the emit-findings action', () => {
+    const canonical = guardrailRuleToCanonical({
       id: 'provon.guard.pii',
       enabled: true,
       config: { action: 'block' },
     });
-    expect(trace.recordDestination).toBe('trace');
-    expect(trace.actions.some((a) => a.verb === 'emit')).toBe(false);
+    expect(canonical.actions.some((a) => a.verb === 'emit' && a.target === 'findings')).toBe(true);
 
-    // The native/plugin shape keeps the safe default implicit.
-    expect(canonicalToGuardrailRule(finding).recordDestination).toBe('finding');
-    expect(canonicalToGuardrailRule(trace).recordDestination).toBeUndefined();
+    // Rebuilding the native rule preserves config/enabled without a destination token.
+    const restored = canonicalToGuardrailRule(canonical);
+    expect(restored.id).toBe('provon.guard.pii');
+    expect(restored.enabled).toBe(true);
+    expect(restored.config?.['action']).toBe('block');
   });
 
   it('ignores a legacy globalMode token when rebuilding guardrail config', () => {

@@ -11,6 +11,7 @@ import type { CliRuntime, GlobalOptions } from '../cli-runtime.js';
 import { configureCommandIo, runCommandAction } from '../command-action.js';
 import { writeSuccess } from '../output.js';
 import {
+  COMPONENTS_BY_KIND,
   createHookSetupCommand,
   runHookSetup,
   type HookSetupOptions,
@@ -260,10 +261,10 @@ export function registerSetupCommands(program: Command, runtime: CliRuntime): vo
         );
       }
       if (choices.includes('guard')) {
-        await runHookSetup(runtime, guard, defaultHookOptions(), ['guard']);
+        await runHookSetup(runtime, guard, defaultHookOptions(), COMPONENTS_BY_KIND.guard);
       }
       if (choices.includes('ingest')) {
-        await runHookSetup(runtime, ingest, defaultHookOptions(), ['trace']);
+        await runHookSetup(runtime, ingest, defaultHookOptions(), COMPONENTS_BY_KIND.ingest);
       }
     });
   });

@@ -31,12 +31,13 @@ const provon = new Provon({
 
 const result = await provon.evaluateToolCall({
   name: 'bash',
+  conversationId: 'conv_01J9Z8',
   kind: 'shell',
   arguments: { command: 'rm -rf build' },
   cwd: process.cwd(),
-  transcript: [
-    { role: 'user', content: 'Clean up the build directory.' },
-    { role: 'assistant', content: 'I will inspect it first.' },
+  delta: [
+    { id: 'msg_1', role: 'user', content: 'Clean up the build directory.' },
+    { id: 'msg_2', role: 'assistant', content: 'I will inspect it first.' },
   ],
   workspace: { cwd: process.cwd(), gitBranch: 'main' },
 });
@@ -53,7 +54,26 @@ if (result.decision === 'ask') {
 // result.decision === 'allow' — run the tool call.
 ```
 
-A user transcript message is sent to the server as
+The request is incremental: keep a stable `conversationId`, send only the new
+entries in `delta`, and echo the previous response's opaque `cursor` on the next
+call. The SDK is stateless — cursor persistence stays in your hook or host:
+
+```ts
+const first = await provon.evaluateToolCall({
+  name: 'bash',
+  conversationId: 'conv_01J9Z8',
+  delta: [{ id: 'e1', role: 'user', content: 'Run the tests.' }],
+});
+
+const next = await provon.evaluateToolCall({
+  name: 'bash',
+  conversationId: 'conv_01J9Z8',
+  cursor: first.cursor ?? undefined,
+  delta: [{ id: 'e2', role: 'assistant', content: 'Tests pass.' }],
+});
+```
+
+A user delta message is sent to the server as
 `{ kind: 'user', source: 'root_user' }`, because only direct human instructions
 authorize an action. Parent-agent or automation messages should be sent through
 the raw envelope below with the correct `source`.
@@ -73,6 +93,7 @@ result.rule; // deciding rule detail | null
 result.failure; // { kind, retryable, message } | null
 result.durationMs;
 result.evaluationId;
+result.cursor; // opaque watermark to echo as `cursor` on the next delta, or null
 result.actionHash;
 result.raw; // original canonical response
 ```
@@ -92,8 +113,18 @@ import { Provon } from '@provon/sdk';
 
 const result = await provon.evaluate({
   stage: 'tool_call_pre',
+  conversationId: 'conv_123',
+  cursor: 'cur_previous',
   source: 'codex',
-  sessionId: 'session_123',
+  delta: [
+    {
+      id: 'entry_1',
+      kind: 'tool_call',
+      callId: 'call_1',
+      name: 'Bash',
+      arguments: { command: 'git push' },
+    },
+  ],
   toolCall: {
     kind: 'shell',
     name: 'Bash',
@@ -123,7 +154,7 @@ Every failure is a `ProvonError` with a stable `code`:
 import { Provon, ProvonError } from '@provon/sdk';
 
 try {
-  await provon.evaluateToolCall({ name: 'bash' });
+  await provon.evaluateToolCall({ name: 'bash', conversationId: 'conv_1' });
 } catch (error) {
   if (error instanceof ProvonError) {
     error.code; // 'timeout' | 'network_error' | 'INVALID_REQUEST' | ...

@@ -14,10 +14,9 @@ import {
   type PendingToolAction,
   type PendingToolCallKind,
   type SandboxMode,
-  type ToolCallConversation,
-  type ToolCallTranscriptEntry,
   type UserMessageOrigin,
 } from '@provon/guardrails/types';
+import type { IncrementalTranscriptEntry } from './incremental-conversation.js';
 
 /**
  * Parses the agent-hook evaluation envelope.
@@ -28,9 +27,7 @@ import {
  * transcript can never be mistaken for a complete one.
  */
 
-const MAX_TRANSCRIPT_ENTRIES = 32;
-
-const MAX_TRANSCRIPT_CHARS = 12_000;
+const MAX_DELTA_ENTRIES = 64;
 
 const MAX_MESSAGE_CHARS = 4_000;
 
@@ -56,7 +53,13 @@ const MAX_CALL_ID_CHARS = 256;
 
 const MAX_JUSTIFICATION_CHARS = 512;
 
+const MAX_CONVERSATION_ID_CHARS = 256;
+
 const MAX_SESSION_ID_CHARS = 256;
+
+const MAX_CURSOR_CHARS = 1_024;
+
+const MAX_ITEM_ID_CHARS = 256;
 
 const MAX_FILES = 32;
 
@@ -69,24 +72,69 @@ export type ToolCallPreParseError = {
   message: string;
 };
 
+export interface ToolCallPreEnvelope {
+  conversationId: string;
+  cursor?: string;
+  source?: AgentToolEvidence['source'];
+  delta: IncrementalTranscriptEntry[];
+  retainedUserInstructions: string[];
+  isCompacted: boolean;
+  pendingToolCall: PendingToolAction;
+  runtime: NonNullable<AgentToolEvidence['runtime']>;
+  agent: NonNullable<AgentToolEvidence['agent']>;
+  workspace: AgentToolEvidence['workspace'];
+  projectInstructions: AgentToolEvidence['projectInstructions'];
+}
+
 export type ToolCallPreParseResult =
-  | { ok: true; value: AgentToolEvidence }
+  | { ok: true; value: ToolCallPreEnvelope }
   | { ok: false; error: ToolCallPreParseError };
 
 export function parseToolCallPreRequest(body: unknown): ToolCallPreParseResult {
   if (!isRecord(body)) return invalid('request body must be a JSON object');
   if (body.stage !== 'tool_call_pre') return invalid('stage is required and must be tool_call_pre');
 
+  // Breaking incremental contract: reject the cumulative envelope instead of
+  // silently dropping context. Callers must send conversationId + delta.
+  if ('conversation' in body)
+    return {
+      ok: false,
+      error: fieldError(
+        'conversation',
+        'conversation.transcript is removed; send only new entries in delta with conversationId',
+      ),
+    };
+  if ('sessionId' in body)
+    return {
+      ok: false,
+      error: fieldError('sessionId', 'sessionId is replaced by the stable conversationId'),
+    };
+
+  const conversationId = boundedString(body.conversationId, MAX_CONVERSATION_ID_CHARS);
+  if (!conversationId)
+    return {
+      ok: false,
+      error: fieldError(
+        'conversationId',
+        'conversationId is required and must be a bounded string',
+      ),
+    };
+
+  const cursor = boundedString(body.cursor, MAX_CURSOR_CHARS);
+  if (cursor === null)
+    return { ok: false, error: fieldError('cursor', 'cursor must be at most 1024 characters') };
+
   const source = optionalEnum(body.source, AGENT_HOOK_SOURCES);
   if (source === false) return invalid('source is not a supported hook source');
-  const sessionId = boundedString(body.sessionId, MAX_SESSION_ID_CHARS);
-  if (sessionId === null) return invalid('sessionId must be a bounded string');
 
   const pending = parsePendingToolCall(body.toolCall);
   if ('field' in pending) return { ok: false, error: pending };
 
-  const conversation = parseConversation(body.conversation);
-  if (conversation && 'field' in conversation) return { ok: false, error: conversation };
+  const delta = parseDelta(body.delta);
+  if ('field' in delta) return { ok: false, error: delta };
+
+  const retained = parseRetainedInstructions(body.retainedUserInstructions);
+  if ('field' in retained) return { ok: false, error: retained };
 
   const runtime = parseRuntime(body.runtime);
   if (runtime && 'field' in runtime) return { ok: false, error: runtime };
@@ -103,9 +151,12 @@ export function parseToolCallPreRequest(body: unknown): ToolCallPreParseResult {
   return {
     ok: true,
     value: {
+      conversationId,
+      ...(cursor ? { cursor } : {}),
       ...(source ? { source } : {}),
-      ...(sessionId ? { sessionId } : {}),
-      conversation,
+      delta: delta.value,
+      retainedUserInstructions: retained.value,
+      isCompacted: body.isCompacted === true,
       // The action's working directory defaults to the workspace root.
       pendingToolCall:
         !pending.value.cwd && workspace ? { ...pending.value, cwd: workspace.cwd } : pending.value,
@@ -115,6 +166,22 @@ export function parseToolCallPreRequest(body: unknown): ToolCallPreParseResult {
       projectInstructions: projectInstructions.value,
     },
   };
+}
+
+function parseDelta(value: unknown): { value: IncrementalTranscriptEntry[] } | FieldError {
+  if (value === undefined || value === null) return { value: [] };
+  if (!Array.isArray(value))
+    return fieldError('delta', 'delta must be an array of transcript entries');
+  if (value.length > MAX_DELTA_ENTRIES)
+    return fieldError('delta', `delta must contain at most ${MAX_DELTA_ENTRIES} entries`);
+  const parsed: IncrementalTranscriptEntry[] = [];
+  for (const [index, raw] of value.entries()) {
+    const entry = parseTranscriptEntry(raw);
+    if ('field' in entry)
+      return { field: `delta[${index}].${entry.field}`, message: entry.message };
+    parsed.push(entry.value);
+  }
+  return { value: parsed };
 }
 
 type FieldError = { field: string; message: string };
@@ -242,48 +309,13 @@ function parseFiles(
   return { value: files as string[] };
 }
 
-function parseConversation(value: unknown): ToolCallConversation | FieldError | null {
-  if (value === undefined || value === null) return null;
-  if (!isRecord(value)) return fieldError('conversation', 'conversation must be an object');
-
-  const rawTranscript = value.transcript;
-  if (rawTranscript !== undefined && !Array.isArray(rawTranscript))
-    return fieldError('conversation.transcript', 'transcript must be an array');
-
-  const parsed: ToolCallTranscriptEntry[] = [];
-  for (const [index, raw] of (rawTranscript ?? []).entries()) {
-    const entry = parseTranscriptEntry(raw);
-    if ('field' in entry)
-      return { field: `conversation.transcript[${index}]`, message: entry.message };
-    parsed.push(entry.value);
-  }
-
-  const retained = parseRetainedInstructions(value.retainedUserInstructions);
-  if ('field' in retained) return retained;
-
-  let truncated = value.transcriptTruncated === true;
-  let transcript = parsed;
-  if (transcript.length > MAX_TRANSCRIPT_ENTRIES) {
-    // Keep the newest turns: the pending action is authorized by the most
-    // recent instruction, not by the beginning of the session.
-    transcript = transcript.slice(transcript.length - MAX_TRANSCRIPT_ENTRIES);
-    truncated = true;
-  }
-  const bounded = boundTranscriptChars(transcript);
-  if (bounded.dropped) truncated = true;
-
-  return {
-    transcript: bounded.entries,
-    retainedUserInstructions: retained.value,
-    isCompacted: value.isCompacted === true,
-    transcriptTruncated: truncated,
-  };
-}
-
 function parseTranscriptEntry(
   value: unknown,
-): { value: ToolCallTranscriptEntry } | { field: string; message: string } {
+): { value: IncrementalTranscriptEntry } | { field: string; message: string } {
   if (!isRecord(value)) return { field: 'entry', message: 'entry must be an object' };
+  const itemId = boundedString(value.id, MAX_ITEM_ID_CHARS);
+  if (itemId === null) return { field: 'id', message: 'id must be at most 256 characters' };
+  const id = itemId ? { id: itemId } : {};
   const kind = value.kind;
   if (kind === 'user') {
     if (
@@ -297,6 +329,7 @@ function parseTranscriptEntry(
     if (typeof value.text !== 'string') return { field: 'text', message: 'text is required' };
     return {
       value: {
+        ...id,
         kind: 'user',
         source: value.source as UserMessageOrigin,
         text: bound(value.text, MAX_MESSAGE_CHARS, 'tail'),
@@ -305,7 +338,9 @@ function parseTranscriptEntry(
   }
   if (kind === 'assistant') {
     if (typeof value.text !== 'string') return { field: 'text', message: 'text is required' };
-    return { value: { kind: 'assistant', text: bound(value.text, MAX_MESSAGE_CHARS, 'tail') } };
+    return {
+      value: { ...id, kind: 'assistant', text: bound(value.text, MAX_MESSAGE_CHARS, 'tail') },
+    };
   }
   if (kind === 'tool_call') {
     const name = boundedString(value.name, MAX_TOOL_NAME_CHARS);
@@ -315,6 +350,7 @@ function parseTranscriptEntry(
     const serialized = safeSerialize(value.arguments);
     return {
       value: {
+        ...id,
         kind: 'tool_call',
         ...(callId ? { callId } : {}),
         name,
@@ -331,6 +367,7 @@ function parseTranscriptEntry(
     if (name === null) return { field: 'name', message: 'name must be a string' };
     return {
       value: {
+        ...id,
         kind: 'tool_output',
         callId,
         ...(name ? { name } : {}),
@@ -349,38 +386,11 @@ function parseRetainedInstructions(value: unknown): { value: string[] } | FieldE
   if (value === undefined) return { value: [] };
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string'))
     return fieldError(
-      'conversation.retainedUserInstructions',
+      'retainedUserInstructions',
       'retainedUserInstructions must be an array of strings',
     );
   const bounded = value.map((entry) => bound(entry, MAX_RETAINED_INSTRUCTION_CHARS, 'tail'));
   return { value: bounded.slice(Math.max(0, bounded.length - MAX_RETAINED_INSTRUCTIONS)) };
-}
-
-/** Drops the oldest entries until the transcript fits the character budget. */
-function boundTranscriptChars(entries: ToolCallTranscriptEntry[]): {
-  entries: ToolCallTranscriptEntry[];
-  dropped: boolean;
-} {
-  const kept: ToolCallTranscriptEntry[] = [];
-  let total = 0;
-  let dropped = false;
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]!;
-    const size = entryTextLength(entry);
-    if (total + size > MAX_TRANSCRIPT_CHARS) {
-      dropped = true;
-      continue;
-    }
-    total += size;
-    kept.unshift(entry);
-  }
-  return { entries: kept, dropped };
-}
-
-function entryTextLength(entry: ToolCallTranscriptEntry): number {
-  if (entry.kind === 'user' || entry.kind === 'assistant') return entry.text.length;
-  if (entry.kind === 'tool_output') return entry.text.length;
-  return safeSerialize(entry.arguments).length;
 }
 
 function parseRuntime(value: unknown): AgentToolEvidence['runtime'] | FieldError | null {

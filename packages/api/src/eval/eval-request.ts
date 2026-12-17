@@ -1,19 +1,10 @@
-import type { AgentToolEvidence } from '@provon/guardrails/types';
-import { parseToolCallPreRequest } from './tool-call-pre-request.js';
+import type { AgentToolEvidence, ToolCallConversation } from '@provon/guardrails/types';
+import { parseToolCallPreRequest, type ToolCallPreEnvelope } from './tool-call-pre-request.js';
 import type {
   ConversationSettledEvalRequest,
   EvalParseError,
   EvalParseResult,
-  ToolCallPreEvalRequest,
 } from './eval-types.js';
-
-const FORBIDDEN_SELECTOR_FIELDS = new Set([
-  'projectId',
-  'targets',
-  'owners',
-  'ruleIds',
-  'rule_ids',
-]);
 
 const MAX_CONVERSATION_ID_CHARS = 256;
 const MAX_TRACE_IDS = 500;
@@ -35,27 +26,38 @@ export function parseEvalRequest(body: unknown): EvalParseResult {
   return fail('stage must be tool_call_pre or conversation_settled', 'stage');
 }
 
+/**
+ * Assemble the guard-kernel evidence from the parsed incremental envelope and
+ * the conversation window merged by the route (persisted trace + request delta).
+ */
+export function buildToolCallEvidence(
+  envelope: ToolCallPreEnvelope,
+  conversation: ToolCallConversation,
+): AgentToolEvidence {
+  return {
+    ...(envelope.source ? { source: envelope.source } : {}),
+    conversationId: envelope.conversationId,
+    conversation,
+    pendingToolCall: envelope.pendingToolCall,
+    runtime: envelope.runtime,
+    agent: envelope.agent,
+    workspace: envelope.workspace,
+    projectInstructions: envelope.projectInstructions,
+  };
+}
+
+const FORBIDDEN_SELECTOR_FIELDS = new Set([
+  'projectId',
+  'targets',
+  'owners',
+  'ruleIds',
+  'rule_ids',
+]);
+
 function parseToolCallPre(body: Record<string, unknown>): EvalParseResult {
   const parsed = parseToolCallPreRequest(body);
   if (!parsed.ok) return { ok: false, error: parsed.error };
-
-  const { pendingToolCall, ...evidence } = parsed.value;
-  const value: ToolCallPreEvalRequest = {
-    ...evidence,
-    stage: 'tool_call_pre',
-    toolCall: pendingToolCall,
-  };
-  return { ok: true, value };
-}
-
-/**
- * Projects the canonical wire request onto the closed `AgentToolEvidence`
- * consumed by the guard kernel. The wire-only `stage` discriminator and the
- * camelCase `toolCall` alias must not leak into the evidence object.
- */
-export function toToolCallPreEvidence(request: ToolCallPreEvalRequest): AgentToolEvidence {
-  const { stage: _stage, toolCall, ...evidence } = request;
-  return { ...evidence, pendingToolCall: toolCall };
+  return { ok: true, value: { ...parsed.value, stage: 'tool_call_pre' } };
 }
 
 function parseConversationSettled(body: Record<string, unknown>): EvalParseResult {
@@ -64,10 +66,7 @@ function parseConversationSettled(body: Record<string, unknown>): EvalParseResul
   }
   const conversationId = body.conversationId.trim();
   if (conversationId.length > MAX_CONVERSATION_ID_CHARS) {
-    return fail(
-      `conversationId must be at most ${MAX_CONVERSATION_ID_CHARS} characters`,
-      'conversationId',
-    );
+    return fail('conversationId must be at most 256 characters', 'conversationId');
   }
 
   let traceIds: readonly string[] | undefined;
