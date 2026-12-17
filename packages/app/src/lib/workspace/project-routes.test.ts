@@ -29,4 +29,19 @@ describe('workspace project routes', () => {
       '/projects/project_1/mcp/duckduckgo',
     );
   });
+
+  it('encodes the Rules family filter with product-facing query values', () => {
+    expect(workspaceProjectRoutes.rules('project_1', { family: 'diagnostics' })).toBe(
+      '/projects/project_1/rules?family=diagnostics',
+    );
+    expect(workspaceProjectRoutes.rules('project_1', { family: 'guardrails' })).toBe(
+      '/projects/project_1/rules?family=guardrails',
+    );
+    expect(
+      workspaceProjectRoutes.rules('project_1', {
+        search: 'q=grounding',
+        family: 'diagnostics',
+      }),
+    ).toBe('/projects/project_1/rules?q=grounding&family=diagnostics');
+  });
 });

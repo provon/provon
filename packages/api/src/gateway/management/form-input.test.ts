@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyGatewayGuardrails,
-  normalizeGatewayGuardrails,
   normalizeGatewayGuardrailsFromJson,
   normalizeGatewayObservability,
   normalizeGatewayObservabilityFromJson,
@@ -81,75 +79,6 @@ describe('Gateway workspace input', () => {
     },
   );
 
-  it('normalizes and applies gateway guardrails form input', () => {
-    const formData = new FormData();
-    formData.append('guardrailMode', 'enforce');
-    formData.append('guardrailRule', 'pii');
-    formData.append('guardrailRule', 'tool_call_denylist');
-    formData.append('guardrailRule', 'estimated_input_tokens');
-    formData.append('guardrailRule', 'max_completion_tokens');
-    formData.append('guardrailEnabled', 'pii');
-    formData.append('guardrailEnabled', 'tool_call_denylist');
-    formData.append('guardrailEnabled', 'estimated_input_tokens');
-    formData.append('guardrailAction', 'transform');
-    formData.append('guardrailAction', 'block');
-    formData.append('guardrailAction', 'block');
-    formData.append('guardrailAction', 'transform');
-    formData.append('guardrailPriority', '50');
-    formData.append('guardrailPriority', '75');
-    formData.append('guardrailPriority', '100');
-    formData.append('guardrailPriority', '200');
-    formData.append('guardrailParams', '{}');
-    formData.append(
-      'guardrailParams',
-      '{"rulesJson":"[{\\"id\\":\\"large-refund\\",\\"tool\\":\\"refund_order\\"}]"}',
-    );
-    formData.append('guardrailParams', '{"limit":64000}');
-    formData.append('guardrailParams', '{"limit":8192}');
-
-    const guardrails = normalizeGatewayGuardrails(formData);
-
-    expect(guardrails).toEqual({
-      guardrails: { mode: 'enforce' },
-      plugins: [
-        {
-          id: 'provon.guard.pii',
-          enabled: true,
-          priority: 50,
-          config: { action: 'transform' },
-        },
-        {
-          id: 'provon.guard.tool-call-denylist',
-          enabled: true,
-          priority: 75,
-          config: { action: 'block', rulesJson: '[{"id":"large-refund","tool":"refund_order"}]' },
-        },
-        {
-          id: 'provon.guard.estimated-input-tokens',
-          enabled: true,
-          priority: 100,
-          config: { action: 'block', limit: 64000 },
-        },
-        {
-          id: 'provon.guard.max-completion-tokens',
-          enabled: false,
-          priority: 200,
-          config: { action: 'transform', limit: 8192 },
-        },
-      ],
-    });
-    expect(applyGatewayGuardrails({ providers: [] }, guardrails)).toEqual({
-      providers: [],
-      guardrails: { mode: 'enforce' },
-      plugins: guardrails.plugins,
-    });
-  });
-
-  it('defaults guardrail mode to enforce when form field is missing', () => {
-    const guardrails = normalizeGatewayGuardrails(new FormData());
-    expect(guardrails.guardrails).toEqual({ mode: 'enforce' });
-  });
-
   it('preserves serialized tool-call-denylist rules from JSON input', () => {
     const rulesJson = '[{"id":"large-refund","tool":"refund_order"}]';
 
@@ -167,7 +96,8 @@ describe('Gateway workspace input', () => {
         ],
       }),
     ).toEqual({
-      guardrails: { mode: 'enforce' },
+      // Legacy top-level mode is dropped; enforcement lives on each rule.
+      guardrails: {},
       plugins: [
         {
           id: 'provon.guard.tool-call-denylist',
@@ -294,7 +224,7 @@ describe('Gateway workspace input', () => {
         ],
       }),
     ).toEqual({
-      guardrails: { mode: 'enforce', parallelChecks: true },
+      guardrails: { parallelChecks: true },
       plugins: [
         {
           id: 'provon.guard.semantic',
@@ -453,18 +383,7 @@ describe('Gateway workspace input', () => {
     ).toThrow(/unknown secret guardrail category/);
   });
 
-  it('rejects unknown guardrail categories from multipart form params', () => {
-    const formData = new FormData();
-    formData.append('guardrailMode', 'enforce');
-    formData.append('guardrailRule', 'pii');
-    formData.append('guardrailEnabled', 'pii');
-    formData.append('guardrailAction', 'block');
-    formData.append('guardrailParams', '{"categories":["credit_card","ssn","ipv4","phone"]}');
-
-    expect(() => normalizeGatewayGuardrails(formData)).toThrow(/unknown pii guardrail category/);
-  });
-
-  it('rejects unknown stream modes from JSON and accepts segment mode from form input', () => {
+  it('rejects unknown stream modes from JSON input', () => {
     expect(() =>
       normalizeGatewayGuardrailsFromJson({
         mode: 'enforce',
@@ -479,16 +398,22 @@ describe('Gateway workspace input', () => {
       }),
     ).toThrow(/streamMode must be 'chunk' or 'segment'/);
 
-    const formData = new FormData();
-    formData.append('guardrailMode', 'enforce');
-    formData.append('guardrailRule', 'pii');
-    formData.append('guardrailEnabled', 'pii');
-    formData.append('guardrailAction', 'block');
-    formData.append('guardrailParams', '{"streamMode":"segment"}');
-    expect(() => normalizeGatewayGuardrails(formData)).not.toThrow();
+    expect(() =>
+      normalizeGatewayGuardrailsFromJson({
+        mode: 'enforce',
+        rules: [
+          {
+            rule: 'pii',
+            enabled: true,
+            action: 'block',
+            params: { streamMode: 'segment' },
+          },
+        ],
+      }),
+    ).not.toThrow();
   });
 
-  it('rejects unknown redaction modes from JSON input and accepts valid ones from form input', () => {
+  it('rejects unknown redaction modes from JSON input and accepts valid ones', () => {
     expect(() =>
       normalizeGatewayGuardrailsFromJson({
         mode: 'enforce',
@@ -504,13 +429,19 @@ describe('Gateway workspace input', () => {
     ).toThrow(/redactionMode must be one of placeholder, masking, pseudonymization/);
 
     for (const redactionMode of ['placeholder', 'masking', 'pseudonymization']) {
-      const formData = new FormData();
-      formData.append('guardrailMode', 'enforce');
-      formData.append('guardrailRule', 'pii');
-      formData.append('guardrailEnabled', 'pii');
-      formData.append('guardrailAction', 'transform');
-      formData.append('guardrailParams', JSON.stringify({ redactionMode }));
-      expect(() => normalizeGatewayGuardrails(formData), redactionMode).not.toThrow();
+      expect(() =>
+        normalizeGatewayGuardrailsFromJson({
+          mode: 'enforce',
+          rules: [
+            {
+              rule: 'pii',
+              enabled: true,
+              action: 'transform',
+              params: { redactionMode },
+            },
+          ],
+        }),
+      ).not.toThrow();
     }
   });
 
@@ -529,13 +460,19 @@ describe('Gateway workspace input', () => {
       }),
     ).toThrow(/unmask must be a boolean/);
 
-    const formData = new FormData();
-    formData.append('guardrailMode', 'enforce');
-    formData.append('guardrailRule', 'pii');
-    formData.append('guardrailEnabled', 'pii');
-    formData.append('guardrailAction', 'transform');
-    formData.append('guardrailParams', '{"unmask":false}');
-    expect(() => normalizeGatewayGuardrails(formData)).not.toThrow();
+    expect(() =>
+      normalizeGatewayGuardrailsFromJson({
+        mode: 'enforce',
+        rules: [
+          {
+            rule: 'pii',
+            enabled: true,
+            action: 'transform',
+            params: { unmask: false },
+          },
+        ],
+      }),
+    ).not.toThrow();
   });
 
   it('rejects unsupported rule actions at write time instead of coercing them', () => {
@@ -554,35 +491,20 @@ describe('Gateway workspace input', () => {
     ).toThrow(/action must be one of/);
   });
 
-  it('rejects an unknown form action before it can be defaulted to audit', () => {
-    const formData = new FormData();
-    formData.append('guardrailMode', 'enforce');
-    formData.append('guardrailRule', 'pii');
-    formData.append('guardrailEnabled', 'pii');
-    formData.append('guardrailAction', 'log_only');
-    formData.append('guardrailParams', '{}');
-
-    expect(() => normalizeGatewayGuardrails(formData)).toThrow(/action must be one of/);
-  });
-
-  it('preserves disabled drafts consistently across JSON and multipart input', () => {
+  it('preserves disabled drafts from JSON input', () => {
     const params = { categories: ['unfinished'], redactionMode: 'unfinished' };
-    const json = normalizeGatewayGuardrailsFromJson({
+    const normalized = normalizeGatewayGuardrailsFromJson({
       rules: [{ rule: 'pii', enabled: false, action: 'transform', params }],
     });
-    const form = new FormData();
-    form.append('guardrailRule', 'pii');
-    form.append('guardrailAction', 'transform');
-    form.append('guardrailParams', JSON.stringify(params));
-    expect(normalizeGatewayGuardrails(form)).toEqual(json);
+    expect(normalized.plugins).toEqual([
+      {
+        id: 'provon.guard.pii',
+        enabled: false,
+        config: { action: 'transform', ...params },
+      },
+    ]);
   });
-  it('rejects an enabled semantic form rule with omitted required policies', () => {
-    const form = new FormData();
-    form.append('guardrailRule', 'semantic');
-    form.append('guardrailEnabled', 'semantic');
-    form.append('guardrailAction', 'block');
-    expect(() => normalizeGatewayGuardrails(form)).toThrow(/requires a non-empty policies array/);
-  });
+
   it('keeps accepting descriptor-unsupported actions on disabled draft rules', () => {
     const normalized = normalizeGatewayGuardrailsFromJson({
       mode: 'enforce',

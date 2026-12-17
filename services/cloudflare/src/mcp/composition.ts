@@ -1,5 +1,5 @@
-import { createDrizzleGatewayToolCheckSettingsStore } from '@provon/meta-store/gateway/tool-check-settings';
-import { createGuardrailToolCheckPolicySource } from '@provon/api/mcp/tool-check-settings';
+import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
+import { createRuleBackedToolCheckPolicySource } from '@provon/api/mcp/tool-check-settings';
 import { CloudflareGatewayRuntimeClient } from '../platform/gateway-client.js';
 import { createMcpDeployment } from '@provon/api/deployments/mcp';
 import type { ApiRuntime } from '@provon/api/http/hono/runtime';
@@ -67,9 +67,7 @@ export function getMcpWorkerRuntime(env: McpEnv): McpWorkerRuntime {
     pool: mcpPool,
     hostedRegistry: mcpHostedRegistry,
     guardrail: mcpGuardrail,
-    toolCheckSettings: createGuardrailToolCheckPolicySource(
-      createDrizzleGatewayToolCheckSettingsStore({ db: metaDb }),
-    ),
+    toolCheckSettings: createRuleBackedToolCheckPolicySource(new DrizzleRuleStore(metaDb)),
     toolCheckModelClient: () =>
       env.PROVON_GATEWAY_RUNTIME
         ? new CloudflareGatewayRuntimeClient(env.PROVON_GATEWAY_RUNTIME)

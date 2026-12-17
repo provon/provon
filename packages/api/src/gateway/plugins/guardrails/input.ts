@@ -41,16 +41,12 @@ export function createGatewayInputGuardrailPlugin(
           ctx,
           GATEWAY_PLUGIN_STATE.observability,
         )?.guardrails;
-        if (
-          !config ||
-          config.mode === 'off' ||
-          blockingGuardrailDecision(guardrailDecisionsOf(ctx))
-        )
+        const plugins = configuredGuardrailPlugins(input, ctx);
+        if (!config || plugins.length === 0 || blockingGuardrailDecision(guardrailDecisionsOf(ctx)))
           return;
         const modelCapabilities = guardrailModelCapabilitiesFor(input, ctx);
         const result = await evaluateInputGuardrails({
-          config,
-          rules: configuredGuardrailPlugins(input, ctx),
+          rules: plugins,
           bodyText: ctx.requestBodyText,
           body: gatewayParsedRequest(input, ctx).body,
           endpoint: responseEndpointFromPath(ctx.path),

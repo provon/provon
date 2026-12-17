@@ -15,7 +15,7 @@ export function validateGuardrailJson(input: {
   const failure = (reason: string, path = '', keyword?: string): GuardrailDecision => ({
     ...guardrailDecision({
       pluginId: input.preparation.rule.id,
-      mode: input.preparation.mode === 'enforce' ? 'enforce' : 'audit',
+      posture: input.preparation.posture,
       action: configuredGuardrailAction(input.preparation.rule.config),
       direction: 'output',
       category: 'invalid_json',

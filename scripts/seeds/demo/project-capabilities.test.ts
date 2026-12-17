@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { createClient } from '@libsql/client';
 import { decryptConnectorSecret } from '@provon/api/connectors/secrets';
 import { normalizeGatewayConfig } from '@provon/gateway/settings/schema';
-import { normalizeGuardrailConfig } from '@provon/guardrails/config';
 import { createMetaDb, metaSchema, type MetaDb } from '@provon/meta-store/db/meta-db';
 import { describe, expect, it } from 'vitest';
 import { applyMetaDbMigrations } from '../../../services/node-server/src/platform/libsql/migrations/meta.js';
@@ -85,10 +84,9 @@ describe('seedProjectCapabilities', () => {
       expect(config.observability).toEqual({
         traceCapture: { mode: 'all' },
       });
-      // The guardrails slice is composed separately from the gateway slice.
-      expect(
-        normalizeGuardrailConfig((row!.configJson as { guardrails?: unknown }).guardrails),
-      ).toEqual({ mode: 'enforce' });
+      // Guardrail enforcement lives in the unified rules table, not the
+      // gateway config document.
+      expect((row!.configJson as { guardrails?: unknown }).guardrails).toBeUndefined();
       expect(config.providers.map((provider) => provider.provider)).toEqual([
         'openai',
         'anthropic',
@@ -101,7 +99,6 @@ describe('seedProjectCapabilities', () => {
         'gpt-6.2-sol',
         'claude-*',
       ]);
-      expect(config.plugins?.length).toBeGreaterThan(0);
     });
   });
 });

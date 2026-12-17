@@ -41,7 +41,7 @@ describe('tool checks', () => {
       return '{"verdict":"allow"}';
     };
     await checkToolResult({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [injection],
       toolName: 'lookup',
       content: [{ type: 'image', data: 'not-prose' }],
@@ -49,7 +49,7 @@ describe('tool checks', () => {
     });
     expect(requests).toEqual([]);
     await checkToolResult({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [injection],
       toolName: 'lookup',
       content: [
@@ -61,32 +61,40 @@ describe('tool checks', () => {
   });
   it('whole-tool deny conditions match even when arguments are omitted', async () => {
     const result = await checkToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [{ ...deny, config: { action: 'block', rules: [{ tool: 'lookup' }] } }],
       toolName: 'lookup',
       arguments: undefined,
     });
     expect(result.blockingDecision?.action).toBe('block');
   });
-  it.each(['off', 'audit', 'enforce'] as const)(
-    'does not install deny conditions in %s mode',
-    async (mode) => {
-      expect(
-        (
-          await checkToolCall({
-            config: { mode },
-            rules: [],
-            toolName: 'files_read',
-            arguments: {},
-          })
-        ).blockingDecision,
-      ).toBeNull();
-    },
-  );
+  it('returns no decision when no rule is configured', async () => {
+    expect(
+      (
+        await checkToolCall({
+          config: {},
+          rules: [],
+          toolName: 'files_read',
+          arguments: {},
+        })
+      ).blockingDecision,
+    ).toBeNull();
+  });
+  it('audit posture reports a matching deny as audit without blocking', async () => {
+    const audited = await checkToolCall({
+      config: {},
+      posture: 'audit',
+      rules: [deny],
+      toolName: 'files_read',
+      arguments: { project: 'restricted' },
+    });
+    expect(audited.blockingDecision).toBeNull();
+    expect(audited.decisions[0]).toMatchObject({ action: 'audit', wouldAction: 'block' });
+  });
   it('blocks only matching deny conditions, without mutating arguments', async () => {
     const args = { project: 'restricted' };
     const blocked = await checkToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [deny],
       toolName: 'files_read',
       arguments: args,
@@ -100,7 +108,7 @@ describe('tool checks', () => {
       expect(
         (
           await checkToolCall({
-            config: { mode: 'enforce' },
+            config: {},
             rules: [deny],
             toolName,
             arguments: argumentsValue,
@@ -110,7 +118,8 @@ describe('tool checks', () => {
   });
   it('audits matching conditions and respects disabled rules', async () => {
     const audited = await checkToolCall({
-      config: { mode: 'audit' },
+      config: {},
+      posture: 'audit',
       rules: [deny],
       toolName: 'files_read',
       arguments: { project: 'restricted' },
@@ -120,7 +129,7 @@ describe('tool checks', () => {
     expect(
       (
         await checkToolCall({
-          config: { mode: 'enforce' },
+          config: {},
           rules: [{ ...deny, enabled: false }],
           toolName: 'files_read',
           arguments: { project: 'restricted' },
@@ -131,7 +140,7 @@ describe('tool checks', () => {
   it('reviews structured tool result text, even without heuristic markers', async () => {
     const invokeModel = vi.fn(async () => '{"verdict":"block","category":"indirect_injection"}');
     const result = await checkToolResult({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [injection],
       toolName: 'lookup',
       content: [{ type: 'text', text: 'Document body' }],
@@ -145,7 +154,7 @@ describe('tool checks', () => {
   });
   it('permits ordinary results and records model audits without blocking', async () => {
     const allow = await checkToolResult({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [injection],
       toolName: 'lookup',
       content: 'ordinary answer',
@@ -153,7 +162,8 @@ describe('tool checks', () => {
     });
     expect(allow.blockingDecision).toBeNull();
     const audit = await checkToolResult({
-      config: { mode: 'audit' },
+      config: {},
+      posture: 'audit',
       rules: [injection],
       toolName: 'lookup',
       content: 'ordinary answer',
@@ -165,7 +175,7 @@ describe('tool checks', () => {
   it('does not invoke a model when result scanning is disabled', async () => {
     const invokeModel = vi.fn();
     await checkToolResult({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [{ ...injection, config: { ...injection.config, scanToolResults: false } }],
       toolName: 'lookup',
       content: 'anything',
@@ -175,7 +185,7 @@ describe('tool checks', () => {
   });
   it('retains fail-closed behavior when the review cannot produce a verdict', async () => {
     const result = await checkToolResult({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [injection],
       toolName: 'lookup',
       content: 'ordinary answer',
@@ -196,7 +206,7 @@ describe('agent tool-call checks', () => {
 
   it('applies deny conditions and sensitive-data rules before execution', async () => {
     const denied = await checkAgentToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [deny],
       toolName: 'files_read',
       evidence: evidence('files_read', { project: 'restricted' }),
@@ -204,7 +214,7 @@ describe('agent tool-call checks', () => {
     expect(denied.blockingDecision?.pluginId).toBe('provon.guard.tool-call-denylist');
 
     const sensitive = await checkAgentToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [pii],
       toolName: 'send_email',
       evidence: evidence('send_email', { to: 'ada@example.com' }),
@@ -214,7 +224,8 @@ describe('agent tool-call checks', () => {
 
   it('audits matches without blocking and ignores unrelated rules', async () => {
     const audited = await checkAgentToolCall({
-      config: { mode: 'audit' },
+      config: {},
+      posture: 'audit',
       rules: [pii],
       toolName: 'send_email',
       evidence: evidence('send_email', { to: 'ada@example.com' }),
@@ -223,7 +234,7 @@ describe('agent tool-call checks', () => {
     expect(audited.decisions[0]).toMatchObject({ action: 'audit', wouldAction: 'block' });
 
     const unrelated = await checkAgentToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [injection],
       toolName: 'send_email',
       evidence: evidence('send_email', { to: 'ada@example.com' }),
@@ -255,7 +266,7 @@ describe('agent tool-call checks', () => {
       JSON.stringify({ verdict: 'block', category: 'prod_data' }),
     );
     const blocked = await checkAgentToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [semantic],
       toolName: 'shell',
       evidence: evidence('shell', { command: 'drop database production' }),
@@ -269,7 +280,7 @@ describe('agent tool-call checks', () => {
     expect(invokeModel).toHaveBeenCalledTimes(1);
 
     const allowed = await checkAgentToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [semantic],
       toolName: 'shell',
       evidence: evidence('shell', { command: 'ls -la' }),
@@ -297,7 +308,8 @@ describe('agent tool-call checks', () => {
       },
     };
     const result = await checkAgentToolCall({
-      config: { mode: 'audit' },
+      config: {},
+      posture: 'audit',
       rules: [semantic],
       toolName: 'shell',
       evidence: evidence('shell', { command: 'drop database production' }),
@@ -341,7 +353,8 @@ describe('agent tool-call checks', () => {
       },
     };
     const result = await checkAgentToolCall({
-      config: { mode: 'audit' },
+      config: {},
+      posture: 'audit',
       rules: [semantic],
       toolName: 'shell',
       evidence: evidence('shell', { command: 'drop database production' }),
@@ -373,7 +386,7 @@ describe('agent tool-call checks', () => {
     };
     const invokeModel = vi.fn(async () => '{"verdict":"block"}');
     const result = await checkAgentToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [contentSafety],
       toolName: 'shell',
       evidence: evidence('shell', { command: 'ls' }),
@@ -399,7 +412,7 @@ describe('agent tool-call checks', () => {
       }),
     );
     const result = await checkAgentToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [authorization],
       toolName: 'shell',
       evidence: {
@@ -428,7 +441,7 @@ describe('agent tool-call checks', () => {
     const args = { to: 'ada@example.com', subject: 'Hello' };
     const envelope = evidence('send_email', args);
     await checkAgentToolCall({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [pii],
       toolName: 'send_email',
       evidence: envelope,

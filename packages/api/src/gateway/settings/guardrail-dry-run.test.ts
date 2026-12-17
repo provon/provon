@@ -5,9 +5,8 @@ describe('runGatewayGuardrailDryRun', () => {
   it('distinguishes actual short-circuiting from independent rule diagnostics', async () => {
     const result = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [
+        config: {},
+        rules: [
           {
             id: 'provon.guard.word-list',
             enabled: true,
@@ -37,9 +36,8 @@ describe('runGatewayGuardrailDryRun', () => {
     }));
     const result = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [
+        config: {},
+        rules: [
           {
             id: 'provon.guard.content-safety',
             enabled: true,
@@ -69,9 +67,8 @@ describe('runGatewayGuardrailDryRun', () => {
     }));
     const result = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [
+        config: {},
+        rules: [
           { id: 'provon.guard.injection', enabled: true, config: { action: 'block', model: 'm' } },
         ],
       },
@@ -96,9 +93,8 @@ describe('runGatewayGuardrailDryRun', () => {
   it('uses decoded response content and an explicit request schema', async () => {
     const result = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [
+        config: {},
+        rules: [
           { id: 'provon.guard.structured-output', enabled: true, config: { action: 'block' } },
         ],
       },
@@ -122,9 +118,8 @@ describe('runGatewayGuardrailDryRun', () => {
   it('evaluates every enabled rule without short-circuiting', async () => {
     const response = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'audit' },
-        plugins: [
+        config: {},
+        rules: [
           {
             id: 'provon.guard.secret-leak',
             enabled: true,
@@ -147,6 +142,8 @@ describe('runGatewayGuardrailDryRun', () => {
       },
       {
         direction: 'input',
+        // The test panel posture is request-scoped and never persisted.
+        posture: 'audit',
         sample: {
           messages: [
             {
@@ -180,9 +177,8 @@ describe('runGatewayGuardrailDryRun', () => {
   it('runs injection heuristics offline and marks LLM-only rules not_evaluated', async () => {
     const response = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [
+        config: {},
+        rules: [
           { id: 'provon.guard.injection', enabled: true, config: { action: 'block' } },
           {
             id: 'provon.guard.semantic',
@@ -221,9 +217,8 @@ describe('runGatewayGuardrailDryRun', () => {
   it('reports not_evaluated when injection heuristics only find a suspicious signal', async () => {
     const response = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [{ id: 'provon.guard.injection', enabled: true, config: { action: 'block' } }],
+        config: {},
+        rules: [{ id: 'provon.guard.injection', enabled: true, config: { action: 'block' } }],
       },
       {
         direction: 'input',
@@ -252,9 +247,8 @@ describe('runGatewayGuardrailDryRun', () => {
     };
     const response = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [
+        config: {},
+        rules: [
           {
             id: 'provon.guard.semantic',
             enabled: true,
@@ -298,9 +292,8 @@ describe('runGatewayGuardrailDryRun', () => {
   it('evaluates the banned-term rule offline and reports its transform verdict', async () => {
     const response = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [
+        config: {},
+        rules: [
           {
             id: 'provon.guard.word-list',
             enabled: true,
@@ -323,9 +316,8 @@ describe('runGatewayGuardrailDryRun', () => {
   it('marks content safety not_evaluated without a model client, then checks for real with one', async () => {
     const offline = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [
+        config: {},
+        rules: [
           {
             id: 'provon.guard.content-safety',
             enabled: true,
@@ -345,9 +337,8 @@ describe('runGatewayGuardrailDryRun', () => {
     });
     const online = await runGatewayGuardrailDryRun(
       {
-        providers: [],
-        guardrails: { mode: 'enforce' },
-        plugins: [
+        config: {},
+        rules: [
           {
             id: 'provon.guard.content-safety',
             enabled: true,
@@ -374,7 +365,7 @@ describe('runGatewayGuardrailDryRun', () => {
 
   it('can evaluate an unsaved draft instead of persisted configuration', async () => {
     const response = await runGatewayGuardrailDryRun(
-      { providers: [], guardrails: { mode: 'off' }, plugins: [] },
+      { config: {}, rules: [] },
       {
         direction: 'input',
         sample: { messages: [{ role: 'user', content: 'hello world' }] },

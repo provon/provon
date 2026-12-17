@@ -1,11 +1,12 @@
 import { GUARDRAIL_CATALOG, GUARDRAIL_PLUGIN_IDS, type GuardrailRuleId } from './catalog.js';
 import { normalizeGuardrailEvidenceCapture } from './evidence-capture.js';
+import { normalizeGuardrailRecordDestination } from './recording.js';
 import {
   GUARDRAIL_ACTIONS,
   type GuardrailAction,
   type GuardrailEvidenceCaptureConfig,
   type GuardrailFailureDecision,
-  type GuardrailMode,
+  type GuardrailRecordDestination,
 } from './types.js';
 
 /** Versioned document exchanged by Workbench, API and CLI. */
@@ -16,11 +17,12 @@ export interface GuardrailProfileEntry {
   enabled: boolean;
   action: GuardrailAction;
   params: Record<string, unknown>;
+  /** Where hits are recorded; defaults to trace on parse. */
+  recordDestination?: GuardrailRecordDestination;
 }
 
 export interface GuardrailProfile {
   schema: typeof GUARDRAIL_PROFILE_SCHEMA;
-  mode: GuardrailMode;
   parallelChecks?: boolean;
   /** Host action when an agent-hook review fails; the boundary defaults to `ask`. */
   onEvaluationFailure?: GuardrailFailureDecision;
@@ -44,13 +46,12 @@ const RULE_ORDER = new Map<GuardrailRuleId, number>(
   GUARDRAIL_CATALOG.map((descriptor, index) => [descriptor.rule, index]),
 );
 
-const MODES: readonly GuardrailMode[] = ['off', 'audit', 'enforce'];
-
 /**
  * Parses the transferable guardrail profile. Structural rules only: rule-name
  * identity, actions, duplicates and schema version. Parameter validation stays
  * on the server, where it runs against the same settings endpoint as manual
- * edits.
+ * edits. A legacy top-level `mode` is ignored: enforcement now comes from each
+ * rule's enabled flag and action.
  */
 export function parseGuardrailProfile(value: unknown): GuardrailProfile {
   if (!isRecord(value)) throw new GuardrailProfileError('profile', 'must be a JSON object');
@@ -60,13 +61,6 @@ export function parseGuardrailProfile(value: unknown): GuardrailProfile {
     throw new GuardrailProfileError(
       'schema',
       `unsupported schema ${JSON.stringify(schema)}; expected ${GUARDRAIL_PROFILE_SCHEMA}`,
-    );
-  }
-
-  if (typeof value.mode !== 'string' || !MODES.includes(value.mode as GuardrailMode)) {
-    throw new GuardrailProfileError(
-      'mode',
-      `must be one of ${MODES.join(', ')}, got ${JSON.stringify(value.mode)}`,
     );
   }
 
@@ -125,17 +119,19 @@ export function parseGuardrailProfile(value: unknown): GuardrailProfile {
       throw new GuardrailProfileError(`${path}.params`, 'must be an object');
     }
 
+    const recordDestination = normalizeGuardrailRecordDestination(entry.recordDestination);
+
     rules.push({
       rule: ruleId,
       enabled: entry.enabled !== false,
       action: action as GuardrailAction,
       params: isRecord(entry.params) ? entry.params : {},
+      ...(recordDestination === 'finding' ? { recordDestination } : {}),
     });
   });
 
   return {
     schema: GUARDRAIL_PROFILE_SCHEMA,
-    mode: value.mode as GuardrailMode,
     ...(value.parallelChecks === undefined ? {} : { parallelChecks: value.parallelChecks }),
     ...(onEvaluationFailure === undefined ? {} : { onEvaluationFailure }),
     ...(evidenceCapture === undefined ? {} : { evidenceCapture }),
@@ -148,7 +144,6 @@ export function serializeGuardrailProfile(profile: GuardrailProfile): string {
   return `${JSON.stringify(
     {
       schema: GUARDRAIL_PROFILE_SCHEMA,
-      mode: profile.mode,
       ...(profile.parallelChecks === undefined ? {} : { parallelChecks: profile.parallelChecks }),
       ...(profile.onEvaluationFailure === undefined
         ? {}
@@ -156,12 +151,16 @@ export function serializeGuardrailProfile(profile: GuardrailProfile): string {
       ...(profile.evidenceCapture === undefined
         ? {}
         : { evidenceCapture: profile.evidenceCapture }),
-      rules: orderGuardrailProfileEntries(profile.rules).map((entry) => ({
-        rule: entry.rule,
-        enabled: entry.enabled,
-        action: entry.action,
-        params: entry.params,
-      })),
+      rules: orderGuardrailProfileEntries(profile.rules).map((entry) => {
+        const recordDestination = normalizeGuardrailRecordDestination(entry.recordDestination);
+        return {
+          rule: entry.rule,
+          enabled: entry.enabled,
+          action: entry.action,
+          params: entry.params,
+          ...(recordDestination === 'finding' ? { recordDestination } : {}),
+        };
+      }),
     },
     null,
     2,

@@ -9,15 +9,14 @@
     getFinding,
     getFindingFilterCounts,
     getFindingStats,
-    listDiagnosticRules,
     listFindings,
     replaceFindingWorkItem,
     retryFindingHandoff,
     syncFindingWorkItem,
     updateFinding,
   } from '$lib/api/diagnostics';
+  import { getRulesDocument } from '$lib/api/rules';
   import { listProjectConnectors } from '$lib/api/project-connectors';
-  import { getGatewayModelSelectionManifest } from '$lib/api/gateway';
   import { ApiError } from '$lib/api/errors';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import TimeRangeSelect from '$lib/components/ui/time-range-select/TimeRangeSelect.svelte';
@@ -50,8 +49,6 @@
   import FindingDismissDialog from '../../../../components/FindingDismissDialog.svelte';
   import FindingStatsChart from '../../../../components/FindingStatsChart.svelte';
   import FindingOccurrenceSparkline from '../../../../components/FindingOccurrenceSparkline.svelte';
-  import DiagnosticRulesDrawer from '../../../../components/DiagnosticRulesDrawer.svelte';
-  import { mergeReviewModelOptions } from '../../../../components/review-model-options';
   import IssueTrackerPopover from '../../../../components/IssueTrackerPopover.svelte';
   import IssueTrackerSetupDialog from '../../../../components/IssueTrackerSetupDialog.svelte';
   import WebhookFormDialog from '../../../../components/webhooks/WebhookFormDialog.svelte';
@@ -101,7 +98,6 @@
     FindingWithWorkItem as FindingDetail,
   } from '@provon/diagnostics/findings/views';
   import type { ProjectConnectorRecord } from '@provon/connectors/types';
-  import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
   import {
     defaultTimeRange,
     normalizeTimeRangeValue,
@@ -252,7 +248,6 @@
   let diagnosticControlsError = $state<string | null>(
     untrack(() => data.initialDiagnosticControlsError ?? null),
   );
-  let reviewModelOptions = $state<GatewayModelOption[]>([]);
   let loadingMore = $state(false);
   let refreshingFindings = $state(false);
   let findingsError = $state<string | null>(untrack(() => data.findingsError));
@@ -371,6 +366,9 @@
     }),
   );
   const enabledDiagnosticRules = $derived(diagnosticRules.filter((rule) => rule.status === 'enabled'));
+  const configureRulesHref = $derived(
+    workspaceProjectRoutes.rules(data.projectId, { family: 'diagnostics' }),
+  );
   const hasSearchOrFacetFilters = $derived(Boolean(searchText.trim()) || activeFilterCount > 0);
 
   // Causal grouping reorders findings so root causes lead and their symptoms
@@ -546,17 +544,12 @@
   async function loadDiagnosticControls(projectId: string): Promise<void> {
     const requestId = ++diagnosticControlsRequestId;
     const client = apiClient.withProject(projectId);
-    const [rulesResult, nextConnectors, chatModels, decisionModels] = await Promise.all([
-      listDiagnosticRules(client).then(
-        (rules) => ({ rules, failed: false as const }),
+    const [rulesResult, nextConnectors] = await Promise.all([
+      getRulesDocument(client).then(
+        (document) => ({ rules: document.diagnosis.rules, failed: false as const }),
         () => ({ rules: [] as DiagnosticRule[], failed: true as const }),
       ),
-      listProjectConnectors(apiClient.withProject(projectId)).catch(() => []),
-      getGatewayModelSelectionManifest(client, {
-        endpoint: 'chat-completions',
-        features: ['json-mode'],
-      }).catch(() => null),
-      getGatewayModelSelectionManifest(client, { endpoint: 'decisions' }).catch(() => null),
+      listProjectConnectors(client).catch(() => []),
     ]);
     // A newer project switch superseded this in-flight load; do not let its
     // late response overwrite the current project's controls.
@@ -564,15 +557,6 @@
     diagnosticRules = rulesResult.rules;
     diagnosticControlsError = rulesResult.failed ? 'Diagnostic controls are unavailable.' : null;
     connectors = nextConnectors;
-    // The reviewer accepts a text model (chat + json-mode) or a decision model.
-    reviewModelOptions = mergeReviewModelOptions(
-      chatModels?.options ?? [],
-      decisionModels?.options ?? [],
-    );
-  }
-
-  function handleDiagnosticRulesSaved(rules: DiagnosticRule[]): void {
-    diagnosticRules = rules;
   }
 
   async function reloadConnectors(): Promise<void> {
@@ -1198,21 +1182,11 @@
     {/snippet}
 
     {#snippet actions()}
-      <DiagnosticRulesDrawer
-        initialRules={diagnosticRules}
-        modelOptions={reviewModelOptions}
-        onSavedRules={handleDiagnosticRulesSaved}
-      />
       {@render issueTrackers()}
       <VolumeVisibilityToggle bind:show={showFindingVolume} label="finding volume" />
     {/snippet}
 
     {#snippet narrowActions()}
-      <DiagnosticRulesDrawer
-        initialRules={diagnosticRules}
-        modelOptions={reviewModelOptions}
-        onSavedRules={handleDiagnosticRulesSaved}
-      />
       {@render issueTrackers()}
     {/snippet}
 
@@ -1263,8 +1237,12 @@
           <EmptyState
             illustration="findings"
             title="No diagnostic rules are enabled"
-            description="Open Rules in the toolbar and enable at least one rule. Automatic diagnosis runs while any rule is on."
-          />
+            description="Configure rules and enable at least one failure family. Automatic diagnosis runs while any rule is on."
+          >
+            {#snippet actions()}
+              <Button variant="outline" size="sm" href={configureRulesHref}>Configure rules</Button>
+            {/snippet}
+          </EmptyState>
         {:else if hasSearchOrFacetFilters}
           <EmptyState
             illustration="search"

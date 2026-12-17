@@ -49,13 +49,7 @@ export function buildSystemMapNodes(input: {
   const readyProviders = topology.readyProviderCount;
   const totalTraces = pulse?.totalTraces ?? null;
   const guardrailTraces = pulse?.guardrailTraces ?? null;
-
-  const guardrailLabel =
-    topology.guardrailMode === 'enforce'
-      ? 'Enforce'
-      : topology.guardrailMode === 'audit'
-        ? 'Audit'
-        : 'Off';
+  const guardrailActive = topology.guardrailsActive === true;
 
   return {
     app: {
@@ -76,10 +70,12 @@ export function buildSystemMapNodes(input: {
       key: 'guardrails',
       title: 'Guardrails',
       status:
-        topology.guardrailMode !== 'off' && guardrailTraces !== null && guardrailTraces > 0
-          ? `${guardrailLabel} · ${formatSystemMapCount(guardrailTraces)} flagged`
-          : guardrailLabel,
-      tone: topology.guardrailMode === 'off' ? 'attention' : 'healthy',
+        guardrailActive && guardrailTraces !== null && guardrailTraces > 0
+          ? `Active · ${formatSystemMapCount(guardrailTraces)} flagged`
+          : guardrailActive
+            ? 'Active'
+            : 'Paused',
+      tone: guardrailActive ? 'healthy' : 'attention',
       destination: 'guardrails',
     },
     routing: {

@@ -8,22 +8,26 @@ import { dryRunGuardrails, type GuardrailDryRunResult } from '@provon/guardrails
 import { guardrailRulePriority } from '@provon/guardrails/evaluation-order';
 import { createGuardrailJsonValidator } from '../plugins/guardrails/json-schema.js';
 import { responseContent } from '@provon/gateway/request/response-content';
-import type { GuardrailEndpoint } from '@provon/guardrails/types';
-import type { GatewaySettingsDocument } from './document.js';
-import {
-  applyGatewayGuardrails,
-  normalizeGatewayGuardrailsFromJson,
-} from '../management/form-inputs.js';
+import type { GuardrailConfig, GuardrailEndpoint, GuardrailRule } from '@provon/guardrails/types';
+import { normalizeGatewayGuardrailsFromJson } from '../management/form-inputs.js';
 import type { GatewayModelClient } from '../../host-adapters/gateway-model-client.js';
 import { guardrailModelCapabilities } from '../../host-adapters/guardrail-model-invoker.js';
 import type { RequestContext } from '@provon/auth/request-context';
 
 export type GatewayGuardrailDryRunDirection = 'input' | 'output';
+/** Dry-run panel simulation posture; never persisted. */
+export type GatewayGuardrailDryRunPosture = 'audit' | 'enforce';
 export interface GatewayGuardrailDryRunInput {
   direction: GatewayGuardrailDryRunDirection;
   sample: unknown;
+  /**
+   * Request-scoped simulation posture for the test panel. Defaults to
+   * `enforce`; `audit` observes decisions without applying enforcement.
+   */
+  posture?: GatewayGuardrailDryRunPosture;
   requestBody?: Record<string, unknown> | null;
   endpoint?: GuardrailEndpoint;
+  /** Optional unsaved profile draft; replaces the persisted enforcement base. */
   guardrails?: unknown;
   target?: GuardrailPreviewTarget;
   toolName?: string;
@@ -39,18 +43,23 @@ export interface GatewayGuardrailDryRunServices {
   requestContext?: RequestContext;
 }
 
+/** The unified-store enforcement family the dry run evaluates against. */
+export interface GatewayGuardrailDryRunBase {
+  config: GuardrailConfig;
+  rules: readonly GuardrailRule[];
+}
+
 /** API configuration/identity wiring; rule semantics live in the guardrails package. */
 export async function runGatewayGuardrailDryRun(
-  baseConfig: GatewaySettingsDocument,
+  base: GatewayGuardrailDryRunBase,
   input: GatewayGuardrailDryRunInput,
   services: GatewayGuardrailDryRunServices = {},
 ): Promise<GatewayGuardrailDryRunResponse> {
-  const config = input.guardrails
-    ? applyGatewayGuardrails(baseConfig, normalizeGatewayGuardrailsFromJson(input.guardrails))
-    : baseConfig;
-  const rulePriorities = new Map(
-    (config.plugins ?? []).map((rule) => [rule.id, guardrailRulePriority(rule)]),
-  );
+  const draft = input.guardrails ? normalizeGatewayGuardrailsFromJson(input.guardrails) : null;
+  const config: GuardrailConfig = draft?.guardrails ?? base.config;
+  const rules: readonly GuardrailRule[] = draft?.plugins ?? base.rules;
+  const posture = input.posture ?? 'enforce';
+  const rulePriorities = new Map(rules.map((rule) => [rule.id, guardrailRulePriority(rule)]));
   const modelResults = new Map<string, Promise<string>>();
   const capabilities =
     services.modelClient && services.requestContext
@@ -87,8 +96,9 @@ export async function runGatewayGuardrailDryRun(
       ? responseContent(input.endpoint, parsed as Record<string, unknown>)
       : undefined;
   const preview = await previewGuardrails({
-    config: config.guardrails ?? { mode: 'enforce' },
-    rules: config.plugins ?? [],
+    config,
+    posture,
+    rules,
     target: input.target ?? input.direction,
     sample: input.sample,
     endpoint: input.endpoint ?? null,
@@ -128,8 +138,8 @@ export async function runGatewayGuardrailDryRun(
       })),
     };
   const independent = await dryRunGuardrails({
-    config: config.guardrails ?? { mode: 'enforce' },
-    rules: config.plugins ?? [],
+    posture,
+    rules,
     direction: input.direction,
     sample: input.sample,
     requestBody: input.requestBody,

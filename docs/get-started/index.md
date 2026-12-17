@@ -41,14 +41,14 @@ flowchart LR
   verify --> rule
 ```
 
-| Step     | What you do                                                             | Check before continuing                                            |
-| -------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Connect  | Pick hooks, Guard API/SDK, or the DSH plugin and a project key.         | A test decision returns `allow`/`deny`.                            |
-| Guard    | Add a deterministic rule or model-backed check in **Guardrails**.       | The inline test blocks the sample.                                 |
-| Observe  | Run the agent; hooks/DSH record the decision and session in **Traces**. | The trace includes the goal and the guard decision.                |
-| Diagnose | Enable diagnostic **Rules** or analyze existing evidence.               | Review any Finding against its cited evidence; none may be needed. |
-| Repair   | Hand a supported Finding to your issue tracker.                         | The owner has a scoped problem and verification context.           |
-| Verify   | Run the agent again after the change.                                   | New traces show whether the behavior improved or regressed.        |
+| Step     | What you do                                                               | Check before continuing                                            |
+| -------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Connect  | Pick hooks, Guard API/SDK, or the DSH plugin and a project key.           | A test decision returns `allow`/`deny`.                            |
+| Guard    | Add a deterministic rule or model-backed check in **Rules → Guardrails**. | The inline test blocks the sample.                                 |
+| Observe  | Run the agent; hooks/DSH record the decision and session in **Traces**.   | The trace includes the goal and the guard decision.                |
+| Diagnose | Enable diagnostic **Rules** or analyze existing evidence.                 | Review any Finding against its cited evidence; none may be needed. |
+| Repair   | Hand a supported Finding to your issue tracker.                           | The owner has a scoped problem and verification context.           |
+| Verify   | Run the agent again after the change.                                     | New traces show whether the behavior improved or regressed.        |
 
 ## What Provon controls
 

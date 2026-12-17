@@ -23,7 +23,7 @@
   function readySystemMap() {
     systemMapState = { status: 'ready', refreshing: false, data: {
       topology: {
-        gatewayEnabled: true, guardrailMode: 'audit', autoRouterEnabled: true,
+        gatewayEnabled: true, guardrailsActive: true, autoRouterEnabled: true,
         modelPolicyCount: 2, configuredProviderCount: 3, readyProviderCount: 2, traceCaptureMode: 'filtered',
       },
       pulse: { totalTraces: 1200, errorTraces: 12, guardrailTraces: 3 },

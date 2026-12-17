@@ -1,4 +1,6 @@
 export { diagnoseConversation } from './diagnose.js';
+export { detectSignals } from './detection.js';
+export type { DetectSignalsDeps } from './detection.js';
 export { CONVERSATION_DIAGNOSIS_POLICY_VERSION } from '../versions.js';
 export {
   DIAGNOSIS_PROFILES,

@@ -30,7 +30,7 @@ interface GuardApiResponse {
   review_id: string;
   status: 'completed' | 'not_evaluated' | 'failed' | 'timed_out' | 'aborted';
   decision: GuardAction;
-  mode: 'off' | 'audit' | 'enforce';
+  mode: 'off' | 'enforce';
   call_id: string;
   action_hash: string;
   matched: boolean;

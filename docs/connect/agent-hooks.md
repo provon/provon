@@ -123,13 +123,13 @@ The existing transcript hooks upload the surrounding run. In the Workbench, filt
 
 ## Troubleshooting
 
-| Symptom                                | Likely cause                                                                  | Fix                                                                                                           |
-| -------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Hook installs but never denies         | Guardrails are `off`, no rule matches, or the key lacks `guardrails:evaluate` | Check **Guardrails** mode and rule; create a key with the default capabilities; re-install                    |
-| Hook denies everything                 | Enforce mode with a broad rule, or fail mode `closed` during an outage        | Review the rule; switch to Audit; confirm the API origin is reachable from the agent shell                    |
-| Decision spans are missing             | PostToolUse/Stop trace hooks not installed, or `telemetry:ingest` missing     | Re-run the install; check the project key; see [Ingest sync](../cli/sync.md) for upload diagnostics           |
-| Agent reports an untrusted hook        | The agent requires explicit trust for new commands                            | Approve the Provon hook in the agent's hook/trust settings; Codex trust is written automatically              |
-| Tool arguments contain secrets in logs | The agent or reporter logged the raw payload                                  | Decision spans store rule ids and bounded reasons, not tool arguments; check the agent's own logging settings |
+| Symptom                                | Likely cause                                                                                 | Fix                                                                                                            |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Hook installs but never denies         | No enabled Block rule matches, every rule is Off/Log, or the key lacks `guardrails:evaluate` | Check the rule status/action on **Rules → Guardrails**; create a key with the default capabilities; re-install |
+| Hook denies everything                 | A broad rule with a Block action, or fail mode `closed` during an outage                     | Review the rule; set its action to Log; confirm the API origin is reachable from the agent shell               |
+| Decision spans are missing             | PostToolUse/Stop trace hooks not installed, or `telemetry:ingest` missing                    | Re-run the install; check the project key; see [Ingest sync](../cli/sync.md) for upload diagnostics            |
+| Agent reports an untrusted hook        | The agent requires explicit trust for new commands                                           | Approve the Provon hook in the agent's hook/trust settings; Codex trust is written automatically               |
+| Tool arguments contain secrets in logs | The agent or reporter logged the raw payload                                                 | Decision spans store rule ids and bounded reasons, not tool arguments; check the agent's own logging settings  |
 
 ## Uninstall
 

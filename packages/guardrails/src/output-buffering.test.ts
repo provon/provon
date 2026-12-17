@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { segmentBufferLimits, usesSegmentOutputBuffering } from './output-buffering.js';
 import type { GuardrailRule } from './types.js';
 
-const ENFORCE = { mode: 'enforce' } as const;
-
 describe('segment-buffered output guardrails', () => {
   const segmentPlugin: GuardrailRule = {
     id: 'provon.guard.pii',
@@ -11,10 +9,10 @@ describe('segment-buffered output guardrails', () => {
     config: { action: 'block', directions: ['output'], streamMode: 'segment' },
   };
   it('opts into buffering only under enforce with an explicit segment rule', () => {
-    expect(usesSegmentOutputBuffering({ config: ENFORCE, plugins: [segmentPlugin] })).toBe(true);
+    expect(usesSegmentOutputBuffering({ posture: 'enforce', plugins: [segmentPlugin] })).toBe(true);
     expect(
       usesSegmentOutputBuffering({
-        config: ENFORCE,
+        posture: 'enforce',
         plugins: [
           {
             id: 'provon.guard.pii',
@@ -24,12 +22,8 @@ describe('segment-buffered output guardrails', () => {
         ],
       }),
     ).toBe(false);
-    expect(
-      usesSegmentOutputBuffering({ config: { mode: 'audit' }, plugins: [segmentPlugin] }),
-    ).toBe(false);
-    expect(usesSegmentOutputBuffering({ config: { mode: 'off' }, plugins: [segmentPlugin] })).toBe(
-      false,
-    );
+    expect(usesSegmentOutputBuffering({ posture: 'audit', plugins: [segmentPlugin] })).toBe(false);
+    expect(usesSegmentOutputBuffering({ plugins: [segmentPlugin] })).toBe(false);
   });
   it('takes the tightest configured byte and time caps', () => {
     const limits = segmentBufferLimits([

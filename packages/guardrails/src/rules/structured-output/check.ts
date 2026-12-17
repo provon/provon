@@ -5,7 +5,8 @@ import { validateGuardrailJson } from '../../schema-validation.js';
 import { isRecord } from '../../json.js';
 
 export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[] {
-  const audit = input.mode === 'audit' || configuredGuardrailAction(input.rule.config) === 'audit';
+  const audit =
+    input.posture === 'audit' || configuredGuardrailAction(input.rule.config) === 'audit';
   return [
     {
       rule: input.rule,

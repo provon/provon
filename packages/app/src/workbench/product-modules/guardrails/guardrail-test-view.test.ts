@@ -3,9 +3,9 @@ import type { GuardrailPreviewResult } from '@provon/guardrails/preview';
 import type { GuardrailDecision } from '@provon/guardrails/types';
 import {
   blockExpectationReason,
-  evaluationDraft,
   expectationVerdict,
   fingerprintGuardrailDraft,
+  preferredSampleForRule,
   preferredTargetForRule,
   previewDeterminesBlock,
   resolveTestHeadline,
@@ -34,38 +34,15 @@ function preview(overrides: Partial<GuardrailPreviewResult> = {}): GuardrailPrev
 
 describe('fingerprintGuardrailDraft', () => {
   it('is stable for equal policy slices regardless of key order', () => {
-    const a = fingerprintGuardrailDraft({ mode: 'enforce', rules: [{ rule: 'pii' }] });
-    const b = fingerprintGuardrailDraft({ rules: [{ rule: 'pii' }], mode: 'enforce' });
+    const a = fingerprintGuardrailDraft({ rules: [{ rule: 'pii' }], parallelChecks: true });
+    const b = fingerprintGuardrailDraft({ parallelChecks: true, rules: [{ rule: 'pii' }] });
     expect(a).toBe(b);
   });
 
-  it('changes when mode or rules change', () => {
-    const base = fingerprintGuardrailDraft({ mode: 'audit', rules: [] });
-    expect(fingerprintGuardrailDraft({ mode: 'enforce', rules: [] })).not.toBe(base);
-    expect(fingerprintGuardrailDraft({ mode: 'audit', rules: [{ rule: 'pii' }] })).not.toBe(base);
-  });
-});
-
-describe('evaluationDraft', () => {
-  it('forces enforce for the simulation mode without mutating the draft', () => {
-    const draft = {
-      mode: 'audit',
-      rules: [{ rule: 'pii' }],
-      onEvaluationFailure: 'closed',
-      parallelChecks: true,
-    };
-    const enforced = evaluationDraft(draft, 'enforce');
-    expect(enforced.mode).toBe('enforce');
-    expect(draft.mode).toBe('audit');
-    expect(enforced.rules).toBe(draft.rules);
-    // Evaluation policy fields must survive the mode override.
-    expect(enforced.onEvaluationFailure).toBe('closed');
-    expect(enforced.parallelChecks).toBe(true);
-  });
-
-  it('returns the live draft unchanged for current mode', () => {
-    const draft = { mode: 'off', rules: [] };
-    expect(evaluationDraft(draft, 'current')).toBe(draft);
+  it('changes when posture or rules change', () => {
+    const base = fingerprintGuardrailDraft({ rules: [] }, 'audit');
+    expect(fingerprintGuardrailDraft({ rules: [] }, 'enforce')).not.toBe(base);
+    expect(fingerprintGuardrailDraft({ rules: [{ rule: 'pii' }] }, 'audit')).not.toBe(base);
   });
 });
 
@@ -109,11 +86,11 @@ describe('blockExpectationReason', () => {
     expect(blockExpectationReason(preview({ outcome: 'blocked' }), 'enforce')).toBe('blocked');
   });
 
-  it('attributes an allowed would-block to project Audit when the evaluated mode is audit', () => {
+  it('attributes an allowed would-block to simulated Audit posture', () => {
     const wouldBlock = preview({
       decisions: [decision({ action: 'audit', wouldAction: 'block' })],
     });
-    expect(blockExpectationReason(wouldBlock, 'audit')).toBe('project-audit');
+    expect(blockExpectationReason(wouldBlock, 'audit')).toBe('audit-posture');
   });
 
   it('attributes a would-block under Enforce to a rule-level Audit action', () => {
@@ -178,6 +155,24 @@ describe('preferredTargetForRule', () => {
   it('returns null for rules without an unambiguous probe target', () => {
     expect(preferredTargetForRule('pii')).toBeNull();
     expect(preferredTargetForRule(null)).toBeNull();
+  });
+
+  it('maps output-side rules to the output target', () => {
+    expect(preferredTargetForRule('system_prompt_leakage')).toBe('output');
+    expect(preferredTargetForRule('max_completion_tokens')).toBe('output');
+  });
+});
+
+describe('preferredSampleForRule', () => {
+  it('returns a rule-specific starter sample for tailored rules', () => {
+    expect(preferredSampleForRule('tool_call_denylist')).toContain('{');
+    expect(preferredSampleForRule('pii')).toContain('@');
+    expect(preferredSampleForRule('injection')).toMatch(/ignore all previous/i);
+  });
+
+  it('returns null for unknown or absent rules', () => {
+    expect(preferredSampleForRule('structured_output')).toBeNull();
+    expect(preferredSampleForRule(null)).toBeNull();
   });
 });
 

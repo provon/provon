@@ -40,6 +40,7 @@ const WORKER_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
   'gatewayManagement',
   'workspace',
   'diagnostics',
+  'rules',
   'playground',
   'mcpManagement',
   'webhooks',

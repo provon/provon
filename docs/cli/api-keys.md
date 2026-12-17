@@ -42,6 +42,7 @@ When `--capabilities` is omitted, the key receives the default capability set:
 | `telemetry:ingest`    | OTLP uploads from `ingest sync` and live hooks  |
 | `telemetry:read`      | Trace read commands                             |
 | `diagnostics:read`    | Finding and rule read commands                  |
+| `rules:read`          | Unified Rules document reads                    |
 | `gateway:invoke`      | Proxied Gateway requests                        |
 | `guardrails:evaluate` | PreToolUse tool-call decisions from agent hooks |
 | `model-pricing:read`  | Model pricing lookups                           |
@@ -49,13 +50,14 @@ When `--capabilities` is omitted, the key receives the default capability set:
 
 Additional grantable capabilities:
 
-| Capability            | Typical use                                              |
-| --------------------- | -------------------------------------------------------- |
-| `diagnostics:write`   | Finding review updates, handoffs, rule changes, backfill |
-| `gateway:manage`      | Provider, routing, and guardrail administration          |
-| `model-pricing:write` | Pricing record writes                                    |
-| `workspace:write`     | Organization and project writes                          |
-| `models:manage`       | Model catalog administration                             |
+| Capability            | Typical use                                           |
+| --------------------- | ----------------------------------------------------- |
+| `diagnostics:write`   | Finding review updates, handoffs, runs, and backfills |
+| `rules:write`         | Rule configuration and reset through the Rules API    |
+| `gateway:manage`      | Provider, routing, and Gateway administration         |
+| `model-pricing:write` | Pricing record writes                                 |
+| `workspace:write`     | Organization and project writes                       |
+| `models:manage`       | Model catalog administration                          |
 
 ### Success Check
 

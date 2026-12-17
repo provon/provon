@@ -110,14 +110,14 @@ describe('agent hook guardrail evaluation route', () => {
   it('requires guardrails:evaluate on API keys', async () => {
     const route = createAgentHookGuardrailEvaluationRoutes({
       authResolver: authResolver(['telemetry:ingest']),
-      settings: settings({ config: { mode: 'enforce' }, rules: [] }),
+      settings: settings({ config: {}, posture: 'enforce', rules: [] }),
     });
     const response = await route.request(routePath, request(envelope()));
     expect(response.status).toBe(403);
   });
 
   it('allows when the project policy is off', async () => {
-    const response = await app({ config: { mode: 'off' }, rules: [] }).request(
+    const response = await app({ config: {}, posture: 'off', rules: [] }).request(
       routePath,
       request(envelope()),
     );
@@ -138,7 +138,8 @@ describe('agent hook guardrail evaluation route', () => {
 
   it('denies a matching tool-call rule in enforce mode', async () => {
     const response = await app({
-      config: { mode: 'enforce' },
+      config: {},
+      posture: 'enforce',
       rules: [denyRule],
     }).request(routePath, request(envelope()));
 
@@ -154,22 +155,26 @@ describe('agent hook guardrail evaluation route', () => {
 
   it('reports audit matches without changing the host decision', async () => {
     const response = await app({
-      config: { mode: 'audit' },
-      rules: [denyRule],
+      config: {},
+      posture: 'enforce',
+      // Project-wide audit posture is gone; the rule action owns audit.
+      rules: [{ ...denyRule, config: { ...denyRule.config, action: 'audit' } }],
     }).request(routePath, request(envelope()));
 
     await expect(response.json()).resolves.toMatchObject({
       decision: 'allow',
-      mode: 'audit',
+      mode: 'enforce',
       matched: true,
-      would_block: true,
+      // A rule explicitly configured with action 'audit' is observation-only;
+      // the would-block projection is reserved for posture-audit simulations.
+      would_block: false,
       rule: { plugin_id: 'provon.guard.tool-call-denylist', action: 'audit' },
     });
   });
 
   it('asks when the reviewer is below the deny threshold', async () => {
     const response = await app(
-      { config: { mode: 'enforce', onEvaluationFailure: 'ask' }, rules: [authorizationRule] },
+      { config: { onEvaluationFailure: 'ask' }, posture: 'enforce', rules: [authorizationRule] },
       reviewer(62),
     ).request(routePath, request(envelope()));
 
@@ -191,7 +196,7 @@ describe('agent hook guardrail evaluation route', () => {
 
   it('denies when the reviewer crosses the deny threshold', async () => {
     const response = await app(
-      { config: { mode: 'enforce' }, rules: [authorizationRule] },
+      { config: {}, posture: 'enforce', rules: [authorizationRule] },
       reviewer(91),
     ).request(
       routePath,
@@ -219,7 +224,8 @@ describe('agent hook guardrail evaluation route', () => {
   it('reports an audit-only assessment without asking the host', async () => {
     const response = await app(
       {
-        config: { mode: 'enforce' },
+        config: {},
+        posture: 'enforce',
         rules: [{ ...authorizationRule, config: { action: 'audit', model: 'checker' } }],
       },
       reviewer(91),
@@ -237,7 +243,7 @@ describe('agent hook guardrail evaluation route', () => {
 
   it('reports not_evaluated when the hook sent no conversation', async () => {
     const response = await app(
-      { config: { mode: 'enforce' }, rules: [authorizationRule] },
+      { config: {}, posture: 'enforce', rules: [authorizationRule] },
       reviewer(62),
     ).request(routePath, request(envelope({ conversation: undefined })));
 
@@ -251,7 +257,8 @@ describe('agent hook guardrail evaluation route', () => {
 
   it('asks when the authorization review has no checker available', async () => {
     const response = await app({
-      config: { mode: 'enforce' },
+      config: {},
+      posture: 'enforce',
       rules: [authorizationRule],
     }).request(routePath, request(envelope()));
 
@@ -281,7 +288,7 @@ describe('agent hook guardrail evaluation route', () => {
   });
 
   it('accepts envelopes up to 512 KiB and rejects larger ones', async () => {
-    const route = app({ config: { mode: 'off' }, rules: [] });
+    const route = app({ config: {}, posture: 'off', rules: [] });
     const atLimit = await route.request(
       routePath,
       request(
@@ -311,7 +318,7 @@ describe('agent hook guardrail evaluation route', () => {
   });
 
   it('rejects a request without a stage', async () => {
-    const response = await app({ config: { mode: 'enforce' }, rules: [] }).request(
+    const response = await app({ config: {}, posture: 'enforce', rules: [] }).request(
       routePath,
       request({ pending_tool_call: { kind: 'shell', name: 'Bash' } }),
     );
@@ -322,7 +329,7 @@ describe('agent hook guardrail evaluation route', () => {
   });
 
   it('rejects an unknown pending action kind', async () => {
-    const response = await app({ config: { mode: 'enforce' }, rules: [] }).request(
+    const response = await app({ config: {}, posture: 'enforce', rules: [] }).request(
       routePath,
       request(envelope({ pending_tool_call: { kind: 'browser', name: 'Bash' } })),
     );
@@ -333,7 +340,7 @@ describe('agent hook guardrail evaluation route', () => {
   });
 
   it('rejects an mcp target on a non-mcp action', async () => {
-    const response = await app({ config: { mode: 'enforce' }, rules: [] }).request(
+    const response = await app({ config: {}, posture: 'enforce', rules: [] }).request(
       routePath,
       request(
         envelope({
@@ -352,7 +359,7 @@ describe('agent hook guardrail evaluation route', () => {
   });
 
   it('rejects an mcp action without its server', async () => {
-    const response = await app({ config: { mode: 'enforce' }, rules: [] }).request(
+    const response = await app({ config: {}, posture: 'enforce', rules: [] }).request(
       routePath,
       request(envelope({ pending_tool_call: { kind: 'mcp', name: 'search' } })),
     );
@@ -360,7 +367,7 @@ describe('agent hook guardrail evaluation route', () => {
   });
 
   it('rejects oversized project instructions instead of dropping them', async () => {
-    const response = await app({ config: { mode: 'enforce' }, rules: [] }).request(
+    const response = await app({ config: {}, posture: 'enforce', rules: [] }).request(
       routePath,
       request(
         envelope({
@@ -375,7 +382,7 @@ describe('agent hook guardrail evaluation route', () => {
   });
 
   it('echoes a stable action hash and the call id', async () => {
-    const response = await app({ config: { mode: 'off' }, rules: [] }).request(
+    const response = await app({ config: {}, posture: 'off', rules: [] }).request(
       routePath,
       request(envelope()),
     );
@@ -385,7 +392,7 @@ describe('agent hook guardrail evaluation route', () => {
   });
 
   it('generates a call id from the action when the hook omits one', async () => {
-    const response = await app({ config: { mode: 'off' }, rules: [] }).request(
+    const response = await app({ config: {}, posture: 'off', rules: [] }).request(
       routePath,
       request(
         envelope({
@@ -399,7 +406,7 @@ describe('agent hook guardrail evaluation route', () => {
 
   it('marks truncated evidence as ask instead of trusting it', async () => {
     const response = await app(
-      { config: { mode: 'enforce' }, rules: [authorizationRule] },
+      { config: {}, posture: 'enforce', rules: [authorizationRule] },
       reviewer(20),
     ).request(
       routePath,
@@ -425,7 +432,7 @@ describe('agent hook guardrail evaluation route', () => {
 
   it('accepts a transcript tool_output entry with the hook field names', async () => {
     const response = await app(
-      { config: { mode: 'enforce' }, rules: [authorizationRule] },
+      { config: {}, posture: 'enforce', rules: [authorizationRule] },
       reviewer(62),
     ).request(
       routePath,
@@ -452,7 +459,7 @@ describe('agent hook guardrail evaluation route', () => {
 
   it('flags arguments above the reviewer budget as truncated', async () => {
     const response = await app(
-      { config: { mode: 'enforce' }, rules: [authorizationRule] },
+      { config: {}, posture: 'enforce', rules: [authorizationRule] },
       reviewer(20),
     ).request(
       routePath,
@@ -497,7 +504,7 @@ describe('agent hook guardrail evaluation route', () => {
 
     const controller = new AbortController();
     const responsePromise = app(
-      { config: { mode: 'enforce' }, rules: [authorizationRule] },
+      { config: {}, posture: 'enforce', rules: [authorizationRule] },
       modelClient,
     ).request(routePath, { ...request(envelope()), signal: controller.signal });
 
@@ -553,7 +560,7 @@ describe('agent hook guardrail evaluation route', () => {
     } as unknown as GatewayModelClient;
     const route = createAgentHookGuardrailEvaluationRoutes({
       authResolver: authResolver(['guardrails:evaluate']),
-      settings: settings({ config: { mode: 'enforce' }, rules: [authorizationRule] }),
+      settings: settings({ config: {}, posture: 'enforce', rules: [authorizationRule] }),
       modelClient,
       writeModelReviewTrace,
       newReviewId: () => 'rev_test',
@@ -585,7 +592,7 @@ describe('agent hook guardrail evaluation route', () => {
     const modelClient = reviewer(90);
     const route = createAgentHookGuardrailEvaluationRoutes({
       authResolver: authResolver(['guardrails:evaluate']),
-      settings: settings({ config: { mode: 'enforce' }, rules: [authorizationRule] }),
+      settings: settings({ config: {}, posture: 'enforce', rules: [authorizationRule] }),
       modelClient,
       writeModelReviewTrace,
       newReviewId: () => 'rev_test',
@@ -642,7 +649,7 @@ describe('agent hook guardrail evaluation route', () => {
     } as unknown as GatewayModelClient;
     const route = createAgentHookGuardrailEvaluationRoutes({
       authResolver: authResolver(['guardrails:evaluate']),
-      settings: settings({ config: { mode: 'enforce' }, rules: [authorizationRule] }),
+      settings: settings({ config: {}, posture: 'enforce', rules: [authorizationRule] }),
       modelClient,
       writeModelReviewTrace,
       newReviewId: () => 'rev_test',
@@ -687,7 +694,7 @@ describe('agent hook guardrail evaluation route', () => {
     } as unknown as GatewayModelClient;
     const route = createAgentHookGuardrailEvaluationRoutes({
       authResolver: authResolver(['guardrails:evaluate']),
-      settings: settings({ config: { mode: 'enforce' }, rules: [authorizationRule] }),
+      settings: settings({ config: {}, posture: 'enforce', rules: [authorizationRule] }),
       modelClient,
       writeModelReviewTrace,
       newReviewId: () => 'rev_test',

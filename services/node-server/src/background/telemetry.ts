@@ -13,6 +13,7 @@ import {
   type TraceSummaryMaterializationQueue,
 } from '@provon/observability/trace-summary/materialization';
 import type { DiagnosticRuleService } from '@provon/api/diagnostics/diagnostic-rule-service';
+import type { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
 import type { ProjectActivationStore } from '@provon/tenancy/workspace-store';
 import type { ServerConfig, BackgroundRuntimeConfig } from '../config/environment.js';
 import type { LibsqlGatewayTelemetryQueue } from '../platform/libsql/queues/gateway-telemetry.js';
@@ -38,6 +39,7 @@ export interface TraceSummaryMaterializationDependencies {
   readonly traceStore: TraceStore;
   readonly traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
   readonly diagnosticRuleService?: Pick<DiagnosticRuleService, 'enqueueAutomaticRunsForTraces'>;
+  readonly guardrailFindingRecorder?: Pick<GuardrailFindingRecorder, 'recordTraces'>;
 }
 
 export interface GatewayTelemetryWorkerDependencies {
@@ -125,10 +127,11 @@ export function startTraceSummaryMaterializationLoop(
         batchSize: config.batchSize,
         lockMs: config.lockMs,
         stopped,
-        ...(hasAnalysisPipeline(dependencies)
+        ...(hasPostMaterializationWork(dependencies)
           ? {
               afterTraceSummariesVisible: async (projectId, traceIds) => {
                 await enqueueAnalysisRuns(dependencies, projectId, traceIds);
+                await recordGuardrailFindings(dependencies, projectId, traceIds);
               },
             }
           : {}),
@@ -180,8 +183,10 @@ export function startGatewayTelemetryWorkerLoop(
   });
 }
 
-function hasAnalysisPipeline(dependencies: TraceSummaryMaterializationDependencies): boolean {
-  return Boolean(dependencies.diagnosticRuleService);
+function hasPostMaterializationWork(
+  dependencies: TraceSummaryMaterializationDependencies,
+): boolean {
+  return Boolean(dependencies.diagnosticRuleService || dependencies.guardrailFindingRecorder);
 }
 
 async function enqueueAnalysisRuns(
@@ -190,6 +195,21 @@ async function enqueueAnalysisRuns(
   traceIds: readonly string[],
 ): Promise<void> {
   await enqueueIfConfigured(dependencies.diagnosticRuleService, projectId, traceIds);
+}
+
+async function recordGuardrailFindings(
+  dependencies: TraceSummaryMaterializationDependencies,
+  projectId: string,
+  traceIds: readonly string[],
+): Promise<void> {
+  const recorder = dependencies.guardrailFindingRecorder;
+  if (!recorder) return;
+  try {
+    await recorder.recordTraces(projectId, traceIds);
+  } catch (error) {
+    // Finding promotion must never block trace visibility or diagnostic enqueue.
+    console.error('[guardrail-findings] recording failed', errorMessage(error));
+  }
 }
 
 async function enqueueIfConfigured(

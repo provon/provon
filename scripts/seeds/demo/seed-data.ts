@@ -411,6 +411,7 @@ export interface SeedDemoResult {
   gatewayUsageLimits: GatewayUsageLimitSeedResult;
   findings: FindingsSeedResult;
   diagnosticRules: number;
+  guardrailRules: number;
   modelPricing: ModelPricingSeedResult;
   gatewayProviderKeys: GatewayProviderKeysSeedResult;
   mcp: McpSeedResult;

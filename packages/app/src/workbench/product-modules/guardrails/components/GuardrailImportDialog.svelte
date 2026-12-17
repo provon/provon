@@ -40,9 +40,12 @@
   let fileInput = $state<HTMLInputElement | null>(null);
 
   const profilePlaceholder =
-    '{"schema":"provon.guardrails/v1","mode":"audit","rules":[]}';
+    '{"schema":"provon.guardrails/v1","rules":[]}';
 
   const diff = $derived(parsed ? diffGuardrailProfiles(currentProfile, parsed) : null);
+  const enforcingRuleCount = $derived(
+    parsed?.rules.filter((entry) => entry.enabled && entry.action !== 'audit').length ?? 0,
+  );
   const missingModelRules = $derived(
     parsed?.rules.filter((entry) => {
       const model = entry.params.model;
@@ -140,9 +143,10 @@
             {diff.removed.length} rule{diff.removed.length === 1 ? '' : 's'} will be removed.
           </p>
         {/if}
-        {#if parsed.mode === 'enforce'}
+        {#if enforcingRuleCount > 0}
           <p class="text-caption text-warning">
-            This profile enables enforcement immediately.
+            {enforcingRuleCount} rule{enforcingRuleCount === 1 ? '' : 's'} will block or rewrite
+            matching traffic immediately.
           </p>
         {/if}
         {#if missingModelRules.length > 0}
@@ -227,7 +231,10 @@
           <p class="text-caption text-destructive">{parseError}</p>
         {:else if parsed}
           <p class="text-caption text-muted-foreground">
-            {parsed.rules.length} rule{parsed.rules.length === 1 ? '' : 's'} · {parsed.mode}
+            {parsed.rules.length} rule{parsed.rules.length === 1 ? '' : 's'}
+            {#if enforcingRuleCount > 0}
+              · {enforcingRuleCount} enforcing
+            {/if}
             {#if missingModelRules.length > 0}
               · {missingModelRules.length} model warning{missingModelRules.length === 1 ? '' : 's'}
             {/if}

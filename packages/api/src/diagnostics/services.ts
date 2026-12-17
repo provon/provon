@@ -6,6 +6,8 @@ import { DiagnosticMeteringRecorder } from './metering.js';
 import type { WarehouseUsageRecorder } from '../bindings/warehouse-usage-recorder.js';
 import type { FindingStore } from '@provon/diagnostics/findings/store';
 import type { DiagnosticRuleStore } from '@provon/diagnostics/rules/store';
+import type { RuleStore } from '@provon/rules';
+import { collectGuardrailOwnedTraceIds } from '../rules/guardrail-finding-recorder.js';
 import { DiagnosticRuleService, type DiagnosisCreditsGate } from './diagnostic-rule-service.js';
 import {
   diagnoseConversation,
@@ -32,6 +34,7 @@ export interface DiagnosticsStores {
   diagnosticBackfillStore?: DiagnosticBackfillStore;
   findingStore?: FindingStore;
   diagnosticRuleStore?: DiagnosticRuleStore;
+  ruleStore?: RuleStore;
 }
 
 export interface CreateDiagnosticsServicesOptions {
@@ -132,6 +135,19 @@ export function createDiagnosticsServices(
             : {}),
           ...(opts.inactivityDelayMs !== undefined
             ? { inactivityDelayMs: opts.inactivityDelayMs }
+            : {}),
+          // When the unified rule store is available, let the diagnostic
+          // pipeline back off from traces a finding-owned guardrail Rule owns.
+          ...(opts.analysisStores.ruleStore
+            ? {
+                guardrailTraceOwnership: (projectId: string, traceIds: readonly string[]) =>
+                  collectGuardrailOwnedTraceIds({
+                    ruleStore: opts.analysisStores.ruleStore!,
+                    spanReader: opts.traceStore,
+                    projectId,
+                    traceIds,
+                  }),
+              }
             : {}),
         })
       : undefined;

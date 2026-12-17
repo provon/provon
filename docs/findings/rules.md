@@ -2,7 +2,9 @@
 
 Provon ships five built-in Diagnostic Rules. Each Rule runs its signal detectors over the normalized
 conversation trajectory, applies thresholds, and decides which candidates need model review. Rules are configured
-per project: enable or disable a Rule, tune its thresholds, and override individual finding types.
+per project in the unified **Rules** page (filter to **Diagnostics** at `/rules?family=diagnostics`) or through the
+[Rules API](../api/workspace.md#rules): add or remove a family, enable or disable a Rule, tune its thresholds, and override
+individual finding types.
 
 ## The unified finding taxonomy
 
@@ -72,19 +74,21 @@ root cause versus a symptom needs attribution, so it is reviewed rather than aut
 
 ## Configuration options
 
-| Option                    | Default           | Where set           | Description                                                                                                                                                                                                                                                                                                                 |
-| ------------------------- | ----------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `keywords`                | `[]`              | Popover + API       | One per line; when non-empty, the Rule only evaluates conversations containing at least one keyword (case-insensitive over captured conversation text)                                                                                                                                                                      |
-| `minDiagnosticConfidence` | `0.25`            | Popover + API       | Minimum diagnostic confidence to publish a candidate; lower candidates are filtered                                                                                                                                                                                                                                         |
-| `reviewModel`             | `null`            | Popover + API       | Any text or decision model route configured in Workbench Settings → Models. `null` uses the project's default review or decision model                                                                                                                                                                                      |
-| `signalOverrides`         | `{}`              | Popover signal list | Per-type `enabled: false` or `severity` override                                                                                                                                                                                                                                                                            |
-| `lexicon`                 | `{}`              | API                 | Locale selection, built-in cue ids to disable, and extra cues appended to lexicon tables; the supported way to add product/domain wording. The Workbench preserves the stored value and exposes no raw JSON editor                                                                                                          |
-| `minSignalScore`          | `0.25`            | API                 | Minimum signal score to enter the pipeline; lower signals discarded before review and grouping                                                                                                                                                                                                                              |
-| `reviewerDiscoveryPolicy` | `candidates_only` | API                 | `candidates_only` reviews only Rule-produced candidates (clean conversations make no call; fail-closed); `whole_trajectory` also scans the full trajectory (one model call even on a clean conversation). Whole-trajectory discovery needs a text model; a decision-model reviewer only answers the per-candidate questions |
-| `detectorSettings`        | `{}`              | API                 | Reserved for internal detector thresholds and switches. Only an absent/empty object is accepted; any populated group is rejected by the API. No public per-detector tuning groups exist in this build                                                                                                                       |
+| Option                    | Default           | Where set               | Description                                                                                                                                                                                                                                                                                                                 |
+| ------------------------- | ----------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `keywords`                | `[]`              | Rules page + API        | One per line; when non-empty, the Rule only evaluates conversations containing at least one keyword (case-insensitive over captured conversation text)                                                                                                                                                                      |
+| `minDiagnosticConfidence` | `0.5`             | Rules page + API        | Minimum diagnostic confidence to publish a candidate; lower candidates are filtered. `0.5` is the recommended default and is edited per family via the Publication confidence field                                                                                                                                         |
+| `reviewModel`             | `null`            | Rules page + API        | Any text or decision model route configured in Workbench Settings → Models. `null` uses the project's default review or decision model                                                                                                                                                                                      |
+| `signalOverrides`         | `{}`              | Rules signal list + API | Per-type `enabled: false` or `severity` override                                                                                                                                                                                                                                                                            |
+| `lexicon`                 | `{}`              | API                     | Locale selection, built-in cue ids to disable, and extra cues appended to lexicon tables; the supported way to add product/domain wording. The Rules page preserves the stored value and exposes no raw JSON editor                                                                                                         |
+| `minSignalScore`          | `0.25`            | Rules page + API        | Minimum signal score to enter the pipeline; lower signals discarded before review and grouping                                                                                                                                                                                                                              |
+| `reviewerDiscoveryPolicy` | `candidates_only` | API                     | `candidates_only` reviews only Rule-produced candidates (clean conversations make no call; fail-closed); `whole_trajectory` also scans the full trajectory (one model call even on a clean conversation). Whole-trajectory discovery needs a text model; a decision-model reviewer only answers the per-candidate questions |
+| `detectorSettings`        | `{}`              | API                     | Reserved for internal detector thresholds and switches. Only an absent/empty object is accepted; any populated group is rejected by the API. No public per-detector tuning groups exist in this build                                                                                                                       |
 
-A Rule PATCH sends a complete `configuration` object (it replaces the stored configuration rather than merging),
-so include every key together. Production Rules always run the reviewed-diagnosis profile; the no-model
+The unified `PATCH /v1/projects/:projectId/rules/:ruleId` accepts `status` (`enabled`/`disabled`), a
+`configuration` object, and an optional `expectedRevision`. Provided configuration keys merge into the stored
+configuration and are normalized; the response returns `{ revision, rule }`, and a stale revision fails with
+`409 RULE_REVISION_CONFLICT`. Production Rules always run the reviewed-diagnosis profile; the no-model
 deterministic screen is only available locally through `provon diagnose --mode rule-signals`.
 
 `reviewModel` may be any text or decision model route configured in Workbench Settings → Models.
@@ -154,7 +158,8 @@ fail-closed withhold of a candidate the review boundary never closed.
 2. Disable noisy finding types with `signalOverrides`.
 3. Add `keywords` so the Rule only runs on relevant conversations.
 
-Example API patch (the whole configuration is replaced):
+Example `PATCH /v1/projects/:projectId/rules/:ruleId` body (supplied keys merge into the stored
+configuration):
 
 ```json
 {

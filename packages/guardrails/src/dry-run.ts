@@ -1,8 +1,8 @@
 import type {
   GuardrailDecisionAction,
-  GuardrailConfig,
   GuardrailDecision,
   GuardrailDirection,
+  GuardrailPosture,
   GuardrailRule,
   GuardrailEndpoint,
   GuardrailCheckRecord,
@@ -28,7 +28,8 @@ export interface GuardrailDryRunResult {
 
 /** Each rule receives the original sample; only its own dependent steps share state. */
 export async function dryRunGuardrails(input: {
-  config: GuardrailConfig;
+  /** Request-scoped simulation posture; defaults to production `enforce`. */
+  posture?: GuardrailPosture;
   rules: readonly GuardrailRule[];
   direction: GuardrailDirection;
   sample: unknown;
@@ -39,6 +40,7 @@ export async function dryRunGuardrails(input: {
   content?: readonly GuardrailOutputContent[];
   endpoint?: GuardrailEndpoint;
 }): Promise<{ direction: GuardrailDirection; results: GuardrailDryRunResult[] }> {
+  const posture = input.posture ?? 'enforce';
   const normalized = normalizeSample(input.sample);
   const endpoint = input.endpoint ?? sampleEndpoint(input.requestBody ?? normalized.body);
   const sample: GuardrailSample =
@@ -67,7 +69,7 @@ export async function dryRunGuardrails(input: {
     .filter((rule) => rule.enabled && guardrailDescriptor(rule.id))
     .sort(compareGuardrailRules)) {
     const checks = prepareGuardrailChecks({
-      mode: input.config.mode,
+      posture,
       direction: input.direction,
       rule,
     });

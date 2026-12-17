@@ -5,6 +5,7 @@ import { createModelPricingRoutes } from '../../model-pricing/routes.js';
 import { createTelemetryRoutes } from '../../observability/telemetry/routes.js';
 import { createTraceRoutes } from '../../observability/traces/routes.js';
 import { createDiagnosticsRoutes } from '../../diagnostics/routes.js';
+import { createRulesRoutes } from '../../rules/routes.js';
 import { createWorkspaceRoutes } from './workspace.js';
 import { createPlaygroundRoutes } from '../../playground/routes.js';
 import { createMcpManagementRoutes } from '../../mcp/management/routes.js';
@@ -28,6 +29,7 @@ export function createWorkspaceDeploymentRoutes(routes: ApiRouteModules): Hono {
   if (routes.telemetry) app.route('/', createTelemetryRoutes(routes.telemetry));
   if (routes.workspace) app.route('/', createWorkspaceRoutes(routes.workspace));
   if (routes.diagnostics) app.route('/', createDiagnosticsRoutes(routes.diagnostics));
+  if (routes.rules) app.route('/', createRulesRoutes(routes.rules));
   if (routes.gatewayManagement) {
     app.route('/', createGatewayManagementRoutes(routes.gatewayManagement));
   }

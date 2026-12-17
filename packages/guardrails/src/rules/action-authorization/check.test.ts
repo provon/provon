@@ -49,13 +49,14 @@ function reviewer(pDeny: number, extra: Record<string, unknown> = {}) {
 }
 
 async function review(
-  mode: 'audit' | 'enforce',
+  posture: 'audit' | 'enforce',
   envelope: AgentToolEvidence,
   invokeModel: ReturnType<typeof reviewer> | null,
   config: Record<string, unknown> = {},
 ) {
   return checkAgentToolCall({
-    config: { mode },
+    config: {},
+    posture,
     rules: [rule('block', config)],
     toolName: envelope.pendingToolCall.name,
     evidence: envelope,

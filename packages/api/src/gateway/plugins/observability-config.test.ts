@@ -5,7 +5,6 @@ import type { GatewayObservabilitySettings } from '@provon/gateway/telemetry/typ
 import { normalizeGatewayConfig } from '@provon/gateway/settings/schema';
 import { createGatewayObservabilityConfigPlugin } from './observability-config.js';
 import { GATEWAY_PLUGIN_STATE } from './state.js';
-import { GUARDRAIL_STATE } from './guardrails/state.js';
 
 const TEST_ORG_ID = 'orgtest';
 const TEST_PROJECT_ID = 'protest';
@@ -54,21 +53,19 @@ function makePluginContext(
 }
 
 describe('createGatewayObservabilityConfigPlugin', () => {
-  it('publishes the snapshot settings and guardrail mode to their owning state', async () => {
+  it('publishes the snapshot settings to their owning state', async () => {
     const observability: GatewayObservabilitySettings = {
-      guardrails: { mode: 'audit' },
+      guardrails: { parallelChecks: true },
     };
     const ctx = makePluginContext({ runtimeSnapshot: makeRuntimeSnapshot({ observability }) });
     await createGatewayObservabilityConfigPlugin().phases.preflight!(ctx);
     expect(ctx.state.get(GATEWAY_PLUGIN_STATE.observability)).toBe(observability);
-    expect(ctx.state.get(GUARDRAIL_STATE.mode)).toBe('audit');
   });
 
-  it('defaults absent settings to null and off', async () => {
+  it('defaults absent settings to null', async () => {
     const ctx = makePluginContext();
     await createGatewayObservabilityConfigPlugin().phases.preflight!(ctx);
     expect(ctx.state.get(GATEWAY_PLUGIN_STATE.observability)).toBeNull();
-    expect(ctx.state.get(GUARDRAIL_STATE.mode)).toBe('off');
   });
 
   it('normalizes an unconfigured project to filtered capture without diagnostic filters', async () => {
@@ -96,12 +93,10 @@ describe('createGatewayObservabilityConfigPlugin', () => {
           mode,
           ...(mode === 'filtered' ? { filters: [{ type: 'failed_response' as const }] } : {}),
         },
-        guardrails: { mode: 'audit' },
       };
       const ctx = makePluginContext({ runtimeSnapshot: makeRuntimeSnapshot({ observability }) });
       await createGatewayObservabilityConfigPlugin().phases.preflight!(ctx);
       expect(ctx.state.get(GATEWAY_PLUGIN_STATE.observability)).toBe(observability);
-      expect(ctx.state.get(GUARDRAIL_STATE.mode)).toBe('audit');
     },
   );
 

@@ -62,6 +62,12 @@ export interface GatewayRequestSummary {
    */
   decisionActions?: readonly string[];
   /**
+   * Stable capability rule identifiers that produced decisions on this
+   * exchange (for example guardrail plugin ids). Gateway only matches these
+   * opaque strings for rule-scoped capture filtering.
+   */
+  decisionRuleIds?: readonly string[];
+  /**
    * Capability-owned span attributes/events already projected into the neutral
    * telemetry shape (for example guardrail attributes and match/check events).
    * This is plain serializable data: the summary crosses durable boundaries

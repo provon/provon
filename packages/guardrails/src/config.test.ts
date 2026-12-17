@@ -6,10 +6,22 @@ function normalizeRule(config: Record<string, unknown>, id: string) {
 }
 
 describe('normalizeGuardrailConfig', () => {
-  it('applies the enforce default and accepts explicit modes', () => {
-    expect(normalizeGuardrailConfig({})).toEqual({ mode: 'enforce' });
-    expect(normalizeGuardrailConfig({ mode: 'off' })).toEqual({ mode: 'off' });
-    expect(normalizeGuardrailConfig({ mode: 'audit' })).toEqual({ mode: 'audit' });
+  it('emits an empty config by default and drops legacy mode keys', () => {
+    expect(normalizeGuardrailConfig({})).toEqual({});
+    expect(normalizeGuardrailConfig({ mode: 'enforce' })).toEqual({});
+    expect(normalizeGuardrailConfig({ mode: 'audit' })).toEqual({});
+    expect(normalizeGuardrailConfig({ mode: 'off' })).toEqual({});
+  });
+
+  it('keeps the retained settings and never forwards unknown keys', () => {
+    expect(
+      normalizeGuardrailConfig({
+        mode: 'audit',
+        parallelChecks: true,
+        onEvaluationFailure: 'deny',
+        unknown: 'x',
+      }),
+    ).toEqual({ parallelChecks: true, onEvaluationFailure: 'deny' });
   });
 });
 

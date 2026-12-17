@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/stores';
-  import type { GuardrailProfile } from '@provon/guardrails/profile';
+  import type { RulesDocument } from '$lib/api/rules';
   import AppShell from './components/AppShell.svelte';
   import type {
     BreadcrumbSection,
@@ -47,8 +47,8 @@
     activatedAt: number | null;
     apiBaseUrl: string;
     maskedApiKey?: string;
-    initialGuardrailProfile?: GuardrailProfile | null;
-    guardrailLoadError?: string | null;
+    initialEnforcement?: RulesDocument['enforcement'] | null;
+    rulesLoadError?: string | null;
   }
 
   interface ShellData extends WorkbenchPageData {
@@ -296,8 +296,8 @@
           projectActivatedAt={data.projectQuickstart.activatedAt}
           apiBaseUrl={data.projectQuickstart.apiBaseUrl}
           maskedApiKey={data.projectQuickstart.maskedApiKey}
-          initialProfile={data.projectQuickstart.initialGuardrailProfile ?? null}
-          initialLoadError={data.projectQuickstart.guardrailLoadError ?? null}
+          initialEnforcement={data.projectQuickstart.initialEnforcement ?? null}
+          initialLoadError={data.projectQuickstart.rulesLoadError ?? null}
         />
       {/key}
     {/if}

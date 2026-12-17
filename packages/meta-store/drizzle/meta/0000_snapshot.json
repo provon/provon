@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a80a53b1-cdf4-4ad3-9890-cbf9b61cdaa8",
+  "id": "b275428b-2e1c-4fed-81a9-2d41429a1759",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "background_coordinator_leases": {
@@ -2937,8 +2937,8 @@
         }
       }
     },
-    "diagnostic_rules": {
-      "name": "diagnostic_rules",
+    "rule_family_settings": {
+      "name": "rule_family_settings",
       "columns": {
         "project_id": {
           "name": "project_id",
@@ -2947,8 +2947,82 @@
           "notNull": true,
           "autoincrement": false
         },
+        "owner": {
+          "name": "owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "settings_json": {
+          "name": "settings_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "rule_family_settings_project_id_projects_id_fk": {
+          "name": "rule_family_settings_project_id_projects_id_fk",
+          "tableFrom": "rule_family_settings",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "rule_family_settings_project_id_owner_pk": {
+          "columns": ["project_id", "owner"],
+          "name": "rule_family_settings_project_id_owner_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "rules": {
+      "name": "rules",
+      "columns": {
         "id": {
           "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "owner": {
+          "name": "owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "binding_id": {
+          "name": "binding_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -2961,16 +3035,24 @@
           "notNull": true,
           "autoincrement": false
         },
-        "status": {
-          "name": "status",
-          "type": "text",
+        "enabled": {
+          "name": "enabled",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": "'enabled'"
+          "default": true
         },
-        "configuration_json": {
-          "name": "configuration_json",
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "rule_json": {
+          "name": "rule_json",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -2992,21 +3074,21 @@
         }
       },
       "indexes": {
-        "idx_diagnostic_rules_project_status": {
-          "name": "idx_diagnostic_rules_project_status",
-          "columns": ["project_id", "status", "updated_at"],
+        "idx_rules_project_owner": {
+          "name": "idx_rules_project_owner",
+          "columns": ["project_id", "owner"],
           "isUnique": false
         },
-        "diagnostic_rules_project_key_unique": {
-          "name": "diagnostic_rules_project_key_unique",
-          "columns": ["project_id", "rule_key"],
+        "rules_project_owner_key_unique": {
+          "name": "rules_project_owner_key_unique",
+          "columns": ["project_id", "owner", "rule_key"],
           "isUnique": true
         }
       },
       "foreignKeys": {
-        "diagnostic_rules_project_id_projects_id_fk": {
-          "name": "diagnostic_rules_project_id_projects_id_fk",
-          "tableFrom": "diagnostic_rules",
+        "rules_project_id_projects_id_fk": {
+          "name": "rules_project_id_projects_id_fk",
+          "tableFrom": "rules",
           "tableTo": "projects",
           "columnsFrom": ["project_id"],
           "columnsTo": ["id"],
@@ -3015,18 +3097,13 @@
         }
       },
       "compositePrimaryKeys": {
-        "diagnostic_rules_project_id_id_pk": {
+        "rules_project_id_id_pk": {
           "columns": ["project_id", "id"],
-          "name": "diagnostic_rules_project_id_id_pk"
+          "name": "rules_project_id_id_pk"
         }
       },
       "uniqueConstraints": {},
-      "checkConstraints": {
-        "diagnostic_rules_status_check": {
-          "name": "diagnostic_rules_status_check",
-          "value": "\"diagnostic_rules\".\"status\" in ('enabled', 'disabled')"
-        }
-      }
+      "checkConstraints": {}
     },
     "organization_telemetry_retention_states": {
       "name": "organization_telemetry_retention_states",

@@ -17,6 +17,9 @@
   "references": [
     {
       "path": "../observability"
+    },
+    {
+      "path": "../rules"
     }
   ]
 }

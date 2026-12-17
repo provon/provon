@@ -20,14 +20,14 @@ import {
 } from '@provon/meta-store/gateway/provider-key-store';
 import { createDrizzleGatewaySettingsStore } from '@provon/meta-store/gateway/settings-store';
 import { createDrizzleGatewayUsagePolicyStore } from '@provon/meta-store/gateway/usage-limit-store';
-import { createDrizzleGatewayToolCheckSettingsStore } from '@provon/meta-store/gateway/tool-check-settings';
 import { createDrizzleProjectConnectorsStore } from '@provon/meta-store/connectors/store';
 import type { MetaDb } from '@provon/meta-store/db/meta-db';
 import { createDrizzleModelPricingStore } from '@provon/meta-store/model-pricing/model-pricing-store';
 import { DrizzlePlaygroundStore } from '@provon/meta-store/playground/playground-store';
 import { createDrizzleAccountSettingsStore } from '@provon/meta-store/users/account-settings';
 import { createDrizzleUserStore } from '@provon/meta-store/users/user-store';
-import { DrizzleDiagnosticRuleStore } from '@provon/meta-store/findings/diagnostic-rule-store';
+import type { RuleStore } from '@provon/rules';
+import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
 import { DrizzleFindingStore } from '@provon/meta-store/findings/finding-store';
 import { DrizzleFindingWorkItemStore } from '@provon/meta-store/findings/finding-work-item-store';
 import { DrizzleDiagnosticBackfillStore } from '@provon/meta-store/findings/backfill-store';
@@ -48,7 +48,8 @@ import {
 } from '../gateway/runtime/cache.js';
 import { FindingHandoffService } from '@provon/diagnostics/work-items';
 import { FindingWorkItemSyncService } from '@provon/diagnostics/work-items';
-import { createGuardrailToolCheckPolicySource } from '../mcp/tool-check-settings.js';
+import { RuleBackedDiagnosticRuleStore } from '../rules/diagnostic-rule-store-adapter.js';
+import { createRuleBackedToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import { createProviderModelDiscoveryAdapter } from './provider-model-discovery-adapter.js';
 import { GitHubFindingWorkItemAdapter } from '../diagnostics/issue-trackers/github.js';
 import { GitLabFindingWorkItemAdapter } from '../diagnostics/issue-trackers/gitlab.js';
@@ -78,6 +79,7 @@ export function createMetaStoreApiAssemblyAdapters(
   const gatewayUsageRuntimeState =
     options.gatewayUsageRuntimeState ?? new InMemoryGatewayUsageRuntimeStateStore();
   const scopes = new WeakMap<object, GatewayRuntimeCacheScope>();
+  const ruleStores = new WeakMap<MetaDb, DrizzleRuleStore>();
   const userAccessTokenResolvers = new WeakMap<object, DrizzleUserAccessTokenResolver>();
   const userAccessTokenResolver = (
     metaDb: MetaDb,
@@ -102,6 +104,39 @@ export function createMetaStoreApiAssemblyAdapters(
       scopes.set(db, scope);
     }
     return scope;
+  };
+  const ruleStoreFor = (db: MetaDb): DrizzleRuleStore => {
+    let store = ruleStores.get(db);
+    if (!store) {
+      store = new DrizzleRuleStore(db);
+      ruleStores.set(db, store);
+    }
+    return store;
+  };
+  /** Rule store whose enforcement writes invalidate the gateway runtime memo. */
+  const invalidatingRuleStoreFor = (db: MetaDb): RuleStore => {
+    const store = ruleStoreFor(db);
+    const invalidate = () => invalidateGatewayRuntimeCacheScope(cacheScopeFor(db));
+    return {
+      listRules: (projectId, filter) => store.listRules(projectId, filter),
+      getRule: (projectId, ruleId) => store.getRule(projectId, ruleId),
+      getRuleByKey: (projectId, owner, ruleKey) => store.getRuleByKey(projectId, owner, ruleKey),
+      ensureRules: (projectId, rules) => store.ensureRules(projectId, rules),
+      updateRule: async (projectId, ruleId, rule, options) => {
+        const result = await store.updateRule(projectId, ruleId, rule, options);
+        if (result) invalidate();
+        return result;
+      },
+      listFamilySettings: (projectId) => store.listFamilySettings(projectId),
+      getFamilySettings: (projectId, owner) => store.getFamilySettings(projectId, owner),
+      putFamilySettings: async (projectId, owner, settings) => {
+        const result = await store.putFamilySettings(projectId, owner, settings);
+        invalidate();
+        return result;
+      },
+      ensureFamilySettings: (projectId, settings) =>
+        store.ensureFamilySettings(projectId, settings),
+    };
   };
   const invalidateAfterWrite =
     <Input, Output>(db: unknown, write: (input: Input) => Promise<Output>) =>
@@ -147,7 +182,8 @@ export function createMetaStoreApiAssemblyAdapters(
     },
     createAnalysisStores: (input) => {
       const { metaDb } = input;
-      const diagnosticRuleStore = new DrizzleDiagnosticRuleStore(metaDb as MetaDb);
+      const ruleStore = ruleStoreFor(metaDb as MetaDb);
+      const diagnosticRuleStore = new RuleBackedDiagnosticRuleStore(ruleStore);
       const findingStore = new DrizzleFindingStore(metaDb as MetaDb, input.findingChangeObserver);
       const findingWorkItemStore = new DrizzleFindingWorkItemStore(metaDb as MetaDb);
       const diagnosticBackfillStore = new DrizzleDiagnosticBackfillStore(metaDb as MetaDb);
@@ -184,6 +220,7 @@ export function createMetaStoreApiAssemblyAdapters(
         findingWorkItemStore,
         diagnosticBackfillStore,
         diagnosticRuleStore,
+        ruleStore: invalidatingRuleStoreFor(metaDb as MetaDb),
         findingHandoffService,
         findingWorkItemSyncService,
         actorWorkspaceStore: new DrizzleWorkspaceStore(metaDb as MetaDb),
@@ -204,6 +241,7 @@ export function createMetaStoreApiAssemblyAdapters(
         cacheGatewayProjectRuntimeResolver(
           createGatewayProjectRuntimeResolver({
             db: metaDb as MetaDb,
+            ruleStore: ruleStoreFor(metaDb as MetaDb),
             ...(options.gatewayProviderRegistry
               ? { providerRegistry: options.gatewayProviderRegistry }
               : {}),
@@ -261,9 +299,7 @@ export function createMetaStoreApiAssemblyAdapters(
         runtimeState: gatewayUsageRuntimeState,
       });
     },
-    createGatewayToolCheckSettingsStore: ({ metaDb }) =>
-      createGuardrailToolCheckPolicySource(
-        createDrizzleGatewayToolCheckSettingsStore({ db: metaDb as MetaDb }),
-      ),
+    createGatewayToolCheckPolicySource: ({ metaDb }) =>
+      createRuleBackedToolCheckPolicySource(ruleStoreFor(metaDb as MetaDb)),
   };
 }

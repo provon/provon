@@ -12,6 +12,7 @@ const toolbarViews = {
     pageComponentsDir,
     '../../../workbench/product-modules/dashboard/components/DashboardToolbar.svelte',
   ),
+  rules: resolve(productModulesDir, 'rules/RulesWorkspace.svelte'),
 };
 
 const toolbarSource = readFileSync(resolve(pageComponentsDir, 'PageToolbar.svelte'), 'utf8');
@@ -20,8 +21,16 @@ const appCssSource = readFileSync(
   resolve(pageComponentsDir, '../../../lib/styles/app.css'),
   'utf8',
 );
-const guardrailsPageSource = readFileSync(
-  resolve(productModulesDir, 'guardrails/routes/projects/[projectId]/guardrails/page.svelte'),
+const rulesEnforcementSource = readFileSync(
+  resolve(productModulesDir, 'rules/enforcement/EnforcementToolbar.svelte'),
+  'utf8',
+);
+const rulesWorkspaceSource = readFileSync(
+  resolve(productModulesDir, 'rules/RulesWorkspace.svelte'),
+  'utf8',
+);
+const findingsPageSource = readFileSync(
+  resolve(productModulesDir, 'findings/routes/projects/[projectId]/findings/page.svelte'),
   'utf8',
 );
 
@@ -35,6 +44,7 @@ const tabbedViews = {
     pageComponentsDir,
     '../../../workbench/product-modules/dashboard/components/DashboardToolbar.svelte',
   ),
+  rules: resolve(productModulesDir, 'rules/RulesWorkspace.svelte'),
 };
 
 describe('PageToolbar reusable page toolbar', () => {
@@ -147,23 +157,26 @@ describe('PageToolbar reusable page toolbar', () => {
       expect(toolbarSource).toContain('label={refreshText}');
     });
 
-    it('migrates Guardrails off the local gh-chip pattern onto ToolbarChip', () => {
-      expect(guardrailsPageSource).toContain('<ToolbarChip');
-      expect(guardrailsPageSource).toContain('toolbar-bar');
-      expect(guardrailsPageSource).not.toContain('gh-chip');
-      expect(guardrailsPageSource).not.toContain('guardrail-header-bar');
+    it('migrates the Rules enforcement surface off the local gh-chip pattern onto ToolbarChip', () => {
+      expect(rulesEnforcementSource).toContain('<ToolbarChip');
+      expect(rulesEnforcementSource).not.toContain('gh-chip');
+      expect(rulesEnforcementSource).not.toContain('guardrail-header-bar');
+      // The unified Rules workspace composes the shared PageToolbar; the
+      // toolbar-bar container-query context lives on PageToolbar itself.
+      expect(rulesWorkspaceSource).toContain('<PageToolbar');
+      expect(toolbarSource).toContain('toolbar-bar');
     });
 
-    it('labels the Findings domain actions with the chip atom', () => {
-      const findingsSource = readFileSync(
-        resolve(productModulesDir, 'findings/components/DiagnosticRulesDrawer.svelte'),
-        'utf8',
+    it('links Findings rule configuration to the unified Rules diagnostics filter', () => {
+      expect(findingsPageSource).toContain(
+        "workspaceProjectRoutes.rules(data.projectId, { family: 'diagnostics' })",
       );
+      expect(findingsPageSource).toContain('Configure rules');
+      expect(findingsPageSource).not.toContain('DiagnosticRulesDrawer');
       const trackersSource = readFileSync(
         resolve(productModulesDir, 'findings/components/IssueTrackerPopover.svelte'),
         'utf8',
       );
-      expect(findingsSource).toContain('label="Rules"');
       expect(trackersSource).toContain('label="Trackers"');
     });
   });

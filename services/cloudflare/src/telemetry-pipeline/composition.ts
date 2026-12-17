@@ -10,6 +10,7 @@ import {
 } from '@provon/tenancy/workspace-store';
 import { createDiagnosticsEnqueuers } from '@provon/api/diagnostics/enqueuers';
 import type { DiagnosticRuleEnqueuer } from '@provon/api/diagnostics/diagnostic-rule-service';
+import { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
 import type { IngestQueue } from '@provon/observability/ingest/queue';
 import type { LogStore } from '@provon/observability/log-store';
 import type { MetricStore } from '@provon/observability/metric-store';
@@ -78,6 +79,7 @@ export interface TelemetryPipelineRuntime {
   traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
   traceSummaryMaterialization?: TraceSummaryMaterialization;
   diagnosticRuleEnqueuer?: DiagnosticRuleEnqueuer;
+  guardrailFindingRecorder?: Pick<GuardrailFindingRecorder, 'recordTraces'>;
   conversationDiagnosticTasks: CloudflareConversationDiagnosticTasks;
 }
 
@@ -180,6 +182,14 @@ export async function getTelemetryPipelineRuntime(
     conversationEvidenceQueryService: observability.conversationEvidenceQueryService,
     jobDispatcher: conversationDiagnosticTasks,
   });
+  const guardrailFindingRecorder =
+    analysisStores.ruleStore && analysisStores.findingStore
+      ? new GuardrailFindingRecorder({
+          ruleStore: analysisStores.ruleStore,
+          findingStore: analysisStores.findingStore,
+          spanReader: observability.traceStore,
+        })
+      : undefined;
 
   const runtime: TelemetryPipelineRuntime = {
     telemetryMetering: resolveIngestMetering(env),
@@ -197,6 +207,7 @@ export async function getTelemetryPipelineRuntime(
     ...(enqueuers.diagnosticRuleEnqueuer
       ? { diagnosticRuleEnqueuer: enqueuers.diagnosticRuleEnqueuer }
       : {}),
+    ...(guardrailFindingRecorder ? { guardrailFindingRecorder } : {}),
     conversationDiagnosticTasks,
   };
   runtimeByEnv.set(env, runtime);

@@ -47,6 +47,8 @@ import {
 import {
   DiagnosticRuleConfigurationConflictError,
   executeDiagnosticRules,
+  partitionFindingsByRecordingPolicy,
+  traceOnlyCategoryKeys,
 } from '@provon/diagnostics/rules/execution';
 import {
   normalizeDiagnosticRuleConfiguration,
@@ -135,6 +137,16 @@ export interface DiagnosticRuleServiceOptions extends DiagnosticRuleEnqueueOptio
   evidenceSnapshots?: ConversationEvidenceSnapshotMaterializer;
   /** Test override only. Production uses {@link PRODUCTION_DIAGNOSTIC_REVIEW_TIMEOUT_MS}. */
   diagnosticReviewTimeoutMs?: number;
+  /**
+   * Resolve trace ids owned by finding-publishing guardrail Rules. The guardrail
+   * recorder is the single authority for those decisions; diagnostic
+   * `safety-policy-block` candidates on the same traces are suppressed to avoid
+   * the same rule producing two Findings.
+   */
+  guardrailTraceOwnership?: (
+    projectId: string,
+    traceIds: readonly string[],
+  ) => Promise<ReadonlySet<string>>;
 }
 
 export interface DiagnosticRuleJobProcessingResult {
@@ -706,6 +718,7 @@ export class DiagnosticRuleService extends DiagnosticRuleEnqueuer {
           attributes: {
             ...diagnosisFunnelTelemetryAttributes(execution.funnel),
             'finding.ids': JSON.stringify(execution.findings.map((finding) => finding.id)),
+            'findings.suppressed_by_recording_policy': execution.suppressedByRecordingPolicy,
           },
         }
       : execution;
@@ -717,7 +730,12 @@ export class DiagnosticRuleService extends DiagnosticRuleEnqueuer {
     trajectory: ConversationTrajectoryEvidence,
     analysis: FindingDiagnosisContext,
   ): Promise<
-    | { status: 'completed'; findings: Finding[]; funnel: DiagnosisStageCounters }
+    | {
+        status: 'completed';
+        findings: Finding[];
+        funnel: DiagnosisStageCounters;
+        suppressedByRecordingPolicy: number;
+      }
     | { status: 'skipped'; skipReason: DiagnosticRuleSkipReason }
   > {
     let execution: Awaited<ReturnType<typeof executeDiagnosticRules>>;
@@ -748,9 +766,22 @@ export class DiagnosticRuleService extends DiagnosticRuleEnqueuer {
     if (execution.status === 'skipped') {
       return { status: 'skipped', skipReason: execution.skipReason };
     }
+    // Trace-only rules keep their detections in the retained trace/run
+    // telemetry but must not publish Findings. Traces owned by a
+    // finding-publishing guardrail Rule are likewise suppressed here so the
+    // same guardrail decision is not reported by both dimensions.
+    const traceOnlyCategories = traceOnlyCategoryKeys(rules);
+    const guardrailOwnedTraces = this.opts.guardrailTraceOwnership
+      ? await this.opts.guardrailTraceOwnership(projectId, trajectory.traceIds)
+      : new Set<string>();
+    const { published, suppressed } = partitionFindingsByRecordingPolicy(
+      execution.findings,
+      traceOnlyCategories,
+      { guardrailOwnedTraces },
+    );
     const findings = await this.recordPromotedFindings(
       projectId,
-      execution.findings,
+      published,
       execution.diagnosis.causalRelations,
       analysis,
     );
@@ -758,6 +789,7 @@ export class DiagnosticRuleService extends DiagnosticRuleEnqueuer {
       status: 'completed',
       findings,
       funnel: summarizeDiagnosisFunnel(execution.diagnosis),
+      suppressedByRecordingPolicy: suppressed.length,
     };
   }
 

@@ -8,7 +8,7 @@ import type { GuardrailCheck, GuardrailCheckServices, GuardrailSample } from './
 import type {
   AgentToolEvidence,
   GuardrailEndpoint,
-  GuardrailConfig,
+  GuardrailPosture,
   GuardrailDecision,
   GuardrailRule,
   GuardrailOutputContent,
@@ -20,24 +20,16 @@ export type OutputGuardrailCheck = GuardrailCheck;
 
 /** Aggregate rule-owned checks and delivery requirements without reading policy/checker details. */
 export function prepareOutputGuardrails(
-  config: GuardrailConfig,
+  posture: GuardrailPosture,
   rules: readonly GuardrailRule[],
   requestBody?: Record<string, unknown> | null,
 ) {
-  if (config.mode === 'off')
-    return {
-      checks: [] as OutputGuardrailCheck[],
-      buffered: false,
-      streamRules: [] as GuardrailRule[],
-    };
   const applicable = rules
     .filter((rule) => supportsGuardrailDirection(rule, 'output'))
     .sort(compareGuardrailRules);
   const bounds = segmentBufferLimits(applicable);
   const checks = applicable
-    .flatMap((rule) =>
-      prepareGuardrailChecks({ mode: config.mode, rule, direction: 'output', requestBody }),
-    )
+    .flatMap((rule) => prepareGuardrailChecks({ posture, rule, direction: 'output', requestBody }))
     .map((check) => (check.execution === 'immediate' ? { ...check, ...bounds } : check));
   return {
     checks,
@@ -68,7 +60,6 @@ export function outputGuardrailReadFailure(
 }
 
 export interface OutputGuardrailReviewInput extends GuardrailCheckServices {
-  config: GuardrailConfig;
   checks: readonly OutputGuardrailCheck[];
   bodyText: string;
   candidate: string;

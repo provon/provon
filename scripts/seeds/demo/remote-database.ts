@@ -18,7 +18,7 @@ import { DEMO_META_DATABASE } from './release-target.js';
  * the seed never writes them; they still need a reset so stale runtime rows do
  * not survive a reseed.
  */
-const SEED_TABLE_INSERT_ORDER = [
+export const SEED_TABLE_INSERT_ORDER = [
   'organizations',
   'users',
   'auth_password_credentials',
@@ -50,7 +50,8 @@ const SEED_TABLE_INSERT_ORDER = [
   'project_gateway_settings',
   'project_mcp_gateway_settings',
   'project_integrations',
-  'diagnostic_rules',
+  'rules',
+  'rule_family_settings',
   'diagnostic_backfills',
   'findings',
   'finding_conversations',
@@ -154,11 +155,8 @@ export function demoProjectExists(root: string): boolean {
   return Number((rows[0] as Record<string, unknown> | undefined)?.projects ?? 0) > 0;
 }
 
-export function verifyDemoD1Counts(root: string): {
-  counts: Record<string, unknown>;
-  sample: Array<Record<string, unknown>>;
-} {
-  const query = [
+export function demoD1CountQuery(): string {
+  return [
     'SELECT',
     '(SELECT count(*) FROM organizations) AS organizations,',
     '(SELECT count(*) FROM projects) AS projects,',
@@ -169,8 +167,16 @@ export function verifyDemoD1Counts(root: string): {
     '(SELECT count(*) FROM mcp_servers) AS mcp_servers,',
     '(SELECT count(*) FROM playgrounds) AS playgrounds,',
     '(SELECT count(*) FROM dashboards) AS dashboards,',
-    '(SELECT count(*) FROM diagnostic_rules) AS diagnostic_rules',
+    '(SELECT count(*) FROM rules) AS rules,',
+    '(SELECT count(*) FROM rule_family_settings) AS rule_family_settings',
   ].join(' ');
+}
+
+export function verifyDemoD1Counts(root: string): {
+  counts: Record<string, unknown>;
+  sample: Array<Record<string, unknown>>;
+} {
+  const query = demoD1CountQuery();
   const counts = (executeWranglerJson(root, [
     'd1',
     'execute',

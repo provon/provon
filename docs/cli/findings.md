@@ -1,14 +1,15 @@
 # Findings CLI
 
 Use `provon findings` to inspect persisted Findings, record review decisions, create external
-repair work items, query diagnostic runs, and manage diagnostic Rules. This differs from
+repair work items, query diagnostic runs, and read diagnostic Rules. This differs from
 [`provon diagnose`](./diagnose.md), which analyzes local evidence without persisting a Finding.
 
 ## Prerequisites
 
 - A selected project and authenticated credential.
 - Read commands require `diagnostics:read`; review updates, handoffs, work-item writes, and
-  Rule mutations require `diagnostics:write`.
+  backfills require `diagnostics:write`. Rule enable/disable and configuration writes go through
+  the unified Rules API and require `rules:write` (or a project session with update permission).
 
 ## List Findings
 
@@ -129,21 +130,28 @@ provon findings run <conversation-id> --revision <revision>
 
 `--last-activity-at` defaults to now when omitted; repeat `--trace-id` to bind additional traces.
 
-## Manage Diagnostic Rules
+## Inspect Diagnostic Rules
 
 ```bash
 provon findings rules list
 provon findings rules get <rule-id>
-provon findings rules enable <rule-id>
-provon findings rules disable <rule-id>
 ```
 
-Replace the full rule configuration object:
+These read-only commands return the same Rule configuration exposed by
+`GET /v1/projects/:projectId/diagnostics/rules`.
+
+Enable, disable, or reconfigure a rule. These write through the unified Rules API
+(`PATCH /v1/projects/:projectId/rules/:ruleId`) and require `rules:write`:
 
 ```bash
-provon findings rules configure <rule-id> \
-  '{"minSignalScore":0.5,"minDiagnosticConfidence":0.25,"keywords":[],"reviewerDiscoveryPolicy":"candidates_only","reviewModel":null}'
+provon findings rules enable <rule-id>
+provon findings rules disable <rule-id>
+provon findings rules configure <rule-id> '{"minDiagnosticConfidence":0.6}'
 ```
+
+The `configure` argument is a JSON object merged onto the rule's current configuration and
+normalized by the server. For the full graphical experience use the Workbench
+**Rules → Diagnostics** page (see the [Rules API](../api/workspace.md#rules)).
 
 Run a rule over historical conversations:
 
@@ -168,12 +176,12 @@ shows a non-empty `workItem` once the tracker creates it.
 
 ## Troubleshooting
 
-| Symptom                              | Likely cause                                         | Fix                                                                  |
-| ------------------------------------ | ---------------------------------------------------- | -------------------------------------------------------------------- |
-| `HTTP_403` on update/handoff         | Missing `diagnostics:write`                          | Use a session or key with write access                               |
-| `findings.conflicting_update`        | Both status flags in one command                     | Split into two `update` calls                                        |
-| `findings.dismissal_reason_required` | Dismissing without a reason                          | Add `--dismissal-reason` from the allowed set                        |
-| Handoff stays `failed`               | Tracker connection missing or destination wrong      | Inspect handoff error, fix the connection, then `handoffs retry`     |
-| `run` revision rejected              | Stale revision from an older analysis                | Re-run `analyze` and use the new revision                            |
-| No new Findings after activity       | All Rules disabled, or conversation below thresholds | `rules list`; enable a Rule or lower score/confidence in `configure` |
-| Backfill returns immediately         | Time window outside captured telemetry               | Widen `--start`/`--end`; verify traces exist in that window          |
+| Symptom                              | Likely cause                                         | Fix                                                                                          |
+| ------------------------------------ | ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `HTTP_403` on update/handoff         | Missing `diagnostics:write`                          | Use a session or key with write access                                                       |
+| `findings.conflicting_update`        | Both status flags in one command                     | Split into two `update` calls                                                                |
+| `findings.dismissal_reason_required` | Dismissing without a reason                          | Add `--dismissal-reason` from the allowed set                                                |
+| Handoff stays `failed`               | Tracker connection missing or destination wrong      | Inspect handoff error, fix the connection, then `handoffs retry`                             |
+| `run` revision rejected              | Stale revision from an older analysis                | Re-run `analyze` and use the new revision                                                    |
+| No new Findings after activity       | All Rules disabled, or conversation below thresholds | `rules list`; enable a Rule or raise confidence/signal thresholds on **Rules → Diagnostics** |
+| Backfill returns immediately         | Time window outside captured telemetry               | Widen `--start`/`--end`; verify traces exist in that window                                  |

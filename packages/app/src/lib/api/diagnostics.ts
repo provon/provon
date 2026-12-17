@@ -16,10 +16,6 @@ import type { FindingStats } from '@provon/diagnostics/findings/stats';
 import { defaultTimeRange } from '@provon/observability/time-range';
 import type { FindingSeverity } from '@provon/diagnostics/types';
 import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
-import type {
-  DiagnosticRule,
-  DiagnosticRuleConfiguration,
-} from '@provon/diagnostics/rules/definitions';
 
 export interface ListFindingsParams {
   queue?: FindingQueue;
@@ -234,30 +230,6 @@ export function abandonFindingHandoff(
   );
 }
 
-export function listDiagnosticRules(client: ApiClient): Promise<DiagnosticRule[]> {
-  return client.get<{ rules: DiagnosticRule[] }>('/diagnostics/rules').then((res) => res.rules);
-}
-
-export function updateDiagnosticRuleConfiguration(
-  client: ApiClient,
-  ruleId: string,
-  configuration: DiagnosticRuleConfiguration,
-): Promise<DiagnosticRule> {
-  return client.patch<DiagnosticRule>(`/diagnostics/rules/${encodeURIComponent(ruleId)}`, {
-    configuration,
-  });
-}
-
-export function setDiagnosticRuleEnabled(
-  client: ApiClient,
-  ruleId: string,
-  enabled: boolean,
-): Promise<DiagnosticRule> {
-  return client.patch<DiagnosticRule>(`/diagnostics/rules/${encodeURIComponent(ruleId)}`, {
-    enabled,
-  });
-}
-
 export function enqueueDiagnosticRuleBackfill(
   client: ApiClient,
   ruleId: string,
@@ -268,6 +240,41 @@ export function enqueueDiagnosticRuleBackfill(
   maxConversations: number;
 }> {
   return client.post(`/diagnostics/rules/${encodeURIComponent(ruleId)}/backfill-requests`, input);
+}
+
+export interface DiagnosticDryRunMessage {
+  role: 'user' | 'assistant' | 'tool' | 'system';
+  content: string;
+}
+
+export interface DiagnosticRuleDryRunObservation {
+  categoryKey: string;
+  findingType: string;
+  status: 'published' | 'withheld';
+  gateReason: string | null;
+  severity: string | null;
+  title: string | null;
+  detail: string | null;
+}
+
+export interface DiagnosticRuleDryRunResult {
+  ruleId: string;
+  categoryKeys: string[];
+  deterministic: true;
+  totals: { published: number; withheld: number; cues: number };
+  observations: DiagnosticRuleDryRunObservation[];
+}
+
+/**
+ * Synchronous deterministic signal preview for one diagnostic rule over a
+ * hand-written sample. Runs detectors only: no model review, no persistence.
+ */
+export function runDiagnosticRuleDryRun(
+  client: ApiClient,
+  ruleId: string,
+  messages: DiagnosticDryRunMessage[],
+): Promise<DiagnosticRuleDryRunResult> {
+  return client.post(`/diagnostics/rules/${encodeURIComponent(ruleId)}/dry-run`, { messages });
 }
 
 export function enqueueDiagnosticAnalysisForConversation(

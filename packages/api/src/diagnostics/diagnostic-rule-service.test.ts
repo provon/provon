@@ -208,6 +208,33 @@ describe('DiagnosticRuleService', () => {
     expect(recordFindingAnalysis.mock.calls[0]![1].findings).toHaveLength(1);
   });
 
+  it('does not publish a diagnostic safety Finding for a guardrail-owned trace', async () => {
+    const recordFindingAnalysis = vi.fn(
+      async (_projectId: string, input: { findings: unknown[] }) =>
+        input.findings.map(() => persistedFinding()),
+    );
+    const guardCandidate = findingCandidate({
+      categoryKey: 'safety-policy-block',
+      rootCauseLocation: { traceId: 'trace-1' } as FindingCandidate['rootCauseLocation'],
+    });
+    const service = createService({
+      findingStore: { recordFindingAnalysis } as unknown as FindingStore,
+      conversationEvidence: conversationEvidence(),
+      evidenceSnapshots: {
+        loadOrMaterialize: vi.fn(async () => trajectory()),
+      } as unknown as ConversationEvidenceSnapshotMaterializer,
+      diagnose: vi.fn(async () => diagnosisResult([guardCandidate])),
+      guardrailTraceOwnership: vi.fn(async () => new Set(['trace-1'])),
+    });
+
+    await expect(service.processJob(analysisJob())).resolves.toMatchObject({
+      status: 'completed',
+      findingsRecorded: 0,
+    });
+    expect(recordFindingAnalysis).toHaveBeenCalledTimes(1);
+    expect(recordFindingAnalysis.mock.calls[0]![1].findings).toHaveLength(0);
+  });
+
   it('submits latest conversation diagnostics without loading evidence, calling models or recording findings', async () => {
     const dispatch = vi.fn(async (_job: DiagnosticTask) => ({ scheduled: true }));
     const diagnose = vi.fn(async () => diagnosisResult([]));
@@ -801,6 +828,10 @@ function createService(
     findingStore?: FindingStore;
     rules?: DiagnosticRule[];
     creditsGate?: DiagnosisCreditsGate;
+    guardrailTraceOwnership?: (
+      projectId: string,
+      traceIds: readonly string[],
+    ) => Promise<ReadonlySet<string>>;
   } = {},
 ): DiagnosticRuleService {
   const rules = input.rules ?? [sampleRule()];
@@ -846,6 +877,9 @@ function createService(
       record: input.record ?? (async (_input) => undefined),
     },
     ...(input.creditsGate ? { creditsGate: input.creditsGate } : {}),
+    ...(input.guardrailTraceOwnership
+      ? { guardrailTraceOwnership: input.guardrailTraceOwnership }
+      : {}),
     clock: () => 300,
   });
 }

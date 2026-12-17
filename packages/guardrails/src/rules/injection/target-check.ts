@@ -1,5 +1,5 @@
 import { guardrailDecision } from '../../decision.js';
-import type { GuardrailDecision, GuardrailMode } from '../../types.js';
+import type { GuardrailDecision, GuardrailPosture } from '../../types.js';
 import {
   detectInjectionHeuristics,
   type InjectionCategory,
@@ -10,7 +10,7 @@ import { InjectionCheckerError } from './model-checker.js';
 import { INJECTION_GUARDRAIL_PLUGIN_ID, type InjectionSettings } from './settings.js';
 
 export function injectionDecision(
-  mode: GuardrailMode,
+  posture: GuardrailPosture,
   settings: InjectionSettings,
   fields: {
     layer: 'heuristic' | 'llm_checker';
@@ -21,7 +21,7 @@ export function injectionDecision(
 ): GuardrailDecision {
   return guardrailDecision({
     pluginId: INJECTION_GUARDRAIL_PLUGIN_ID,
-    mode: mode === 'enforce' ? 'enforce' : 'audit',
+    posture,
     action: settings.action,
     direction: 'input',
     category: fields.category,
@@ -44,18 +44,18 @@ export function pendingInjectionScope(
 }
 
 export function injectionFailureDecision(
-  mode: GuardrailMode,
+  posture: GuardrailPosture,
   settings: InjectionSettings,
   scope: string,
   reason: 'checker_unavailable' | 'checker_parse_failed',
   targetCount = 1,
 ): GuardrailDecision {
   const closedBlock =
-    settings.failOpen === false && mode === 'enforce' && settings.action === 'block';
+    settings.failOpen === false && posture === 'enforce' && settings.action === 'block';
   return {
     ...guardrailDecision({
       pluginId: INJECTION_GUARDRAIL_PLUGIN_ID,
-      mode: closedBlock ? 'enforce' : 'audit',
+      posture: closedBlock ? 'enforce' : 'audit',
       action: settings.action,
       direction: 'input',
     }),
@@ -72,7 +72,7 @@ export function injectionFailureDecision(
 export async function inspectInjectionInput(
   body: Record<string, unknown>,
   config: Record<string, unknown> | undefined,
-  mode: GuardrailMode,
+  posture: GuardrailPosture,
   settings: InjectionSettings,
   hasCheckerModel = settings.model !== null,
 ): Promise<{
@@ -90,7 +90,7 @@ export async function inspectInjectionInput(
     const heuristic = await detectInjectionHeuristics(target.text, target.scope, config);
     if (heuristic.verdict === 'block')
       return {
-        decision: injectionDecision(mode, settings, {
+        decision: injectionDecision(posture, settings, {
           layer: 'heuristic',
           category: heuristic.category,
           scope: target.scope,
@@ -104,7 +104,7 @@ export async function inspectInjectionInput(
 }
 
 export async function evaluateInjectionTargets(input: {
-  mode: GuardrailMode;
+  posture: GuardrailPosture;
   settings: InjectionSettings;
   pending: {
     target: InjectionTarget;
@@ -114,12 +114,12 @@ export async function evaluateInjectionTargets(input: {
   signal: AbortSignal;
   onVerdict?: (cached: boolean) => void;
 }): Promise<GuardrailDecision[]> {
-  const { settings, mode, pending, checker } = input;
+  const { settings, posture, pending, checker } = input;
   if (!checker)
     return pending.length
       ? [
           injectionFailureDecision(
-            mode,
+            posture,
             settings,
             pendingInjectionScope(pending),
             'checker_unavailable',
@@ -135,7 +135,7 @@ export async function evaluateInjectionTargets(input: {
       if (verdict.verdict === 'block') {
         decisions.push(
           injectionDecision(
-            mode,
+            posture,
             settings,
             {
               layer: 'llm_checker',
@@ -150,7 +150,7 @@ export async function evaluateInjectionTargets(input: {
     } catch (error) {
       decisions.push(
         injectionFailureDecision(
-          mode,
+          posture,
           settings,
           item.target.scope,
           error instanceof InjectionCheckerError ? error.code : 'checker_unavailable',

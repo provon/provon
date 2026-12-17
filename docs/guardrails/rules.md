@@ -1,6 +1,6 @@
 ---
 description: 'The closed catalog of built-in guardrail rules: plugin ids, directions, supported actions, and where each family is documented.'
-updated: 2026-12-03
+updated: 2026-12-16
 ---
 
 # Guardrail Rule Catalog
@@ -36,11 +36,11 @@ globally. Per-rule direction config can narrow a bidirectional rule to one side.
 
 ## Configuration shape
 
-Guardrails are project settings with one project-wide mode and an ordered rule list:
+Guardrails are project settings with an ordered rule list; each rule carries its own enabled state
+and action, and there is no project-wide mode:
 
 ```json
 {
-  "mode": "enforce",
   "rules": [
     {
       "id": "provon.guard.pii",
@@ -60,28 +60,32 @@ Guardrails are project settings with one project-wide mode and an ordered rule l
 }
 ```
 
-- **mode** — `off`, `audit`, or `enforce`. In Audit, every rule records matches but no rule blocks
-  or rewrites traffic.
+- **enabled** — the rule is evaluated only when true. Turning every rule off stops enforcement.
 - **priority** — optional advanced override; higher evaluates first, with a deterministic plugin-id
   tie-break. Workbench-managed configurations omit it and follow the engine order: context budgets,
   output contracts and tool governance, system-prompt leakage, PII, secrets, custom policy terms,
   then semantic, injection, and content-safety model reviews. Setting a priority moves that rule
   within the same higher-first ordering.
-- **config.action** — what the rule does in Enforce mode. Unsupported action/rule pairs return
-  `400` at settings write time.
+- **config.action** — what the rule does when it matches: `audit` (Log only), `block`, or
+  `transform`. Unsupported action/rule pairs return `400` at settings write time.
 - Disabled draft rules keep their stored config unvalidated until re-enabled.
 
 ## Where settings are managed
 
-| Surface        | Entry point                                                |
-| -------------- | ---------------------------------------------------------- |
-| Workbench      | Project **Guardrails** settings and the per-rule editors   |
-| Management API | Project guardrail settings endpoints used by the Workbench |
+| Surface     | Entry point                                                                                                                                                                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workbench   | **Rules** page, filter **Guardrails** (`/rules?family=guardrails`): per-rule action and status, failure strategy, per-rule editors, per-rule Record destination (Findings + Traces / Traces only), Add Rule catalog, templates, Test, and bulk Observe/Pause |
+| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]` and `PUT .../rules/family-settings/enforcement` (`rules:read`/`rules:write`)                                                                                                                             |
+| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` profile document; backed by the same unified Rules store                                                                                                                                                |
 
-The profile is a JSON document with a `mode` (`off`, `audit`, or `enforce`) and a `rules` array.
-Export it from the Workbench to version it, or update it through the management API; replacing the
-whole profile is the supported programmatic path, so preserve the existing rules when changing only
-the mode.
+The unified Rules document stores enforcement settings and rules together; the profile-shaped
+document contains the rule list and family settings (parallel checks, evaluation failure policy,
+evidence capture) without a project-wide mode. Export it from the
+Workbench to version it, or update it through the profile API; replacing the whole profile is the
+supported programmatic path, so preserve the existing rules when changing settings. Single-rule
+edits use `PATCH .../rules/:ruleId` with an `expectedRevision`; a stale revision returns `409
+RULE_REVISION_CONFLICT`. The full endpoint contract is in the
+[Workspace API](../api/workspace.md#rules).
 
 ## Validation guarantees
 

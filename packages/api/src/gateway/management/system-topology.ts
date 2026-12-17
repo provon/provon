@@ -1,17 +1,17 @@
 import type { GatewaySystemTopology } from '@provon/gateway/settings/system-topology';
-import type { GuardrailConfig } from '@provon/guardrails/types';
+import { guardrailDescriptor } from '@provon/guardrails/catalog';
 import type { GatewayProjectRuntimeSnapshot } from '@provon/gateway/routing/types';
 import type { GatewayCapabilityMatrix } from '@provon/gateway/providers/capabilities';
 import type { GatewayProviderCatalog } from '@provon/gateway/catalog-view-types';
-import type { GatewaySettingsDocument } from '../settings/document.js';
 
 /**
  * HTTP topology contract: the neutral gateway facts composed with the
  * guardrails capability fact. Gateway's own {@link GatewaySystemTopology} does
- * not name guardrails; the composition root adds the mode here.
+ * not name guardrails; the composition root adds the active flag here.
  */
 export interface ProjectSystemTopology extends GatewaySystemTopology {
-  guardrailMode: GuardrailConfig['mode'];
+  /** Whether at least one enabled guardrail rule/plugin is provisioned. */
+  guardrailsActive: boolean;
 }
 
 export function projectGatewaySystemTopology(
@@ -38,8 +38,9 @@ export function projectGatewaySystemTopology(
   }
   return {
     gatewayEnabled: snapshot?.enabled ?? true,
-    guardrailMode:
-      (snapshot?.config as GatewaySettingsDocument | undefined)?.guardrails?.mode ?? 'off',
+    guardrailsActive: (snapshot?.plugins ?? []).some(
+      (plugin) => plugin.enabled !== false && guardrailDescriptor(plugin.id) !== null,
+    ),
     autoRouterEnabled: snapshot?.config.autoRouter?.enabled === true,
     modelPolicyCount: snapshot?.config.modelPolicies?.length ?? 0,
     configuredProviderCount: configured.size,

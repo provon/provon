@@ -142,6 +142,29 @@ describe('gateway trace capture pre-body decision', () => {
     ).toBe(true);
   });
 
+  it('captures when a decision comes from a selected rule id', () => {
+    const req = requestSummary();
+    req.decisionRuleIds = ['provon.guard.pii', 'provon.guard.word-list'];
+    const base = {
+      traceCapture: {
+        mode: 'filtered' as const,
+        filters: [{ type: 'decision_rule' as const, ruleIds: ['provon.guard.pii'] }],
+      },
+      request: req,
+      response: responseSummary({ status: 200 }),
+    };
+    expect(shouldCaptureGatewayTrace(base)).toBe(true);
+    expect(
+      shouldCaptureGatewayTrace({
+        ...base,
+        traceCapture: {
+          mode: 'filtered',
+          filters: [{ type: 'decision_rule', ruleIds: ['provon.guard.secret-leak'] }],
+        },
+      }),
+    ).toBe(false);
+  });
+
   it('keeps model reviews in the retained trace unless disabled', () => {
     expect(gatewayTraceCaptureIncludesModelReviews(defaultGatewayTraceCaptureConfig())).toBe(true);
     expect(gatewayTraceCaptureIncludesModelReviews(undefined)).toBe(true);

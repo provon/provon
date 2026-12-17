@@ -20,7 +20,7 @@ describe('Workspace navigation model', () => {
   it('lists project destinations in security-gateway order', () => {
     expect(navigation().navigation.map((item) => item.id)).toEqual([
       'dashboard',
-      'guardrails',
+      'rules',
       'traces',
       'findings',
       'mcp',

@@ -3,7 +3,7 @@
   import type { FindingView } from '@provon/diagnostics/findings/views';
   import type { WorkspaceProject } from '@provon/api/workbench/api-types';
   import type { FindingSeverity } from '@provon/diagnostics/types';
-  import type { GuardrailProfile } from '@provon/guardrails/profile';
+  import type { RulesDocument } from '$lib/api/rules';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Activity from '@lucide/svelte/icons/activity';
   import Building2 from '@lucide/svelte/icons/building-2';
@@ -61,7 +61,7 @@
     backHref: string;
     discoverHref: string;
     homeHref: string;
-    initialProfile: GuardrailProfile | null;
+    initialEnforcement: RulesDocument['enforcement'] | null;
     initialLoadError: string | null;
     postProvisionRedirect: string | null;
   };
@@ -433,7 +433,7 @@
 
         <FirstRuleSetup
           projectId={data.project.id}
-          initialProfile={data.initialProfile}
+          initialEnforcement={data.initialEnforcement}
           initialLoadError={data.initialLoadError}
         />
 

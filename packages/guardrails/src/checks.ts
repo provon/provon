@@ -42,7 +42,7 @@ const PREPARE_CHECKS: Readonly<
 };
 
 export function prepareGuardrailChecks(input: GuardrailCheckPreparation): GuardrailCheck[] {
-  if (input.mode === 'off' || !supportsGuardrailDirection(input.rule, input.direction)) return [];
+  if (!supportsGuardrailDirection(input.rule, input.direction)) return [];
   const prepare = PREPARE_CHECKS[input.rule.id];
   if (!prepare) throw new Error(`Guardrail ${input.rule.id} has no registered check`);
   return prepare(input);

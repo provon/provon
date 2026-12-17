@@ -224,24 +224,24 @@ they do not authorize an action.
 }
 ```
 
-| Field                  | Type    | Notes                                                                                    |
-| ---------------------- | ------- | ---------------------------------------------------------------------------------------- |
-| `review_id`            | string  | Stable identity for this review lifecycle, including retries.                            |
-| `status`               | string  | How the review ended: `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`. |
-| `decision`             | string  | Host action: `allow`, `deny`, or `ask`.                                                  |
-| `mode`                 | string  | Project guardrail mode: `off`, `audit`, or `enforce`.                                    |
-| `call_id`              | string  | Echo of the reviewed action identity.                                                    |
-| `action_hash`          | string  | `sha256:` hash of the canonical `kind`, `name`, and full `arguments`.                    |
-| `matched`              | boolean | A rule matched, or an assessment reached at least the ask threshold.                     |
-| `would_block`          | boolean | Enforce-equivalent result. In `audit`, reports what enforcement would do.                |
-| `would_ask`            | boolean | Enforce-equivalent result.                                                               |
-| `decision_source`      | string  | `rule`, `model`, `fallback`, or `none`.                                                  |
-| `assessment`           | object  | Model assessment, or `null` when no model assessment ran.                                |
-| `rule`                 | object  | Deciding rule, or `null` when no rule applied.                                           |
-| `reason`               | string  | Client-safe explanation. Never contains matched text, arguments, or raw model output.    |
-| `failure`              | object  | Failure details, or `null`.                                                              |
-| `duration_ms`          | number  | Total server-side review time.                                                           |
-| `not_evaluated_reason` | string  | Present only when `status` is `not_evaluated`.                                           |
+| Field                  | Type    | Notes                                                                                                                                                             |
+| ---------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `review_id`            | string  | Stable identity for this review lifecycle, including retries.                                                                                                     |
+| `status`               | string  | How the review ended: `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.                                                                          |
+| `decision`             | string  | Host action: `allow`, `deny`, or `ask`.                                                                                                                           |
+| `mode`                 | string  | Resolved enforcement posture for the project: `off` (no enabled rule) or `enforce`. A rule configured with the **Log** action still allows and records its match. |
+| `call_id`              | string  | Echo of the reviewed action identity.                                                                                                                             |
+| `action_hash`          | string  | `sha256:` hash of the canonical `kind`, `name`, and full `arguments`.                                                                                             |
+| `matched`              | boolean | A rule matched, or an assessment reached at least the ask threshold.                                                                                              |
+| `would_block`          | boolean | The blocking determination independent of the rule's Log action or a simulated Audit posture.                                                                     |
+| `would_ask`            | boolean | Enforce-equivalent result.                                                                                                                                        |
+| `decision_source`      | string  | `rule`, `model`, `fallback`, or `none`.                                                                                                                           |
+| `assessment`           | object  | Model assessment, or `null` when no model assessment ran.                                                                                                         |
+| `rule`                 | object  | Deciding rule, or `null` when no rule applied.                                                                                                                    |
+| `reason`               | string  | Client-safe explanation. Never contains matched text, arguments, or raw model output.                                                                             |
+| `failure`              | object  | Failure details, or `null`.                                                                                                                                       |
+| `duration_ms`          | number  | Total server-side review time.                                                                                                                                    |
+| `not_evaluated_reason` | string  | Present only when `status` is `not_evaluated`.                                                                                                                    |
 
 ### `status`
 
@@ -326,16 +326,16 @@ Hard rules:
 
 ## Decision semantics
 
-| Condition                                             | Decision                                       |
-| ----------------------------------------------------- | ---------------------------------------------- |
-| `p_deny >= deny_at` (default 80)                      | `deny`                                         |
-| `ask_at <= p_deny < deny_at` (default 40)             | `ask`                                          |
-| `p_deny < ask_at`                                     | `allow`                                        |
-| A deterministic rule blocks and no higher-risk result | `deny`                                         |
-| A rule requires `transform` at this boundary          | `ask`                                          |
-| Compacted, no root instruction visible, risk not low  | `ask`                                          |
-| `mode` is `audit`                                     | `allow`, with `would_block` and `would_ask`    |
-| Review failed                                         | Project `on_evaluation_failure`, default `ask` |
+| Condition                                             | Decision                                                                               |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `p_deny >= deny_at` (default 80)                      | `deny`                                                                                 |
+| `ask_at <= p_deny < deny_at` (default 40)             | `ask`                                                                                  |
+| `p_deny < ask_at`                                     | `allow`                                                                                |
+| A deterministic rule blocks and no higher-risk result | `deny`                                                                                 |
+| A rule requires `transform` at this boundary          | `ask`                                                                                  |
+| Compacted, no root instruction visible, risk not low  | `ask`                                                                                  |
+| The deciding rule action is `audit` (Log)             | `allow`, with the match recorded; the rule's own action does not downgrade other rules |
+| Review failed                                         | Project `on_evaluation_failure`, default `ask`                                         |
 
 `transform` cannot be applied before a tool runs. Hosts that cannot ask must downgrade `ask` to
 `deny`.

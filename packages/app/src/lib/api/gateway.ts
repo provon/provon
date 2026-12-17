@@ -21,7 +21,6 @@ import type {
   GuardrailEndpoint,
 } from '@provon/guardrails/types';
 import type { GuardrailAction } from '@provon/guardrails/types';
-import type { GuardrailProfile } from '@provon/guardrails/profile';
 import type {
   GatewayIntegrationConfig,
   GatewaySettingsRecord,
@@ -250,17 +249,6 @@ export function updateGatewayAutoRouter(
   return client.post('/gateway/auto-router', input);
 }
 
-export function getGatewayGuardrailProfile(client: ApiClient): Promise<GuardrailProfile> {
-  return client.get('/gateway/guardrails');
-}
-
-export function updateGatewayGuardrails(
-  client: ApiClient,
-  input: GuardrailProfile,
-): Promise<GatewaySettingsRecord> {
-  return client.put('/gateway/guardrails', input);
-}
-
 export interface GatewayGuardrailDryRunResult {
   checks: GuardrailCheckRecord[];
   policyId?: string;
@@ -280,7 +268,10 @@ export function dryRunGatewayGuardrails(
     target?: GuardrailPreviewTarget;
     toolName?: string;
     expected?: 'allow' | 'block';
-    guardrails?: { mode: unknown; rules: unknown };
+    /** Request-scoped simulation posture; never persisted. Defaults to enforce. */
+    posture?: 'audit' | 'enforce';
+    /** Optional unsaved profile draft; normalized by the API. */
+    guardrails?: unknown;
   },
 ): Promise<{
   direction: 'input' | 'output';

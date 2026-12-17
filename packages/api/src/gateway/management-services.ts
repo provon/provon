@@ -23,7 +23,7 @@ export interface GatewayManagementServicesOptions {
     | 'createModelPricingStore'
     | 'createGatewayModelUsageHook'
     | 'createGatewayUsageLimitStore'
-    | 'createGatewayToolCheckSettingsStore'
+    | 'createGatewayToolCheckPolicySource'
   >;
 }
 
@@ -36,7 +36,7 @@ export interface GatewayManagementServices {
   /** Neutral model-inference usage hook injected by the deployment. */
   gatewayModelUsageHook?: GatewayModelUsageHook;
   gatewayUsageLimitStore?: GatewayUsageLimitStore;
-  gatewayToolCheckSettingsStore?: ToolCheckPolicySource;
+  gatewayToolCheckPolicySource?: ToolCheckPolicySource;
 }
 
 export function createGatewayManagementServices(
@@ -51,7 +51,7 @@ export function createGatewayManagementServices(
   const modelPricingStore = opts.adapters.createModelPricingStore?.(input);
   const gatewayModelUsageHook = opts.adapters.createGatewayModelUsageHook?.(input);
   const gatewayUsageLimitStore = opts.adapters.createGatewayUsageLimitStore?.(input);
-  const gatewayToolCheckSettingsStore = opts.adapters.createGatewayToolCheckSettingsStore?.(input);
+  const gatewayToolCheckPolicySource = opts.adapters.createGatewayToolCheckPolicySource?.(input);
 
   return {
     ...(gatewayProjectRuntimeResolver ? { gatewayProjectRuntimeResolver } : {}),
@@ -61,7 +61,7 @@ export function createGatewayManagementServices(
     ...(modelPricingStore ? { modelPricingStore } : {}),
     ...(gatewayModelUsageHook ? { gatewayModelUsageHook } : {}),
     ...(gatewayUsageLimitStore ? { gatewayUsageLimitStore } : {}),
-    ...(gatewayToolCheckSettingsStore ? { gatewayToolCheckSettingsStore } : {}),
+    ...(gatewayToolCheckPolicySource ? { gatewayToolCheckPolicySource } : {}),
   };
 }
 

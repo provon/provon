@@ -97,7 +97,7 @@ describe('project system topology projection', () => {
         'autoRouterEnabled',
         'configuredProviderCount',
         'gatewayEnabled',
-        'guardrailMode',
+        'guardrailsActive',
         'modelPolicyCount',
         'readyProviderCount',
         'traceCaptureMode',

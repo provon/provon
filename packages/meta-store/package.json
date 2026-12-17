@@ -38,6 +38,7 @@
     "@provon/model-pricing": "workspace:*",
     "@provon/observability": "workspace:*",
     "@provon/playground": "workspace:*",
+    "@provon/rules": "workspace:*",
     "@provon/tenancy": "workspace:*",
     "drizzle-orm": "^0.36.4"
   },

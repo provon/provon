@@ -3,7 +3,7 @@ import KeyRound from '@lucide/svelte/icons/key-round';
 import Layers from '@lucide/svelte/icons/layers';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import Settings from '@lucide/svelte/icons/settings';
-import ShieldCheck from '@lucide/svelte/icons/shield-check';
+import ScrollText from '@lucide/svelte/icons/scroll-text';
 import Sparkles from '@lucide/svelte/icons/sparkles';
 import type { BreadcrumbSection, NavItem, SettingsMenuGroup } from './navigation-types';
 import type { ProjectRoutePath } from '$lib/workspace/project-routes';
@@ -36,11 +36,12 @@ export function createWorkspaceNavigation({
       match: (pathname: string) => pathname.startsWith('/dashboard'),
     },
     {
-      id: 'guardrails',
-      label: 'Guardrails',
-      href: projectHref('/guardrails'),
-      icon: ShieldCheck,
-      match: (pathname: string) => pathname.startsWith('/guardrails'),
+      id: 'rules',
+      label: 'Rules',
+      breadcrumbLabel: 'Rules',
+      href: projectHref('/rules'),
+      icon: ScrollText,
+      match: (pathname: string) => pathname.startsWith('/rules'),
     },
     {
       id: 'traces',
@@ -102,7 +103,7 @@ export function createWorkspaceNavigation({
       icon: Layers,
       match: (pathname: string) => pathname.startsWith('/playground'),
     },
-    { label: 'Guardrails', href: projectHref('/guardrails'), icon: ShieldCheck },
+    { label: 'Rules', href: projectHref('/rules'), icon: ScrollText },
     { label: 'API keys', href: projectHref('/api-keys'), icon: KeyRound },
     ...(workbenchHostCapabilities.mcp
       ? [

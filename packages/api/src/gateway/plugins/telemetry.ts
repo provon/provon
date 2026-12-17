@@ -145,10 +145,14 @@ export function createGatewayTelemetryPlugin(input: GatewayServiceRequestInput):
           requestSummary.decisionActions = guardrailDecisionsOf(ctx).map(
             (decision) => decision.action,
           );
+          requestSummary.decisionRuleIds = guardrailDecisionsOf(ctx).map(
+            (decision) => decision.pluginId,
+          );
         };
         const requestSummary: GatewayRequestSummary = {
           ...telemetry.requestSummary,
           decisionActions: guardrailDecisionsOf(ctx).map((decision) => decision.action),
+          decisionRuleIds: guardrailDecisionsOf(ctx).map((decision) => decision.pluginId),
         };
         telemetry.requestSummary = requestSummary;
         // Client-only unmasking: the sampler below still stores redacted bytes,

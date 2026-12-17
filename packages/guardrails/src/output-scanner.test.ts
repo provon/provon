@@ -12,7 +12,7 @@ const OUTPUT_PLUGINS: GuardrailRule[] = [
   },
 ];
 
-const ENFORCE = { mode: 'enforce' } as const;
+const ENFORCE = 'enforce' as const;
 
 const SECRET = 'sk-abcdefghijklmnopqrstuvwxyz123456';
 
@@ -287,7 +287,7 @@ describe('audit-mode output scanning', () => {
   it('does not transform audit stream bytes or register reversible values', async () => {
     const vault = new RedactionTokens();
     const scanner = new OutputGuardrailScanner(
-      { mode: 'audit' },
+      'audit',
       [{ id: 'provon.guard.pii', enabled: true, config: { action: 'transform' } }],
       vault,
     );

@@ -21,5 +21,9 @@ export function systemTopologyHref(
   if (destination === 'providers') {
     return workspaceProjectRoutes.models(projectSlug);
   }
+  // The guardrail topology node opens the unified Rules page.
+  if (destination === 'guardrails') {
+    return workspaceProjectRoutes.rules(projectSlug);
+  }
   return workspaceProjectRoutes[destination](projectSlug);
 }

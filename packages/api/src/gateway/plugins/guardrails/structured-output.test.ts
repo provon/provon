@@ -46,11 +46,17 @@ async function check(
     parsedRequest: { body, bodyText: JSON.stringify(body) },
     requestBodyText: JSON.stringify(body),
   } as unknown as GatewayPipelineContext;
-  ctx.state.set(GATEWAY_PLUGIN_STATE.observability, { guardrails: { mode } });
+  ctx.state.set(GATEWAY_PLUGIN_STATE.observability, { guardrails: {} });
   const input = {
     opts: {
       plugins: [
-        { id: `provon.guard.${rule}`, enabled: true, config: { action: 'block', ...params } },
+        // Project-wide audit mode was removed; the simulated mode is expressed
+        // through the rule's own action.
+        {
+          id: `provon.guard.${rule}`,
+          enabled: true,
+          config: { action: mode === 'audit' ? 'audit' : 'block', ...params },
+        },
       ],
     },
     maxResponseCaptureBytes: 65536,
@@ -252,10 +258,12 @@ describe('declared output schemas', () => {
       'audit',
     );
     expect(await ctx.response!.text()).toBe(body);
+    // An intrinsic audit action records observation-only; it does not
+    // synthesize a hypothetical block action.
     expect(guardrailChecksOf(ctx)[0]).toMatchObject({
       outcome: 'match',
       action: 'audit',
-      wouldAction: 'block',
+      wouldAction: undefined,
     });
   });
   it('validates full tool arguments assembled from separate SSE events', async () => {

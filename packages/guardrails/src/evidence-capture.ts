@@ -1,54 +1,27 @@
-import { GUARDRAIL_EVIDENCE_ACTIONS } from './types.js';
-import type {
-  GuardrailDecision,
-  GuardrailDecisionAction,
-  GuardrailEvidenceAction,
-  GuardrailEvidenceCaptureConfig,
-} from './types.js';
+import type { GuardrailEvidenceCaptureConfig } from './types.js';
 
 /**
- * Guardrail-evidence capture policy normalization and selection.
+ * Supporting-evidence policy normalization.
  *
- * The action vocabulary and the `GuardrailEvidenceCaptureConfig` shape live in
- * `types.ts` next to the decisions that produce them; this module owns the
- * safe defaults, untrusted-document normalization and request selection. The
- * generic capture engine (mode, latency/cost/token/status signals) lives in the
- * trace capability; gateway composes both and owns the runtime decision.
- *
- * A request is retained when ANY of its decisions carries an action in
- * `actions`; a request can hold several decisions (for example an audit hit
- * followed by a block), so selection is a set membership test, not a single
- * boolean per action.
+ * Which rule hits are retained is owned by each rule's
+ * `recordDestination`; this module only normalizes the incidental retention
+ * toggles that accompany a retained request (failed exchanges and model-review
+ * child spans). The generic capture engine (mode, latency/cost/token/status
+ * signals) lives in the trace capability; gateway composes both and owns the
+ * runtime decision.
  */
 
 /**
- * Safe defaults for projects that have not configured evidence capture: keep
- * blocks and audit-mode matches plus failures and reviewer spans. `ask` and
- * `transform` are available but opt-in.
+ * Safe defaults for projects that have not configured supporting evidence:
+ * keep failed exchanges and reviewer spans.
  */
 export const DEFAULT_GUARDRAIL_EVIDENCE_CAPTURE: GuardrailEvidenceCaptureConfig = {
-  actions: ['block', 'audit'],
   includeFailed: true,
   includeModelReviews: true,
 };
 
-const ACTION_SET: ReadonlySet<string> = new Set(GUARDRAIL_EVIDENCE_ACTIONS);
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function normalizeActions(value: unknown): GuardrailEvidenceAction[] {
-  if (!Array.isArray(value)) return [...DEFAULT_GUARDRAIL_EVIDENCE_CAPTURE.actions];
-  const seen = new Set<string>();
-  const actions: GuardrailEvidenceAction[] = [];
-  for (const entry of value) {
-    if (typeof entry !== 'string' || !ACTION_SET.has(entry) || seen.has(entry)) continue;
-    seen.add(entry);
-    actions.push(entry as GuardrailEvidenceAction);
-  }
-  // Preserve the canonical action order regardless of the order the UI sent.
-  return GUARDRAIL_EVIDENCE_ACTIONS.filter((action) => seen.has(action));
 }
 
 function booleanOrDefault(value: unknown, fallback: boolean): boolean {
@@ -56,14 +29,13 @@ function booleanOrDefault(value: unknown, fallback: boolean): boolean {
 }
 
 /**
- * Normalizes an untrusted evidence-capture document. An absent `actions` field
- * falls back to the safe defaults, while an explicit empty array is preserved
- * (the operator turned every action off).
+ * Normalizes an untrusted supporting-evidence document. Unknown fields (for
+ * example the retired action selection) are ignored; the persisted document is
+ * rewritten without them by the projection layer.
  */
 export function normalizeGuardrailEvidenceCapture(value: unknown): GuardrailEvidenceCaptureConfig {
   const record = isRecord(value) ? value : {};
   return {
-    actions: normalizeActions(record.actions),
     includeFailed: booleanOrDefault(
       record.includeFailed,
       DEFAULT_GUARDRAIL_EVIDENCE_CAPTURE.includeFailed,
@@ -73,25 +45,4 @@ export function normalizeGuardrailEvidenceCapture(value: unknown): GuardrailEvid
       DEFAULT_GUARDRAIL_EVIDENCE_CAPTURE.includeModelReviews,
     ),
   };
-}
-
-/** The distinct decision actions present on a request. */
-export function guardrailEvidenceActionsOf(
-  decisions: readonly GuardrailDecision[] | null | undefined,
-): Set<GuardrailDecisionAction> {
-  return new Set((decisions ?? []).map((decision) => decision.action));
-}
-
-/**
- * True when at least one decision action is selected by the evidence policy.
- * Does not consider `wouldAction`: audit-mode decisions carry `action: 'audit'`,
- * and the hypothetical enforce action is reported separately.
- */
-export function guardrailEvidenceCaptureMatches(
-  decisions: readonly GuardrailDecision[] | null | undefined,
-  config: GuardrailEvidenceCaptureConfig,
-): boolean {
-  if (config.actions.length === 0) return false;
-  const selected = new Set<string>(config.actions);
-  return (decisions ?? []).some((decision) => selected.has(decision.action));
 }

@@ -42,6 +42,7 @@
     "@provon/model-pricing": "workspace:*",
     "@provon/observability": "workspace:*",
     "@provon/playground": "workspace:*",
+    "@provon/rules": "workspace:*",
     "@provon/telemetry-schema": "workspace:*",
     "@provon/telemetry-store": "workspace:*",
     "@provon/tenancy": "workspace:*",

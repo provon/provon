@@ -50,6 +50,9 @@
       "path": "../playground"
     },
     {
+      "path": "../rules"
+    },
+    {
       "path": "../telemetry-schema"
     },
     {

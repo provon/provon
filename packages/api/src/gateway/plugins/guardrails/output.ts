@@ -16,7 +16,7 @@ import {
   responseContentTransform,
   type GatewayResponseContent,
 } from '@provon/gateway/request/response-content';
-import type { GuardrailConfig, GuardrailDecision } from '@provon/guardrails/types';
+import type { GuardrailDecision } from '@provon/guardrails/types';
 import { OutputGuardrailScanner } from '@provon/guardrails/output-scanner';
 import { extractSystemPromptText } from '@provon/guardrails/rules/system-prompt-leak/system-prompt';
 import type { SensitiveValueReplacer } from '@provon/guardrails/sensitive/pseudonym';
@@ -64,9 +64,9 @@ export function createGatewayOutputGuardrailPlugin(
           ctx,
           GATEWAY_PLUGIN_STATE.observability,
         )?.guardrails;
-        if (!config || config.mode === 'off' || !ctx.response?.ok) return;
+        if (!config || !ctx.response?.ok) return;
         const plan = prepareOutputGuardrails(
-          config,
+          'enforce',
           configuredGuardrailPlugins(input, ctx),
           requestBodyFor(input, ctx),
         );
@@ -89,7 +89,6 @@ export function createGatewayOutputGuardrailPlugin(
             const task = inspectBufferedOutput(
               input,
               ctx,
-              config,
               modelChecks,
               audit,
               true,
@@ -113,7 +112,7 @@ export function createGatewayOutputGuardrailPlugin(
               return;
             }
             const scanner = new OutputGuardrailScanner(
-              config,
+              'enforce',
               plan.streamRules,
               redactionVault(ctx),
               replacer,
@@ -162,7 +161,6 @@ export function createGatewayOutputGuardrailPlugin(
           const outcome = await inspectBufferedOutput(
             input,
             ctx,
-            config,
             checks,
             original.body!,
             eventStream,
@@ -188,16 +186,7 @@ export function createGatewayOutputGuardrailPlugin(
           );
           return;
         }
-        const outcome = await inspectOutputText(
-          input,
-          ctx,
-          config,
-          checks,
-          body,
-          body,
-          replacer,
-          false,
-        );
+        const outcome = await inspectOutputText(input, ctx, checks, body, body, replacer, false);
         if (outcome.block) {
           captureUsage(ctx, body);
           ctx.response = guardrailBlockResponse({
@@ -216,7 +205,6 @@ export function createGatewayOutputGuardrailPlugin(
 async function inspectBufferedOutput(
   input: GatewayServiceRequestInput,
   ctx: GatewayPipelineContext,
-  config: GuardrailConfig,
   checks: readonly OutputGuardrailCheck[],
   body: ReadableStream<Uint8Array>,
   eventStream: boolean,
@@ -254,7 +242,6 @@ async function inspectBufferedOutput(
   const outcome = await inspectOutputText(
     input,
     ctx,
-    config,
     checks,
     rawText,
     candidate,
@@ -271,7 +258,6 @@ async function inspectBufferedOutput(
 async function inspectOutputText(
   input: GatewayServiceRequestInput,
   ctx: GatewayPipelineContext,
-  config: GuardrailConfig,
   checks: readonly OutputGuardrailCheck[],
   bodyText: string,
   candidate: string,
@@ -305,7 +291,6 @@ async function inspectOutputText(
       })
     : candidate;
   const result = await reviewOutputGuardrails({
-    config,
     checks,
     bodyText,
     candidate: reviewCandidate,

@@ -6,6 +6,7 @@ import { parseJsonRecord } from './json.js';
 import type { GuardrailCheckServices } from './check-types.js';
 import type {
   GuardrailConfig,
+  GuardrailPosture,
   GuardrailRule,
   GuardrailEndpoint,
   GuardrailOutputContent,
@@ -34,8 +35,11 @@ export async function previewGuardrails(input: {
   content?: readonly GuardrailOutputContent[];
   toolName?: string;
   expected?: 'allow' | 'block';
+  /** Simulation posture for the dry-run panel; defaults to production `enforce`. */
+  posture?: GuardrailPosture;
   services?: Partial<GuardrailCheckServices>;
 }): Promise<GuardrailPreviewResult> {
+  const posture = input.posture ?? 'enforce';
   const checks: GuardrailCheckRecord[] = [];
   const text = typeof input.sample === 'string' ? input.sample : JSON.stringify(input.sample ?? '');
   const services: GuardrailCheckServices = {
@@ -58,6 +62,7 @@ export async function previewGuardrails(input: {
       typeof input.sample === 'string' ? JSON.parse(input.sample) : input.sample;
     const result = await checkAgentToolCall({
       config: input.config,
+      posture,
       rules: input.rules,
       toolName: input.toolName ?? '',
       evidence: {
@@ -76,16 +81,18 @@ export async function previewGuardrails(input: {
       services,
     });
     decisions = result.decisions;
-    // A hook boundary cannot rewrite tool-call arguments, so in enforce mode a
+    // A hook boundary cannot rewrite tool-call arguments, so an enforced
     // transform decision denies the call, matching guardrail-evaluation-routes.
+    // Audit posture downgrades transforms to `audit` + `wouldAction`, so an
+    // actual `transform` action only exists when the rule is enforced.
     blockingDecision =
       result.blockingDecision ??
-      (input.config.mode === 'enforce'
-        ? (result.decisions.find((decision) => decision.action === 'transform') ?? null)
-        : null);
+      result.decisions.find((decision) => decision.action === 'transform') ??
+      null;
   } else if (input.target === 'tool_result') {
     const result = await checkToolResult({
       config: input.config,
+      posture,
       rules: input.rules,
       toolName: input.toolName ?? '',
       content:
@@ -110,7 +117,7 @@ export async function previewGuardrails(input: {
     const body = parseJsonRecord(text);
     const result = await evaluateInputGuardrails({
       ...services,
-      config: input.config,
+      posture,
       rules: input.rules,
       body,
       bodyText: text,
@@ -120,10 +127,9 @@ export async function previewGuardrails(input: {
     blockingDecision = result.blockingDecision;
     finalText = result.bodyText;
   } else {
-    const plan = prepareOutputGuardrails(input.config, input.rules, input.requestBody);
+    const plan = prepareOutputGuardrails(posture, input.rules, input.requestBody);
     const result = await reviewOutputGuardrails({
       ...services,
-      config: input.config,
       checks: plan.checks,
       bodyText: text,
       candidate: input.content

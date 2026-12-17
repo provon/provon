@@ -115,17 +115,21 @@ Grant only the capabilities required by the client:
 | --------------------- | ------------------------------------------------------------------- |
 | `telemetry:ingest`    | OTLP trace, log, and metric writes                                  |
 | `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads           |
+| `rules:read`          | Read the unified Rules document (enforcement and diagnosis)         |
+| `rules:write`         | Configure, reset, and revise Rules                                  |
+| `guardrails:evaluate` | Synchronous guard decisions and guardrail profile/dry-run reads     |
 | `gateway:manage`      | Provider Key and model-binding writes (Workbench Settings → Models) |
 | `model-pricing:read`  | Resolved model price reads and match checks                         |
 | `model-pricing:write` | Project model price overrides                                       |
 | `diagnostics:read`    | Finding and Rule reads                                              |
-| `diagnostics:write`   | Rule updates, Runs, Finding review, and repair handoff              |
+| `diagnostics:write`   | Runs, backfills, Finding review, and repair handoff                 |
 | `workspace:read`      | Project discovery, model settings reads, and dashboard definitions  |
 | `workspace:write`     | Project-level configuration writes where supported                  |
 | `models:manage`       | Playground canvas, Agent column, and Execution writes               |
 
-The default project key contains the common ingest and read capabilities. Mutation capabilities
-must be granted explicitly.
+The default project key contains the common ingest and read capabilities (including
+`rules:read`). Mutation capabilities such as `rules:write` and `diagnostics:write` must be granted
+explicitly.
 
 ## Public And Workbench Routes
 

@@ -266,6 +266,9 @@ importers:
       '@provon/playground':
         specifier: workspace:*
         version: link:../playground
+      '@provon/rules':
+        specifier: workspace:*
+        version: link:../rules
       '@provon/telemetry-schema':
         specifier: workspace:*
         version: link:../telemetry-schema
@@ -467,6 +470,9 @@ importers:
       '@provon/observability':
         specifier: workspace:*
         version: link:../observability
+      '@provon/rules':
+        specifier: workspace:*
+        version: link:../rules
       fnv1a-64:
         specifier: ^0.1.2
         version: 0.1.2
@@ -523,6 +529,9 @@ importers:
 
   packages/guardrails:
     dependencies:
+      '@provon/rules':
+        specifier: workspace:*
+        version: link:../rules
       '@provon/telemetry-schema':
         specifier: workspace:*
         version: link:../telemetry-schema
@@ -588,6 +597,9 @@ importers:
       '@provon/playground':
         specifier: workspace:*
         version: link:../playground
+      '@provon/rules':
+        specifier: workspace:*
+        version: link:../rules
       '@provon/tenancy':
         specifier: workspace:*
         version: link:../tenancy
@@ -735,6 +747,18 @@ importers:
         specifier: ^4.1.5
         version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@22.19.17)(typescript@6.0.3))(vite@8.0.10(@types/node@22.19.17)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
 
+  packages/rules:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.17
+        version: 22.19.17
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.5
+        version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@22.19.17)(typescript@6.0.3))(vite@8.0.10(@types/node@22.19.17)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
+
   packages/telemetry-schema:
     dependencies:
       zod:
@@ -870,6 +894,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: 5.20261028.1
         version: 5.20261028.1
+      '@provon/rules':
+        specifier: workspace:*
+        version: link:../../packages/rules
       '@sveltejs/adapter-static':
         specifier: ^3.0.8
         version: 3.0.11(@sveltejs/kit@2.59.1(@opentelemetry/api@1.9.1)(@sveltejs/vite-plugin-svelte@7.1.1(svelte@5.57.3(@typescript-eslint/types@8.59.2))(vite@8.0.10(@types/node@25.6.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4)))(svelte@5.57.3(@typescript-eslint/types@8.59.2))(typescript@6.0.3)(vite@8.0.10(@types/node@25.6.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4)))

@@ -33,7 +33,7 @@ const LAYERS: readonly (readonly string[])[] = [
   // Wire formats and static catalogs. Depend on nothing.
   ['telemetry-schema'],
   // Cross-cutting foundational domains with no downstream domain knowledge.
-  ['auth', 'model-pricing', 'connectors'],
+  ['auth', 'model-pricing', 'connectors', 'rules'],
   // Telemetry: produces the neutral evidence downstream analysis consumes.
   ['observability'],
   // Runtime substrate and orchestration capabilities built on telemetry/substrate.

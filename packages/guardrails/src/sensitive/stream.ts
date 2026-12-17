@@ -11,7 +11,7 @@ export async function checkChunk(
   input: GuardrailChunkInput,
   kind: SensitiveContentKind,
 ): Promise<StreamGuardrailOutcome | null> {
-  const { config, plugin, window, carryLength } = input;
+  const { plugin, window, carryLength } = input;
   const mode = redactionModeOf(plugin.config);
   const replacer =
     mode === 'pseudonymization' && input.valueReplacer ? input.valueReplacer : undefined;
@@ -22,8 +22,12 @@ export async function checkChunk(
     (entry) => entry.end > carryLength,
   );
   if (matches.length === 0) return null;
+  const action = configuredGuardrailAction(plugin.config);
+  // Audit posture observes but never rewrites wire bytes, even when the rule
+  // itself requests transform.
+  const transforms = input.posture === 'enforce' && action === 'transform';
   if (replacer) await replacer.prime(matches);
-  if (config?.mode === 'enforce' && configuredGuardrailAction(plugin.config) === 'transform') {
+  if (transforms) {
     for (const match of matches) input.tokens.tokenFor(match, 'output');
   }
   const owned = input.distinct;
@@ -33,23 +37,16 @@ export async function checkChunk(
   for (const match of matches) {
     owned.add(RedactionTokens.key(match.category, match.value));
   }
-  const action = configuredGuardrailAction(plugin.config);
   const limit = integerParam(plugin.config, 'maxAllowedMatches', 0);
   const withinChunk = matches.filter((entry) => entry.start >= carryLength);
   const redactedChunkText =
-    config?.mode === 'enforce' && action === 'transform' && withinChunk.length > 0
-      ? redactNewChunk(input, matches, redaction)
-      : null;
+    transforms && withinChunk.length > 0 ? redactNewChunk(input, matches, redaction) : null;
   // No new distinct value in this window: no decision, but a transform rule
   // still has to redact a repeated value appearing in this chunk.
   const boundaryMatch = matches.some(
     (entry) => entry.start < carryLength && entry.end > carryLength,
   );
-  if (
-    (fresh.length === 0 &&
-      !(boundaryMatch && config.mode === 'enforce' && action === 'transform')) ||
-    owned.size <= limit
-  ) {
+  if ((fresh.length === 0 && !(boundaryMatch && transforms)) || owned.size <= limit) {
     if (redactedChunkText) {
       return { decision: null, redactedChunkText, boundaryMatch: false };
     }
@@ -57,7 +54,7 @@ export async function checkChunk(
   }
   const match = await guardrailMatchFromFindings(kind, matches, limit, undefined, owned.size);
   const decision = guardrailDecisionFromMatch({
-    config: config!,
+    posture: input.posture,
     pluginId: plugin.id,
     direction: 'output',
     effectiveAction: action,

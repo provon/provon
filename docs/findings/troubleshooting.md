@@ -18,8 +18,9 @@ trace, a disabled Rule, and a healthy conversation look different and are fixed 
 
 ### 1. Every Rule is disabled
 
-Automatic diagnosis runs while at least one Rule is enabled. Open **Findings**, open the **Diagnostic rules**
-popover, and confirm a Rule is switched on; disabling every Rule turns automatic diagnosis off.
+Automatic diagnosis runs while at least one Rule is enabled. Open **Rules → Diagnostics**
+(`/rules?family=diagnostics`, or **Configure rules** on the Findings page) and confirm a Rule is switched
+on; disabling every Rule turns automatic diagnosis off.
 
 ### 2. The trace is not diagnosable
 

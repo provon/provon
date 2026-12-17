@@ -11,7 +11,7 @@ const policy = (id: string, extra: Record<string, unknown> = {}) => ({
 describe('semantic input review', () => {
   it('owns direction/action grouping and explicit misconfiguration decisions', () => {
     const checks = prepareChecks({
-      mode: 'enforce',
+      posture: 'enforce',
       direction: 'input',
       rule: {
         id: 'provon.guard.semantic',
@@ -29,17 +29,10 @@ describe('semantic input review', () => {
       ['block', false],
       ['audit', true],
     ]);
-    expect(
-      prepareChecks({
-        mode: 'off',
-        direction: 'input',
-        rule: { id: 'provon.guard.semantic', enabled: true, config: {} },
-      }),
-    ).toEqual([]);
   });
   it('retains fail-open evidence before a later policy blocks', async () => {
     const checks = prepareChecks({
-      mode: 'enforce',
+      posture: 'enforce',
       direction: 'input',
       rule: {
         id: 'provon.guard.semantic',
@@ -98,7 +91,7 @@ const modelServices = () => ({
 describe('semantic tool patterns', () => {
   const checksFor = (toolPatterns: string[]) =>
     prepareChecks({
-      mode: 'enforce',
+      posture: 'enforce',
       direction: 'output',
       rule: {
         id: 'provon.guard.semantic',
@@ -156,7 +149,7 @@ describe('semantic tool patterns', () => {
 
   it('leaves input text samples unfiltered', async () => {
     const [check] = prepareChecks({
-      mode: 'enforce',
+      posture: 'enforce',
       direction: 'input',
       rule: {
         id: 'provon.guard.semantic',

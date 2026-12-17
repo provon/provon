@@ -1,5 +1,5 @@
 import { supportsGuardrailDirection } from './catalog.js';
-import type { GuardrailRule, GuardrailConfig } from './types.js';
+import type { GuardrailRule, GuardrailPosture } from './types.js';
 import { integerParam } from './rule-params.js';
 
 /** Default bounds for the buffered segment, aligned with the semantic gate. */
@@ -8,15 +8,15 @@ export const DEFAULT_GUARDRAIL_SEGMENT_BYTES = 262144;
 export const DEFAULT_GUARDRAIL_SEGMENT_MS = 30000;
 
 /**
- * Whether any output rule opts into segment buffering. Only enforce mode takes
- * the buffering path: audit never gates delivery, so buffering would add
+ * Whether any output rule opts into segment buffering. Only enforce posture
+ * takes the buffering path: audit never gates delivery, so buffering would add
  * latency without buying anything the chunk scanner does not already record.
  */
 export function usesSegmentOutputBuffering(input: {
-  config: GuardrailConfig | null | undefined;
+  posture?: GuardrailPosture | null;
   plugins: readonly GuardrailRule[];
 }): boolean {
-  if (!input.config || input.config.mode !== 'enforce') return false;
+  if (input.posture !== 'enforce') return false;
   return input.plugins.some(
     (plugin) =>
       supportsGuardrailDirection(plugin, 'output') && plugin.config?.streamMode === 'segment',

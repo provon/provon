@@ -6,7 +6,7 @@ describe('injection failure decisions', () => {
   it('reports cached allow verdicts without inventing a match decision', async () => {
     const cached: boolean[] = [];
     const decisions = await evaluateInjectionTargets({
-      mode: 'enforce',
+      posture: 'enforce',
       settings: resolveInjectionSettings({ action: 'block' }),
       pending: [
         {

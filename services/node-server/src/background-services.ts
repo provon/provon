@@ -1,5 +1,6 @@
 import type { ApiRuntime } from './api-runtime.js';
 import { TelemetryMeteringRecorder } from '@provon/api/bindings/telemetry-metering';
+import { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
 import type { WarehouseUsageRecorder } from '@provon/api/bindings/warehouse-usage-recorder';
 import type { AnalysisStores } from '@provon/api/host-adapters/store-adapters';
 import {
@@ -65,6 +66,14 @@ export function createBackgroundServices(
       ? { diagnosticRuleService: opts.runtime.diagnosticRuleService }
       : {}),
   };
+  const guardrailFindingRecorder =
+    opts.analysisStores.ruleStore && opts.analysisStores.findingStore
+      ? new GuardrailFindingRecorder({
+          ruleStore: opts.analysisStores.ruleStore,
+          findingStore: opts.analysisStores.findingStore,
+          spanReader: opts.runtime.observability.traceStore,
+        })
+      : undefined;
 
   let dataRetentionLoop: PeriodicTaskHandle | null = null;
   let ingestWorkerLoop: PeriodicTaskHandle | null = null;
@@ -151,6 +160,7 @@ export function createBackgroundServices(
               }
             : {}),
           ...diagnostics,
+          ...(guardrailFindingRecorder ? { guardrailFindingRecorder } : {}),
         },
         opts.config.background.traceSummaryMaterialization,
       );

@@ -28,8 +28,7 @@ const review = (
   extra: Partial<Parameters<typeof reviewOutputGuardrails>[0]> = {},
 ) =>
   reviewOutputGuardrails({
-    config: { mode: 'enforce' },
-    checks: prepareOutputGuardrails({ mode: 'enforce' }, rules).checks,
+    checks: prepareOutputGuardrails('enforce', rules).checks,
     bodyText: 'ada@example.com at contoso',
     candidate: 'ada@example.com at contoso',
     requestBody,
@@ -49,7 +48,7 @@ const OUTPUT_PLUGINS: GuardrailRule[] = [
   },
 ];
 
-const ENFORCE = { mode: 'enforce' } as const;
+const ENFORCE = 'enforce' as const;
 
 const SECRET = 'sk-abcdefghijklmnopqrstuvwxyz123456';
 
@@ -60,7 +59,7 @@ describe('prepareOutputGuardrails', () => {
     );
   });
   it('attributes read failure to the first enforcing rule instead of the earlier audit', () => {
-    const plan = prepareOutputGuardrails({ mode: 'enforce' }, [
+    const plan = prepareOutputGuardrails('enforce', [
       rule('provon.guard.pii', { action: 'audit' }, 200),
       rule('provon.guard.content-safety', { action: 'block', model: 'safety' }, 100),
     ]);
@@ -70,7 +69,7 @@ describe('prepareOutputGuardrails', () => {
     });
   });
   it('keeps semantic unsupported-endpoint attribution and policy identity', () => {
-    const plan = prepareOutputGuardrails({ mode: 'enforce' }, [
+    const plan = prepareOutputGuardrails('enforce', [
       rule('provon.guard.semantic', { policies: [policy('protected')] }),
     ]);
     expect(outputGuardrailReadFailure(plan.checks, 'unsupported_endpoint', true)).toMatchObject({
@@ -81,15 +80,18 @@ describe('prepareOutputGuardrails', () => {
       },
     });
   });
-  it('disables the complete output plan in off mode', () => {
+  it('produces an empty output plan when no rule is enabled', () => {
     expect(
-      prepareOutputGuardrails({ mode: 'off' }, [
-        rule('provon.guard.content-safety', { action: 'block', model: 'checker' }),
+      prepareOutputGuardrails('enforce', [
+        {
+          ...rule('provon.guard.content-safety', { action: 'block', model: 'checker' }),
+          enabled: false,
+        },
       ]),
     ).toEqual({ checks: [], buffered: false, streamRules: [] });
   });
   it('expands semantic policies and excludes disabled/input-only rules', () => {
-    const plan = prepareOutputGuardrails({ mode: 'enforce' }, [
+    const plan = prepareOutputGuardrails('enforce', [
       rule('provon.guard.semantic', {
         policies: [
           policy('audit', 'audit'),
@@ -108,14 +110,14 @@ describe('prepareOutputGuardrails', () => {
     expect(plan.streamRules).toEqual([]);
   });
   it('does not gate audit-only model checks', () => {
-    const plan = prepareOutputGuardrails({ mode: 'audit' }, [
+    const plan = prepareOutputGuardrails('audit', [
       rule('provon.guard.content-safety', { model: 'checker', action: 'block' }),
     ]);
     expect(plan.buffered).toBe(false);
     expect(!plan.checks[0]?.audit).toBe(false);
   });
   it('projects incomplete reads as block for delivery and audit for observation', () => {
-    const { checks } = prepareOutputGuardrails({ mode: 'enforce' }, [
+    const { checks } = prepareOutputGuardrails('enforce', [
       rule('provon.guard.pii', { action: 'block', streamMode: 'segment' }),
     ]);
     expect(outputGuardrailReadFailure(checks, 'incomplete', true).action).toBe('block');
@@ -126,8 +128,7 @@ describe('prepareOutputGuardrails', () => {
 describe('reviewOutputGuardrails', () => {
   it('keeps the response envelope intact across multiple tool string transforms', async () => {
     const result = await reviewOutputGuardrails({
-      config: { mode: 'enforce' },
-      checks: prepareOutputGuardrails({ mode: 'enforce' }, [
+      checks: prepareOutputGuardrails('enforce', [
         rule('provon.guard.pii', { action: 'transform' }, 200),
         rule('provon.guard.word-list', { action: 'block', words: ['metadata'] }, 100),
       ]).checks,
@@ -322,7 +323,6 @@ describe('gateway output guardrails', () => {
   it('evaluates every configured guardrail over one body', async () => {
     await expect(
       reviewOutputGuardrails({
-        config: ENFORCE,
         checks: prepareOutputGuardrails(ENFORCE, OUTPUT_PLUGINS).checks,
         bodyText: 'reach ada@example.com',
         candidate: 'reach ada@example.com',
@@ -337,7 +337,6 @@ describe('gateway output guardrails', () => {
     });
     await expect(
       reviewOutputGuardrails({
-        config: ENFORCE,
         checks: prepareOutputGuardrails(ENFORCE, OUTPUT_PLUGINS).checks,
         bodyText: `the key is ${SECRET}`,
         candidate: `the key is ${SECRET}`,
@@ -353,7 +352,12 @@ describe('gateway output guardrails', () => {
   });
   it('reports whether any guardrail applies to the response', () => {
     expect(prepareOutputGuardrails(ENFORCE, OUTPUT_PLUGINS).checks.length > 0).toBe(true);
-    expect(prepareOutputGuardrails({ mode: 'off' }, OUTPUT_PLUGINS).checks.length > 0).toBe(false);
+    expect(
+      prepareOutputGuardrails(
+        ENFORCE,
+        OUTPUT_PLUGINS.map((plugin) => ({ ...plugin, enabled: false })),
+      ).checks.length > 0,
+    ).toBe(false);
     // Input-only guardrails have nothing to do on the response.
     expect(
       prepareOutputGuardrails(ENFORCE, [
@@ -371,7 +375,6 @@ describe('segment-buffered output guardrails', () => {
   };
   it('blocks on a match inside the reassembled segment text', async () => {
     const decision = await reviewOutputGuardrails({
-      config: ENFORCE,
       checks: prepareOutputGuardrails(ENFORCE, [segmentPlugin]).checks,
       bodyText: JSON.stringify({
         text: 'contact ada@example.com',
@@ -395,7 +398,6 @@ describe('segment-buffered output guardrails', () => {
   });
   it('upgrades transform to block because verbatim wire bytes cannot carry redaction', async () => {
     const decision = await reviewOutputGuardrails({
-      config: ENFORCE,
       checks: prepareOutputGuardrails(ENFORCE, [
         {
           id: 'provon.guard.pii',
@@ -419,7 +421,6 @@ describe('segment-buffered output guardrails', () => {
   it('allows a clean segment without a decision', async () => {
     await expect(
       reviewOutputGuardrails({
-        config: ENFORCE,
         checks: prepareOutputGuardrails(ENFORCE, [segmentPlugin]).checks,
         bodyText: JSON.stringify({ text: 'all clean', tool_calls: [] }),
         candidate: JSON.stringify({ text: 'all clean', tool_calls: [] }),
@@ -441,7 +442,6 @@ describe('banned-term output guardrail', () => {
   });
   it('blocks over a full response body', async () => {
     const decision = await reviewOutputGuardrails({
-      config: ENFORCE,
       checks: prepareOutputGuardrails(ENFORCE, [wordList()]).checks,
       bodyText: 'we recommend contoso for everything',
       candidate: 'we recommend contoso for everything',
@@ -469,7 +469,6 @@ describe('system prompt leakage output guardrail', () => {
   };
   it('blocks a response echoing the system prompt over a full body', async () => {
     const decision = await reviewOutputGuardrails({
-      config: ENFORCE,
       checks: prepareOutputGuardrails(ENFORCE, [leakagePlugin]).checks,
       bodyText: systemPrompt,
       candidate: systemPrompt,
@@ -488,7 +487,6 @@ describe('system prompt leakage output guardrail', () => {
   it('does not evaluate without a system prompt and passes unrelated prose', async () => {
     await expect(
       reviewOutputGuardrails({
-        config: ENFORCE,
         checks: prepareOutputGuardrails(ENFORCE, [leakagePlugin]).checks,
         bodyText: systemPrompt,
         candidate: systemPrompt,
@@ -501,7 +499,6 @@ describe('system prompt leakage output guardrail', () => {
     ).resolves.toMatchObject({ decisions: [], blockingDecision: null });
     await expect(
       reviewOutputGuardrails({
-        config: ENFORCE,
         checks: prepareOutputGuardrails(ENFORCE, [leakagePlugin]).checks,
         bodyText: 'Your password reset link is on its way.',
         candidate: 'Your password reset link is on its way.',
@@ -519,8 +516,7 @@ describe('system prompt leakage output guardrail', () => {
 describe('output rule audit and blocking order', () => {
   it('does not short-circuit later blocks after an audit match', async () => {
     const result = await reviewOutputGuardrails({
-      config: { mode: 'enforce' },
-      checks: prepareOutputGuardrails({ mode: 'enforce' }, [
+      checks: prepareOutputGuardrails('enforce', [
         rule('provon.guard.pii', { action: 'audit' }),
         rule('provon.guard.word-list', { action: 'block', words: ['contoso'] }),
       ]).checks,

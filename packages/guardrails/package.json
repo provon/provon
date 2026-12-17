@@ -14,6 +14,10 @@
       "types": "./dist/profile.d.ts",
       "import": "./dist/profile.js"
     },
+    "./rule-projection": {
+      "types": "./dist/rule-projection.d.ts",
+      "import": "./dist/rule-projection.js"
+    },
     "./tool-checks": {
       "types": "./dist/tool-checks.d.ts",
       "import": "./dist/tool-checks.js"
@@ -110,6 +114,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@provon/rules": "workspace:*",
     "@provon/telemetry-schema": "workspace:*"
   },
   "devDependencies": {

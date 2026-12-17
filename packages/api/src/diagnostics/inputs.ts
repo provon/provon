@@ -11,15 +11,6 @@ import {
   FINDING_WORK_ITEM_PROVIDERS,
   type FindingWorkItemProvider,
 } from '@provon/diagnostics/work-items';
-import type {
-  DiagnosticRuleConfiguration,
-  SignalOverride,
-} from '@provon/diagnostics/rules/definitions';
-import {
-  REVIEWER_DISCOVERY_POLICIES,
-  type ReviewerDiscoveryPolicy,
-} from '@provon/diagnostics/review/coverage';
-import { BUILTIN_LEXICON_TABLES } from '@provon/diagnostics/lexicon';
 import type { FindingListCursor, UpdateFindingInput } from '@provon/diagnostics/findings/store';
 import {
   FINDING_QUEUES,
@@ -30,6 +21,7 @@ import {
 import { FINDING_STAGES, type FindingStage } from '@provon/diagnostics/taxonomy/finding-types';
 import { jsonErrorResponse } from '../http/hono/responses.js';
 import { isRecord } from '../http/request/payload.js';
+import type { DiagnosticRuleDryRunMessage } from './rule-dry-run.js';
 
 /**
  * Request parsing and validation for the diagnostics endpoints.
@@ -41,20 +33,11 @@ import { isRecord } from '../http/request/payload.js';
 
 export const MAX_LIST_LIMIT = 500;
 export const MAX_BACKFILL_CONVERSATIONS = 100_000;
+export const MAX_RULE_DRY_RUN_MESSAGES = 60;
+export const MAX_RULE_DRY_RUN_TOTAL_CHARS = 20_000;
 
-/** Locale packs a lexicon override may select (mirrors {@link LexiconLocale}). */
-const LEXICON_LOCALES = ['en', 'zh', 'ja', 'es', 'shared'] as const;
-/** All built-in lexicon table keys; extraTables must target one of these. */
-const LEXICON_TABLE_KEYS: ReadonlySet<string> = new Set(
-  BUILTIN_LEXICON_TABLES.map((table) => table.key),
-);
-/**
- * The detector-settings groups a rule configuration may override. The former
- * single group (sensitiveInformationDisclosure) was removed together with its
- * detector, so nothing is overridable anymore: an absent/empty
- * `detectorSettings` passes, any populated object is rejected.
- */
-const CONFIGURABLE_DETECTOR_SETTING_GROUPS: readonly string[] = [];
+const DRY_RUN_MESSAGE_ROLES = ['user', 'assistant', 'tool', 'system'] as const;
+
 export function parseFindingQueue(value: string | undefined): FindingQueue | undefined | Response {
   return parseEnum(value, FINDING_QUEUES);
 }
@@ -313,230 +296,6 @@ export function parseWorkItemCreate(
   };
 }
 
-export type DiagnosticRulePatch =
-  | { kind: 'enabled'; enabled: boolean }
-  | { kind: 'configuration'; configuration: DiagnosticRuleConfiguration };
-
-export function parseRulePatch(payload: Record<string, unknown>): DiagnosticRulePatch | Response {
-  if (typeof payload.enabled === 'boolean' && payload.configuration === undefined) {
-    return { kind: 'enabled', enabled: payload.enabled };
-  }
-  if (payload.enabled === undefined && isRecord(payload.configuration)) {
-    return parseRuleConfiguration(payload.configuration);
-  }
-  return jsonErrorResponse(
-    400,
-    'INVALID_DIAGNOSTIC_RULE',
-    'Request must set either enabled or configuration.',
-  );
-}
-
-function parseRuleConfiguration(
-  configuration: Record<string, unknown>,
-): DiagnosticRulePatch | Response {
-  if (
-    !Array.isArray(configuration.keywords) ||
-    configuration.keywords.some((keyword) => typeof keyword !== 'string')
-  ) {
-    return jsonErrorResponse(
-      400,
-      'INVALID_DIAGNOSTIC_RULE',
-      'configuration.keywords must be an array of strings.',
-    );
-  }
-  if (typeof configuration.minSignalScore !== 'number') {
-    return jsonErrorResponse(
-      400,
-      'INVALID_DIAGNOSTIC_RULE',
-      'configuration.minSignalScore must be a number.',
-    );
-  }
-  if (typeof configuration.minDiagnosticConfidence !== 'number') {
-    return jsonErrorResponse(
-      400,
-      'INVALID_DIAGNOSTIC_RULE',
-      'configuration.minDiagnosticConfidence must be a number.',
-    );
-  }
-  if (configuration.reviewModel !== null && typeof configuration.reviewModel !== 'string') {
-    return jsonErrorResponse(
-      400,
-      'INVALID_DIAGNOSTIC_RULE',
-      'configuration.reviewModel must be a string or null.',
-    );
-  }
-  if (
-    configuration.reviewerDiscoveryPolicy === undefined ||
-    typeof configuration.reviewerDiscoveryPolicy !== 'string' ||
-    !(REVIEWER_DISCOVERY_POLICIES as readonly string[]).includes(
-      configuration.reviewerDiscoveryPolicy,
-    )
-  ) {
-    return jsonErrorResponse(
-      400,
-      'INVALID_DIAGNOSTIC_RULE',
-      `configuration.reviewerDiscoveryPolicy must be one of: ${REVIEWER_DISCOVERY_POLICIES.join(', ')}.`,
-    );
-  }
-  if (configuration.signalOverrides !== undefined && !isRecord(configuration.signalOverrides)) {
-    return jsonErrorResponse(
-      400,
-      'INVALID_DIAGNOSTIC_RULE',
-      'configuration.signalOverrides must be an object.',
-    );
-  }
-
-  const lexicon = parseLexiconOverrides(configuration.lexicon);
-  if (lexicon instanceof Response) return lexicon;
-
-  const detectorSettings = parseDetectorSettings(configuration.detectorSettings);
-  if (detectorSettings instanceof Response) return detectorSettings;
-
-  const reviewerDiscoveryPolicy = configuration.reviewerDiscoveryPolicy as ReviewerDiscoveryPolicy;
-
-  return {
-    kind: 'configuration',
-    configuration: {
-      keywords: configuration.keywords,
-      minSignalScore: configuration.minSignalScore,
-      minDiagnosticConfidence: configuration.minDiagnosticConfidence,
-      reviewModel: configuration.reviewModel,
-      reviewerDiscoveryPolicy,
-      signalOverrides:
-        (configuration.signalOverrides as Partial<Record<string, SignalOverride>> | undefined) ??
-        {},
-      lexicon: lexicon ?? undefined,
-      detectorSettings: detectorSettings ?? undefined,
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Lexicon & detector-settings validation
-// ---------------------------------------------------------------------------
-
-function invalidLexicon(message: string): Response {
-  return jsonErrorResponse(400, 'INVALID_DIAGNOSTIC_RULE', message);
-}
-
-function invalidDetectorSettings(message: string): Response {
-  return jsonErrorResponse(400, 'INVALID_DIAGNOSTIC_RULE', message);
-}
-
-/** Validate that a phrase compiles as a case-insensitive regex; return an error message or null. */
-function validateRegexPhrase(phrase: string, where: string): string | null {
-  try {
-    new RegExp(phrase, 'i');
-    return null;
-  } catch (error) {
-    return `${where} is not a valid regular expression: ${error instanceof Error ? error.message : String(error)}`;
-  }
-}
-
-function parseLexiconOverrides(
-  value: unknown,
-): DiagnosticRuleConfiguration['lexicon'] | null | Response {
-  if (value === undefined || value === null) return null;
-  if (!isRecord(value)) {
-    return invalidLexicon('configuration.lexicon must be an object.');
-  }
-  for (const key of Object.keys(value)) {
-    if (key !== 'locales' && key !== 'disableBuiltinIds' && key !== 'extraTables') {
-      return invalidLexicon(`configuration.lexicon.${key} is not a recognised field.`);
-    }
-  }
-
-  const out: Record<string, unknown> = {};
-
-  if (value.locales !== undefined) {
-    if (
-      !Array.isArray(value.locales) ||
-      value.locales.some((l): l is string => typeof l !== 'string') ||
-      !value.locales.every((l) => (LEXICON_LOCALES as readonly string[]).includes(l as string))
-    ) {
-      return invalidLexicon(
-        `configuration.lexicon.locales must be an array of: ${LEXICON_LOCALES.join(', ')}.`,
-      );
-    }
-    out.locales = value.locales;
-  }
-
-  if (value.disableBuiltinIds !== undefined) {
-    if (
-      !Array.isArray(value.disableBuiltinIds) ||
-      value.disableBuiltinIds.some((id) => typeof id !== 'string')
-    ) {
-      return invalidLexicon('configuration.lexicon.disableBuiltinIds must be an array of strings.');
-    }
-    out.disableBuiltinIds = value.disableBuiltinIds;
-  }
-
-  if (value.extraTables !== undefined) {
-    if (!isRecord(value.extraTables)) {
-      return invalidLexicon('configuration.lexicon.extraTables must be an object.');
-    }
-    const tables: Record<string, unknown> = {};
-    for (const [tableKey, patterns] of Object.entries(value.extraTables)) {
-      if (!LEXICON_TABLE_KEYS.has(tableKey)) {
-        return invalidLexicon(
-          `configuration.lexicon.extraTables.${tableKey} is not a known lexicon table.`,
-        );
-      }
-      if (!Array.isArray(patterns)) {
-        return invalidLexicon(
-          `configuration.lexicon.extraTables.${tableKey} must be an array of patterns.`,
-        );
-      }
-      for (let i = 0; i < patterns.length; i += 1) {
-        const at = `configuration.lexicon.extraTables.${tableKey}[${i}]`;
-        const pattern = patterns[i];
-        if (!isRecord(pattern)) {
-          return invalidLexicon(`${at} must be an object with { id, phrase }.`);
-        }
-        if (typeof pattern.id !== 'string' || !pattern.id.trim()) {
-          return invalidLexicon(`${at}.id must be a non-empty string.`);
-        }
-        if (typeof pattern.phrase !== 'string') {
-          return invalidLexicon(`${at}.phrase must be a string.`);
-        }
-        const regexError = validateRegexPhrase(pattern.phrase, `${at}.phrase`);
-        if (regexError) return invalidLexicon(regexError);
-        if (
-          pattern.locale !== undefined &&
-          (typeof pattern.locale !== 'string' ||
-            !(LEXICON_LOCALES as readonly string[]).includes(pattern.locale))
-        ) {
-          return invalidLexicon(`${at}.locale must be one of: ${LEXICON_LOCALES.join(', ')}.`);
-        }
-      }
-      tables[tableKey] = patterns;
-    }
-    out.extraTables = tables;
-  }
-
-  return out as DiagnosticRuleConfiguration['lexicon'];
-}
-
-function parseDetectorSettings(
-  value: unknown,
-): DiagnosticRuleConfiguration['detectorSettings'] | null | Response {
-  if (value === undefined || value === null) return null;
-  if (!isRecord(value)) {
-    return invalidDetectorSettings('configuration.detectorSettings must be an object.');
-  }
-  // No detector-settings groups are overridable anymore: only an absent/empty
-  // object is accepted. Any populated group is rejected.
-  for (const group of Object.keys(value)) {
-    if (!CONFIGURABLE_DETECTOR_SETTING_GROUPS.includes(group)) {
-      return invalidDetectorSettings(
-        `configuration.detectorSettings.${group} is not a configurable detector setting. ` +
-          'No detector settings are overridable in this build.',
-      );
-    }
-  }
-  return {};
-}
-
 export function parseOnDemandRuleRun(
   payload: Record<string, unknown>,
 ): { conversationId: string; lastActivityAt: number; traceIds?: string[] } | Response {
@@ -611,4 +370,66 @@ export function parseRuleBackfill(
       ? { maxConversations: payload.maxConversations }
       : {}),
   };
+}
+
+/**
+ * Parse the tiny sample conversation for the deterministic rule dry-run.
+ * Mirrors {@link parseRuleBackfill}: returns the validated messages or a
+ * `Response` the route can send directly.
+ */
+export function parseRuleDryRun(
+  payload: Record<string, unknown>,
+): { messages: DiagnosticRuleDryRunMessage[] } | Response {
+  const rawMessages = payload.messages;
+  if (!Array.isArray(rawMessages) || rawMessages.length === 0) {
+    return jsonErrorResponse(400, 'INVALID_RULE_DRY_RUN', 'messages must be a non-empty array.');
+  }
+  if (rawMessages.length > MAX_RULE_DRY_RUN_MESSAGES) {
+    return jsonErrorResponse(
+      400,
+      'INVALID_RULE_DRY_RUN',
+      `messages must contain at most ${MAX_RULE_DRY_RUN_MESSAGES} entries.`,
+    );
+  }
+
+  const messages: DiagnosticRuleDryRunMessage[] = [];
+  let totalChars = 0;
+  for (const [index, raw] of rawMessages.entries()) {
+    if (!isRecord(raw)) {
+      return jsonErrorResponse(
+        400,
+        'INVALID_RULE_DRY_RUN',
+        `messages[${index}] must be an object with role and content.`,
+      );
+    }
+    if (
+      typeof raw.role !== 'string' ||
+      !(DRY_RUN_MESSAGE_ROLES as readonly string[]).includes(raw.role)
+    ) {
+      return jsonErrorResponse(
+        400,
+        'INVALID_RULE_DRY_RUN',
+        `messages[${index}].role must be one of: ${DRY_RUN_MESSAGE_ROLES.join(', ')}.`,
+      );
+    }
+    if (typeof raw.content !== 'string') {
+      return jsonErrorResponse(
+        400,
+        'INVALID_RULE_DRY_RUN',
+        `messages[${index}].content must be a string.`,
+      );
+    }
+    totalChars += raw.content.length;
+    messages.push({ role: raw.role as DiagnosticRuleDryRunMessage['role'], content: raw.content });
+  }
+
+  if (totalChars > MAX_RULE_DRY_RUN_TOTAL_CHARS) {
+    return jsonErrorResponse(
+      400,
+      'INVALID_RULE_DRY_RUN',
+      `Total message content must be at most ${MAX_RULE_DRY_RUN_TOTAL_CHARS} characters.`,
+    );
+  }
+
+  return { messages };
 }

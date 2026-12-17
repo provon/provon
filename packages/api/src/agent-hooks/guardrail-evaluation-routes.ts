@@ -120,7 +120,12 @@ export function createAgentHookGuardrailEvaluationRoutes(
     const reviewSignal = AbortSignal.any([abort.signal, c.req.raw.signal]);
     try {
       result = await checkAgentToolCall({
-        ...policy,
+        config: policy.config,
+        rules: policy.rules,
+        // Off projects carry no enabled rules; the engine posture is moot, and
+        // enabled rules always evaluate with enforcement semantics while their
+        // own action decides audit vs block.
+        posture: 'enforce',
         toolName: evidence.pendingToolCall.name,
         evidence,
         services: {
@@ -155,7 +160,7 @@ export function createAgentHookGuardrailEvaluationRoutes(
     }
 
     const responseBody = toolCallDecision({
-      mode: policy.config.mode,
+      mode: policy.posture,
       reviewId,
       callId,
       actionHash: hash,

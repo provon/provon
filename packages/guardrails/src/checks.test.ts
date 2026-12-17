@@ -7,7 +7,7 @@ import { GUARDRAIL_CATALOG } from './catalog.js';
 import { prepareGuardrailChecks } from './checks.js';
 
 const prepare = (id: string, config: Record<string, unknown>): GuardrailCheckPreparation => ({
-  mode: 'enforce',
+  posture: 'enforce',
   direction: 'input',
   rule: { id, enabled: true, config },
 });
@@ -51,9 +51,11 @@ describe('lazy rule check boundary', () => {
     expect(first[1]!.active!()).toBe(true);
     expect(second[1]!.active!()).toBe(false);
   });
-  it('keeps off, disabled and unsupported directions out of execution', () => {
+  it('keeps disabled and unsupported directions out of execution', () => {
     const preparation = prepare('provon.guard.estimated-input-tokens', { limit: 1 });
-    expect(prepareGuardrailChecks({ ...preparation, mode: 'off' })).toEqual([]);
+    // Audit posture still prepares the checks; audit-vs-enforce is resolved per
+    // check/decision, not by dropping preparation.
+    expect(prepareGuardrailChecks({ ...preparation, posture: 'audit' }).length).toBeGreaterThan(0);
     expect(prepareGuardrailChecks({ ...preparation, direction: 'output' })).toEqual([]);
     expect(
       prepareGuardrailChecks({ ...preparation, rule: { ...preparation.rule, enabled: false } }),

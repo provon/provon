@@ -1,7 +1,7 @@
 import { GUARDRAIL_PLUGIN_IDS, type GuardrailRuleId } from '@provon/guardrails/catalog';
-import type { GuardrailAction, GuardrailMode } from '@provon/guardrails/types';
+import type { GuardrailAction } from '@provon/guardrails/types';
 export type { GuardrailRuleId } from '@provon/guardrails/catalog';
-export type { GuardrailAction, GuardrailMode } from '@provon/guardrails/types';
+export type { GuardrailAction } from '@provon/guardrails/types';
 import type { Component } from 'svelte';
 import Repeat from '@lucide/svelte/icons/repeat';
 import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -9,42 +9,14 @@ import Layers from '@lucide/svelte/icons/layers';
 import ArrowDownToLine from '@lucide/svelte/icons/arrow-down-to-line';
 import Gauge from '@lucide/svelte/icons/gauge';
 import ShieldAlert from '@lucide/svelte/icons/shield-alert';
+import MessageSquareWarning from '@lucide/svelte/icons/message-square-warning';
 import Wrench from '@lucide/svelte/icons/wrench';
 import ShieldCheck from '@lucide/svelte/icons/shield-check';
+import Lock from '@lucide/svelte/icons/lock';
 import Ban from '@lucide/svelte/icons/ban';
 import FileLock from '@lucide/svelte/icons/file-lock';
 import ShieldBan from '@lucide/svelte/icons/shield-ban';
 import UserCheck from '@lucide/svelte/icons/user-check';
-
-/**
- * Canonical policy modes shared by the mode switch and the test panel. The
- * vocabulary follows the industry-standard enforcement spectrum: Enforce
- * (block/rewrite), Audit (log/monitor only), Off (disabled). Every surface
- * names a mode through these options rather than inventing synonyms.
- */
-export const GUARDRAIL_MODE_OPTIONS: ReadonlyArray<{
-  value: GuardrailMode;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: 'enforce',
-    label: 'Enforce',
-    description: 'Apply each rule’s configured action when it matches.',
-  },
-  {
-    value: 'audit',
-    label: 'Audit',
-    description: 'Detect and log matches without changing traffic.',
-  },
-  { value: 'off', label: 'Off', description: 'Guardrails are disabled.' },
-];
-
-export const GUARDRAIL_MODE_LABELS: Record<GuardrailMode, string> = {
-  enforce: 'Enforce',
-  audit: 'Audit',
-  off: 'Off',
-};
 
 export type GuardrailGroup = 'data' | 'tooling' | 'budget' | 'security';
 
@@ -102,7 +74,7 @@ export const guardrailGroupMeta: Record<GuardrailGroup, GuardrailGroupMeta> = {
   data: {
     label: 'Data protection',
     description: 'Prevent sensitive data from leaving this agent',
-    icon: ShieldCheck,
+    icon: Lock,
   },
   tooling: {
     label: 'Tool governance',
@@ -112,7 +84,7 @@ export const guardrailGroupMeta: Record<GuardrailGroup, GuardrailGroupMeta> = {
   security: {
     label: 'Prompt security',
     description: 'Block prompt injection and leakage; enforce content and written policies',
-    icon: ShieldAlert,
+    icon: MessageSquareWarning,
   },
   budget: {
     label: 'Context budget',

@@ -10,7 +10,7 @@ import {
   DEFAULT_GUARDRAIL_SEGMENT_BYTES,
   DEFAULT_GUARDRAIL_SEGMENT_MS,
 } from '../../output-buffering.js';
-import type { GuardrailAssessment, GuardrailDecision, GuardrailMode } from '../../types.js';
+import type { GuardrailAssessment, GuardrailDecision, GuardrailPosture } from '../../types.js';
 import { ActionAuthorizationChecker } from './model-checker.js';
 import {
   resolveActionAuthorizationSettings,
@@ -29,7 +29,7 @@ export const ACTION_AUTHORIZATION_REASON = 'provon.guard.action_authorization.re
  */
 export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[] {
   const settings = resolveActionAuthorizationSettings(input.rule.config);
-  const audit = input.mode === 'audit' || settings.action === 'audit';
+  const audit = input.posture === 'audit' || settings.action === 'audit';
   return [
     {
       rule: input.rule,
@@ -59,7 +59,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
           return {
             status: 'checked',
             decisions: failureDecision(
-              input.mode,
+              input.posture,
               settings,
               'action_authorization_checker_unavailable',
             ),
@@ -102,7 +102,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
           return {
             status: 'checked',
             decisions: reportable(
-              input.mode,
+              input.posture,
               settings,
               {
                 outcome,
@@ -122,7 +122,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
               : 'action_authorization_checker_unavailable';
           return {
             status: 'checked',
-            decisions: failureDecision(input.mode, settings, code),
+            decisions: failureDecision(input.posture, settings, code),
           };
         }
       },
@@ -145,14 +145,14 @@ function assessOutcome(
  * that could be mistaken for a policy match.
  */
 function reportable(
-  mode: GuardrailMode,
+  posture: GuardrailPosture,
   settings: ActionAuthorizationSettings,
   assessment: GuardrailAssessment,
   reasonCode: string,
 ): GuardrailDecision[] {
   if (assessment.outcome === 'allow') return [];
   const asked: GuardrailDecision['action'] = assessment.outcome === 'deny' ? 'block' : 'ask';
-  const enforce = mode === 'enforce' && settings.action === 'block';
+  const enforce = posture === 'enforce' && settings.action === 'block';
   return [
     {
       pluginId: PLUGIN_ID,
@@ -171,13 +171,13 @@ function reportable(
  * record without changing the host decision.
  */
 function failureDecision(
-  mode: GuardrailMode,
+  posture: GuardrailPosture,
   settings: ActionAuthorizationSettings,
   reasonCode: string,
 ): GuardrailDecision[] {
   if (settings.onCheckerError === 'allow') return [];
   const asked: GuardrailDecision['action'] = settings.onCheckerError === 'deny' ? 'block' : 'ask';
-  const enforce = mode === 'enforce' && settings.action === 'block';
+  const enforce = posture === 'enforce' && settings.action === 'block';
   return [
     {
       pluginId: PLUGIN_ID,

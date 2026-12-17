@@ -9,9 +9,10 @@ Base URL:
 https://<your-provon-api-origin>/v1
 ```
 
-Project API keys need `diagnostics:read` for read routes and `diagnostics:write` for mutation
-routes. Signed-in Workbench sessions can use the same project-qualified routes when the user has
-the corresponding project permission.
+Project API keys need `diagnostics:read` for read routes and `diagnostics:write` for Runs,
+backfills, review, and handoff mutations. Rule configuration uses the unified Rules API and
+requires `rules:read` / `rules:write` instead (see [Rules](#rules)). Signed-in Workbench sessions
+can use the same project-qualified routes when the user has the corresponding project permission.
 
 A Finding is a cluster of the same supported failure mechanism observed across conversations.
 One row per distinct conversation that observed the cluster is persisted in a bounded
@@ -380,20 +381,18 @@ A `FindingHandoff` represents creation and has `status: pending | failed | compl
 Automatic diagnosis runs while at least one Rule is enabled; disabling every Rule
 turns automatic scheduling off. There is no separate master switch.
 
-| Method  | Path                                                               | Purpose                                |
-| ------- | ------------------------------------------------------------------ | -------------------------------------- |
-| `GET`   | `/projects/:projectId/diagnostics/rules`                           | List built-in Rules and configuration  |
-| `GET`   | `/projects/:projectId/diagnostics/rules/:ruleId`                   | Read one Rule                          |
-| `PATCH` | `/projects/:projectId/diagnostics/rules/:ruleId`                   | Enable/disable or reconfigure one Rule |
-| `POST`  | `/projects/:projectId/diagnostics/rules/:ruleId/backfill-requests` | Queue a time-window backfill           |
+| Method | Path                                                               | Purpose                               |
+| ------ | ------------------------------------------------------------------ | ------------------------------------- |
+| `GET`  | `/projects/:projectId/diagnostics/rules`                           | List built-in Rules and configuration |
+| `GET`  | `/projects/:projectId/diagnostics/rules/:ruleId`                   | Read one Rule                         |
+| `POST` | `/projects/:projectId/diagnostics/rules/:ruleId/backfill-requests` | Queue a time-window backfill          |
 
-A PATCH sends either `enabled` or a full `configuration` object, never both:
+Rule configuration (enable/disable and `configuration` updates) uses the unified Rules API:
+`PATCH /v1/projects/:projectId/rules/:ruleId` with `{ status?, configuration?, expectedRevision? }`
+and `rules:write`; see the [Workspace API Rules section](./workspace.md#rules) for the full
+contract, revision conflict behavior, and the enforcement side of the document.
 
-```json
-{
-  "enabled": false
-}
-```
+A diagnosis `configuration` example:
 
 ```json
 {

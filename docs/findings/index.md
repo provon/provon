@@ -1,6 +1,6 @@
 ---
 description: 'Findings are evidence-backed diagnoses of agent failures: how Rules produce them, how review works, and how repair handoff fits.'
-updated: 2026-12-12
+updated: 2026-12-16
 ---
 
 # Findings
@@ -70,29 +70,40 @@ flowchart LR
 A diagnosis run can complete without publishing a Finding. That is the expected result for healthy conversations
 or candidates below thresholds.
 
-## Workbench: queue and Rules popover
+## Workbench: queue and Rules page
 
-The **Findings** page ranks confirmed clusters by diagnostic score. Queue cards switch between **All**,
-**Active** (not resolved and not dismissed), **Resolved**, and **Ignored** (dismissed). Leads appear as a separate
-non-scored review tier rather than as scored Findings.
+The **Findings** page ranks confirmed clusters by diagnostic score. Queue cards switch between
+**All**, **Active** (not resolved and not dismissed), **Resolved**, and **Ignored** (dismissed).
+Leads appear as a separate non-scored review tier rather than as scored Findings. The page does not
+edit Rules inline: its **Configure rules** button opens the unified **Rules** page at
+`/rules?family=diagnostics`.
 
-The **Diagnostic rules** popover lists the five built-in Rules and exposes these controls:
+The unified **Rules** page lists Guardrail rules and the five built-in Diagnostic rules in one
+category-grouped view, with an **Add Rule** catalog and All/Guardrails/Diagnostics filters. Diagnostic
+rules are added to the list when enabled or customized and can be removed back to their shipped
+disabled defaults. Each rule card exposes these controls:
 
-| Control                                            | Meaning                                                                |
-| -------------------------------------------------- | ---------------------------------------------------------------------- |
-| Enable toggle                                      | Run this Rule on qualifying conversations                              |
-| Keywords                                           | Only evaluate conversations containing at least one configured keyword |
-| Publication confidence (`minDiagnosticConfidence`) | Minimum confidence to publish a candidate; default `0.25`              |
-| Model review toggle + model select                 | Use model judgment on Rule signals; override the deployment default    |
-| Signal list                                        | Per-signal enable toggle and severity override per category            |
-| Historical scan                                    | Backfill dialog with range presets and conversation budget             |
+| Control         | Meaning                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Enable toggle   | Run this Rule on qualifying conversations (`status: enabled` / `disabled`)                                         |
+| Keywords        | Only evaluate conversations containing at least one configured keyword                                             |
+| Thresholds      | Publication confidence (`minDiagnosticConfidence`, default `0.5`) and `minSignalScore` (default `0.25`) per family |
+| Review model    | `reviewModel` override, or use the deployment default                                                              |
+| Signal list     | Per-signal enable toggle and severity override (`signalOverrides`) per category                                    |
+| Historical scan | Backfill dialog with range presets and conversation budget                                                         |
+| Remove          | Reset the family to its shipped disabled/default configuration and hide it until re-added                          |
 
-`minSignalScore` (default `0.25`), `reviewerDiscoveryPolicy` (`candidates_only` production default;
-`whole_trajectory` scans the full trajectory and always makes a model call), and `lexicon` vocabulary
-overrides are configured through the
-[Findings API](../api/findings.md), not the popover; rule saves through the popover preserve the stored
-values. Deterministic screening without a model call runs locally
-through `provon diagnose --mode rule-signals`.
+`reviewerDiscoveryPolicy` (`candidates_only` default or `whole_trajectory`) and `lexicon`
+overrides are configured through the Rules API; the Rules page preserves stored values when it
+saves the controls above.
+
+The same settings are available through the unified Rules API
+([Workspace API](../api/workspace.md#rules)): `GET /v1/projects/:projectId/rules` returns the
+diagnosis Rules and `PATCH /v1/projects/:projectId/rules/:ruleId` updates `status` and
+`configuration` with an `expectedRevision` optimistic lock. The read-only
+`GET /v1/projects/:projectId/diagnostics/rules` endpoint remains for inspection; the historical
+backfill endpoint is unchanged. Deterministic screening without a model call runs locally through
+`provon diagnose --mode rule-signals`.
 
 The five built-in Rules:
 
@@ -115,10 +126,10 @@ Automatic scheduling runs while at least one Rule is enabled; disabling every Ru
 4. Newer activity supersedes an older automatic snapshot.
 5. Duplicate diagnoses for the same Rule, conversation, and activity snapshot are not created.
 
-For existing data, open the Rules popover and run an enabled Rule through the historical scan dialog: range
-presets last 24 hours, 7 days, 30 days, 90 days, or all time; default 30 days; a budget caps conversations per
-run (default 10,000, maximum 100,000). The API also supports explicit time-window backfills and on-demand
-discovery.
+For existing data, open the Rule's **Historical scan** dialog on the Rules page **Diagnosis** tab:
+range presets last 24 hours, 7 days, 30 days, 90 days, or all time; default 30 days; a budget caps
+conversations per run (default 10,000, maximum 100,000). The API also supports explicit time-window
+backfills and on-demand discovery.
 
 ## Worked example: a count contradiction
 

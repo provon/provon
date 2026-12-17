@@ -1,8 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import type { WorkspaceProject } from '@provon/api/workbench/api-types';
-import type { GuardrailProfile } from '@provon/guardrails/profile';
 import { ApiClient } from '$lib/api/client';
-import { getGatewayGuardrailProfile } from '$lib/api/gateway';
+import { getRulesDocument, type RulesDocument } from '$lib/api/rules';
 import { getInitialWorkspaceDefaults, getWorkspaceSummary } from '$lib/api/workspace';
 import { authPageHref } from '$lib/auth/auth-page-url';
 import { defaultProjectRoute, workspaceProjectRoutes } from '$lib/workspace/project-routes';
@@ -65,14 +64,13 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
   if (stepProject && step === 'rule') {
     // Route-owned initial read for FirstRuleSetup; a failure is surfaced by
     // the component's retry state instead of failing the whole onboarding step.
-    let initialProfile: GuardrailProfile | null = null;
+    let initialEnforcement: RulesDocument['enforcement'] | null = null;
     let initialLoadError: string | null = null;
     try {
-      initialProfile = await getGatewayGuardrailProfile(
-        new ApiClient({ fetch }).withProject(stepProject.id),
-      );
+      const document = await getRulesDocument(new ApiClient({ fetch }).withProject(stepProject.id));
+      initialEnforcement = document.enforcement;
     } catch {
-      initialLoadError = 'Could not load the current guardrail configuration.';
+      initialLoadError = 'Could not load the current rules configuration.';
     }
     return {
       stage: 'rule',
@@ -81,7 +79,7 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
       backHref: connectOnboardingHref(stepProject),
       discoverHref: discoverOnboardingHref(stepProject),
       homeHref: workspaceProjectRoutes.dashboard(stepProject.slug),
-      initialProfile,
+      initialEnforcement,
       initialLoadError,
       postProvisionRedirect: postProvisionRedirect ?? null,
     };

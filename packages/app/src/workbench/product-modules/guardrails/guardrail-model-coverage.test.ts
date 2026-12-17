@@ -47,7 +47,12 @@ function ruleStates(
     'message_history_size',
     'max_completion_tokens',
   ] as GuardrailRuleId[]) {
-    states[rule] = { enabled: false, action: 'audit', params: {} };
+    states[rule] = {
+      enabled: false,
+      action: 'audit',
+      params: {},
+      recordDestination: 'trace',
+    };
   }
   for (const [rule, patch] of Object.entries(overrides) as [
     GuardrailRuleId,

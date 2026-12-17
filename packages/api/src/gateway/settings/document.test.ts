@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { normalizeGatewaySettingsDocument } from './document.js';
 
 describe('normalizeGatewaySettingsDocument', () => {
-  it('materializes the guardrails safe default for legacy/empty documents', () => {
+  it('materializes the gateway defaults for empty documents', () => {
     const doc = normalizeGatewaySettingsDocument({});
-    expect(doc.guardrails?.mode).toBe('enforce');
     expect(Array.isArray(doc.providers)).toBe(true);
+    expect((doc as Record<string, unknown>).guardrails).toBeUndefined();
+    expect((doc as Record<string, unknown>).plugins).toBeUndefined();
   });
 
-  it('keeps an explicit guardrails slice and composes rule plugins', () => {
+  it('ignores legacy guardrails and plugin slices from config_json', () => {
     const doc = normalizeGatewaySettingsDocument({
       providers: [],
       guardrails: { mode: 'audit' },
@@ -20,12 +21,12 @@ describe('normalizeGatewaySettingsDocument', () => {
         },
       ],
     });
-    expect(doc.guardrails?.mode).toBe('audit');
-    expect(doc.plugins).toMatchObject([{ id: 'provon.guard.pii', enabled: true }]);
+    expect((doc as Record<string, unknown>).guardrails).toBeUndefined();
+    expect((doc as Record<string, unknown>).plugins).toBeUndefined();
   });
 
   it('normalizes partial input without throwing', () => {
     expect(() => normalizeGatewaySettingsDocument(null)).not.toThrow();
-    expect(normalizeGatewaySettingsDocument('nope' as unknown).guardrails?.mode).toBe('enforce');
+    expect(normalizeGatewaySettingsDocument('nope' as unknown).providers).toEqual([]);
   });
 });

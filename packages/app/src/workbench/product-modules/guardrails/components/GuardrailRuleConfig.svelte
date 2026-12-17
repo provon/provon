@@ -29,6 +29,7 @@
     denylist,
     semantic,
     onSave,
+    onDraftInput,
   }: {
     rule: GuardrailRuleDef;
     state: RuleState;
@@ -45,7 +46,10 @@
       add: () => void;
       remove: (index: number) => void;
     };
+    /** Commit (blur / discrete change): persist immediately. */
     onSave: () => void;
+    /** Continuous text input: mark dirty and debounce a commit. */
+    onDraftInput?: () => void;
   } = $props();
 
   const FULL_WIDTH = 'sm:col-span-2 xl:col-span-3';
@@ -135,6 +139,7 @@
             type="number"
             min={field.min}
             bind:value={state.params[field.key]}
+            oninput={() => onDraftInput?.()}
             onchange={() => onSave()}
             class="h-8 w-24 text-label shadow-none"
           />
@@ -156,6 +161,7 @@
           placeholder={field.placeholder}
           oninput={(event) => {
             state.params[field.key] = event.currentTarget.value;
+            onDraftInput?.();
           }}
           onchange={() => onSave()}
           class="h-8 text-label shadow-none"

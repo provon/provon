@@ -16,6 +16,9 @@
   ],
   "references": [
     {
+      "path": "../rules"
+    },
+    {
       "path": "../telemetry-schema"
     }
   ]

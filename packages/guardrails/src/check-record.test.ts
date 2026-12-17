@@ -9,7 +9,7 @@ describe('guardrail check records', () => {
   it('records passes, locations and time without raw inspected values', async () => {
     const records: GuardrailCheckRecord[] = [];
     await evaluateInputGuardrails({
-      config: { mode: 'audit' },
+      posture: 'audit',
       rules: [
         { id: 'provon.guard.pii', enabled: true, config: { action: 'block' } },
         { id: 'provon.guard.word-list', enabled: true, config: { words: ['not-present'] } },
@@ -32,10 +32,8 @@ describe('guardrail check records', () => {
   });
   it('distinguishes missing instructions from a passing output check', async () => {
     const records: GuardrailCheckRecord[] = [];
-    const config = { mode: 'enforce' as const };
     await reviewOutputGuardrails({
-      config,
-      checks: prepareOutputGuardrails(config, [
+      checks: prepareOutputGuardrails('enforce', [
         { id: 'provon.guard.system-prompt-leak', enabled: true, config: { action: 'block' } },
       ]).checks,
       bodyText: 'hello',
@@ -54,9 +52,8 @@ describe('guardrail check records', () => {
     });
   });
   it('does not infer failures from arbitrary reason substrings', () => {
-    const check = prepareOutputGuardrails({ mode: 'enforce' }, [
-      { id: 'provon.guard.pii', enabled: true },
-    ]).checks[0]!;
+    const check = prepareOutputGuardrails('enforce', [{ id: 'provon.guard.pii', enabled: true }])
+      .checks[0]!;
     const sample = {
       direction: 'output' as const,
       candidate: '',
@@ -95,10 +92,8 @@ describe('guardrail check records', () => {
     const invokeModel = vi.fn(async () => {
       throw new Error('offline');
     });
-    const config = { mode: 'enforce' as const };
     await reviewOutputGuardrails({
-      config,
-      checks: prepareOutputGuardrails(config, [
+      checks: prepareOutputGuardrails('enforce', [
         {
           id: 'provon.guard.content-safety',
           enabled: true,

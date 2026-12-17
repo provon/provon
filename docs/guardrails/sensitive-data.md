@@ -143,7 +143,7 @@ containing fake PII and a fake secret through the Guard API (or the Workbench **
 values below are reserved test fixtures.
 
 Apply a profile that blocks `pii` and `secret_leak` with the management API (a key with
-`gateway:manage`):
+`rules:write`):
 
 ```bash
 export PROVON_API_BASE_URL="http://127.0.0.1:3000/v1" # managed: https://<api-origin>/v1
@@ -159,7 +159,6 @@ curl -sS -X PUT "$PROVON_API_BASE_URL/projects/$PROVON_PROJECT_ID/gateway/guardr
   --data-binary @- <<'JSON'
 {
   "schema": "provon.guardrails/v1",
-  "mode": "enforce",
   "rules": [
     { "rule": "pii", "enabled": true, "action": "block", "params": {} },
     { "rule": "secret_leak", "enabled": true, "action": "block", "params": {} }
@@ -189,10 +188,11 @@ curl -sS "$PROVON_API_BASE_URL/guardrails/evaluate" \
   }'
 ```
 
-In Enforce mode the response returns `"decision": "deny"` with the matching rule and the call is
-blocked before execution; the match appears in **Guardrails** and **Traces**. To inspect matches
-without blocking, set `"mode": "audit"` on the same profile (or use the Workbench **Guardrails**
-page); the evaluation then returns `allow` with `would_block` and the match is recorded.
+With the rules set to **Block**, the response returns `"decision": "deny"` with the matching rule
+and the call is blocked before execution; the match appears in the **Rules → Guardrails** hit
+statistics and in **Traces**. To inspect matches without blocking, set the rule action to **Log**
+(or use **Observe all rules** in the Rules overflow menu); the evaluation then returns `allow` with
+`would_block` and the match is recorded.
 
 Request, token, and cost limits are configured per project or per API key under **API keys →
 Limits**, not as guardrail rules. See [testing and observability](./testing-and-observability.md)

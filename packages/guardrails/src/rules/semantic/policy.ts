@@ -22,7 +22,7 @@ export interface SemanticGuardrailPolicy extends SemanticPolicy {
   directions: ReadonlyArray<'input' | 'output'>;
   /** The admin-chosen action (audit/block); mirrors the mode decision. */
   configuredAction: 'audit' | 'block';
-  /** Resolved policies are never off (the normalizer returns [] for off). */
+  /** Resolved posture: a block policy under enforce becomes enforce, else audit. */
   mode: 'audit' | 'enforce';
 }
 
@@ -54,8 +54,9 @@ interface RawPolicy {
 
 /**
  * Validate and normalize the `policies[]` plugin config. Off yields an empty
- * list (plugin no-ops). Every structural problem fails at settings write time
- * rather than being reinterpreted at request time.
+ * list (plugin no-ops) for callers that still resolve a per-policy global
+ * mode. Every structural problem fails at settings write time rather than
+ * being reinterpreted at request time.
  */
 export function normalizeSemanticGuardrailPolicies(input: {
   mode: SemanticGuardrailMode;

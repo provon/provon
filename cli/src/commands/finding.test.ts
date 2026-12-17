@@ -410,6 +410,84 @@ describe('provon finding commands', () => {
     });
   });
 
+  it('enables a diagnostic rule through the unified Rules API', async () => {
+    const requests: Request[] = [];
+    const chunks: string[] = [];
+    const code = await runCli(
+      ['--api-key', 'sk_cli', '--project', 'project_1', 'findings', 'rules', 'enable', 'rule-1'],
+      {
+        env: {},
+        authStore: testAuthStore,
+        fetch: recordRequests(requests, () =>
+          Response.json({ revision: 2, rule: { id: 'rule-1', status: 'enabled' } }),
+        ),
+        stdout: (chunk) => chunks.push(chunk),
+        stderr: () => undefined,
+      },
+    );
+
+    expect(code).toBe(0);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.method).toBe('PATCH');
+    expect(new URL(requests[0]!.url).pathname).toBe('/v1/projects/project_1/rules/rule-1');
+    await expect(requests[0]!.json()).resolves.toEqual({ status: 'enabled' });
+    expect(jsonOutput<{ data: { id: string; status: string } }>(chunks)).toMatchObject({
+      data: { id: 'rule-1', status: 'enabled' },
+    });
+  });
+
+  it('disables a diagnostic rule through the unified Rules API', async () => {
+    const requests: Request[] = [];
+    const code = await runCli(
+      ['--api-key', 'sk_cli', '--project', 'project_1', 'findings', 'rules', 'disable', 'rule-1'],
+      {
+        env: {},
+        authStore: testAuthStore,
+        fetch: recordRequests(requests, () =>
+          Response.json({ revision: 2, rule: { id: 'rule-1', status: 'disabled' } }),
+        ),
+        stdout: () => undefined,
+        stderr: () => undefined,
+      },
+    );
+
+    expect(code).toBe(0);
+    expect(requests[0]!.method).toBe('PATCH');
+    expect(new URL(requests[0]!.url).pathname).toBe('/v1/projects/project_1/rules/rule-1');
+    await expect(requests[0]!.json()).resolves.toEqual({ status: 'disabled' });
+  });
+
+  it('configures a diagnostic rule through the unified Rules API', async () => {
+    const requests: Request[] = [];
+    const configuration = { minDiagnosticConfidence: 0.8 };
+    const code = await runCli(
+      [
+        '--api-key',
+        'sk_cli',
+        '--project',
+        'project_1',
+        'findings',
+        'rules',
+        'configure',
+        'rule-1',
+        JSON.stringify(configuration),
+      ],
+      {
+        env: {},
+        authStore: testAuthStore,
+        fetch: recordRequests(requests, () =>
+          Response.json({ revision: 3, rule: { id: 'rule-1', configuration } }),
+        ),
+        stdout: () => undefined,
+        stderr: () => undefined,
+      },
+    );
+
+    expect(code).toBe(0);
+    expect(new URL(requests[0]!.url).pathname).toBe('/v1/projects/project_1/rules/rule-1');
+    await expect(requests[0]!.json()).resolves.toEqual({ configuration });
+  });
+
   it('lists work items for a finding', async () => {
     const requests: Request[] = [];
     const chunks: string[] = [];

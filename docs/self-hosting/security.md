@@ -117,6 +117,7 @@ capabilities:
 - telemetry ingest for exporters;
 - telemetry or workspace read access only for clients that query it;
 - `guardrails:evaluate` for hook and SDK decision calls;
+- `rules:read` for rule inspection and `rules:write` only for automation that configures Rules;
 - provider-management capabilities only for administrative automation.
 
 Rotate workload keys independently from provider and Connector credentials. The secret is

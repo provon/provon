@@ -20,11 +20,13 @@ export async function drainTraceSummaryMaterialization(
   if (!queue) return;
   const batchSize = positiveInteger(env.PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_BATCH_SIZE, 1_000);
   const lockMs = positiveInteger(env.PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_LOCK_MS, 60_000);
-  const afterTraceSummariesVisible = runtime.diagnosticRuleEnqueuer
-    ? async (projectId: string, traceIds: readonly string[]) => {
-        await enqueueDiagnosticRuleRuns(runtime, projectId, traceIds);
-      }
-    : undefined;
+  const afterTraceSummariesVisible =
+    runtime.diagnosticRuleEnqueuer || runtime.guardrailFindingRecorder
+      ? async (projectId: string, traceIds: readonly string[]) => {
+          await enqueueDiagnosticRuleRuns(runtime, projectId, traceIds);
+          await recordGuardrailFindings(runtime, projectId, traceIds);
+        }
+      : undefined;
   if (runtime.traceSummaryMaterialization) {
     const result = await drainAppendOnlyTraceSummaryMaterializationQueue({
       queue,
@@ -62,6 +64,20 @@ async function enqueueDiagnosticRuleRuns(
     await ruleService.enqueueAutomaticRunsForTraces(projectId, { traceIds });
   } catch (error) {
     console.error('[diagnostic-rules] run enqueue failed', error);
+  }
+}
+
+async function recordGuardrailFindings(
+  runtime: TelemetryPipelineRuntime,
+  projectId: string,
+  traceIds: readonly string[],
+): Promise<void> {
+  const recorder = runtime.guardrailFindingRecorder;
+  if (!recorder) return;
+  try {
+    await recorder.recordTraces(projectId, traceIds);
+  } catch (error) {
+    console.error('[guardrail-findings] recording failed', error);
   }
 }
 

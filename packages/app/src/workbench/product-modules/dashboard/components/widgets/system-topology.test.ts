@@ -16,7 +16,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 const topology = {
   gatewayEnabled: true,
-  guardrailMode: 'audit' as const,
+  guardrailsActive: true,
   autoRouterEnabled: true,
   modelPolicyCount: 2,
   configuredProviderCount: 3,
@@ -55,7 +55,7 @@ describe('system topology widget', () => {
     expect(html).toContain('Your app');
     expect(html).toContain('API');
     expect(html).toContain('Guardrails');
-    expect(html).toContain('Audit');
+    expect(html).toContain('Active');
     expect(html).toContain('2/3 ready');
     expect(html).toContain(`All · ${formatSystemMapCount(1200)} traces`);
     expect(html).toContain('MCP tools');

@@ -14,8 +14,6 @@ export interface GuardrailTemplate {
   profile: GuardrailProfile;
 }
 
-const AUDIT_MODE = 'audit';
-
 export const guardrailTemplates: readonly GuardrailTemplate[] = [
   {
     id: 'data-protection-baseline',
@@ -24,7 +22,6 @@ export const guardrailTemplates: readonly GuardrailTemplate[] = [
     icon: ShieldCheck,
     profile: {
       schema: GUARDRAIL_PROFILE_SCHEMA,
-      mode: AUDIT_MODE,
       rules: [
         {
           rule: 'pii',
@@ -70,7 +67,6 @@ export const guardrailTemplates: readonly GuardrailTemplate[] = [
     icon: Wrench,
     profile: {
       schema: GUARDRAIL_PROFILE_SCHEMA,
-      mode: AUDIT_MODE,
       rules: [
         {
           rule: 'same_tool_call',
@@ -106,7 +102,6 @@ export const guardrailTemplates: readonly GuardrailTemplate[] = [
     icon: ShieldAlert,
     profile: {
       schema: GUARDRAIL_PROFILE_SCHEMA,
-      mode: AUDIT_MODE,
       rules: [
         {
           rule: 'injection',
@@ -154,7 +149,6 @@ export const guardrailTemplates: readonly GuardrailTemplate[] = [
     icon: Gauge,
     profile: {
       schema: GUARDRAIL_PROFILE_SCHEMA,
-      mode: AUDIT_MODE,
       rules: [
         {
           rule: 'estimated_input_tokens',
@@ -191,7 +185,6 @@ export const guardrailTemplates: readonly GuardrailTemplate[] = [
     icon: FileLock,
     profile: {
       schema: GUARDRAIL_PROFILE_SCHEMA,
-      mode: AUDIT_MODE,
       rules: [
         {
           rule: 'pii',

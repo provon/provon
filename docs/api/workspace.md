@@ -1,8 +1,8 @@
 # Workspace API
 
-The Workspace API manages organizations, projects, project API keys, members, Gateway settings, and
-integrations. Most routes are project-qualified because they operate on a specific project or
-organization.
+The Workspace API manages organizations, projects, project API keys, members, Gateway settings,
+Rules, and integrations. Most routes are project-qualified because they operate on a specific
+project or organization.
 
 Base URL:
 
@@ -20,10 +20,13 @@ Workspace routes accept two credential types:
 - **Signed-in Workbench session** — AuthJS session cookie. Used for `/v1/projects/:projectId/*`
   routes when the calling user has the required project permission.
 
-Only the collection routes below are reachable from a project API key. Every other route in this
-page is **session-only**: it returns `401 UNAUTHORIZED` ("workspace session required") when called
-with a bearer API key, because it depends on a signed-in human identity (membership role or
-onboarding state).
+The organization and project collection routes in the table below are reachable from a project API
+key. The remaining organization, project, membership, and API-key management routes are
+session-only: they return `401 UNAUTHORIZED` ("workspace session required") when called with a
+bearer API key, because they depend on a signed-in human identity (membership role or onboarding
+state). Project-scoped Rules and guardrail profile routes additionally accept a project API key
+with the matching capability, as noted in the [Rules](#rules) and
+[Gateway Settings](#gateway-settings) sections.
 
 | Operation                    | API key capability  | Workbench permission                                 | Reachable from API key? |
 | ---------------------------- | ------------------- | ---------------------------------------------------- | ----------------------- |
@@ -146,22 +149,95 @@ A usage policy body includes:
 
 ## Gateway Settings
 
-All Gateway settings routes are session-backed. Project Gateway settings configure provider keys,
-model policies, auto-router, guardrails, and observability.
+Project Gateway settings configure the Gateway's own slices: provider keys, model policies,
+auto-router, and observability. Rule configuration — enforcement guardrails and diagnostic Rules
+— lives in the unified Rules store documented below.
 
-| Method   | Path                                                 | Purpose                                                                                                               |
-| -------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/v1/projects/:projectId/gateway/settings`           | Read Gateway settings                                                                                                 |
-| `PUT`    | `/v1/projects/:projectId/gateway/settings`           | Replace Gateway settings                                                                                              |
-| `DELETE` | `/v1/projects/:projectId/gateway/settings`           | Delete Gateway settings                                                                                               |
-| `POST`   | `/v1/projects/:projectId/gateway/model-policies`     | Update model policies                                                                                                 |
-| `POST`   | `/v1/projects/:projectId/gateway/auto-router`        | Update auto-router config                                                                                             |
-| `GET`    | `/v1/projects/:projectId/gateway/guardrails`         | Read the guardrail profile, including `evidenceCapture`                                                               |
-| `PUT`    | `/v1/projects/:projectId/gateway/guardrails`         | Replace the guardrail profile (rules, mode, and `evidenceCapture`)                                                    |
-| `POST`   | `/v1/projects/:projectId/gateway/guardrails/dry-run` | Test guardrail rules without saving (body requires `direction`: `input` or `output`, `sample`, optional `guardrails`) |
-| `POST`   | `/v1/projects/:projectId/gateway/observability`      | Update the observability slice: master `traceCapture.mode` and diagnostic filters                                     |
-| `POST`   | `/v1/projects/:projectId/gateway/pause`              | Pause Gateway for the project                                                                                         |
-| `POST`   | `/v1/projects/:projectId/gateway/resume`             | Resume Gateway for the project                                                                                        |
+| Method   | Path                                                 | Purpose                                                                                                                                                                 |
+| -------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/v1/projects/:projectId/gateway/settings`           | Read Gateway settings                                                                                                                                                   |
+| `PUT`    | `/v1/projects/:projectId/gateway/settings`           | Replace Gateway settings                                                                                                                                                |
+| `DELETE` | `/v1/projects/:projectId/gateway/settings`           | Delete Gateway settings                                                                                                                                                 |
+| `POST`   | `/v1/projects/:projectId/gateway/model-policies`     | Update model policies                                                                                                                                                   |
+| `POST`   | `/v1/projects/:projectId/gateway/auto-router`        | Update auto-router config                                                                                                                                               |
+| `GET`    | `/v1/projects/:projectId/gateway/guardrails`         | Read the enforcement GuardrailProfile (rules, `parallelChecks`, `evidenceCapture`); same data as the Rules Enforcement partition                                        |
+| `PUT`    | `/v1/projects/:projectId/gateway/guardrails`         | Replace the whole enforcement profile; response is the updated GuardrailProfile itself                                                                                  |
+| `POST`   | `/v1/projects/:projectId/gateway/guardrails/dry-run` | Test guardrail rules without saving (body requires `direction`: `input` or `output`, `sample`, optional `posture` (`enforce`/`audit`) and temporary `guardrails` draft) |
+| `POST`   | `/v1/projects/:projectId/gateway/observability`      | Update the observability slice: master `traceCapture.mode` and diagnostic filters                                                                                       |
+| `POST`   | `/v1/projects/:projectId/gateway/pause`              | Pause Gateway for the project                                                                                                                                           |
+| `POST`   | `/v1/projects/:projectId/gateway/resume`             | Resume Gateway for the project                                                                                                                                          |
+
+The profile endpoints are compatibility-shaped views over the unified Rules store. `GET` accepts
+`rules:read` or `guardrails:evaluate` (sessions need `project:read`); `PUT` requires `rules:write`
+(sessions need `project:update`). The dry-run endpoint accepts `rules:read` or
+`guardrails:evaluate` and can evaluate a temporary `guardrails` draft without persisting it.
+
+## Rules
+
+All rule configuration — synchronous enforcement guardrails and asynchronous diagnostic Rules —
+is stored in the unified `rules` and `rule_family_settings` tables and managed through this API.
+Authentication accepts a project API key with `rules:read` / `rules:write`, or a signed-in session
+with `project:read` / `project:update`.
+
+| Method  | Path                                                        | Purpose                                                                                                                                                               |
+| ------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/v1/projects/:projectId/rules`                             | Full document: `{ enforcement: { settings, rules }, diagnosis: { rules } }`                                                                                           |
+| `GET`   | `/v1/projects/:projectId/rules/:ruleId`                     | One rule view `{ owner, revision, rule }`                                                                                                                             |
+| `PATCH` | `/v1/projects/:projectId/rules/:ruleId`                     | Update one enforcement or diagnosis rule (below)                                                                                                                      |
+| `PUT`   | `/v1/projects/:projectId/rules/family-settings/enforcement` | Replace the enforcement `GuardrailConfig` (failure policy, supporting capture toggles, parallel checks, …); per-rule action and `recordDestination` live on each rule |
+| `PUT`   | `/v1/projects/:projectId/rules/family-settings/diagnosis`   | Replace diagnosis family settings (currently `scheduling`)                                                                                                            |
+| `POST`  | `/v1/projects/:projectId/rules/reset`                       | Restore every built-in rule and family setting to defaults                                                                                                            |
+
+`GET /rules` provisions the built-in catalog on first open and returns:
+
+```json
+{
+  "enforcement": {
+    "settings": { "evidenceCapture": {} },
+    "rules": [{ "id": "provon.guard.pii", "enabled": true, "config": {} }]
+  },
+  "diagnosis": {
+    "rules": [
+      { "id": "dgrl_…", "key": "runtime-reliability", "status": "enabled", "configuration": {} }
+    ]
+  }
+}
+```
+
+`PATCH /rules/:ruleId` is owner-specific. Enforcement rules accept:
+
+```json
+{
+  "enabled": true,
+  "priority": 10,
+  "config": {},
+  "recordDestination": "finding",
+  "expectedRevision": 3
+}
+```
+
+`recordDestination` is `trace` (default; retain the request trace only) or `finding` (also publish a
+Finding). Diagnosis rules accept:
+
+```json
+{
+  "status": "enabled",
+  "configuration": { "minDiagnosticConfidence": 0.5, "recordDestination": "finding" },
+  "expectedRevision": 3
+}
+```
+
+Diagnosis `configuration` keys merge into the stored configuration and are normalized; `status` is
+`enabled` or `disabled`. The diagnosis `recordDestination` defaults to `finding`; `trace` keeps
+detections in trace/run telemetry without publishing Findings. Both forms return
+`{ "revision": 4, "rule": { … } }`. An unknown rule returns `404 RULE_NOT_FOUND`, invalid bodies
+return `400 INVALID_RULE_REQUEST`, and a stale `expectedRevision` returns
+`409 RULE_REVISION_CONFLICT`.
+
+The read-only inspection routes `GET /v1/projects/:projectId/diagnostics/rules` and
+`GET .../diagnostics/rules/:ruleId` are also available under `diagnostics:read`; diagnostic
+backfills use `POST .../diagnostics/rules/:ruleId/backfill-requests` and on-demand runs use
+`POST /v1/projects/:projectId/diagnostics/analysis-runs` (both require `diagnostics:write`).
 
 ## Integrations
 

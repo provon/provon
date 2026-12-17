@@ -35,6 +35,7 @@ const NODE_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
   'gatewayProxy',
   'workspace',
   'diagnostics',
+  'rules',
   'playground',
   'mcpManagement',
   'mcpProxy',

@@ -76,7 +76,7 @@ describe('getOtlpRuntime telemetry summary materialization queue', () => {
         projectId: TEST_PROJECT_ID,
         traceIds: ['trace_1'],
       }),
-      undefined,
+      { delaySeconds: 2 },
     );
   });
 

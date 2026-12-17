@@ -1,6 +1,6 @@
 ---
 description: 'Guardrails inspect prompts, tool calls, and streamed responses across the Guard API, SDKs, agent hooks, and server-side model reviews, then audit, rewrite, or block supported conditions.'
-updated: 2026-12-09
+updated: 2026-12-16
 ---
 
 # AI Guardrails
@@ -13,7 +13,7 @@ The built-in rules run in the engine's fixed evaluation order, optionally overri
 explicit priority.
 
 > **Start with one rule.** The fastest path is the deterministic **Custom policy terms** rule: add a
-> term, set action **Block** and mode **Enforce**, then test a sample. It needs no model provider
+> term, set its action **Block**, turn the rule on, then test a sample. It needs no model provider
 > key. The [Quickstart](../get-started/quickstart.md) walks through it; the
 > [rule catalog](./rules.md) lists every rule and parameter.
 
@@ -26,6 +26,24 @@ payload. Guardrails do not grant permissions, execute tools, or prove that an ag
 task.
 Application authorization stays in your application and its execution layer; task-level diagnosis
 lives in [Findings](../findings/index.md).
+
+## Where guardrails are configured
+
+Guardrail configuration lives on the unified **Rules** page in the Workbench; filter to
+**Guardrails** (`/rules?family=guardrails`, or **Rules** in the project navigation). The page
+collects each rule's on/off state, action and parameters, the evaluation failure strategy, evidence
+capture, the built-in plugin rules with their parameters and priorities, templates and profile
+import/export, Test/dry-run with a simulated posture, and hit statistics. The card status badge
+shows the effective action (Off, Log, Block, Redact/Limit), and the overflow menu provides
+Observe-all and Pause-all bulk operations. Filtering the same page to **Diagnosis** configures
+the asynchronous diagnostic Rules covered in [Findings](../findings/rules.md).
+
+Automation uses the unified Rules API — `GET /v1/projects/:projectId/rules` returns both
+partitions, `PATCH .../rules/:ruleId` edits one rule with revision checks, and
+`PUT .../rules/family-settings/enforcement` replaces the enforcement settings; see
+[Workspace API](../api/workspace.md#rules). The profile-shaped
+`GET/PUT /v1/projects/:projectId/gateway/guardrails` and dry-run endpoints remain available for
+existing profile workflows and read/write the same unified store.
 
 ## What are guardrails in AI?
 
@@ -72,28 +90,27 @@ coexist: framework checks can validate application-specific objects before a req
 Provon enforces a consistent policy across clients and providers. They are not the same control,
 and neither replaces authorization.
 
-## Modes and actions
+## Rule status and actions
 
-Every rule sits inside one project-wide mode:
-
-| Mode        | Behavior                                            |
-| ----------- | --------------------------------------------------- |
-| **Off**     | Do not evaluate guardrails                          |
-| **Audit**   | Record the match and allow the exchange             |
-| **Enforce** | Apply the configured action for each triggered rule |
+Each enforcement rule is an independent control: the card switch enables or disables it, and its
+action decides what happens when it matches. There is no project-wide mode that downgrades every
+rule at once. The status badge on a rule card shows the effective state at a glance — **Off**,
+**Log**, **Block**, or **Redact/Limit** — and the action can be changed directly from that badge.
 
 A rule supports only the actions it can execute; invalid pairs are rejected with `400` when settings
 are written, not reinterpreted at request time.
 
 | Action        | Runtime behavior                                                                                                                        |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Audit**     | Record only; do not change the request or response                                                                                      |
+| **Log**       | Record only; do not change the request or response                                                                                      |
 | **Block**     | Reject the exchange with HTTP `409`, or terminate an in-progress stream when the match is only known after delivery started             |
 | **Transform** | Redact supported sensitive content, or rewrite the request to lower a supported limit (for example capping requested completion tokens) |
 
-Start new rules in **Audit** against representative traffic. Audit records the action Enforce would
-have taken as `provon.guard.would_action`, so false positives can be reviewed before any traffic is
-blocked.
+Start new rules in **Log** against representative traffic. Log records the action a blocking rule
+would have taken as `provon.guard.would_action`, so false positives can be reviewed before any
+traffic is blocked. The Rules overflow menu provides **Observe all rules** (set every enabled rule to
+Log) for a fleet-wide shadow rollout and **Pause all rules** to stop enforcement; the Test panel can
+also simulate an Audit/Log posture for a single probe without changing saved configuration.
 
 ## How evaluation is layered
 
@@ -144,25 +161,25 @@ The full plugin-id, direction, and action matrix is in the [rule catalog](./rule
 
 ## Task map
 
-| Want to                                                          | Go to                                                                                                             |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Start from a template, import, or export a guardrail profile     | Workbench **Guardrails → Templates / Import / Export**                                                            |
-| Browse every plugin id, direction, and supported action          | [Rule catalog](./rules.md)                                                                                        |
-| Redact PII or secrets, choose a redaction mode                   | [Sensitive data](./sensitive-data.md)                                                                             |
-| Stop prompt injection and enforce your content policies          | [Prompt safety](./prompt-safety.md)                                                                               |
-| Govern agent tools and untrusted tool results                    | [Tool governance](./tool-governance.md)                                                                           |
-| Write natural-language policies or validate output schemas       | [Semantic and output rules](./semantic-and-output.md)                                                             |
-| Choose which decisions are retained as trace evidence            | Workbench **Guardrails → Capture**, or [Testing and observability](./testing-and-observability.md#trace-evidence) |
-| Dry-run rules, read trace evidence, or handle the block contract | [Testing and observability](./testing-and-observability.md)                                                       |
-| Cap token or context budgets                                     | [Semantic and output rules](./semantic-and-output.md)                                                             |
+| Want to                                                             | Go to                                                                                                                                                 |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start from a template, import, or export a guardrail profile        | Workbench **Rules → Guardrails** (templates and Import/Export in the actions menu)                                                                    |
+| Browse every plugin id, direction, and supported action             | [Rule catalog](./rules.md)                                                                                                                            |
+| Redact PII or secrets, choose a redaction mode                      | [Sensitive data](./sensitive-data.md)                                                                                                                 |
+| Stop prompt injection and enforce your content policies             | [Prompt safety](./prompt-safety.md)                                                                                                                   |
+| Govern agent tools and untrusted tool results                       | [Tool governance](./tool-governance.md)                                                                                                               |
+| Write natural-language policies or validate output schemas          | [Semantic and output rules](./semantic-and-output.md)                                                                                                 |
+| Choose whether a rule's hits stay in Traces or also become Findings | Expand the rule in Workbench **Rules → Guardrails** and set **Record**, or [Testing and observability](./testing-and-observability.md#trace-evidence) |
+| Dry-run rules, read trace evidence, or handle the block contract    | [Testing and observability](./testing-and-observability.md)                                                                                           |
+| Cap token or context budgets                                        | [Semantic and output rules](./semantic-and-output.md)                                                                                                 |
 
 ## Next steps
 
-1. Apply a template or add rules individually from the Workbench **Guardrails** page. Templates
-   replace the current profile and start in **Audit**.
+1. Apply a template or add rules individually from the Workbench **Rules → Guardrails** page.
+   Templates replace the current profile and start in **Audit**.
 2. Review the [rule catalog](./rules.md) and pick the families that match your risk model.
-3. Inspect matches in the Workbench, then switch individual rules to **Enforce** once false
-   positives are understood, and verify clients handle the
+3. Inspect matches in **Rules → Guardrails** hit statistics or in **Traces**, then switch individual
+   rules to **Enforce** once false positives are understood, and verify clients handle the
    [`409` block contract](./testing-and-observability.md#block-contract).
-4. Export the profile from the Workbench to version it, move it between projects, or re-import it
-   through **Guardrails → Templates / Import**.
+4. Export the profile from **Rules → Guardrails** to version it, move it between projects, or
+   re-import it through the Import/Export menu.

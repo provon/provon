@@ -503,6 +503,7 @@ describe('createGatewayProjectRuntimeResolver', () => {
     let runtimeTargetQuery: Parameters<GatewayProviderKeyStore['listEnabled']>[0] | null = null;
     const resolver = createGatewayProjectRuntimeResolver({
       db: gatewaySettingsDb({ providers: [], autoRouter: { enabled: true } }),
+      ruleStore: emptyRuleStore,
       usagePolicyStore: {
         async listRuntimePolicies() {
           return [];
@@ -553,6 +554,7 @@ describe('createGatewayProjectRuntimeResolver', () => {
     const error = new Error('no such table: project_capabilities');
     const resolver = createGatewayProjectRuntimeResolver({
       db: failingGatewaySettingsDb(error),
+      ruleStore: emptyRuleStore,
       usagePolicyStore: {
         async listRuntimePolicies() {
           return [];
@@ -578,6 +580,7 @@ describe('createGatewayProjectRuntimeResolver', () => {
     const error = new Error('no such table: gateway_provider_keys');
     const resolver = createGatewayProjectRuntimeResolver({
       db: gatewaySettingsDb({}),
+      ruleStore: emptyRuleStore,
       usagePolicyStore: {
         async listRuntimePolicies() {
           return [];
@@ -797,6 +800,11 @@ function runtimeSnapshot() {
     updatedAt: 1,
   };
 }
+
+const emptyRuleStore = {
+  listRules: async () => [],
+  getFamilySettings: async () => null,
+} as never;
 
 function gatewaySettingsDb(configJson: Record<string, unknown>) {
   const row = {

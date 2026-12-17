@@ -14,6 +14,7 @@ export type GatewayTraceCaptureMode = 'off' | 'all' | 'filtered';
 export type GatewayTraceCaptureFilter =
   | { type: 'failed_response' }
   | { type: 'decision_action'; actions: readonly string[] }
+  | { type: 'decision_rule'; ruleIds: readonly string[] }
   | { type: 'recovered_request' }
   | { type: 'duration_ms'; op: 'gte'; value: number }
   | { type: 'cost_usd'; op: 'gte'; value: number }
@@ -120,6 +121,9 @@ function gatewayTraceCaptureFilterMatches(
   }
   if (filter.type === 'decision_action') {
     return (input.request.decisionActions ?? []).some((action) => filter.actions.includes(action));
+  }
+  if (filter.type === 'decision_rule') {
+    return (input.request.decisionRuleIds ?? []).some((ruleId) => filter.ruleIds.includes(ruleId));
   }
   if (filter.type === 'recovered_request') {
     return input.response.status < 400 && (input.attemptSpans ?? []).some(isErrorAttemptSpan);

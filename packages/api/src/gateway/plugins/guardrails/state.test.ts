@@ -6,7 +6,6 @@ import {
   appendModelReviewSpans,
   ensureModelReviewSpans,
   guardrailDecisionsOf,
-  guardrailMode,
   modelReviewSpansOf,
   registerGuardrailObservation,
   GUARDRAIL_STATE,
@@ -44,7 +43,6 @@ function makePluginContext(
 describe('guardrail request state', () => {
   it('preserves decision order and registered observation promises', () => {
     const ctx = makePluginContext();
-    expect(guardrailMode(ctx)).toBe('off');
     const first = {
       pluginId: 'one',
       action: 'audit' as const,

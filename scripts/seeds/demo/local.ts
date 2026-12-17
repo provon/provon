@@ -33,6 +33,7 @@ import {
 import { seedPlaygroundData } from './playground.js';
 import { AUXILIARY_SEED_FORWARD_WINDOW_HOURS, HOUR_MS, type SeedDemoResult } from './seed-data.js';
 import { seedDiagnosticRules } from './diagnostic-rules.js';
+import { seedGuardrailRules } from './guardrail-rules.js';
 import {
   seedDemoMemberships,
   seedDemoUsers,
@@ -113,6 +114,7 @@ export async function seedDemoData(
     await seedWorkspace(metaDb, organizationId, projectId);
     await seedEngineeringProject(metaDb, organizationId, engineeringProjectId);
     const diagnosticRules = await seedDiagnosticRules(metaDb, projectId);
+    const guardrailRules = await seedGuardrailRules(metaDb, projectId);
     const testAccount = await seedTestAccount(metaDb, organizationId, [
       projectId,
       engineeringProjectId,
@@ -230,6 +232,7 @@ export async function seedDemoData(
       gatewayUsageLimits,
       findings,
       diagnosticRules,
+      guardrailRules,
       modelPricing,
       gatewayProviderKeys,
       mcp,

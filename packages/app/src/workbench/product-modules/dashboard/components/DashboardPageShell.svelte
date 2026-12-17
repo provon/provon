@@ -123,6 +123,10 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
     return null;
   }
 
+  // Pinned toolbar keeps an 8px inset from the scroll pane's top edge (the
+  // TopNav's lower edge); mirrors the `top-2` sticky offset on the wrapper.
+  const TOOLBAR_PINNED_INSET_PX = 8;
+
   // The toolbar divider exists only while the bar is pinned to the top of the
   // scroll pane. At rest the page owns the gap above the first widget; once
   // stuck, the bar needs its own lower edge to separate it from the content
@@ -141,7 +145,8 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
     const update = () => {
       frame = 0;
       toolbarStuck =
-        toolbar.getBoundingClientRect().top - scrollParent.getBoundingClientRect().top <= 0.5;
+        toolbar.getBoundingClientRect().top - scrollParent.getBoundingClientRect().top <=
+        TOOLBAR_PINNED_INSET_PX + 0.5;
     };
     const schedule = () => {
       if (frame === 0) frame = requestAnimationFrame(update);
@@ -596,14 +601,26 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
   {/if}
 
   <!--
-    The sticky bar owns an 8px vertical inset so the pinned band never touches
-    the top-nav edge above it or the widget grid sliding beneath it; the inset
-    is opaque background, so scrolled content stays hidden behind it.
+    At rest the wrapper is exactly the 40px band: PageStack owns the 24px
+    nav→toolbar inset (16px below lg) and the shell gap-6 owns the 24px
+    toolbar→grid rhythm, matching Traces/Findings. When pinned, `top-2` keeps
+    an 8px inset from the TopNav edge; the absolutely positioned backdrop
+    extends the opaque surface 8px above and below the band so that inset (and
+    the strip over the grid sliding beneath) stays covered. The extension is
+    out of flow and paints the same background, so at rest it is invisible and
+    never changes the rhythm. The stuck hairline sits on the backdrop's lower
+    edge, 8px below the band.
   -->
   <div
     bind:this={toolbarElement}
-    class={dashboardMode === 'interactive' ? 'relative sticky top-0 z-40 bg-background py-2' : 'shrink-0'}
+    class={dashboardMode === 'interactive' ? 'relative sticky top-2 z-40' : 'shrink-0'}
   >
+    {#if dashboardMode === 'interactive'}
+      <div
+        class="pointer-events-none absolute inset-x-0 -top-2 -bottom-2 -z-10 bg-background"
+        aria-hidden="true"
+      ></div>
+    {/if}
     <DashboardToolbar
       bind:range
       bind:pageFilters
@@ -635,7 +652,7 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
       <!-- Full-bleed rule: 100vw centred on the page column and clipped by the
            shell's overflow-x-hidden scroll pane, so it spans the pane edges. -->
       <span
-        class="pointer-events-none absolute bottom-0 left-1/2 h-px w-screen -translate-x-1/2 bg-border/70"
+        class="pointer-events-none absolute -bottom-2 left-1/2 z-10 h-px w-screen -translate-x-1/2 bg-border/70"
         aria-hidden="true"
       ></span>
     {/if}

@@ -22,10 +22,10 @@ function decision(overrides: Partial<GuardrailDecision> = {}): GuardrailDecision
 }
 
 describe('tool-call decision projection', () => {
-  it('keeps audit mode allowing while reporting the enforcement result', () => {
+  it('keeps an audit-action decision allowing while reporting the enforcement result', () => {
     const body = toolCallDecision({
       ...base,
-      mode: 'audit',
+      mode: 'enforce',
       decisions: [decision({ action: 'audit', wouldAction: 'block' })],
     });
     expect(body).toMatchObject({

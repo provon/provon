@@ -1,9 +1,8 @@
 import type { AttributeValue, SpanEvent } from '@provon/telemetry-schema';
-import type { GuardrailConfig, GuardrailDecision, GuardrailCheckRecord } from './types.js';
+import type { GuardrailDecision, GuardrailCheckRecord } from './types.js';
 import { blockingGuardrailDecision } from './decision.js';
 
 export function guardrailAttributes(input: {
-  mode: GuardrailConfig['mode'];
   decisions: readonly GuardrailDecision[];
 }): Record<string, AttributeValue> {
   const matches = input.decisions.filter(isGuardrailPolicyMatch);
@@ -11,7 +10,6 @@ export function guardrailAttributes(input: {
   const first = matches[0];
   const representative = blocking ?? first;
   return compactAttributes({
-    'provon.guard.mode': input.mode,
     'provon.guard.triggered': matches.length > 0 ? true : null,
     'provon.guard.action': representative?.action ?? null,
     'provon.guard.plugin.id': representative?.pluginId ?? null,

@@ -4,7 +4,6 @@
  * keep hitting the exact same wire contract.
  */
 import { describe, expect, it } from 'vitest';
-import { GUARDRAIL_PROFILE_SCHEMA } from '@provon/guardrails/profile';
 import { ApiClient } from './client';
 import { listEnabledAuthProviders, resetPassword, verifyEmail } from './auth';
 import {
@@ -38,12 +37,7 @@ import {
   updateProjectApiKeyUsagePolicy,
 } from './project-api-keys';
 import { deleteProjectConnector, listProjectConnectors } from './project-connectors';
-import {
-  getGatewaySettings,
-  pauseGateway,
-  updateGatewayAutoRouter,
-  updateGatewayGuardrails,
-} from './gateway';
+import { getGatewaySettings, pauseGateway, updateGatewayAutoRouter } from './gateway';
 
 interface Recorded {
   url: string;
@@ -132,11 +126,6 @@ describe('workspace endpoint contract', () => {
     await createProjectApiKey(project, { name: 'ci' });
     await updateProjectApiKeyUsagePolicy(project, 'k1', 'pol1', { enabled: false });
     await updateGatewayAutoRouter(project, { autoRouter: { enabled: true } });
-    await updateGatewayGuardrails(project, {
-      schema: GUARDRAIL_PROFILE_SCHEMA,
-      mode: 'enforce',
-      rules: [],
-    });
 
     expect(calls.map((call) => [call.method, call.url, call.body])).toEqual([
       ['POST', '/v1/auth/email-verifications', '{"token":"t1"}'],
@@ -154,11 +143,6 @@ describe('workspace endpoint contract', () => {
       ['POST', '/v1/projects/p%201/api-keys', '{"name":"ci"}'],
       ['PATCH', '/v1/projects/p%201/api-keys/k1/usage-policies/pol1', '{"enabled":false}'],
       ['POST', '/v1/projects/p%201/gateway/auto-router', '{"autoRouter":{"enabled":true}}'],
-      [
-        'PUT',
-        '/v1/projects/p%201/gateway/guardrails',
-        '{"schema":"provon.guardrails/v1","mode":"enforce","rules":[]}',
-      ],
     ]);
   });
 

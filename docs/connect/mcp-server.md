@@ -16,8 +16,9 @@ This is different from the Provon **MCP gateway** (the server-side surface that 
 - Node.js 22 or newer.
 - A Provon project API key. Default project keys include the capabilities the read tools need:
   - `telemetry:read` for traces, spans, conversations, users, and stats.
-  - `diagnostics:read` for Findings and diagnostic rules.
-  - `guardrails:evaluate` (or `gateway:manage`) for guardrail summaries.
+  - `diagnostics:read` for Findings and diagnostic Rules.
+  - `rules:read` for the unified Rules document and guardrail profile/summary reads;
+    `guardrails:evaluate` is also accepted for guardrail profile reads.
   - `workspace:read` for automatic project discovery.
 - For self-hosted Provon, the API origin of your deployment.
 
@@ -106,7 +107,9 @@ All default tools are project-scoped and never mutate project data:
 - **Observed users** — `list_observed_users`, `get_observed_user`.
 - **Findings** — `list_findings`, `get_finding`, `get_finding_counts`, `get_finding_stats`.
 - **Diagnostics and guardrails** — `list_diagnostic_rules`, `get_guardrails`,
-  `get_guardrail_stats`.
+  `get_guardrail_stats`. These investigate the unified Rules store through the retained
+  diagnostic-rules and guardrail-profile read endpoints; the tool names and response semantics are
+  unchanged.
 
 List and statistics tools default to the last 7 days unless a `range` is supplied. Relative windows
 accept `1h`, `24h`, and `7d`; absolute windows use `"<startMs>-<endMs>"`. List results carry a

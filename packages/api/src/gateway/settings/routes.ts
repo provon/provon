@@ -17,18 +17,18 @@ import { jsonErrorResponse } from '../../http/hono/responses.js';
 import { Hono, type Context } from 'hono';
 import {
   assertGatewayModelPoliciesConfig,
-  gatewayGuardrailProfile,
+  enforcementGuardrailProfile,
   normalizeGatewayAutoRouterFromJson,
   normalizeGatewayGuardrailsFromJson,
   normalizeGatewayModelPoliciesFromJson,
   normalizeGatewayObservabilityFromJson,
-  applyGatewayGuardrails,
   applyGatewayModelPolicies,
   applyGatewayObservability,
 } from '../management/form-inputs.js';
 import { GuardrailProfileError, parseGuardrailProfile } from '@provon/guardrails/profile';
 import type { SessionRouteServices } from '../../session/route-options.js';
 import type { GatewaySettingsService } from './service.js';
+import type { RulesService } from '../../rules/rules-service.js';
 import { sessionRoute } from '../../session/session-route.js';
 import { readJsonObject, inputObject } from '../../session/request-parsing.js';
 import { gatewaySettingsUpdateInput } from './inputs.js';
@@ -40,6 +40,8 @@ import {
 export interface GatewaySettingsRouteServices extends SessionRouteServices {
   gateway: GatewaySettingsService;
   guardrailModelClient?: GatewayModelClient;
+  /** Unified rules store backing the guardrail profile contract. */
+  rulesService?: RulesService;
 }
 
 interface GuardrailAccessCheck {
@@ -49,8 +51,8 @@ interface GuardrailAccessCheck {
 
 /**
  * Guardrail profiles are readable by Workbench sessions and by API keys that
- * can already evaluate against them; writing requires the gateway management
- * capability (API key) or project update permission (session).
+ * carry `rules:read` (or the runtime evaluation capability); writing requires
+ * `rules:write` (API key) or project update permission (session).
  */
 async function resolveGuardrailAccess(
   c: Context,
@@ -162,20 +164,26 @@ export function createGatewaySettingsRoutes(
 
   app.get('/v1/projects/:projectId/gateway/guardrails', async (c) => {
     const access = await resolveGuardrailAccess(c, authResolver, {
-      capabilities: ['guardrails:evaluate', 'gateway:manage'],
+      capabilities: ['rules:read', 'guardrails:evaluate'],
       permission: 'project:read',
     });
     if (isResponse(access)) return access;
-    const record = await services.gateway.getSettingsForProject(access.projectId);
-    return c.json(gatewayGuardrailProfile(record?.config));
+    const rulesService = services.rulesService;
+    if (!rulesService) return rulesUnavailable();
+    const document = await rulesService.getDocument(access.projectId);
+    return c.json(
+      enforcementGuardrailProfile(document.enforcement.settings, document.enforcement.rules),
+    );
   });
 
   app.put('/v1/projects/:projectId/gateway/guardrails', async (c) => {
     const access = await resolveGuardrailAccess(c, authResolver, {
-      capabilities: ['gateway:manage'],
+      capabilities: ['rules:write'],
       permission: 'project:update',
     });
     if (isResponse(access)) return access;
+    const rulesService = services.rulesService;
+    if (!rulesService) return rulesUnavailable();
     const body = await readJsonObject(c);
     if (body instanceof Response) return body;
     let profile;
@@ -184,12 +192,9 @@ export function createGatewaySettingsRoutes(
     } catch (error) {
       return invalidGuardrail(c, error, 'INVALID_GUARDRAIL_PROFILE');
     }
-    const existing = await services.gateway.getSettingsForProject(access.projectId);
-    const baseConfig = existing?.config ?? { providers: [] };
-    let guardrails;
+    let normalized;
     try {
-      guardrails = normalizeGatewayGuardrailsFromJson({
-        mode: profile.mode,
+      normalized = normalizeGatewayGuardrailsFromJson({
         ...(profile.parallelChecks === undefined ? {} : { parallelChecks: profile.parallelChecks }),
         ...(profile.onEvaluationFailure === undefined
           ? {}
@@ -202,21 +207,23 @@ export function createGatewaySettingsRoutes(
     } catch (error) {
       return invalidGuardrail(c, error, 'INVALID_GUARDRAIL_RULE');
     }
-    const config = applyGatewayGuardrails(baseConfig, guardrails);
+    const document = await rulesService.replaceEnforcementProfile(access.projectId, {
+      settings: normalized.guardrails,
+      rules: normalized.plugins,
+    });
     return c.json(
-      await services.gateway.saveSettingsForProject(access.projectId, {
-        enabled: existing?.enabled ?? true,
-        config,
-      }),
+      enforcementGuardrailProfile(document.enforcement.settings, document.enforcement.rules),
     );
   });
 
   app.post('/v1/projects/:projectId/gateway/guardrails/dry-run', async (c) => {
     const access = await resolveGuardrailAccess(c, authResolver, {
-      capabilities: ['guardrails:evaluate', 'gateway:manage'],
+      capabilities: ['rules:read', 'guardrails:evaluate'],
       permission: 'project:read',
     });
     if (isResponse(access)) return access;
+    const rulesService = services.rulesService;
+    if (!rulesService) return rulesUnavailable();
     const body = await readJsonObject(c);
     if (body instanceof Response) return body;
     const input = inputObject(body) as Record<string, unknown>;
@@ -233,15 +240,9 @@ export function createGatewaySettingsRoutes(
         400,
       );
     }
-    const existing = await services.gateway.getSettingsForProject(access.projectId);
-    const baseConfig = existing?.config ?? { providers: [] };
-    let config = baseConfig;
     if (input.guardrails) {
       try {
-        config = applyGatewayGuardrails(
-          baseConfig,
-          normalizeGatewayGuardrailsFromJson(input.guardrails),
-        );
+        normalizeGatewayGuardrailsFromJson(input.guardrails);
       } catch (error) {
         return c.json(
           {
@@ -255,6 +256,7 @@ export function createGatewaySettingsRoutes(
         );
       }
     }
+    const enforcement = (await rulesService.getDocument(access.projectId)).enforcement;
     const endpoint =
       typeof input.endpoint === 'string' &&
       GUARDRAIL_ENDPOINTS.includes(input.endpoint as (typeof GUARDRAIL_ENDPOINTS)[number])
@@ -294,6 +296,19 @@ export function createGatewaySettingsRoutes(
         },
         400,
       );
+    const posture = input.posture === undefined ? 'enforce' : input.posture;
+    if (posture !== 'audit' && posture !== 'enforce') {
+      return c.json(
+        {
+          error: {
+            code: 'INVALID_GUARDRAIL_POSTURE',
+            message: 'posture must be audit or enforce',
+            details: {},
+          },
+        },
+        400,
+      );
+    }
     if (target === 'tool_call' && typeof input.sample === 'string') {
       try {
         JSON.parse(input.sample);
@@ -312,12 +327,14 @@ export function createGatewaySettingsRoutes(
     }
     return c.json(
       await runGatewayGuardrailDryRun(
-        config,
+        { config: enforcement.settings, rules: enforcement.rules },
         {
           direction: direction as GatewayGuardrailDryRunDirection,
+          posture,
           sample: input.sample,
           requestBody: isRecord(input.requestBody) ? input.requestBody : null,
           endpoint,
+          guardrails: input.guardrails,
           target: target as import('@provon/guardrails/preview').GuardrailPreviewTarget | undefined,
           toolName: typeof input.toolName === 'string' ? input.toolName : undefined,
           expected: input.expected as 'allow' | 'block' | undefined,
@@ -398,6 +415,14 @@ function invalidModelPolicy(c: Context, error: unknown): Response {
       },
     },
     400,
+  );
+}
+
+function rulesUnavailable(): Response {
+  return jsonErrorResponse(
+    503,
+    'RULES_UNAVAILABLE',
+    'The unified rules store is not configured for this deployment.',
   );
 }
 

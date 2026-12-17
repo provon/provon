@@ -18,7 +18,7 @@ const services = { now: Date.now, resolveContextWindow: async () => null };
 describe('structured output rule', () => {
   it('fails closed for a missing runtime validator but marks dry-run dependency missing', async () => {
     const step = prepareChecks({
-      mode: 'enforce',
+      posture: 'enforce',
       direction: 'output',
       rule: { id: 'provon.guard.structured-output', enabled: true, config: { action: 'block' } },
     })[0]!;
@@ -35,7 +35,7 @@ describe('structured output rule', () => {
   });
   it('declares complete-sample audits without blocking output delivery', () => {
     const step = prepareChecks({
-      mode: 'audit',
+      posture: 'audit',
       direction: 'output',
       requestBody,
       rule: { id: 'provon.guard.structured-output', enabled: true, config: { action: 'block' } },

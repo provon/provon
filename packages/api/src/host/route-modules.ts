@@ -7,6 +7,7 @@ import type { ApiHostResources } from './resources.js';
 import { FindingsDashboardQueryService } from '../dashboards/findings-query-service.js';
 import { ViewRoutingDashboardQueryService } from '../dashboards/view-routing-query-service.js';
 import { commitGatewayTelemetryRecords } from '../gateway/telemetry-commit.js';
+import { RulesService } from '../rules/rules-service.js';
 
 export function createApiHostRouteModules(
   opts: CreateApiHostAssemblyOptions,
@@ -73,12 +74,16 @@ export function createApiHostRouteModules(
       })
     : spansDashboardQueryService;
 
+  const rulesService = analysisStores.ruleStore
+    ? new RulesService(analysisStores.ruleStore)
+    : undefined;
+
   return {
-    ...(gatewayManagement.gatewayToolCheckSettingsStore
+    ...(gatewayManagement.gatewayToolCheckPolicySource
       ? {
           agentHooks: {
             authResolver: routeAuthResolver,
-            settings: gatewayManagement.gatewayToolCheckSettingsStore,
+            settings: gatewayManagement.gatewayToolCheckPolicySource,
             ...(resources.modelInvoker ? { modelClient: resources.modelInvoker } : {}),
             writeModelReviewTrace: async (input) => {
               await commitGatewayTelemetryRecords({
@@ -156,6 +161,7 @@ export function createApiHostRouteModules(
                       : {}),
                     gateway: platformServices.gateway,
                     guardrailModelClient: resources.modelInvoker,
+                    ...(rulesService ? { rulesService } : {}),
                     connectorStateSecret: platformServices.connectorStateSecret,
                     env: opts.env ?? {},
                   },
@@ -180,6 +186,14 @@ export function createApiHostRouteModules(
             ...(analysisStores.findingWorkItemSyncService
               ? { findingWorkItemSyncService: analysisStores.findingWorkItemSyncService }
               : {}),
+          },
+        }
+      : {}),
+    ...(rulesService
+      ? {
+          rules: {
+            authResolver: routeAuthResolver,
+            service: rulesService,
           },
         }
       : {}),

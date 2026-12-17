@@ -7,7 +7,8 @@ import type { GuardrailDecision } from '../../types.js';
 import { isRecord } from '../../json.js';
 
 export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[] {
-  const audit = input.mode === 'audit' || configuredGuardrailAction(input.rule.config) === 'audit';
+  const audit =
+    input.posture === 'audit' || configuredGuardrailAction(input.rule.config) === 'audit';
   return [
     {
       rule: input.rule,
@@ -42,7 +43,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
               {
                 ...guardrailDecision({
                   pluginId: input.rule.id,
-                  mode: audit ? 'audit' : 'enforce',
+                  posture: audit ? 'audit' : 'enforce',
                   action: configuredGuardrailAction(input.rule.config),
                   direction: 'output',
                   category: 'invalid_tool_arguments',

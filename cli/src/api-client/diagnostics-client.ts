@@ -120,12 +120,15 @@ export class DiagnosticsApiClient extends BaseApiClient {
     return this.requestJson<T>('GET', this.apiPath('/diagnostics/rules'));
   }
 
+  /**
+   * Patches a diagnosis rule through the unified Rules API. The body uses the
+   * diagnosis patch shape (`status` and/or `configuration`); the response is
+   * `{ revision, rule }`.
+   */
   updateDiagnosticRule<T>(ruleId: string, body: Record<string, unknown>): Promise<T> {
-    return this.requestJson<T>(
-      'PATCH',
-      this.apiPath(`/diagnostics/rules/${encodeURIComponent(ruleId)}`),
-      { json: body },
-    );
+    return this.requestJson<T>('PATCH', this.apiPath(`/rules/${encodeURIComponent(ruleId)}`), {
+      json: body,
+    });
   }
 
   enqueueDiagnosticRuleBackfill<T>(ruleId: string, body: Record<string, unknown>): Promise<T> {

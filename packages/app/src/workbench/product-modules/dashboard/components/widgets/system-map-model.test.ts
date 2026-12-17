@@ -5,7 +5,7 @@ import { buildSystemMapNodes, formatSystemMapCount } from './system-map-model';
 
 const topology: GatewaySystemTopology = {
   gatewayEnabled: true,
-  guardrailMode: 'enforce',
+  guardrailsActive: true,
   autoRouterEnabled: true,
   modelPolicyCount: 2,
   configuredProviderCount: 3,
@@ -35,7 +35,7 @@ describe('system map model', () => {
     expect(model.gateway).toMatchObject({ title: 'API', status: 'Enabled' });
     expect(model.guardrails).toMatchObject({
       title: 'Guardrails',
-      status: `Enforce · ${formatSystemMapCount(3)} flagged`,
+      status: `Active · ${formatSystemMapCount(3)} flagged`,
       tone: 'healthy',
     });
     expect(model.routing).toMatchObject({ status: 'Auto router' });
@@ -52,13 +52,13 @@ describe('system map model', () => {
       topology: {
         ...topology,
         gatewayEnabled: false,
-        guardrailMode: 'off',
+        guardrailsActive: false,
         configuredProviderCount: 3,
         readyProviderCount: 0,
       },
       pulse,
     });
-    expect(model.guardrails).toMatchObject({ status: 'Off', tone: 'attention' });
+    expect(model.guardrails).toMatchObject({ status: 'Paused', tone: 'attention' });
     expect(model.gateway).toMatchObject({ status: 'Paused', tone: 'inactive' });
     expect(model.providers).toMatchObject({ status: '0/3 ready', tone: 'attention' });
     expect(model.routing).toMatchObject({ tone: 'inactive' });
@@ -82,7 +82,7 @@ describe('system map model', () => {
     });
     expect(model.gateway).toMatchObject({ status: 'Not set up', tone: 'inactive' });
     expect(model.providers).toMatchObject({ status: 'Not configured', tone: 'inactive' });
-    expect(model.guardrails).toMatchObject({ status: 'Enforce' });
+    expect(model.guardrails).toMatchObject({ status: 'Active' });
     expect(model.capture).toMatchObject({ status: 'All requests' });
   });
 });

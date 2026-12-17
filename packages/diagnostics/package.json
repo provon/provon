@@ -50,6 +50,10 @@
       "types": "./dist/rules/definitions.d.ts",
       "import": "./dist/rules/definitions.js"
     },
+    "./rules/projection": {
+      "types": "./dist/rules/projection.d.ts",
+      "import": "./dist/rules/projection.js"
+    },
     "./rules/execution": {
       "types": "./dist/rules/execution.d.ts",
       "import": "./dist/rules/execution.js"
@@ -147,6 +151,7 @@
   },
   "dependencies": {
     "@provon/observability": "workspace:*",
+    "@provon/rules": "workspace:*",
     "fnv1a-64": "^0.1.2",
     "uuid": "^14.0.3"
   },

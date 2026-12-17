@@ -4,7 +4,7 @@ export type ProjectRoutePath =
   | `/dashboard/${string}`
   | '/findings'
   | `/findings/${string}`
-  | '/guardrails'
+  | '/rules'
   | '/mcp'
   | `/mcp/${string}`
   | '/traces'
@@ -36,8 +36,14 @@ export const workspaceProjectRoutes = {
     projectRouteInternal(projectId, '/findings', options),
   finding: (projectId: string, findingId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/findings/${routeSegment(findingId)}`, options),
-  guardrails: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/guardrails', options),
+  rules: (
+    projectId: string,
+    options?: ProjectRouteOptions & { family?: 'guardrails' | 'diagnostics' },
+  ): string =>
+    projectRouteInternal(projectId, '/rules', {
+      ...options,
+      search: mergeRulesFamilySearch(options?.search, options?.family),
+    }),
   mcp: (projectId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, '/mcp', options),
   mcpDetail: (projectId: string, mcpId: string, options?: ProjectRouteOptions): string =>
@@ -131,6 +137,20 @@ function mergeFamilySearch(
   search: URLSearchParams | string | undefined,
   family: 'chat' | 'decision',
 ): string {
+  const params = new URLSearchParams();
+  if (search) {
+    const raw = typeof search === 'string' ? search.replace(/^\?/, '') : search.toString();
+    new URLSearchParams(raw).forEach((value, key) => params.append(key, value));
+  }
+  params.set('family', family);
+  return params.toString();
+}
+
+function mergeRulesFamilySearch(
+  search: URLSearchParams | string | undefined,
+  family: 'guardrails' | 'diagnostics' | undefined,
+): URLSearchParams | string | undefined {
+  if (!family) return search;
   const params = new URLSearchParams();
   if (search) {
     const raw = typeof search === 'string' ? search.replace(/^\?/, '') : search.toString();

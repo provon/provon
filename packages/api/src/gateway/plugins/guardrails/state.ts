@@ -1,9 +1,5 @@
 import type { GatewayPipelineContext } from '@provon/gateway/request/pipeline';
-import type {
-  GuardrailConfig,
-  GuardrailDecision,
-  GuardrailCheckRecord,
-} from '@provon/guardrails/types';
+import type { GuardrailDecision, GuardrailCheckRecord } from '@provon/guardrails/types';
 import { RedactionTokens } from '@provon/guardrails/sensitive/redaction-tokens';
 import {
   createKeyedPseudonymizer,
@@ -32,7 +28,6 @@ export const GUARDRAIL_STATE = {
    * client response is never held behind them.
    */
   observations: 'gateway.guardrail_observations',
-  mode: 'gateway.guardrail_mode',
   /**
    * Upstream usage numbers extracted at the original response stage when an
    * output guardrail replaces the client response with a block. Settlement
@@ -154,10 +149,6 @@ export function registerSlowGateEntry(ctx: GatewayPipelineContext, entry: SlowGa
 
 export function slowGateEntries(ctx: GatewayPipelineContext): SlowGateEntry[] {
   return stateValue<SlowGateEntry[]>(ctx, GUARDRAIL_STATE.slowGateEntries) ?? [];
-}
-
-export function guardrailMode(ctx: GatewayPipelineContext): GuardrailConfig['mode'] {
-  return stateValue<GuardrailConfig['mode']>(ctx, GUARDRAIL_STATE.mode) ?? 'off';
 }
 
 export function recordGuardrailParallelChecks(

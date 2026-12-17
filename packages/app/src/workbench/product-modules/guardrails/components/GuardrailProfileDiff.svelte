@@ -19,12 +19,6 @@
 </script>
 
 <div class="space-y-5">
-  {#if diff.modeChanged}
-    <p class="text-label">
-      Mode changes to <span class="font-medium capitalize">{diff.afterMode}</span>.
-    </p>
-  {/if}
-
   {#if diff.parallelChecksChanged}
     <p class="text-label">Parallel checks setting changes.</p>
   {/if}
@@ -79,7 +73,7 @@
     </section>
   {/if}
 
-  {#if diff.unchanged.length > 0 && diff.added.length === 0 && diff.updated.length === 0 && diff.removed.length === 0 && !diff.modeChanged && !diff.parallelChecksChanged}
+  {#if diff.unchanged.length > 0 && diff.added.length === 0 && diff.updated.length === 0 && diff.removed.length === 0 && !diff.parallelChecksChanged}
     <p class="text-label text-muted-foreground">The configuration is already identical.</p>
   {:else if diff.unchanged.length > 0}
     <p class="text-caption text-muted-foreground">{diff.unchanged.length} unchanged</p>

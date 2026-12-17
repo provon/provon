@@ -29,21 +29,31 @@ function makeRequest(): Request {
   });
 }
 
-function runtimeSnapshot(guardMode: 'off' | 'audit' | 'enforce'): unknown {
+function runtimeSnapshot(scenario: 'enforce' | 'audit' | 'off'): unknown {
   return {
     enabled: true,
-    observability: { guardrails: { mode: guardMode } },
-    plugins: [
-      {
-        id: 'provon.guard.semantic',
-        enabled: true,
-        config: {
-          policies: [
-            { id: 'realtime-block', action: 'block', model: 'classifier', policy: 'policy text' },
+    observability: { guardrails: {} },
+    // Project-wide mode is gone: audit is an audit-action policy and off is
+    // no enabled semantic plugin.
+    plugins:
+      scenario === 'off'
+        ? []
+        : [
+            {
+              id: 'provon.guard.semantic',
+              enabled: true,
+              config: {
+                policies: [
+                  {
+                    id: 'realtime-block',
+                    action: scenario === 'audit' ? 'audit' : 'block',
+                    model: 'classifier',
+                    policy: 'policy text',
+                  },
+                ],
+              },
+            },
           ],
-        },
-      },
-    ],
   };
 }
 
@@ -71,12 +81,12 @@ describe('prepareGatewayRealtimeConnectionsForRequest semantic guard', () => {
     });
   });
 
-  it('does not block realtime traffic under audit or off semantic modes', async () => {
-    for (const mode of ['audit', 'off'] as const) {
+  it('does not block realtime traffic under audit-action or disabled semantic policies', async () => {
+    for (const scenario of ['audit', 'off'] as const) {
       const response = await prepareGatewayRealtimeConnectionsForRequest({
         opts: {
           authResolver,
-          projectRuntimeResolver: async () => runtimeSnapshot(mode) as never,
+          projectRuntimeResolver: async () => runtimeSnapshot(scenario) as never,
           upstreamResolver: vi.fn(() => null),
         } as never,
         authResolver,

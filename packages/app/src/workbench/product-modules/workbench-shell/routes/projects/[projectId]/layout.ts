@@ -1,6 +1,5 @@
-import type { GuardrailProfile } from '@provon/guardrails/profile';
 import { ApiClient } from '$lib/api/client';
-import { getGatewayGuardrailProfile } from '$lib/api/gateway';
+import { getRulesDocument, type RulesDocument } from '$lib/api/rules';
 import { resolveGuardApiBaseUrl } from '$lib/workspace/public-service-base-url';
 import { requirePageProject, type WorkbenchPageData } from '$lib/workspace/route-context';
 import type { Load } from '@sveltejs/kit';
@@ -13,14 +12,13 @@ export const load = (async ({ fetch, params, parent, url }) => {
 
   // The quickstart's first-rule card owns its initial read here so the
   // component stays route-data driven; failure is retried inside the card.
-  let initialGuardrailProfile: GuardrailProfile | null = null;
-  let guardrailLoadError: string | null = null;
+  let initialEnforcement: RulesDocument['enforcement'] | null = null;
+  let rulesLoadError: string | null = null;
   try {
-    initialGuardrailProfile = await getGatewayGuardrailProfile(
-      new ApiClient({ fetch }).withProject(projectId),
-    );
+    const document = await getRulesDocument(new ApiClient({ fetch }).withProject(projectId));
+    initialEnforcement = document.enforcement;
   } catch {
-    guardrailLoadError = 'Could not load the current guardrail configuration.';
+    rulesLoadError = 'Could not load the current rules configuration.';
   }
 
   return {
@@ -31,8 +29,8 @@ export const load = (async ({ fetch, params, parent, url }) => {
       projectId,
       activatedAt: project.activatedAt,
       apiBaseUrl: resolveGuardApiBaseUrl(url),
-      initialGuardrailProfile,
-      guardrailLoadError,
+      initialEnforcement,
+      rulesLoadError,
     },
   };
 }) satisfies Load<Record<string, string>>;

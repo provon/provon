@@ -1115,7 +1115,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([testUsagePolicy('pol_tpm', 'tokens')], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {
@@ -1235,7 +1235,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([testUsagePolicy('pol_tpm', 'tokens')], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {
@@ -1449,7 +1449,7 @@ describe('createGatewayServiceRoutes', () => {
           resolveDefaultDecisionModel: async () => null,
         } as never,
         projectRuntimeResolver: runtimeResolver([], {
-          observability: { ...captureAllGatewayTraces(), guardrails: { mode: 'enforce' } },
+          observability: { ...captureAllGatewayTraces(), guardrails: {} },
           plugins: semanticPlugin(),
         }),
         runBackgroundTask: (task) => void task,
@@ -1824,9 +1824,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: {
-            mode: 'enforce',
-          },
+          guardrails: {},
         },
         plugins: projectPlugins,
       }),
@@ -1865,7 +1863,6 @@ describe('createGatewayServiceRoutes', () => {
       const spans = recordedTraceSpans(appendSpans, 'req_guard');
       const rootSpan = spans.find((span) => span.name === 'POST /v1/chat/completions');
       expect(rootSpan?.attributes).toMatchObject({
-        'provon.guard.mode': 'enforce',
         'provon.guard.triggered': true,
         'provon.guard.action': 'block',
         'provon.guard.plugin.id': 'provon.guard.estimated-input-tokens',
@@ -1919,7 +1916,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {
@@ -1957,7 +1954,6 @@ describe('createGatewayServiceRoutes', () => {
       const spans = recordedTraceSpans(appendSpans, 'req_response_pii');
       const rootSpan = spans.find((span) => span.name === 'POST /v1/chat/completions');
       expect(rootSpan?.attributes).toMatchObject({
-        'provon.guard.mode': 'enforce',
         'provon.guard.triggered': true,
         'provon.guard.action': 'transform',
         'provon.guard.plugin.id': 'provon.guard.pii',
@@ -2072,7 +2068,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {
@@ -3138,7 +3134,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {
@@ -3209,7 +3205,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {
@@ -3285,7 +3281,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {
@@ -3353,7 +3349,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {
@@ -3422,7 +3418,7 @@ describe('createGatewayServiceRoutes', () => {
       fetchImpl,
       runBackgroundTask: (task) => void task,
       projectRuntimeResolver: runtimeResolver([], {
-        observability: { guardrails: { mode: 'enforce' } },
+        observability: { guardrails: {} },
         plugins: [pseudonymizationPiiPlugin()],
       }),
       upstreamResolver: () => ({
@@ -3473,7 +3469,7 @@ describe('createGatewayServiceRoutes', () => {
       fetchImpl,
       runBackgroundTask: (task) => void task,
       projectRuntimeResolver: runtimeResolver([], {
-        observability: { guardrails: { mode: 'enforce' } },
+        observability: { guardrails: {} },
         plugins: [pseudonymizationPiiPlugin()],
       }),
       upstreamResolver: () => ({
@@ -3525,7 +3521,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {
@@ -3591,7 +3587,7 @@ describe('createGatewayServiceRoutes', () => {
       projectRuntimeResolver: runtimeResolver([], {
         observability: {
           ...captureAllGatewayTraces(),
-          guardrails: { mode: 'enforce' },
+          guardrails: {},
         },
         plugins: [
           {

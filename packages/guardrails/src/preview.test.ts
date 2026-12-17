@@ -10,7 +10,7 @@ const word: GuardrailRule = {
 describe('guardrail preview', () => {
   it('supplies the request system prompt to output checks', async () => {
     const result = await previewGuardrails({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [
         { id: 'provon.guard.system-prompt-leak', enabled: true, config: { action: 'block' } },
       ],
@@ -24,7 +24,7 @@ describe('guardrail preview', () => {
   });
   it('uses actual input transformations before later checks', async () => {
     const result = await previewGuardrails({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [word, { ...word, priority: 0, config: { action: 'block', words: ['contoso'] } }],
       target: 'input',
       sample: { messages: [{ role: 'user', content: 'contoso' }] },
@@ -38,7 +38,7 @@ describe('guardrail preview', () => {
   });
   it('short circuits after a real block and identifies false positives', async () => {
     const result = await previewGuardrails({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [
         { ...word, config: { action: 'block', words: ['contoso'] } },
         { ...word, priority: 0 },
@@ -54,7 +54,7 @@ describe('guardrail preview', () => {
   });
   it('does not report an absent model check as a pass', async () => {
     const result = await previewGuardrails({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [
         {
           id: 'provon.guard.content-safety',
@@ -72,7 +72,7 @@ describe('guardrail preview', () => {
   });
   it('tests tool deny conditions without executing anything', async () => {
     const result = await previewGuardrails({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [
         {
           id: 'provon.guard.tool-call-denylist',
@@ -91,7 +91,7 @@ describe('guardrail preview', () => {
   });
   it('applies the agent hook rule subset to tool-call previews', async () => {
     const email = await previewGuardrails({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [
         {
           id: 'provon.guard.pii',
@@ -110,7 +110,7 @@ describe('guardrail preview', () => {
     expect(email.blockingDecision?.pluginId).toBe('provon.guard.pii');
 
     const secret = await previewGuardrails({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [
         {
           id: 'provon.guard.secret-leak',
@@ -129,7 +129,7 @@ describe('guardrail preview', () => {
   });
   it('treats a tool-call transform as blocked in enforce mode', async () => {
     const result = await previewGuardrails({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [
         {
           id: 'provon.guard.pii',
@@ -152,7 +152,7 @@ describe('guardrail preview', () => {
   });
   it('preserves output positions for final response rewriting', async () => {
     const result = await previewGuardrails({
-      config: { mode: 'enforce' },
+      config: {},
       rules: [word],
       target: 'output',
       sample: '{}',

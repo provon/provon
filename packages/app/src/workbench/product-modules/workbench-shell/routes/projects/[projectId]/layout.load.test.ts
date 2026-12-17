@@ -28,30 +28,37 @@ function invokeLayoutLoad(fetch: typeof fetch) {
   } as Parameters<typeof load>[0]);
 }
 
+const rulesDocument = {
+  enforcement: {
+    settings: { mode: 'enforce' },
+    rules: [{ id: 'provon.guard.word-list', enabled: false, config: { action: 'block' } }],
+  },
+  diagnosis: { rules: [] },
+};
+
 describe('project layout quickstart data', () => {
-  it('loads the guardrail profile for the quickstart first-rule card', async () => {
-    const profile = { schema: 'provon.guardrails/v1', mode: 'enforce', rules: [] };
+  it('loads the enforcement rules for the quickstart first-rule card', async () => {
     const fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('/projects/project_1/gateway/guardrails')) return jsonResponse(profile);
+      if (url.includes('/projects/project_1/rules')) return jsonResponse(rulesDocument);
       return new Response('not found', { status: 404 });
     }) as unknown as typeof fetch;
 
     const data = await invokeLayoutLoad(fetch);
 
-    expect(data.projectQuickstart.initialGuardrailProfile).toEqual(profile);
-    expect(data.projectQuickstart.guardrailLoadError).toBeNull();
+    expect(data.projectQuickstart.initialEnforcement).toEqual(rulesDocument.enforcement);
+    expect(data.projectQuickstart.rulesLoadError).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the shell usable when the profile request fails', async () => {
+  it('keeps the shell usable when the rules request fails', async () => {
     const fetch = vi.fn(async () =>
       jsonResponse({ error: 'boom' }, 500),
     ) as unknown as typeof fetch;
 
     const data = await invokeLayoutLoad(fetch);
 
-    expect(data.projectQuickstart.initialGuardrailProfile).toBeNull();
-    expect(data.projectQuickstart.guardrailLoadError).toContain('Could not load');
+    expect(data.projectQuickstart.initialEnforcement).toBeNull();
+    expect(data.projectQuickstart.rulesLoadError).toContain('Could not load');
   });
 });

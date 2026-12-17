@@ -14,6 +14,18 @@ describe('MCP API key capabilities', () => {
     expect(isApiKeyCapability('mcp:manage')).toBe(true);
   });
 
+  it('registers the unified rules capabilities in the vocabulary', () => {
+    expect(ALL_API_KEY_CAPABILITIES).toContain('rules:read');
+    expect(ALL_API_KEY_CAPABILITIES).toContain('rules:write');
+    expect(isApiKeyCapability('rules:read')).toBe(true);
+    expect(isApiKeyCapability('rules:write')).toBe(true);
+  });
+
+  it('grants rules:read but not rules:write to default project keys', () => {
+    expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).toContain('rules:read');
+    expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).not.toContain('rules:write');
+  });
+
   it('does not grant MCP capabilities by default (default-deny)', () => {
     expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).not.toContain('mcp:invoke');
     expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).not.toContain('mcp:manage');

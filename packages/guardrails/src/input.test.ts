@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { evaluateInputGuardrails, type InputGuardrailInput } from './input.js';
-import type { GuardrailRule, GuardrailMode } from './types.js';
+import type { GuardrailRule, GuardrailPosture } from './types.js';
 import { BoundedVerdictCache } from './verdict-cache.js';
 import { INJECTION_GUARDRAIL_PLUGIN_ID } from './rules/injection/settings.js';
 import { CONTENT_SAFETY_PLUGIN_ID } from './rules/content-safety/types.js';
@@ -26,9 +26,12 @@ const verdictCache = new BoundedVerdictCache({ ttlMs: 300_000, maxEntries: 1_024
 
 beforeEach(() => verdictCache.clear());
 
-function request(bodyInput: unknown, mode: GuardrailMode): Partial<InputGuardrailInput> {
+function request(
+  bodyInput: unknown,
+  posture: GuardrailPosture = 'enforce',
+): Partial<InputGuardrailInput> {
   const bodyText = typeof bodyInput === 'string' ? bodyInput : JSON.stringify(bodyInput);
-  return { config: { mode }, body: JSON.parse(bodyText), bodyText, verdictCache };
+  return { posture, body: JSON.parse(bodyText), bodyText, verdictCache };
 }
 
 const body = { max_tokens: 100, messages: [{ role: 'user', content: 'hello ada@example.com' }] };
@@ -38,7 +41,7 @@ const review = (
   extra: Partial<Parameters<typeof evaluateInputGuardrails>[0]> = {},
 ) =>
   evaluateInputGuardrails({
-    config: { mode: 'enforce' },
+    posture: 'enforce',
     rules,
     body,
     bodyText: JSON.stringify(body),
@@ -368,7 +371,7 @@ describe('ordered Guardrails input evaluation', () => {
     const invokeModel = vi.fn(async () => '{"verdict":"block"}');
     const result = await review(
       [rule('provon.guard.pii', { action: 'transform' }, 200), semantic(100)],
-      { config: { mode: 'audit' }, invokeModel, parallelChecks: true },
+      { posture: 'audit', invokeModel, parallelChecks: true },
     );
     expect(result.bodyText).toBe(JSON.stringify(body));
     expect(result.blockingDecision).toBeNull();
@@ -426,22 +429,22 @@ describe('ordered Guardrails input evaluation', () => {
   });
   it.each(['enforce', 'audit'] as const)(
     'records enabled semantic misconfiguration in %s without calling models',
-    async (mode) => {
+    async (posture) => {
       const invokeModel = vi.fn(async () => '{"verdict":"allow"}');
       const result = await review([rule('provon.guard.semantic', { policies: [] })], {
-        config: { mode },
+        posture,
         invokeModel,
         parallelChecks: true,
       });
       expect(result.decisions).toMatchObject([
         {
-          action: mode === 'enforce' ? 'block' : 'audit',
+          action: posture === 'enforce' ? 'block' : 'audit',
           evidence: { 'provon.guard.semantic.reason': 'semantic_misconfigured' },
         },
       ]);
       expect(result.gate).toBeNull();
       expect(result.decisions).toHaveLength(1);
-      expect(result.blockingDecision === null).toBe(mode !== 'enforce');
+      expect(result.blockingDecision === null).toBe(posture !== 'enforce');
       expect(invokeModel).not.toHaveBeenCalled();
     },
   );
@@ -591,9 +594,8 @@ describe('ordered Guardrails input evaluation', () => {
     expect(result.blockingDecision?.pluginId).toBe('provon.guard.word-list');
     expect(invokeModel).not.toHaveBeenCalled();
   });
-  it('off and disabled/output-only rules do not run', async () => {
+  it('disabled and output-only rules do not run', async () => {
     const invokeModel = vi.fn(async () => '{"verdict":"block"}');
-    const off = await review([semantic(100)], { config: { mode: 'off' }, invokeModel });
     const skipped = await review(
       [
         { ...semantic(100), enabled: false },
@@ -605,7 +607,6 @@ describe('ordered Guardrails input evaluation', () => {
       ],
       { invokeModel },
     );
-    expect(off.decisions).toEqual([]);
     expect(skipped.decisions).toEqual([]);
     expect(invokeModel).not.toHaveBeenCalled();
   });
@@ -978,7 +979,7 @@ describe('injection input evaluation', () => {
       },
     ]);
   });
-  it('no-ops for benign traffic or when the global mode is off', async () => {
+  it('no-ops for benign traffic or when the rule is disabled', async () => {
     const chat = vi.fn(async () => '{"verdict":"allow"}');
     const benignCtx = request(benign, 'enforce');
     const benignCtxResult = await review([pluginConfig()], {
@@ -987,8 +988,8 @@ describe('injection input evaluation', () => {
     });
     expect(benignCtxResult.decisions).toEqual([]);
     expect(chat).not.toHaveBeenCalled();
-    const offCtx = request(strongAttack, 'off');
-    const offCtxResult = await review([pluginConfig()], {
+    const offCtx = request(strongAttack, 'enforce');
+    const offCtxResult = await review([{ ...pluginConfig(), enabled: false }], {
       ...offCtx,
       invokeModel: chat,
     });

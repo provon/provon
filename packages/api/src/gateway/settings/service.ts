@@ -66,23 +66,6 @@ export class GatewaySettingsService {
     return this.store.get({ projectId });
   }
 
-  /**
-   * Project-scoped write for API-key callers; the route owns authorization and
-   * the guardrail profile is merged before it reaches this method. The encrypted
-   * provider secret is left untouched.
-   */
-  saveSettingsForProject(
-    projectId: string,
-    input: { enabled: boolean; config: GatewaySettingsDocument },
-  ): Promise<GatewaySettingsRecord<GatewaySettingsDocument>> {
-    return this.store.upsert({
-      projectId,
-      enabled: input.enabled,
-      config: input.config,
-      encryptedSecret: undefined,
-    });
-  }
-
   async updateForUser(
     user: SessionUser,
     projectId: string,

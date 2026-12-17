@@ -28,19 +28,21 @@ Each key carries capabilities. Grant only the capabilities required by the workl
 | `telemetry:ingest`    | Yes     | OTLP exporters and `provon ingest sync` uploads           |
 | `telemetry:read`      | Yes     | Trace, log, metric, conversation, and user queries        |
 | `guardrails:evaluate` | Yes     | PreToolUse tool-call decisions from agent hooks           |
+| `rules:read`          | Yes     | Read the unified Rules document (enforcement + diagnosis) |
+| `rules:write`         | No      | Create, update, reset, or configure Rules                 |
 | `gateway:manage`      | No      | Provider Key and model mapping writes (Settings → Models) |
 | `model-pricing:read`  | Yes     | Resolved model prices and match checks                    |
 | `model-pricing:write` | No      | Project price overrides                                   |
 | `diagnostics:read`    | Yes     | Finding, Rule, and settings inspection                    |
-| `diagnostics:write`   | No      | Rule updates, Runs, review updates, and repair handoff    |
+| `diagnostics:write`   | No      | Runs, backfills, review updates, and repair handoff       |
 | `workspace:read`      | Yes     | Project and model-settings discovery                      |
 | `workspace:write`     | No      | Supported project configuration writes                    |
 | `models:manage`       | No      | Playground canvas, Agent column, and execution writes     |
 
 When a key is created without an explicit `capabilities` list, the deployer grants only the
-default set (`telemetry:ingest`, `telemetry:read`, `diagnostics:read`,
-`guardrails:evaluate`, `model-pricing:read`, `workspace:read`). Every other capability above must
-be requested explicitly.
+default set (`telemetry:ingest`, `telemetry:read`, `diagnostics:read`, `rules:read`,
+`gateway:invoke`, `guardrails:evaluate`, `model-pricing:read`, `workspace:read`). Every other
+capability above must be requested explicitly.
 
 Do not expose project API keys in browser code.
 

@@ -86,13 +86,13 @@ pnpm dev -- --port 3100
 
 ## Agent hooks
 
-| Symptom                          | Check                                                                                                 |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Hook installs but never denies   | Guardrails mode is `off`, no rule matches, or the key lacks `guardrails:evaluate`                     |
-| Hook denies everything           | Enforce mode with a broad rule, or `provon setup guard --fail-mode closed` during an API outage       |
-| No `provon.guard.tool_call` span | The PreToolUse hook is not trusted, or the project key lacks `guardrails:evaluate`/`telemetry:ingest` |
-| `403` from the decision API      | Create a project key with the default capabilities, then re-run `provon setup guard`                  |
-| Agent ignores the hook           | The agent must reload or trust new hook commands; restart it after install                            |
+| Symptom                          | Check                                                                                                  |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Hook installs but never denies   | No enabled Block/Transform rule matches, every rule is Off/Log, or the key lacks `guardrails:evaluate` |
+| Hook denies everything           | A broad rule with a Block action, or `provon setup guard --fail-mode closed` during an API outage      |
+| No `provon.guard.tool_call` span | The PreToolUse hook is not trusted, or the project key lacks `guardrails:evaluate`/`telemetry:ingest`  |
+| `403` from the decision API      | Create a project key with the default capabilities, then re-run `provon setup guard`                   |
+| Agent ignores the hook           | The agent must reload or trust new hook commands; restart it after install                             |
 
 See [Agent hooks](../connect/agent-hooks.md).
 
@@ -195,7 +195,7 @@ This can be correct. Healthy conversations and weak candidates should not create
 
 Verify:
 
-1. At least one Rule is enabled in **Findings → Rules**. Automatic diagnosis is off only when every Rule is disabled.
+1. At least one Rule is enabled on **Rules → Diagnostics** (`/rules?family=diagnostics`; use **Configure rules** from Findings). Automatic diagnosis is off only when every Rule is disabled.
 2. The relevant Rules are enabled.
 3. The conversation has been inactive for at least 10 minutes.
 4. A stable conversation identifier and usable trajectory evidence exist.
@@ -203,8 +203,9 @@ Verify:
 6. Signal and diagnostic-confidence thresholds are not filtering the candidate.
 7. Model review has a usable review model configured in Workbench **Settings → Models** (or the Rule's configured `reviewModel`).
 
-To separate scheduling from detection, open **Rules** and run an enabled Rule through the backfill
-dialog (range presets: last 24 hours, 7 days, 30 days, 90 days, or all time; default 30 days). Use
+To separate scheduling from detection, open the Rule's **Historical scan** dialog on
+**Rules → Diagnostics** (range presets: last 24 hours, 7 days, 30 days, 90 days, or all time; default
+30 days). Use
 `provon diagnose <trace-or-transcript-path> --mode rule-signals` when testing locally without a
 review model; that profile never performs semantic review and returns only deterministic Findings.
 

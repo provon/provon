@@ -64,7 +64,8 @@ See the [HTTP API overview](../connect/guard-api.md).
 
 Agent hooks are the tool-execution boundary for local coding agents. A synchronous `PreToolUse` hook
 asks Provon for an allow/deny decision before a tool runs; asynchronous trace hooks upload the
-session. Audit mode records a would-be block; Enforce mode denies the tool call.
+session. A rule with the **Log** action records a would-be block; a rule with the **Block** action
+denies the tool call.
 
 See [Agent hooks](../connect/agent-hooks.md).
 
@@ -85,7 +86,7 @@ Conceptual mismatches usually map to one of the concrete failure stages below:
   [Troubleshooting](./troubleshooting.md).
 - Traces exist but produce no Findings: [repair loop](../findings/repair-handoff.md) and
   [Troubleshooting](./troubleshooting.md#no-findings-appear-from-automatic-diagnosis).
-- Guardrail mode confusion: modes are `off`, `audit`, and `enforce`.
+- Guardrail action confusion: each enforcement rule is Off, Log, Block, or Redact/Limit.
 
 ## Next Steps
 

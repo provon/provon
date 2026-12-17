@@ -86,10 +86,10 @@ or the Guard API with model-backed checks when agents run tools locally.
 
 ## Troubleshooting
 
-| Symptom                       | Likely cause                                                  | Fix                                                                        |
-| ----------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Hook or SDK returns 403       | Key lacks `guardrails:evaluate`, or the hook is not trusted   | Use a default-capability key; re-run `provon setup guard`; trust the hook  |
-| Hook denies everything        | Broad rule in Enforce mode, or fail `closed` during an outage | Review the rule in **Guardrails**; switch to Audit; check the origin       |
-| SDK timeouts                  | Unreachable `baseUrl` or a timeout below the review deadline  | Check origin/network; raise the timeout; set an explicit fail mode         |
-| No trace after a run          | Ingest hook not installed or wrong project key                | Run `provon setup ingest`; verify the key matches the project              |
-| Transcript sync finds nothing | Unsupported format or empty directory                         | Preview with `--dry-run --print-sample`; see [Ingest sync](../cli/sync.md) |
+| Symptom                       | Likely cause                                                      | Fix                                                                        |
+| ----------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Hook or SDK returns 403       | Key lacks `guardrails:evaluate`, or the hook is not trusted       | Use a default-capability key; re-run `provon setup guard`; trust the hook  |
+| Hook denies everything        | Broad rule with a Block action, or fail `closed` during an outage | Review the rule in **Rules → Guardrails**; set it to Log; check the origin |
+| SDK timeouts                  | Unreachable `baseUrl` or a timeout below the review deadline      | Check origin/network; raise the timeout; set an explicit fail mode         |
+| No trace after a run          | Ingest hook not installed or wrong project key                    | Run `provon setup ingest`; verify the key matches the project              |
+| Transcript sync finds nothing | Unsupported format or empty directory                             | Preview with `--dry-run --print-sample`; see [Ingest sync](../cli/sync.md) |

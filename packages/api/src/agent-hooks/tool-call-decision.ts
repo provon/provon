@@ -4,8 +4,14 @@ import type {
   GuardrailCheckRecord,
   GuardrailDecision,
   GuardrailFailureDecision,
-  GuardrailMode,
 } from '@provon/guardrails/types';
+
+/**
+ * Resolved project posture exposed on the agent-hook wire contract. The
+ * project-wide audit/enforce switch was removed; per-rule `action` carries
+ * audit vs enforcement. `off` means no enabled rule participates.
+ */
+export type GuardrailEvaluationMode = 'off' | 'enforce';
 
 /**
  * Projects rule decisions onto the agent-hook decision contract.
@@ -69,7 +75,7 @@ export interface GuardrailEvaluationResponseBody {
   review_id: string;
   status: GuardrailEvaluationStatus;
   decision: ToolCallDecision;
-  mode: GuardrailMode;
+  mode: GuardrailEvaluationMode;
   call_id: string;
   action_hash: string;
   matched: boolean;
@@ -89,7 +95,7 @@ export interface GuardrailEvaluationResponseBody {
 }
 
 export interface ToolCallDecisionInput {
-  mode: GuardrailMode;
+  mode: GuardrailEvaluationMode;
   reviewId: string;
   callId: string;
   actionHash: string;
@@ -139,7 +145,7 @@ export function toolCallDecision(input: ToolCallDecisionInput): GuardrailEvaluat
     input.decisions.find((decision) => decision.action === 'ask') ??
     input.decisions.find((decision) => decision.action === 'transform') ??
     null;
-  // In audit mode a rule reports `audit` with a `wouldAction`, so the deciding
+  // An audit-action rule reports `audit` with a `wouldAction`, so the deciding
   // decision is the first one even when it changed nothing.
   const deciding = blocking ?? asking ?? input.decisions[0] ?? null;
   const wouldBlock = input.decisions.some(
@@ -153,14 +159,10 @@ export function toolCallDecision(input: ToolCallDecisionInput): GuardrailEvaluat
       decision.wouldAction === 'transform',
   );
   const matched = input.decisions.length > 0;
-  const auditOnly = input.mode === 'audit';
-  const decision: ToolCallDecision = auditOnly
-    ? 'allow'
-    : blocking
-      ? 'deny'
-      : asking
-        ? 'ask'
-        : 'allow';
+  // Per-rule audit outcomes never deny; the reason text narrates what the
+  // rule would have done.
+  const auditOnly = deciding?.action === 'audit';
+  const decision: ToolCallDecision = blocking ? 'deny' : asking ? 'ask' : 'allow';
 
   // The deadline can fire while a model rule catches the AbortError and
   // resolves with a degraded result (or an empty allow). In that case there is

@@ -1,24 +1,21 @@
 import { isRecord } from './json.js';
 import { normalizeGuardrailEvidenceCapture } from './evidence-capture.js';
+import { normalizeGuardrailRecordDestination } from './recording.js';
 import { assertGuardrailConfig } from './validation.js';
-import type {
-  GuardrailConfig,
-  GuardrailFailureDecision,
-  GuardrailMode,
-  GuardrailRule,
-} from './types.js';
+import type { GuardrailConfig, GuardrailFailureDecision, GuardrailRule } from './types.js';
 
+/**
+ * Normalizes the project-wide guardrail settings. The global Enforce/Audit/Off
+ * switch has been removed: enforcement is determined by each rule's
+ * `enabled` + `config.action`. A legacy stored/imported `mode` key is an
+ * unknown key and is silently dropped rather than forwarded.
+ */
 export function normalizeGuardrailConfig(value: unknown): GuardrailConfig {
   const record = isRecord(value) ? value : {};
-  const mode: GuardrailMode =
-    record.mode === 'off' || record.mode === 'audit' || record.mode === 'enforce'
-      ? record.mode
-      : 'enforce';
   const parallelChecks =
     typeof record.parallelChecks === 'boolean' ? record.parallelChecks : undefined;
   const onEvaluationFailure = failureDecision(record.onEvaluationFailure);
   return {
-    mode,
     ...(parallelChecks === undefined ? {} : { parallelChecks }),
     ...(onEvaluationFailure === undefined ? {} : { onEvaluationFailure }),
     ...(record.evidenceCapture === undefined
@@ -56,11 +53,13 @@ export function normalizeGuardrailRules(value: unknown): GuardrailRule[] {
     const priority = normalizePriority(raw.priority);
     const config = isRecord(raw.config) ? raw.config : undefined;
     if (raw.enabled !== false) assertGuardrailConfig(id, config);
+    const recordDestination = normalizeGuardrailRecordDestination(raw.recordDestination);
     byId.set(id, {
       id,
       enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
       ...(priority !== null ? { priority } : {}),
       ...(config ? { config } : {}),
+      ...(recordDestination === 'finding' ? { recordDestination } : {}),
     });
   }
   return [...byId.values()];

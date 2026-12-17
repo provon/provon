@@ -58,8 +58,8 @@ rule. It needs no model or provider key.
 3. The panel immediately runs a sample `send_email` tool call containing the term and shows
    **blocked**. Use **Test a call** to repeat the check.
 
-The full rule catalog, modes (Enforce / Audit / Off), and model-backed checks live on the
-**Guardrails** page; **All rules** links there.
+The full rule catalog, per-rule actions (Log / Block / Redact), and model-backed checks live on the
+**Rules** page under **Guardrails** (`/rules?family=guardrails`); **All rules** links there.
 
 ## Step 4: Discover
 
@@ -88,21 +88,21 @@ intentionally excluded. See [No Findings appear from automatic diagnosis](./trou
 
 ## Troubleshooting
 
-| Symptom                             | Likely cause                                                  | Fix                                                                                                                                |
-| ----------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Inline test says **allowed**        | The term differs from the sample or the rule is in Audit mode | Use an exact term; the onboarding save switches the rule to Enforce; check the rule on **Guardrails**                              |
-| No trace after the **Connect** step | Exporter not flushed, or wrong project key                    | Re-run one request; verify key matches the project; see [Troubleshooting](./troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
-| **Find Findings** returns empty     | Healthy conversation or thresholds filtering candidates       | Expected on healthy sessions; check enabled Rules and thresholds on the **Findings → Rules** popover                               |
-| Connector menu missing a tracker    | Connector not configured for the project                      | Enable the tracker with token or OAuth; see [Troubleshooting](./troubleshooting.md#create-repair-issue-fails)                      |
-| Local CLI cannot reach the app      | `PROVON_API_URL` misconfigured                                | Use `https://<your-provon-api-origin>` for managed (no `/v1` suffix); see [Install](./install.md)                                  |
+| Symptom                             | Likely cause                                                   | Fix                                                                                                                                      |
+| ----------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Inline test says **allowed**        | The term differs from the sample or the rule action is **Log** | Use an exact term; the onboarding save enables the rule with a block action; check the status badge and action on **Rules → Guardrails** |
+| No trace after the **Connect** step | Exporter not flushed, or wrong project key                     | Re-run one request; verify key matches the project; see [Troubleshooting](./troubleshooting.md#otlp-succeeds-but-no-trace-appears)       |
+| **Find Findings** returns empty     | Healthy conversation or thresholds filtering candidates        | Expected on healthy sessions; check enabled Rules and thresholds on **Rules → Diagnostics** (`/rules?family=diagnostics`)                |
+| Connector menu missing a tracker    | Connector not configured for the project                       | Enable the tracker with token or OAuth; see [Troubleshooting](./troubleshooting.md#create-repair-issue-fails)                            |
+| Local CLI cannot reach the app      | `PROVON_API_URL` misconfigured                                 | Use `https://<your-provon-api-origin>` for managed (no `/v1` suffix); see [Install](./install.md)                                        |
 
 ## After onboarding
 
 Once onboarding is complete:
 
 - Open **Traces** to inspect the full trajectory and guard matches.
-- Open **Guardrails** to add model-backed checks or switch rules to Audit mode.
-- Open **Rules** on the Findings page and enable at least one diagnostic Rule so future conversations are analyzed automatically.
+- Open **Rules → Guardrails** to add model-backed checks or set individual rule actions to Log for shadow review.
+- Open **Rules → Diagnostics** (`/rules?family=diagnostics`, or **Configure rules** on Findings) and enable at least one diagnostic Rule so future conversations are analyzed automatically.
 - Open **Findings** to confirm, dismiss, or hand off supported problems.
 - On **Findings**, open the issue tracker menu to link GitHub, GitLab, Linear, or Jira for repair handoff.
 

@@ -1,10 +1,10 @@
 import { supportsGuardrailDirection } from './catalog.js';
 import { compareGuardrailRules } from './evaluation-order.js';
 import type {
-  GuardrailConfig,
   GuardrailDecision,
   GuardrailRule,
   GuardrailEndpoint,
+  GuardrailPosture,
 } from './types.js';
 import { guardrailCheckRecord } from './check-record.js';
 import { parseJsonRecord } from './json.js';
@@ -23,7 +23,8 @@ export interface InputGuardrailEvaluation extends InputGuardrailResult {
   gate: Promise<InputGuardrailResult> | null;
 }
 export interface InputGuardrailInput extends GuardrailCheckServices {
-  config: GuardrailConfig;
+  /** Production paths omit this and run `enforce`; the dry-run panel may pass `audit`. */
+  posture?: GuardrailPosture;
   rules: readonly GuardrailRule[];
   bodyText: string;
   body: Record<string, unknown> | null;
@@ -37,11 +38,12 @@ export interface InputGuardrailInput extends GuardrailCheckServices {
 export async function evaluateInputGuardrails(
   input: InputGuardrailInput,
 ): Promise<InputGuardrailEvaluation> {
+  const posture = input.posture ?? 'enforce';
   const rules = input.rules
     .filter((rule) => supportsGuardrailDirection(rule, 'input'))
     .sort(compareGuardrailRules);
   const checks = rules.flatMap((rule) =>
-    prepareGuardrailChecks({ mode: input.config.mode, rule, direction: 'input' }),
+    prepareGuardrailChecks({ posture, rule, direction: 'input' }),
   );
   const mayRunInParallel =
     input.parallelChecks === true && !checks.some((check) => check.transforms);

@@ -65,50 +65,58 @@ Model request retention is composed from two owned settings slices:
   `mode` plus generic diagnostic filters (recovery, latency, cost, tokens, status, error
   category). This is the trace capability's capture contract, updated through
   `POST /v1/projects/:projectId/gateway/observability`.
-- **Guardrail evidence policy** lives in `guardrails.evidenceCapture` — which guardrail decisions
-  are retained, whether failed exchanges are included, and whether model-review calls are attached.
-  It is edited in Workbench **Guardrails → Capture** and saved with the guardrail profile through
-  `PUT /v1/projects/:projectId/gateway/guardrails`.
+- **Per-rule recording destination** lives on each Rule (`recordDestination: trace | finding`).
+  Guardrail and diagnostic Rules are configured in Workbench **Rules** by expanding a Rule and
+  choosing **Record → Findings + Traces** or **Traces only**; the value is saved through
+  `PATCH /v1/projects/:projectId/rules/:ruleId`. The supporting-evidence toggles
+  (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) remain family settings
+  saved with the enforcement settings through
+  `PUT /v1/projects/:projectId/rules/family-settings/enforcement` (the compatible
+  `PUT /v1/projects/:projectId/gateway/guardrails` profile endpoint writes the same store).
 
 At runtime the API resolver projects both slices into one capture decision. The master mode is the
 single global switch; in `filtered` mode a request is retained when it matches a diagnostic filter
-**or** the guardrail evidence policy. Deployments do not maintain a separate project allowlist or
+**or** an enabled guardrail Rule. Deployments do not maintain a separate project allowlist or
 override the selected mode. Demo seed projects explicitly select `all`. This controls model request
 traces, not service-owned diagnostic spans or Cloudflare platform observability. Agent-hook, SDK and
-DSH integrations upload their own traces and are not governed by this capture setting.
+DSH integrations upload their own traces (so the gateway retention gate does not drop them), but
+the per-rule recording policy is evaluated server-side after those traces materialize.
 
-| Mode                 | Meaning                                                                           |
-| -------------------- | --------------------------------------------------------------------------------- |
-| `all`                | Capture every model request                                                       |
-| `filtered` (default) | Capture only requests matching a diagnostic rule or the guardrail evidence policy |
-| `off`                | Capture no request traces; stops both slices                                      |
+| Mode                 | Meaning                                                                         |
+| -------------------- | ------------------------------------------------------------------------------- |
+| `all`                | Capture every model request                                                     |
+| `filtered` (default) | Capture only requests matching a diagnostic filter or an enabled guardrail Rule |
+| `off`                | Capture no request traces; stops both slices                                    |
 
-**Guardrail evidence.** `guardrails.evidenceCapture.actions` selects decision actions. A request
-can carry several decisions, so it is retained when **any** decision carries a selected action;
-matching uses the actual `action`, not the hypothetical `wouldAction`:
+**Per-rule recording.** Every Rule carries one recording destination:
 
-| Action      | Meaning                                                   |
-| ----------- | --------------------------------------------------------- |
-| `block`     | Enforce-mode blocking decision                            |
-| `ask`       | Held for a human approval decision (action authorization) |
-| `audit`     | Detected and logged in Audit mode but allowed through     |
-| `transform` | Request rewritten or redacted by a guardrail              |
+| Destination                      | Trace retained | Finding created                                 |
+| -------------------------------- | -------------- | ----------------------------------------------- |
+| `trace` (default for guardrails) | Yes            | No                                              |
+| `finding`                        | Yes            | Yes (deterministic, with the trace as evidence) |
+
+The policy is attached to the Rule, so it applies to every decision that Rule emits — `block`,
+`ask`, `audit`, and `transform` — rather than to a global action list. A request carrying a
+decision from any enabled guardrail Rule is retained; the runtime projects the enabled Rule ids
+into a generic `decision_rule` filter matched against the decision's `provon.guard.plugin.id`.
+Rules set to `finding` additionally produce a `safety-policy-block` Finding from the structured
+`provon.guard.match` event after trace materialization, tagged
+`metadata.source = "guardrail-rule"` with the rule id, action and evidence location. This
+projection is entry-point agnostic: gateway, agent-hook, SDK and DSH traces emit the same match
+events. Diagnostic Rules default to `finding`; setting one to `trace` keeps its detections in the
+retained trace and analysis-run telemetry but suppresses Finding publication for the categories it
+owns.
 
 `includeFailed` also retains failed exchanges (response status `>= 400` or an upstream error) as
-supporting evidence. `includeModelReviews` attaches model-review calls to the retained trace. New
-projects default to actions `block` and `audit`, with failed exchanges and model reviews enabled, so
-the first trace shows a block or audit hit rather than every successful call. The Workbench Capture
-drawer provides presets (all guardrail events, ask + block, blocks only, ask only, audit only) plus
-the failed-exchange and model-review switches. The evidence policy is projected at runtime into a
-generic `decision_action` filter (matched against the guardrail action tokens above) and, when
-`includeFailed` is set, a `failed_response` filter; those runtime filters are not stored in the
-observability slice.
+supporting evidence. `includeModelReviews` attaches model-review calls to the retained trace. Both
+default to enabled. The supporting flags are projected at runtime into a `failed_response` filter
+and the model-review span switch; those runtime filters are not stored in the observability slice.
 
 **Model review calls.** When a request trace is retained, model-review calls made while serving it
 (the semantic checker, action-authorization, and output guardrail reviews) are attached as child
-spans of that request instead of becoming standalone traces. Turn **Model-review calls** off in the
-Guardrails Capture drawer (`includeModelReviews: false`) to keep the request trace without reviewer
-spans. Review calls with no retained source request are not written as traces; this includes
+spans of that request instead of becoming standalone traces. Set
+`includeModelReviews: false` on the enforcement family settings to keep the request trace without
+reviewer spans. Review calls with no retained source request are not written as traces; this includes
 background diagnostics findings reviews, which are recorded on the diagnostic run telemetry rather
 than a request trace.
 
@@ -123,11 +131,11 @@ The generic diagnostic rules stored in `observability.traceCapture.filters` are:
 | Status codes            | `status_code`             | Exact codes or inclusive ranges (for example `4xx`, `5xx`, `429`) |
 | Provider error category | `provider_error_category` | One of the classified upstream error categories                   |
 
-A `filtered` observability config with no diagnostic rules adds no diagnostic signal; it does not
-disable guardrail evidence, which is governed independently by `guardrails.evidenceCapture`. When
-both slices select nothing, `filtered` retains no model requests. `filtered` supports
-request-level model investigation; it is not conversation-consistent sampling and can drop the
-healthy or earlier turns that diagnostic Rules need.
+A `filtered` observability config with no diagnostic rules adds no diagnostic signal; enabled
+guardrail Rules still retain their hits through the per-rule `decision_rule` filter. When no
+diagnostic filter matches and no guardrail Rule fires, `filtered` retains no model requests.
+`filtered` supports request-level model investigation; it is not conversation-consistent sampling
+and can drop the healthy or earlier turns that diagnostic Rules need.
 
 A blocked exchange returns HTTP `409`, so its trace has an error status and the conversation counts
 as a failed session. That is deliberate: the caller's request did fail. Use the Guardrails issue

@@ -1,10 +1,10 @@
 import type {
-  GuardrailConfig,
   GuardrailAction,
   GuardrailDecisionAction,
   GuardrailDirection,
   GuardrailDecision,
   GuardrailMatch,
+  GuardrailPosture,
 } from './types.js';
 /**
  * Assembles the decision vocabulary around one match. Shared by the one-shot
@@ -12,7 +12,7 @@ import type {
  * cannot drift between the two paths.
  */
 export function guardrailDecisionFromMatch(input: {
-  config: GuardrailConfig;
+  posture: GuardrailPosture;
   pluginId: string;
   direction: GuardrailDirection;
   effectiveAction: GuardrailAction;
@@ -21,7 +21,7 @@ export function guardrailDecisionFromMatch(input: {
   return {
     ...guardrailDecision({
       pluginId: input.pluginId,
-      mode: input.config.mode === 'enforce' ? 'enforce' : 'audit',
+      posture: input.posture,
       action: input.effectiveAction,
       direction: input.direction,
     }),
@@ -90,13 +90,13 @@ export function guardrailDecisionDetail(decision: GuardrailDecision): GuardrailD
 
 export function guardrailDecision(input: {
   pluginId: string;
-  mode: 'audit' | 'enforce';
+  posture: GuardrailPosture;
   action: GuardrailAction;
   direction: GuardrailDirection;
   category?: string | null;
   evidence?: GuardrailDecision['evidence'];
 }): GuardrailDecision {
-  const audit = input.mode === 'audit' || input.action === 'audit';
+  const audit = input.posture === 'audit' || input.action === 'audit';
   return {
     pluginId: input.pluginId,
     action: audit ? 'audit' : input.action,

@@ -43,12 +43,35 @@ describe('diagnostic rules', () => {
       keywords: ['Timeout', 'café résumé'],
       minSignalScore: 0.4,
       minDiagnosticConfidence: 0.6,
+      recordDestination: 'finding',
       reviewerDiscoveryPolicy: 'whole_trajectory',
       reviewModel: 'frontier-judge',
       signalOverrides: {},
       lexicon: {},
       detectorSettings: {},
     });
+  });
+
+  it('defaults an absent or invalid record destination to finding and accepts trace', () => {
+    const base = {
+      keywords: [],
+      minSignalScore: 0.25,
+      minDiagnosticConfidence: 0.5,
+      reviewerDiscoveryPolicy: 'candidates_only' as const,
+      reviewModel: null,
+      signalOverrides: {},
+    };
+    expect(normalizeDiagnosticRuleConfiguration({ ...base } as never).recordDestination).toBe(
+      'finding',
+    );
+    expect(
+      normalizeDiagnosticRuleConfiguration({ ...base, recordDestination: 'trace' })
+        .recordDestination,
+    ).toBe('trace');
+    expect(
+      normalizeDiagnosticRuleConfiguration({ ...base, recordDestination: 'bogus' } as never)
+        .recordDestination,
+    ).toBe('finding');
   });
 
   it('normalizes signal overrides', () => {

@@ -324,3 +324,69 @@ export class DiagnosticRuleConfigurationConflictError extends Error {
     this.name = 'DiagnosticRuleConfigurationConflictError';
   }
 }
+
+/**
+ * Category keys owned by rules configured to keep detections trace-only.
+ * Built-in rule category sets are disjoint, so a candidate category maps to at
+ * most one rule; unknown/model-discovered categories are never suppressed here.
+ */
+export function traceOnlyCategoryKeys(
+  rules: readonly Pick<ExecutableDiagnosticRule, 'categoryKeys' | 'configuration'>[],
+): Set<string> {
+  const keys = new Set<string>();
+  for (const rule of rules) {
+    if (rule.configuration.recordDestination === 'trace') {
+      for (const categoryKey of rule.categoryKeys) keys.add(categoryKey);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Split candidates into publishable Findings and suppressed ones.
+ *
+ * Two non-overlap dimensions are enforced:
+ * - `traceOnlyCategories`: categories owned by a diagnostic Rule configured to
+ *   record traces only (no Finding).
+ * - `guardrailOwnedTraces`: traces that contain a structured decision from a
+ *   guardrail Rule configured to publish a Finding. The guardrail recorder is
+ *   the single authority for those decisions, so the generic
+ *   `safety-policy-block` detector must not emit a second Finding for them.
+ */
+export function partitionFindingsByRecordingPolicy(
+  findings: readonly FindingCandidate[],
+  traceOnlyCategories: ReadonlySet<string>,
+  options: { guardrailOwnedTraces?: ReadonlySet<string> } = {},
+): { published: FindingCandidate[]; suppressed: FindingCandidate[] } {
+  const guardrailOwnedTraces = options.guardrailOwnedTraces ?? new Set<string>();
+  const published: FindingCandidate[] = [];
+  const suppressed: FindingCandidate[] = [];
+  for (const finding of findings) {
+    if (traceOnlyCategories.has(finding.categoryKey)) {
+      suppressed.push(finding);
+      continue;
+    }
+    if (
+      finding.categoryKey === 'safety-policy-block' &&
+      referencesGuardrailOwnedTrace(finding, guardrailOwnedTraces)
+    ) {
+      suppressed.push(finding);
+      continue;
+    }
+    published.push(finding);
+  }
+  return { published, suppressed };
+}
+
+function referencesGuardrailOwnedTrace(
+  finding: FindingCandidate,
+  ownedTraces: ReadonlySet<string>,
+): boolean {
+  if (ownedTraces.size === 0) return false;
+  // Anchor on the primary/root evidence rather than every aggregated reference:
+  // a conversation can mix a guardrail block on one trace and an independent
+  // provider block on another, and the latter must still publish.
+  const primaryTraceId =
+    finding.rootCauseLocation?.traceId ?? finding.evidence[0]?.location?.traceId ?? null;
+  return Boolean(primaryTraceId && ownedTraces.has(primaryTraceId));
+}

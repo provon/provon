@@ -20,7 +20,7 @@ const services = { now: Date.now, resolveContextWindow: async () => null };
 describe('tool arguments rule', () => {
   it('fails closed if the declared schema cannot be validated at runtime', async () => {
     const step = prepareChecks({
-      mode: 'enforce',
+      posture: 'enforce',
       direction: 'output',
       rule: { id: 'provon.guard.tool-arguments', enabled: true, config: { action: 'block' } },
     })[0]!;
@@ -35,7 +35,7 @@ describe('tool arguments rule', () => {
   });
   it('does not force buffering when no tool schema is declared', async () => {
     const step = prepareChecks({
-      mode: 'enforce',
+      posture: 'enforce',
       direction: 'output',
       requestBody: {},
       rule: { id: 'provon.guard.tool-arguments', enabled: true, config: { action: 'block' } },

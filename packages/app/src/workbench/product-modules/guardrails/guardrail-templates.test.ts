@@ -26,7 +26,9 @@ describe('guardrailTemplates', () => {
     },
   );
 
-  it('starts every built-in template in audit mode', () => {
-    expect(guardrailTemplates.every((template) => template.profile.mode === 'audit')).toBe(true);
+  it('does not carry a project-wide mode; each rule owns its action', () => {
+    for (const template of guardrailTemplates) {
+      expect((template.profile as Record<string, unknown>).mode).toBeUndefined();
+    }
   });
 });

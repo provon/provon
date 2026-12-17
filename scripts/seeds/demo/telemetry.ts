@@ -1015,7 +1015,7 @@ function buildRunArtifacts(input: {
         'gen_ai.output.messages': [finalAssistantMessage],
         ...(errorType ? { 'error.type': errorType } : {}),
         ...(guardrailDecisions.length > 0
-          ? guardrailAttributes({ mode: 'enforce', decisions: guardrailDecisions })
+          ? guardrailAttributes({ decisions: guardrailDecisions })
           : {}),
       },
       events: [

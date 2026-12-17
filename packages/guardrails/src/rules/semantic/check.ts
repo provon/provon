@@ -19,7 +19,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
   let policies;
   try {
     policies = normalizeSemanticGuardrailPolicies({
-      mode: input.mode,
+      mode: input.posture,
       config: input.rule.config,
     }).filter((policy) => policy.directions.includes(input.direction));
   } catch (error) {
@@ -34,7 +34,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
         durationMs: 0,
       },
       configuredAction: 'block',
-      mode: input.mode === 'enforce' ? 'enforce' : 'audit',
+      mode: input.posture,
       direction: input.direction,
     });
     return [
@@ -42,10 +42,10 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
         rule: input.rule,
         pluginId: input.rule.id,
         execution: 'immediate',
-        audit: input.mode !== 'enforce',
+        audit: input.posture !== 'enforce',
         transforms: false,
         ...segmentBufferLimits([input.rule]),
-        requiresBufferedOutput: input.mode === 'enforce',
+        requiresBufferedOutput: input.posture === 'enforce',
         check: async () => ({ status: 'checked', decisions: [decision] }),
       },
     ];

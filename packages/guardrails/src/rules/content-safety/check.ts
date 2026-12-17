@@ -7,7 +7,7 @@ import { defaultCheckerModel } from '../../model-call.js';
 
 export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[] {
   const settings = resolveContentSafetySettings(input.rule.config);
-  const audit = input.mode === 'audit' || settings.action === 'audit';
+  const audit = input.posture === 'audit' || settings.action === 'audit';
   return [
     {
       rule: input.rule,
@@ -50,7 +50,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
         let cached = false;
         const decision = await evaluateContentSafety({
           direction: sample.direction,
-          mode: input.mode,
+          posture: input.posture,
           settings,
           text,
           checker,

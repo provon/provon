@@ -108,7 +108,7 @@ See [Explore traces](./explore.md).
 1. **Evidence exists** — at least one trace appears under Traces, and under Sessions when conversation grouping matters.
 2. **Context is sufficient** — model, tool calls, timings, and grouping are visible. Thin traces (metadata only,
    no message or tool payloads) rarely satisfy a Rule's evidence floor.
-3. **Rules are enabled** — the Findings page opens the **Diagnostic rules** popover; disabled Rules produce no Findings.
+3. **Rules are enabled** — the Findings page links to **Configure rules** (`/rules?family=diagnostics`); disabled Rules produce no Findings.
 4. **Idle window passed** — automatic diagnosis runs after the inactivity delay (default 10 minutes);
    `provon traces summarize` summarizes but does not diagnose.
 5. **Review is a decision, not proof** — model review proposes a queue item; a confirmed Finding remains a human or

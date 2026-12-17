@@ -23,10 +23,11 @@ Handoff is the middle of a closed loop, not the end of the work:
 1. **Reproduce a representative failure** — run a real agent task with one complete user goal, then
    open **Traces** and confirm the trajectory carries the prompt, model, tool, result, and final
    answer evidence.
-2. **Run diagnostics** — enable at least one diagnostic Rule on the **Findings → Rules** popover so
-   future conversations are analyzed automatically; to process existing evidence, run a Rule against
-   a selected window. A completed run does not always produce a Finding: healthy conversations and
-   candidates below the signal or confidence thresholds are intentionally excluded.
+2. **Run diagnostics** — enable at least one diagnostic Rule on the Rules page **Diagnostics** tab
+   (`/rules?family=diagnostics`) so future conversations are analyzed automatically; to process existing
+   evidence, run a Rule against a selected window. A completed run does not always produce a Finding:
+   healthy conversations and candidates below the signal or confidence thresholds are intentionally
+   excluded.
 3. **Review the Finding** — confirm it names the failure mechanism (not just a symptom), cites trace
    or span evidence, carries an appropriate severity and confidence, and gives a repair direction
    narrow enough to implement and verify. Confirm actionable Findings and dismiss unsupported ones;

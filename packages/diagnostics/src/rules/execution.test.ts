@@ -9,6 +9,8 @@ import { emptyReviewAudit } from '../diagnosis/review-audit.js';
 import {
   DiagnosticRuleConfigurationConflictError,
   executeDiagnosticRules,
+  partitionFindingsByRecordingPolicy,
+  traceOnlyCategoryKeys,
   type ExecutableDiagnosticRule,
 } from './execution.js';
 import type { FindingCandidate } from '../findings/types.js';
@@ -27,6 +29,7 @@ function rule(
       keywords: [],
       minSignalScore: 0.25,
       minDiagnosticConfidence: 0.25,
+      recordDestination: 'finding',
       reviewerDiscoveryPolicy: 'candidates_only',
       reviewModel: null,
       signalOverrides: {},
@@ -385,5 +388,49 @@ describe('executeDiagnosticRules', () => {
         diagnose,
       }),
     ).rejects.toThrow('conflicting detectorSettings');
+  });
+});
+
+describe('recording policy partitioning', () => {
+  it('collects categories owned by trace-only rules', () => {
+    const rules = [
+      rule('r1', 'safety', ['constraint-violated'], { recordDestination: 'finding' }),
+      rule('r2', 'answer-grounding', ['unsupported-claim'], { recordDestination: 'trace' }),
+    ];
+    expect([...traceOnlyCategoryKeys(rules)]).toEqual(['unsupported-claim']);
+  });
+
+  it('splits candidates by their category policy', () => {
+    const traceOnly = new Set(['unsupported-claim']);
+    const candidates = [
+      { categoryKey: 'constraint-violated' },
+      { categoryKey: 'unsupported-claim' },
+    ] as unknown as FindingCandidate[];
+    const { published, suppressed } = partitionFindingsByRecordingPolicy(candidates, traceOnly);
+    expect(published).toHaveLength(1);
+    expect(published[0]?.categoryKey).toBe('constraint-violated');
+    expect(suppressed).toHaveLength(1);
+    expect(suppressed[0]?.categoryKey).toBe('unsupported-claim');
+  });
+
+  it('suppresses safety-policy-block candidates on guardrail-owned traces only', () => {
+    const owned = new Set(['trace-guard']);
+    const candidates = [
+      {
+        categoryKey: 'safety-policy-block',
+        rootCauseLocation: { traceId: 'trace-guard' },
+        evidence: [],
+      },
+      {
+        categoryKey: 'safety-policy-block',
+        evidence: [{ location: { traceId: 'trace-provider' } }],
+      },
+    ] as unknown as FindingCandidate[];
+    const { published, suppressed } = partitionFindingsByRecordingPolicy(candidates, new Set(), {
+      guardrailOwnedTraces: owned,
+    });
+    expect(suppressed).toHaveLength(1);
+    expect(published).toHaveLength(1);
+    expect(published[0]?.evidence[0]?.location?.traceId).toBe('trace-provider');
   });
 });

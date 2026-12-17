@@ -86,7 +86,7 @@ export async function matchToolCallDenylist(
 export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[] {
   const rules = parseToolCallDenylistRules(input.rule.config);
   const action = configuredGuardrailAction(input.rule.config);
-  const audit = input.mode === 'audit' || action === 'audit';
+  const audit = input.posture === 'audit' || action === 'audit';
   return [
     {
       rule: input.rule,
@@ -105,7 +105,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
           if (found)
             decisions.push(
               guardrailDecisionFromMatch({
-                config: { mode: input.mode },
+                posture: input.posture,
                 pluginId: input.rule.id,
                 direction: 'input',
                 effectiveAction: action,
@@ -130,7 +130,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
             if (found)
               decisions.push(
                 guardrailDecisionFromMatch({
-                  config: { mode: input.mode },
+                  posture: input.posture,
                   pluginId: input.rule.id,
                   direction: 'output',
                   effectiveAction: action,

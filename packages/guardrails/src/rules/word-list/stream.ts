@@ -7,7 +7,7 @@ import type { GuardrailChunkInput, StreamGuardrailOutcome } from '../../stream-t
 export async function checkChunk(
   input: GuardrailChunkInput,
 ): Promise<StreamGuardrailOutcome | null> {
-  const { config, plugin, window, chunkText, carryLength } = input;
+  const { plugin, window, chunkText, carryLength } = input;
   const matches = collectWordListMatches(window, plugin.config).filter(
     (entry) => entry.end > carryLength,
   );
@@ -16,9 +16,11 @@ export async function checkChunk(
   const fresh = matches.filter((match) => !owned.has(`banned_word:${match.value}`));
   for (const match of matches) owned.add(`banned_word:${match.value}`);
   const action = configuredGuardrailAction(plugin.config);
+  // Audit posture records the hit but leaves wire bytes untouched.
+  const transforms = input.posture === 'enforce' && action === 'transform';
   const withinChunk = matches.filter((entry) => entry.start >= carryLength);
   const redactedChunkText =
-    config?.mode === 'enforce' && action === 'transform' && withinChunk.length > 0
+    transforms && withinChunk.length > 0
       ? redactWordList(
           chunkText,
           withinChunk.map((entry) => ({
@@ -31,15 +33,12 @@ export async function checkChunk(
   const boundaryMatch = matches.some(
     (entry) => entry.start < carryLength && entry.end > carryLength,
   );
-  if (
-    fresh.length === 0 &&
-    !(boundaryMatch && config.mode === 'enforce' && action === 'transform')
-  ) {
+  if (fresh.length === 0 && !(boundaryMatch && transforms)) {
     return redactedChunkText ? { decision: null, redactedChunkText, boundaryMatch: false } : null;
   }
   const match = await wordListGuardrailMatch(matches);
   const decision = guardrailDecisionFromMatch({
-    config: config!,
+    posture: input.posture,
     pluginId: plugin.id,
     direction: 'output',
     effectiveAction: action,

@@ -2,17 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { prepareGuardrailChecks } from './checks.js';
 import { parseJsonRecord } from './json.js';
 import type { GuardrailSample } from './check-types.js';
-import type { GuardrailRule, GuardrailConfig } from './types.js';
+import type { GuardrailRule, GuardrailConfig, GuardrailPosture } from './types.js';
+
+type TestConfig = GuardrailConfig & { posture?: GuardrailPosture };
 
 async function checkRule(input: {
-  config: GuardrailConfig;
+  config: TestConfig;
   plugin: GuardrailRule;
   direction: 'input' | 'output';
   bodyText: string;
   body?: Record<string, unknown> | null;
 }) {
   const checks = prepareGuardrailChecks({
-    mode: input.config.mode,
+    posture: input.config.posture ?? 'enforce',
     rule: input.plugin,
     direction: input.direction,
   });
@@ -43,7 +45,7 @@ async function checkRule(input: {
 }
 
 async function evaluateInput(input: {
-  config: GuardrailConfig;
+  config: TestConfig;
   plugins: GuardrailRule[];
   requestBodyText: string;
   requestBody?: Record<string, unknown> | null;
@@ -60,7 +62,7 @@ async function evaluateInput(input: {
 }
 
 async function evaluateOutput(input: {
-  config: GuardrailConfig;
+  config: TestConfig;
   plugins: GuardrailRule[];
   responseBodyText: string;
 }) {
@@ -78,7 +80,7 @@ describe('Gateway guardrails', () => {
   it('records audit decisions without changing the requested action', async () => {
     const decision = await evaluateInput({
       config: {
-        mode: 'audit',
+        posture: 'audit',
       },
       plugins: [
         {
@@ -112,7 +114,7 @@ describe('Gateway guardrails', () => {
     };
     const decision = await evaluateInput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -139,7 +141,7 @@ describe('Gateway guardrails', () => {
   it('transforms max completion tokens by returning an effective request body', async () => {
     const decision = await evaluateInput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -166,7 +168,7 @@ describe('Gateway guardrails', () => {
   it('transforms PII in request bodies through a guardrail category Gateway plugin', async () => {
     const decision = await evaluateInput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -196,7 +198,7 @@ describe('Gateway guardrails', () => {
   it('transforms PII in response bodies through the response-side evaluator', async () => {
     const decision = await evaluateOutput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -224,7 +226,7 @@ describe('Gateway guardrails', () => {
   it('records secret leaks in audit mode as would-action only', async () => {
     const decision = await evaluateOutput({
       config: {
-        mode: 'audit',
+        posture: 'audit',
       },
       plugins: [
         {
@@ -254,7 +256,7 @@ describe('Gateway guardrails', () => {
     };
     const decision = await evaluateInput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -281,7 +283,7 @@ describe('Gateway guardrails', () => {
   it('blocks risky tool arguments with configured tool risk rules', async () => {
     const decision = await evaluateInput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -338,7 +340,7 @@ describe('Gateway guardrails', () => {
   it('does not trigger tool risk rules when arguments are within policy', async () => {
     const decision = await evaluateInput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -381,7 +383,7 @@ describe('Gateway guardrails', () => {
   it('records tool risk rules in audit mode as would-action only', async () => {
     const decision = await evaluateInput({
       config: {
-        mode: 'audit',
+        posture: 'audit',
       },
       plugins: [
         {
@@ -444,7 +446,7 @@ describe('Gateway guardrails', () => {
     };
     const decision = await evaluateInput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -469,7 +471,7 @@ describe('Gateway guardrails', () => {
     const toolResult = `{"role":"tool","name":"search_docs","content":${nestedObjectJson(20_000)}}`;
     const decision = await evaluateInput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -493,7 +495,7 @@ describe('Gateway guardrails', () => {
   it('sizes over-depth message history fields without JSON.stringify recursion', async () => {
     const decision = await evaluateInput({
       config: {
-        mode: 'enforce',
+        posture: 'enforce',
       },
       plugins: [
         {
@@ -545,7 +547,7 @@ describe('Gateway guardrails', () => {
 
     for (const { plugin, category, value } of cases) {
       const decision = await evaluateInput({
-        config: { mode: 'enforce' },
+        config: { posture: 'enforce' },
         plugins: [{ id: plugin, enabled: true, config: { action: 'block' } }],
         requestBodyText: JSON.stringify({ messages: [{ role: 'user', content: value }] }),
       });
@@ -559,7 +561,7 @@ describe('Gateway guardrails', () => {
   it('reports no sensitive match for a body that contains none', async () => {
     for (const id of ['provon.guard.pii', 'provon.guard.secret-leak']) {
       const decision = await evaluateInput({
-        config: { mode: 'enforce' },
+        config: { posture: 'enforce' },
         plugins: [{ id, enabled: true, config: { action: 'block' } }],
         requestBodyText: JSON.stringify({
           messages: [{ role: 'user', content: 'Summarise the attached report in three bullets.' }],
@@ -614,7 +616,7 @@ describe('tool-result PII scanning across protocols', () => {
   for (const [protocol, makeBody] of Object.entries(protocolBodies)) {
     it(`blocks PII found in a ${protocol} tool result`, async () => {
       const decision = await evaluateInput({
-        config: { mode: 'enforce' },
+        config: { posture: 'enforce' },
         plugins: [piiPlugin({ action: 'block' })],
         requestBodyText: JSON.stringify(makeBody()),
       });
@@ -626,7 +628,7 @@ describe('tool-result PII scanning across protocols', () => {
     });
     it(`records a audit verdict on ${protocol}`, async () => {
       const decision = await evaluateInput({
-        config: { mode: 'enforce' },
+        config: { posture: 'enforce' },
         plugins: [piiPlugin({ action: 'audit' })],
         requestBodyText: JSON.stringify(makeBody()),
       });
@@ -637,7 +639,7 @@ describe('tool-result PII scanning across protocols', () => {
     });
     it(`transform: rewrites the ${protocol} body structurally and keeps it re-parseable`, async () => {
       const decision = await evaluateInput({
-        config: { mode: 'enforce' },
+        config: { posture: 'enforce' },
         plugins: [piiPlugin({ action: 'transform' })],
         requestBodyText: JSON.stringify(makeBody()),
       });
@@ -655,7 +657,7 @@ describe('tool-result PII scanning across protocols', () => {
       '{"messages":[{"role":"tool","tool_call_id":"c","content":"reach me at engineer\\u0040example.com"}]}';
     expect(bodyText).not.toContain('@');
     const decision = await checkRule({
-      config: { mode: 'enforce' },
+      config: { posture: 'enforce' },
       plugin: piiPlugin(),
       direction: 'input',
       bodyText,
@@ -668,7 +670,7 @@ describe('includeToolResults scope', () => {
   it('does not flag PII that only appears in tool results when excluded', async () => {
     for (const makeBody of Object.values(protocolBodies)) {
       const decision = await evaluateInput({
-        config: { mode: 'enforce' },
+        config: { posture: 'enforce' },
         plugins: [piiPlugin({ includeToolResults: false })],
         requestBodyText: JSON.stringify(makeBody()),
       });
@@ -683,7 +685,7 @@ describe('includeToolResults scope', () => {
       ],
     };
     const decision = await evaluateInput({
-      config: { mode: 'enforce' },
+      config: { posture: 'enforce' },
       plugins: [piiPlugin({ includeToolResults: false })],
       requestBodyText: JSON.stringify(body),
     });
@@ -697,7 +699,7 @@ describe('includeToolResults scope', () => {
       ],
     };
     const decision = await evaluateInput({
-      config: { mode: 'enforce' },
+      config: { posture: 'enforce' },
       plugins: [piiPlugin({ includeToolResults: false, action: 'transform' })],
       requestBodyText: JSON.stringify(body),
     });

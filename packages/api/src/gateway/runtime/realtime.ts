@@ -17,7 +17,6 @@ import {
 import { jsonErrorResponse } from '../../http/hono/responses.js';
 import type { GatewayServiceRoutesOptions } from '../proxy/service-dependencies.js';
 import { guardrailBlockResponse } from '../plugins/guardrails/block-response.js';
-import type { ComposedGatewayObservabilitySettings } from '../settings/document.js';
 
 type RuntimeWebSocket = WebSocket & { accept(): void };
 const defaultGatewayRealtimeFetch: typeof fetch = (input, init) => fetch(input, init);
@@ -130,9 +129,6 @@ export async function prepareGatewayRealtimeConnectionsForRequest(
     if (
       semanticGuardrailEnforced({
         plugins: [...(input.opts.plugins ?? []), ...(runtimeSnapshot?.plugins ?? [])],
-        guardrailsMode: (
-          runtimeSnapshot?.observability as ComposedGatewayObservabilitySettings | undefined
-        )?.guardrails?.mode,
       })
     ) {
       const decision = semanticUnprotectableDecision();

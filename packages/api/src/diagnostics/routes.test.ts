@@ -628,73 +628,23 @@ describe('createDiagnosticsRoutes', () => {
     expect(response.status).toBe(404);
   });
 
-  it('updates controlled rule configuration', async () => {
-    const updated = sampleRule();
-    updated.configuration = {
-      keywords: ['timeout'],
-      minSignalScore: 0.5,
-      minDiagnosticConfidence: 0.7,
-      reviewerDiscoveryPolicy: 'whole_trajectory',
-      reviewModel: 'frontier-judge',
-      signalOverrides: {},
-    };
-    const updateRuleConfiguration = vi.fn(async () => updated);
-    const app = createRoutes({}, { updateRuleConfiguration });
-
-    const response = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/diagnostics/rules/${encodeURIComponent(updated.id)}`,
-      {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ configuration: updated.configuration }),
-      },
-    );
-
-    expect(response.status).toBe(200);
-    expect(updateRuleConfiguration).toHaveBeenCalledWith(
-      TEST_PROJECT_ID,
-      updated.id,
-      updated.configuration,
-    );
-  });
-
-  it('rejects malformed controlled rule configuration', async () => {
+  it('does not expose the legacy diagnostic rule PATCH endpoint', async () => {
     const updateRuleConfiguration = vi.fn();
-    const app = createRoutes({}, { updateRuleConfiguration });
+    const setRuleEnabled = vi.fn();
+    const app = createRoutes({}, { updateRuleConfiguration, setRuleEnabled });
+
     const response = await app.request(`${DEFAULT_PROJECT_API_PATH}/diagnostics/rules/rule-1`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        configuration: {
-          keywords: 'timeout',
-          minSignalScore: 0.5,
-          minDiagnosticConfidence: 0.7,
-          reviewModel: null,
-        },
+        enabled: false,
+        configuration: sampleValidConfiguration(),
       }),
     });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(404);
     expect(updateRuleConfiguration).not.toHaveBeenCalled();
-  });
-
-  it('enables and disables a fixed rule independently', async () => {
-    const updated = sampleRule();
-    updated.status = 'disabled';
-    const setRuleEnabled = vi.fn(async () => updated);
-    const app = createRoutes({}, { setRuleEnabled });
-
-    const response = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/diagnostics/rules/${encodeURIComponent(updated.id)}`,
-      {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ enabled: false }),
-      },
-    );
-
-    expect(response.status).toBe(200);
-    expect(setRuleEnabled).toHaveBeenCalledWith(TEST_PROJECT_ID, updated.id, false);
+    expect(setRuleEnabled).not.toHaveBeenCalled();
   });
 
   it('queues enabled rules for one conversation on demand', async () => {
@@ -895,7 +845,7 @@ describe('createDiagnosticsRoutes', () => {
     expect(response.status).toBe(404);
   });
 
-  it('requires diagnostics write capability for scheduling and rule mutations', async () => {
+  it('requires diagnostics write capability for discovery and keeps the legacy rule PATCH removed', async () => {
     const setRuleEnabled = vi.fn();
     const discoverLatestFindings = vi.fn();
     const app = createRoutes(
@@ -917,7 +867,7 @@ describe('createDiagnosticsRoutes', () => {
       },
     );
 
-    expect(ruleResponse.status).toBe(403);
+    expect(ruleResponse.status).toBe(404);
     expect(discoveryResponse.status).toBe(403);
     expect(setRuleEnabled).not.toHaveBeenCalled();
     expect(discoverLatestFindings).not.toHaveBeenCalled();
@@ -1094,7 +1044,7 @@ describe('createDiagnosticsRoutes', () => {
     expect(listFindings).not.toHaveBeenCalled();
   });
 
-  it('maps diagnostic rule not-found and validation errors', async () => {
+  it('returns 404 for the removed rule PATCH even when the rule is missing', async () => {
     const updateRuleConfiguration = vi.fn(async () => {
       throw new DiagnosticRuleNotFoundError();
     });
@@ -1103,7 +1053,7 @@ describe('createDiagnosticsRoutes', () => {
     });
     const app = createRoutes({}, { updateRuleConfiguration, setRuleEnabled });
 
-    const notFound = await app.request(
+    const response = await app.request(
       `${DEFAULT_PROJECT_API_PATH}/diagnostics/rules/rule-missing`,
       {
         method: 'PATCH',
@@ -1111,14 +1061,10 @@ describe('createDiagnosticsRoutes', () => {
         body: JSON.stringify({ configuration: sampleValidConfiguration() }),
       },
     );
-    const invalid = await app.request(`${DEFAULT_PROJECT_API_PATH}/diagnostics/rules/rule-1`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ enabled: true }),
-    });
 
-    expect(notFound.status).toBe(404);
-    expect(invalid.status).toBe(400);
+    expect(response.status).toBe(404);
+    expect(updateRuleConfiguration).not.toHaveBeenCalled();
+    expect(setRuleEnabled).not.toHaveBeenCalled();
   });
 
   it('does not expose diagnostic analysis history', async () => {
@@ -1304,22 +1250,6 @@ describe('createDiagnosticsRoutes', () => {
 
     expect(response.status).toBe(404);
   });
-
-  it('rejects a rule patch that mixes enabled and configuration', async () => {
-    const updateRuleConfiguration = vi.fn();
-    const setRuleEnabled = vi.fn();
-    const app = createRoutes({}, { updateRuleConfiguration, setRuleEnabled });
-
-    const response = await app.request(`${DEFAULT_PROJECT_API_PATH}/diagnostics/rules/rule-1`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ enabled: false, configuration: sampleValidConfiguration() }),
-    });
-
-    expect(response.status).toBe(400);
-    expect(updateRuleConfiguration).not.toHaveBeenCalled();
-    expect(setRuleEnabled).not.toHaveBeenCalled();
-  });
 });
 
 function sampleValidConfiguration(): DiagnosticRuleConfiguration {
@@ -1438,3 +1368,80 @@ function apiKeyResolver(capabilities: readonly ApiKeyCapability[]): AuthResolver
     },
   };
 }
+
+describe('POST /v1/projects/:projectId/diagnostics/rules/:ruleId/dry-run', () => {
+  function dryRunPath(ruleId: string): string {
+    return `${DEFAULT_PROJECT_API_PATH}/diagnostics/rules/${ruleId}/dry-run`;
+  }
+
+  function postDryRun(app: ReturnType<typeof createRoutes>, ruleId: string, body: unknown) {
+    return app.request(dryRunPath(ruleId), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('returns the scoped deterministic observation DTO for a firing sample', async () => {
+    const definition = BUILTIN_DIAGNOSTIC_RULES.find((rule) => rule.key === 'runtime-reliability')!;
+    const ruleId = hashBuiltinDiagnosticRuleId(TEST_PROJECT_ID, definition.key);
+    const app = createRoutes();
+
+    const response = await postDryRun(app, ruleId, {
+      messages: [
+        { role: 'user', content: 'Summarize the build output.' },
+        {
+          role: 'assistant',
+          content: 'The result is \uFFFD\uFFFD\uFFFD and the output was corrupted.',
+        },
+      ],
+    });
+
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as {
+      ruleId: string;
+      categoryKeys: string[];
+      deterministic: boolean;
+      totals: { published: number; withheld: number; cues: number };
+      observations: Array<Record<string, unknown>>;
+    };
+    expect(payload.ruleId).toBe(ruleId);
+    expect(payload.deterministic).toBe(true);
+    expect(payload.categoryKeys).toEqual(definition.categoryKeys);
+    expect(payload.totals.published).toBeGreaterThanOrEqual(1);
+    expect(payload.observations).toHaveLength(payload.totals.published + payload.totals.withheld);
+    expect(payload.observations.some((obs) => obs.categoryKey === 'incoherent-answer')).toBe(true);
+    for (const observation of payload.observations) {
+      expect(definition.categoryKeys).toContain(observation.categoryKey);
+    }
+  });
+
+  it('returns 404 with DIAGNOSTIC_RULE_NOT_FOUND for an unknown rule id', async () => {
+    const app = createRoutes();
+    const response = await postDryRun(app, 'dgrl-does-not-exist', {
+      messages: [{ role: 'user', content: 'hello' }],
+    });
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'DIAGNOSTIC_RULE_NOT_FOUND' },
+    });
+  });
+
+  it('returns 400 for empty or malformed messages', async () => {
+    const ruleId = hashBuiltinDiagnosticRuleId(TEST_PROJECT_ID, BUILTIN_DIAGNOSTIC_RULES[0]!.key);
+    const app = createRoutes();
+
+    const empty = await postDryRun(app, ruleId, { messages: [] });
+    expect(empty.status).toBe(400);
+    await expect(empty.json()).resolves.toMatchObject({ error: { code: 'INVALID_RULE_DRY_RUN' } });
+
+    const badRole = await postDryRun(app, ruleId, {
+      messages: [{ role: 'human', content: 'hello' }],
+    });
+    expect(badRole.status).toBe(400);
+
+    const missing = await postDryRun(app, ruleId, {});
+    expect(missing.status).toBe(400);
+  });
+});

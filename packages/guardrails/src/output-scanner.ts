@@ -6,8 +6,8 @@ import { checkChunk as checkWordListChunk } from './rules/word-list/stream.js';
 import { checkChunk as checkSystemPromptChunk } from './rules/system-prompt-leak/stream.js';
 import { guardrailDescriptor, supportsGuardrailDirection } from './catalog.js';
 import type {
+  GuardrailPosture,
   GuardrailRule,
-  GuardrailConfig,
   GuardrailDecision,
   GuardrailLocation,
 } from './types.js';
@@ -27,7 +27,7 @@ export class OutputGuardrailScanner {
   private readonly carryByContent = new Map<string, { text: string; offset: number }>();
   private readonly distinctByPlugin = new Map<string, Set<string>>();
   constructor(
-    private readonly config: GuardrailConfig | null | undefined,
+    private readonly posture: GuardrailPosture,
     private readonly plugins: readonly GuardrailRule[],
     private readonly tokens: RedactionTokens = new RedactionTokens(),
     private readonly valueReplacer?: SensitiveValueReplacer,
@@ -50,7 +50,7 @@ export class OutputGuardrailScanner {
     } catch {
       // An incremental argument is not complete JSON. Escape-containing fragments
       // cannot be certified by a text scanner; require strict protection instead.
-      if (content.text.includes('\\') && this.config?.mode === 'enforce') {
+      if (content.text.includes('\\') && this.posture === 'enforce') {
         const plugin = this.plugins.find(
           (rule) => configuredGuardrailAction(rule.config) !== 'audit',
         );
@@ -110,7 +110,7 @@ export class OutputGuardrailScanner {
     key = '',
     update: 'append' | 'replace' = 'append',
   ): Promise<StreamGuardrailOutcome> {
-    if (!chunkText || !this.config || this.config.mode === 'off') return EMPTY_OUTCOME;
+    if (!chunkText) return EMPTY_OUTCOME;
     if (!this.carryByContent.has(key) && this.carryByContent.size >= 128)
       throw new Error('response_content_limit');
     const previous =
@@ -131,7 +131,7 @@ export class OutputGuardrailScanner {
       const distinct = this.distinctByPlugin.get(plugin.id) ?? new Set<string>();
       this.distinctByPlugin.set(plugin.id, distinct);
       const input: GuardrailChunkInput = {
-        config: this.config,
+        posture: this.posture,
         plugin,
         window: window.slice(0, carryLength) + rewritten,
         chunkText: rewritten,
@@ -182,11 +182,7 @@ export class OutputGuardrailScanner {
         (outcome.decision?.action === 'transform' && outcome.boundaryMatch)
       )
         return { ...outcome, decisions };
-      if (
-        outcome.redactedChunkText &&
-        this.config.mode === 'enforce' &&
-        configuredGuardrailAction(plugin.config) === 'transform'
-      )
+      if (outcome.redactedChunkText && configuredGuardrailAction(plugin.config) === 'transform')
         rewritten = outcome.redactedChunkText;
       boundaryMatch ||= outcome.boundaryMatch;
     }

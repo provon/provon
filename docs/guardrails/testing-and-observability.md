@@ -25,7 +25,7 @@ as a block.
 
 ### Test guardrails workflow
 
-In the Workbench **Test guardrails** view:
+In the Workbench **Rules → Guardrails → Test guardrails** panel:
 
 1. Send normal samples with an expected **allow** to find false positives.
 2. Send restricted samples with an expected **block** to find missing coverage.
@@ -50,12 +50,15 @@ Records are bounded and contain no raw sample, policy text, or replacement value
 streaming passes are sampled once per rule and direction. One request can produce one decision event
 per evaluated rule; the first blocking decision decides whether the exchange is intercepted.
 
-Which requests are retained as evidence is the guardrail evidence policy (`guardrails.evidenceCapture`):
-choose the decision actions to keep (`block`, `ask`, `audit`, `transform`), whether failed exchanges
-are included, and whether model-review calls attach as child spans. Configure it in Workbench
-**Guardrails → Capture**; the runtime projects it together with the global trace capture mode and
-diagnostic filters. See [Model request capture rules](../tracing/production.md#model-request-capture-rules)
-for the full contract.
+Which requests are retained and whether a hit becomes a Finding is configured per Rule. Expand a
+Rule in Workbench **Rules** and choose **Record → Findings + Traces** or **Traces only**
+(`recordDestination: finding | trace`). Every enabled guardrail Rule retains its matching requests;
+a Rule set to **Findings + Traces** additionally publishes a `safety-policy-block` Finding from the
+structured match event. The family setting `guardrails.evidenceCapture` only keeps the supporting
+toggles for failed exchanges and model-review child spans. The runtime projects the enabled Rule
+ids together with the global trace capture mode and diagnostic filters. See
+[Model request capture rules](../tracing/production.md#model-request-capture-rules) for the full
+contract.
 
 ## Block contract
 

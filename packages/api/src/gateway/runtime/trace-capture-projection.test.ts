@@ -1,38 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import { projectGatewayTraceCapture } from './trace-capture-projection.js';
 
+const rule = (id: string, enabled: boolean, recordDestination?: 'trace' | 'finding') => ({
+  id,
+  enabled,
+  ...(recordDestination ? { recordDestination } : {}),
+});
+
 describe('projectGatewayTraceCapture', () => {
-  it('projects the default guardrail evidence policy when nothing is configured', () => {
+  it('projects the supporting-evidence defaults when nothing is configured', () => {
     expect(projectGatewayTraceCapture({})).toEqual({
       mode: 'filtered',
-      filters: [
-        { type: 'decision_action', actions: ['block', 'audit'] },
-        { type: 'failed_response' },
-      ],
+      filters: [{ type: 'failed_response' }],
       includeModelReviews: true,
     });
   });
 
-  it('translates selected actions, failure and review switches', () => {
+  it('builds a rule-scoped filter from enabled rules regardless of destination', () => {
     const projected = projectGatewayTraceCapture({
-      observability: { traceCapture: { mode: 'filtered', filters: [] } },
-      guardrails: {
-        mode: 'enforce',
-        evidenceCapture: {
-          actions: ['ask', 'transform', 'block'],
-          includeFailed: false,
-          includeModelReviews: false,
-        },
-      },
+      guardrails: { evidenceCapture: { includeFailed: false, includeModelReviews: false } },
+      rules: [
+        rule('provon.guard.pii', true, 'finding'),
+        rule('provon.guard.word-list', true),
+        rule('provon.guard.secret-leak', false),
+      ],
     });
     expect(projected).toEqual({
       mode: 'filtered',
-      filters: [{ type: 'decision_action', actions: ['block', 'ask', 'transform'] }],
+      filters: [{ type: 'decision_rule', ruleIds: ['provon.guard.pii', 'provon.guard.word-list'] }],
       includeModelReviews: false,
     });
   });
 
-  it('preserves diagnostic filters and merges the evidence filters', () => {
+  it('preserves diagnostic filters and appends the rule and failure filters', () => {
     const projected = projectGatewayTraceCapture({
       observability: {
         traceCapture: {
@@ -40,14 +40,12 @@ describe('projectGatewayTraceCapture', () => {
           filters: [{ type: 'duration_ms', op: 'gte', value: 1000 }],
         },
       },
-      guardrails: {
-        mode: 'audit',
-        evidenceCapture: { actions: ['audit'], includeFailed: true, includeModelReviews: true },
-      },
+      guardrails: { evidenceCapture: { includeFailed: true, includeModelReviews: true } },
+      rules: [rule('provon.guard.pii', true)],
     });
     expect(projected.filters).toEqual([
       { type: 'duration_ms', op: 'gte', value: 1000 },
-      { type: 'decision_action', actions: ['audit'] },
+      { type: 'decision_rule', ruleIds: ['provon.guard.pii'] },
       { type: 'failed_response' },
     ]);
   });
@@ -57,18 +55,16 @@ describe('projectGatewayTraceCapture', () => {
       expect(
         projectGatewayTraceCapture({
           observability: { traceCapture: { mode } },
-          guardrails: { mode: 'enforce' },
+          rules: [rule('provon.guard.pii', true)],
         }).mode,
       ).toBe(mode);
     }
   });
 
-  it('emits no evidence filters when the policy selects nothing', () => {
+  it('emits no retention filters when no rule is enabled and failures are excluded', () => {
     const projected = projectGatewayTraceCapture({
-      guardrails: {
-        mode: 'enforce',
-        evidenceCapture: { actions: [], includeFailed: false, includeModelReviews: false },
-      },
+      guardrails: { evidenceCapture: { includeFailed: false, includeModelReviews: false } },
+      rules: [rule('provon.guard.pii', false)],
     });
     expect(projected.filters).toEqual([]);
     expect(projected.includeModelReviews).toBe(false);

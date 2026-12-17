@@ -2,8 +2,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createClient } from '@libsql/client';
+import { canonicalToDiagnosticRule, DIAGNOSIS_OWNER } from '@provon/diagnostics/rules/projection';
 import { createMetaDb } from '@provon/meta-store/db/meta-db';
-import { DrizzleDiagnosticRuleStore } from '@provon/meta-store/findings/diagnostic-rule-store';
+import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
 import { describe, expect, it } from 'vitest';
 import { applyMetaDbMigrations } from '../../../services/node-server/src/platform/libsql/migrations/meta.js';
 import { seedWorkspace } from './meta.js';
@@ -24,7 +25,10 @@ describe('diagnostic rule seed', () => {
       const ruleCount = await seedDiagnosticRules(db, projectId);
       expect(ruleCount).toBe(5);
 
-      const rules = await new DrizzleDiagnosticRuleStore(db).listRules(projectId);
+      const stored = await new DrizzleRuleStore(db).listRules(projectId, {
+        owner: DIAGNOSIS_OWNER,
+      });
+      const rules = stored.map((entry) => canonicalToDiagnosticRule(entry.rule));
       const byKey = new Map(rules.map((rule) => [rule.key, rule]));
       // tool-correctness tuned: lower signal floor + loop severity override.
       expect(byKey.get('tool-correctness')?.configuration.minSignalScore).toBe(0.18);

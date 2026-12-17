@@ -1,8 +1,5 @@
-import {
-  GUARDRAIL_PROFILE_SCHEMA,
-  type GuardrailProfile,
-  type GuardrailProfileEntry,
-} from '@provon/guardrails/profile';
+import { GUARDRAIL_PLUGIN_IDS } from '@provon/guardrails/catalog';
+import type { GuardrailRule } from '@provon/guardrails/types';
 
 /**
  * The single deterministic rule the onboarding path creates. It needs no
@@ -10,6 +7,8 @@ import {
  * and verify the loop immediately.
  */
 export const FIRST_RULE_TERM = 'confidential';
+
+export const FIRST_WORD_LIST_PLUGIN_ID = GUARDRAIL_PLUGIN_IDS.word_list;
 
 /** Split the free-form term field on commas, semicolons and line breaks. */
 export function parsePolicyTerms(raw: string): string[] {
@@ -21,56 +20,64 @@ export function parsePolicyTerms(raw: string): string[] {
   return [...seen];
 }
 
-/** Read the configured word_list terms from a profile, whatever shape stored. */
-export function existingWordTerms(profile: GuardrailProfile | null): string[] {
-  const entry = profile?.rules.find((rule) => rule.rule === 'word_list');
-  const words = entry?.params?.words;
-  if (Array.isArray(words)) return words.map((word) => String(word).trim()).filter(Boolean);
+/** Locate the unified Rules document's word-list plugin row. */
+export function firstWordListRule(rules: readonly GuardrailRule[]): GuardrailRule | undefined {
+  return rules.find((rule) => rule.id === FIRST_WORD_LIST_PLUGIN_ID);
+}
+
+/** Read the configured word_list terms from a native plugin config. */
+export function existingWordTerms(rule: GuardrailRule | null | undefined): string[] {
+  const words = rule?.config?.words;
+  if (Array.isArray(words)) {
+    return words.map((word) => String(word).trim()).filter(Boolean);
+  }
   if (typeof words === 'string') return parsePolicyTerms(words);
   return [];
 }
 
-/**
- * Merge one enabled blocking word_list rule into the current profile without
- * touching the project's other rules or its global mode. Mode is an
- * independent setting owned by the Guardrails page: adding a rule must never
- * silently promote an audit/off project to enforce. A missing profile (new
- * project) defaults to enforce so the golden path blocks immediately.
- *
- * The configured fuzzy edit distance survives the merge; only a project
- * without a valid value gets the default.
- */
-export function withFirstWordListRule(
-  profile: GuardrailProfile | null,
-  terms: readonly string[],
-): GuardrailProfile {
-  const existingWordList = profile?.rules.find((rule) => rule.rule === 'word_list');
-  const entry: GuardrailProfileEntry = {
-    rule: 'word_list',
-    enabled: true,
-    action: 'block',
-    params: {
-      words: [...terms],
-      maxEditDistance: configuredMaxEditDistance(existingWordList),
-    },
-  };
-  return {
-    schema: GUARDRAIL_PROFILE_SCHEMA,
-    mode: profile?.mode ?? 'enforce',
-    ...(profile?.parallelChecks === undefined ? {} : { parallelChecks: profile.parallelChecks }),
-    ...(profile?.onEvaluationFailure === undefined
-      ? {}
-      : { onEvaluationFailure: profile.onEvaluationFailure }),
-    rules: [...(profile?.rules ?? []).filter((rule) => rule.rule !== 'word_list'), entry],
-  };
-}
-
 /** 0/1/2 are the values the guardrail configuration accepts. */
-function configuredMaxEditDistance(entry: GuardrailProfileEntry | undefined): number {
-  const value = entry?.params.maxEditDistance;
+export function configuredMaxEditDistance(rule: GuardrailRule | null | undefined): number {
+  const value = rule?.config?.maxEditDistance;
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 2
     ? value
     : 1;
+}
+
+/**
+ * Build the full native plugin config for the first rule. The fuzzy edit
+ * distance survives the merge; only a rule without a valid value gets the
+ * default. Other plugin config keys are carried through untouched.
+ */
+export function firstWordListConfig(
+  rule: GuardrailRule | null | undefined,
+  terms: readonly string[],
+): Record<string, unknown> {
+  return {
+    ...(rule?.config ?? {}),
+    action: 'block',
+    words: [...terms],
+    maxEditDistance: configuredMaxEditDistance(rule),
+  };
+}
+
+/** Dry-run profile entry shape accepted by the guardrail test endpoint. */
+export function firstRuleDryRunRules(
+  terms: readonly string[],
+  maxEditDistance: number,
+): Array<{
+  rule: 'word_list';
+  enabled: true;
+  action: 'block';
+  params: { words: string[]; maxEditDistance: number };
+}> {
+  return [
+    {
+      rule: 'word_list',
+      enabled: true,
+      action: 'block',
+      params: { words: [...terms], maxEditDistance },
+    },
+  ];
 }
 
 /** A realistic tool-call sample that contains the configured term. */

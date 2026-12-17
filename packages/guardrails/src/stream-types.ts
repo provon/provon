@@ -1,4 +1,4 @@
-import type { GuardrailConfig, GuardrailDecision, GuardrailRule } from './types.js';
+import type { GuardrailDecision, GuardrailPosture, GuardrailRule } from './types.js';
 import type { RedactionTokens } from './sensitive/redaction-tokens.js';
 import type { SensitiveValueReplacer } from './sensitive/pseudonym.js';
 
@@ -12,7 +12,7 @@ export interface StreamGuardrailOutcome {
 }
 
 export interface GuardrailChunkInput {
-  config: GuardrailConfig;
+  posture: GuardrailPosture;
   plugin: GuardrailRule;
   window: string;
   chunkText: string;

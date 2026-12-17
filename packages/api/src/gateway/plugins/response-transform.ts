@@ -34,7 +34,6 @@ import {
 import {
   guardrailChecksOf,
   guardrailDecisionsOf,
-  guardrailMode,
   guardrailParallelChecksOf,
 } from './guardrails/state.js';
 import { hasGatewayTelemetryWriter, type GatewayResponseTelemetryState } from './telemetry.js';
@@ -67,7 +66,7 @@ export function createGatewayResponseTransformPlugin(
           return {
             attributes: {
               ...guardrailParallelChecksAttributes(guardrailParallelChecksOf(ctx)),
-              ...guardrailAttributes({ mode: guardrailMode(ctx), decisions }),
+              ...guardrailAttributes({ decisions }),
             },
             events: [
               ...guardrailCheckEvents(guardrailChecksOf(ctx)),

@@ -7,39 +7,38 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import { apiClient } from '$lib/api/browser-client';
-  import {
-    dryRunGatewayGuardrails,
-    getGatewayGuardrailProfile,
-    updateGatewayGuardrails,
-  } from '$lib/api/gateway';
+  import { dryRunGatewayGuardrails } from '$lib/api/gateway';
+  import { getRulesDocument, patchRule, type RulesDocument } from '$lib/api/rules';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import type { GuardrailProfile } from '@provon/guardrails/profile';
   import {
+    configuredMaxEditDistance,
     existingWordTerms,
+    firstRuleDryRunRules,
     firstRuleSample,
+    firstWordListConfig,
+    firstWordListRule,
     FIRST_RULE_TERM,
+    FIRST_WORD_LIST_PLUGIN_ID,
     parsePolicyTerms,
-    withFirstWordListRule,
   } from './first-rule';
 
-  type TestOutcome = 'blocked' | 'allowed' | 'error' | 'enforce-needed';
+  type EnforcementView = RulesDocument['enforcement'];
+  type TestOutcome = 'blocked' | 'allowed' | 'error';
 
-  const LOAD_ERROR_MESSAGE = 'Could not load the current guardrail configuration.';
+  const LOAD_ERROR_MESSAGE = 'Could not load the current rules.';
 
   let {
     projectId,
     compact = false,
-    onSaved,
-    initialProfile,
+    initialEnforcement,
     initialLoadError = null,
   }: {
     projectId: string;
     compact?: boolean;
-    onSaved?: (profile: GuardrailProfile) => void;
-    /** Initial profile owned by the route/layout load; the component refetches only on retry. */
-    initialProfile: GuardrailProfile | null;
+    /** Initial enforcement view owned by the route/layout load; refetch only on retry. */
+    initialEnforcement: EnforcementView | null;
     initialLoadError?: string | null;
   } = $props();
 
@@ -48,12 +47,12 @@
   // svelte-ignore state_referenced_locally
   let loadError = $state<string | null>(initialLoadError);
   // svelte-ignore state_referenced_locally
-  let profile = $state<GuardrailProfile | null>(initialProfile);
+  let enforcement = $state<EnforcementView | null>(initialEnforcement);
   let termsInput = $state(FIRST_RULE_TERM);
   let configured = $state(false);
 
   // svelte-ignore state_referenced_locally
-  hydrateFromProfile(initialProfile);
+  hydrateFromEnforcement(initialEnforcement);
 
   let saving = $state(false);
   let saveError = $state<string | null>(null);
@@ -62,28 +61,27 @@
   let testOutcome = $state<TestOutcome | null>(null);
   let testMessage = $state<string | null>(null);
 
-  const guardrailsHref = $derived(workspaceProjectRoutes.guardrails(projectId));
+  const rulesHref = $derived(workspaceProjectRoutes.rules(projectId));
   const parsedTerms = $derived(parsePolicyTerms(termsInput));
   const termCount = $derived(parsedTerms.length);
 
-  function hydrateFromProfile(current: GuardrailProfile | null): void {
+  function hydrateFromEnforcement(current: EnforcementView | null): void {
     if (!current) return;
-    const terms = existingWordTerms(current);
+    const wordRule = firstWordListRule(current.rules);
+    const terms = existingWordTerms(wordRule);
     if (terms.length > 0) {
-      configured = current.rules.some(
-        (rule) => rule.rule === 'word_list' && rule.enabled !== false,
-      );
+      configured = wordRule?.enabled === true;
       termsInput = terms.join(', ');
     }
   }
 
-  async function loadProfile(): Promise<void> {
+  async function loadEnforcement(): Promise<void> {
     loading = true;
     loadError = null;
     try {
-      const current = await getGatewayGuardrailProfile(apiClient.withProject(projectId));
-      profile = current;
-      hydrateFromProfile(current);
+      const document = await getRulesDocument(apiClient.withProject(projectId));
+      enforcement = document.enforcement;
+      hydrateFromEnforcement(document.enforcement);
     } catch {
       loadError = LOAD_ERROR_MESSAGE;
     } finally {
@@ -97,18 +95,32 @@
       saveError = 'Enter at least one term to block.';
       return;
     }
+    if (!enforcement) {
+      saveError = LOAD_ERROR_MESSAGE;
+      return;
+    }
     saving = true;
     saveError = null;
     testOutcome = null;
     testMessage = null;
+    const terms = parsedTerms;
+    const wordRule = firstWordListRule(enforcement.rules);
+    const maxEditDistance = configuredMaxEditDistance(wordRule);
     try {
-      const next = withFirstWordListRule(profile, parsedTerms);
-      await updateGatewayGuardrails(apiClient.withProject(projectId), next);
-      profile = next;
+      const config = firstWordListConfig(wordRule, terms);
+      const result = await patchRule(apiClient.withProject(projectId), FIRST_WORD_LIST_PLUGIN_ID, {
+        enabled: true,
+        config,
+      });
+      enforcement = {
+        ...enforcement,
+        rules: enforcement.rules.map((rule) =>
+          rule.id === result.rule.id ? (result.rule as typeof rule) : rule,
+        ),
+      };
       configured = true;
-      onSaved?.(next);
       toast.success('First rule enabled.');
-      await runTest(next, parsedTerms[0]!);
+      await runTest(terms[0]!, maxEditDistance);
     } catch (error) {
       saveError = error instanceof Error ? error.message : 'Could not save the rule.';
     } finally {
@@ -116,32 +128,27 @@
     }
   }
 
-  async function runTest(savedProfile: GuardrailProfile, term: string): Promise<void> {
+  async function runTest(term: string, maxEditDistance: number): Promise<void> {
     testing = true;
     testOutcome = null;
     testMessage = null;
     const sample = firstRuleSample(term);
     try {
       // Evaluate the rule itself under enforce so the test answers whether the
-      // term actually matches; the saved global mode decides production behavior.
+      // term actually matches and the newly enabled block action stops it.
       const response = await dryRunGatewayGuardrails(apiClient.withProject(projectId), {
         direction: 'input',
         target: 'tool_call',
         toolName: sample.toolName,
         sample: sample.arguments,
-        guardrails: { mode: 'enforce', rules: savedProfile.rules },
+        posture: 'enforce',
+        guardrails: {
+          rules: firstRuleDryRunRules([term], maxEditDistance),
+        },
       });
       if (response.preview.outcome === 'blocked') {
-        if (savedProfile.mode === 'enforce') {
-          testOutcome = 'blocked';
-          testMessage = `“${term}” is blocked before ${sample.toolName} runs.`;
-        } else {
-          testOutcome = 'enforce-needed';
-          testMessage =
-            savedProfile.mode === 'audit'
-              ? `The rule matches “${term}”, but the project is in audit mode, so calls are recorded rather than blocked. Switch to Enforce in Guardrails to block them.`
-              : `The rule matches “${term}”, but guardrails are switched off. Enable enforce mode in Guardrails to block calls.`;
-        }
+        testOutcome = 'blocked';
+        testMessage = `“${term}” is blocked before ${sample.toolName} runs.`;
       } else {
         testOutcome = 'allowed';
         testMessage = 'The sample was allowed. Check the term and try again.';
@@ -155,8 +162,9 @@
   }
 
   function retest(): void {
-    if (!profile || parsedTerms.length === 0 || testing) return;
-    void runTest(profile, parsedTerms[0]!);
+    if (!enforcement || parsedTerms.length === 0 || testing) return;
+    const wordRule = firstWordListRule(enforcement.rules);
+    void runTest(parsedTerms[0]!, configuredMaxEditDistance(wordRule));
   }
 </script>
 
@@ -192,7 +200,7 @@
   {:else if loadError}
     <div class="mt-3 flex items-center justify-between gap-3 rounded-md bg-destructive/10 px-3 py-2 text-caption text-destructive">
       <span class="flex items-center gap-1.5"><CircleAlert class="size-3.5" />{loadError}</span>
-      <Button variant="ghost" size="sm" class="h-7 px-2 text-caption" onclick={() => void loadProfile()}>
+      <Button variant="ghost" size="sm" class="h-7 px-2 text-caption" onclick={() => void loadEnforcement()}>
         Retry
       </Button>
     </div>
@@ -240,7 +248,7 @@
             Create &amp; enable rule
           {/if}
         </Button>
-        {#if configured && profile}
+        {#if configured && enforcement}
           <Button
             type="button"
             variant="outline"
@@ -258,7 +266,7 @@
           </Button>
         {/if}
         <a
-          href={guardrailsHref}
+          href={rulesHref}
           class="ml-auto inline-flex items-center gap-0.5 text-caption font-medium text-primary no-underline hover:underline"
         >
           All rules
@@ -277,9 +285,7 @@
             ? 'bg-destructive/10 text-destructive'
             : testOutcome === 'allowed'
               ? 'bg-success/10 text-success'
-              : testOutcome === 'enforce-needed'
-                ? 'bg-warning/10 text-warning'
-                : 'bg-destructive/10 text-destructive'}"
+              : 'bg-destructive/10 text-destructive'}"
           role="status"
         >
           {#if testOutcome === 'blocked'}
@@ -291,15 +297,6 @@
           {/if}
           <div class="min-w-0">
             <span>{testMessage}</span>
-            {#if testOutcome === 'enforce-needed'}
-              <a
-                href={guardrailsHref}
-                class="ml-1 inline-flex items-center gap-0.5 font-medium text-primary no-underline hover:underline"
-              >
-                Open Guardrails
-                <ChevronRight class="size-3" />
-              </a>
-            {/if}
           </div>
         </div>
       {/if}

@@ -139,7 +139,7 @@ export function semanticGuardrailDecision(input: {
   return guardrailDecision({
     pluginId: 'provon.guard.semantic',
     action: input.configuredAction,
-    mode: input.mode,
+    posture: input.mode,
     direction: input.direction,
     category: input.policyId,
     evidence,

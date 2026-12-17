@@ -1,5 +1,6 @@
 import type {
   GuardrailConfig,
+  GuardrailPosture,
   GuardrailRule,
   GuardrailDecision,
   GuardrailCheckRecord,
@@ -20,6 +21,8 @@ export interface ToolCheckInput {
   config: GuardrailConfig;
   rules: readonly GuardrailRule[];
   toolName: string;
+  /** Request-scoped simulation posture; production callers omit it (enforce). */
+  posture?: GuardrailPosture;
 }
 
 const TOOL_CALL_DENY_RULE = 'provon.guard.tool-call-denylist';
@@ -45,11 +48,11 @@ async function reviewToolCall(
 ): Promise<ToolCheckResult> {
   const checks: GuardrailCheckRecord[] = [];
   const rules = input.rules.filter((rule) => input.ruleIds.has(rule.id));
-  const plan = prepareOutputGuardrails(input.config, rules);
+  const posture = input.posture ?? 'enforce';
+  const plan = prepareOutputGuardrails(posture, rules);
   const text = JSON.stringify(input.arguments ?? {});
   const result = await reviewOutputGuardrails({
     ...input.services,
-    config: input.config,
     checks: plan.checks,
     bodyText: text,
     candidate: text,
@@ -126,8 +129,7 @@ export async function checkToolResult(
       rule.id === 'provon.guard.injection' &&
       rule.config?.scanToolResults !== false,
   );
-  if (input.config.mode === 'off' || !rules.length)
-    return { checks, decisions: [], blockingDecision: null };
+  if (!rules.length) return { checks, decisions: [], blockingDecision: null };
   const texts: string[] = [];
   const collect = async (text: string) => {
     if (text.trim()) texts.push(text);
@@ -160,7 +162,7 @@ export async function checkToolResult(
   };
   const evaluated = await evaluateInputGuardrails({
     ...input.services,
-    config: input.config,
+    posture: input.posture ?? 'enforce',
     rules: rules.map((rule) => ({
       ...rule,
       config: { ...rule.config, scanUserMessages: false, maxTargets: 1 },

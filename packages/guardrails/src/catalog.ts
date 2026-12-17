@@ -27,6 +27,8 @@ export interface GuardrailDescriptor {
   directions: readonly GuardrailDirection[];
   /** Actions the rule can actually execute; validated at settings write time. */
   actions: readonly GuardrailAction[];
+  /** Action applied when a project enables the rule without an explicit choice. */
+  defaultAction: GuardrailAction;
   /** Set on sensitive-content rules so the stream scanner can pick detectors. */
   contentKind?: 'pii' | 'secret';
   /** Set on rules a local agent PreToolUse hook evaluates before execution. */
@@ -47,6 +49,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.pii',
     rule: 'pii',
+    defaultAction: 'transform',
     kind: 'sensitive',
     directions: BOTH_DIRECTIONS,
     actions: GUARDRAIL_ACTIONS,
@@ -56,6 +59,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.secret-leak',
     rule: 'secret_leak',
+    defaultAction: 'block',
     kind: 'sensitive',
     directions: BOTH_DIRECTIONS,
     actions: GUARDRAIL_ACTIONS,
@@ -65,6 +69,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.estimated-input-tokens',
     rule: 'estimated_input_tokens',
+    defaultAction: 'block',
     kind: 'request_budget',
     directions: INPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
@@ -72,6 +77,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.same-tool-call',
     rule: 'same_tool_call',
+    defaultAction: 'block',
     kind: 'tool_governance',
     directions: INPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
@@ -79,6 +85,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.repeated-tool-result',
     rule: 'repeated_tool_result',
+    defaultAction: 'block',
     kind: 'tool_governance',
     directions: INPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
@@ -86,6 +93,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.tool-error-loop',
     rule: 'tool_error_loop',
+    defaultAction: 'block',
     kind: 'tool_governance',
     directions: INPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
@@ -93,6 +101,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.tool-call-denylist',
     rule: 'tool_call_denylist',
+    defaultAction: 'block',
     kind: 'tool_governance',
     directions: BOTH_DIRECTIONS,
     actions: OBSERVE_OR_BLOCK,
@@ -101,6 +110,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.action-authorization',
     rule: 'action_authorization',
+    defaultAction: 'audit',
     kind: 'action_authorization',
     directions: OUTPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
@@ -109,6 +119,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.message-history-size',
     rule: 'message_history_size',
+    defaultAction: 'block',
     kind: 'request_budget',
     directions: INPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
@@ -116,6 +127,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.max-completion-tokens',
     rule: 'max_completion_tokens',
+    defaultAction: 'transform',
     kind: 'request_budget',
     directions: INPUT_ONLY,
     actions: ['audit', 'block', 'transform'],
@@ -123,6 +135,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.word-list',
     rule: 'word_list',
+    defaultAction: 'block',
     kind: 'word_list',
     directions: BOTH_DIRECTIONS,
     actions: GUARDRAIL_ACTIONS,
@@ -131,6 +144,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.system-prompt-leak',
     rule: 'system_prompt_leakage',
+    defaultAction: 'audit',
     kind: 'system_prompt_leakage',
     directions: OUTPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
@@ -138,6 +152,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.injection',
     rule: 'injection',
+    defaultAction: 'block',
     kind: 'injection',
     directions: INPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
@@ -145,6 +160,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.semantic',
     rule: 'semantic',
+    defaultAction: 'audit',
     kind: 'semantic',
     directions: BOTH_DIRECTIONS,
     actions: OBSERVE_OR_BLOCK,
@@ -153,6 +169,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.content-safety',
     rule: 'content_safety',
+    defaultAction: 'block',
     kind: 'content_safety',
     directions: BOTH_DIRECTIONS,
     actions: OBSERVE_OR_BLOCK,
@@ -160,6 +177,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.structured-output',
     rule: 'structured_output',
+    defaultAction: 'audit',
     kind: 'structured_output',
     directions: OUTPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,
@@ -167,6 +185,7 @@ export const GUARDRAIL_CATALOG = [
   {
     id: 'provon.guard.tool-arguments',
     rule: 'tool_arguments',
+    defaultAction: 'audit',
     kind: 'tool_governance',
     directions: OUTPUT_ONLY,
     actions: OBSERVE_OR_BLOCK,

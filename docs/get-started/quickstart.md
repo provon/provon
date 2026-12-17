@@ -122,7 +122,7 @@ Restart dsh and run `/provon` to verify the connection. See the
 
 ## Step 3: Add one deterministic rule
 
-In the Workbench open **Guardrails** (or use the onboarding **Rule** step) and enable the
+In the Workbench open **Rules → Guardrails** (or use the onboarding **Rule** step) and enable the
 **Custom policy terms** rule:
 
 - Terms: `confidential`
@@ -140,8 +140,8 @@ result should read **blocked**. The full rule catalog and parameter reference ar
   deny reason and the tool does not execute.
 - **Guard API:** re-run the curl above; the response contains `"decision": "deny"` with
   `"rule": { "plugin_id": "provon.guard.word-list" }`.
-- **Audit mode** records the would-be block but allows the call; switch the rule or mode to
-  **Enforce** to actually stop it.
+- **Log action** records the would-be block but allows the call; set the rule's action to
+  **Block** to actually stop it.
 
 If the decision API is unreachable, hooks follow the configured fail mode (`open` by default;
 reinstall with `provon setup guard --fail-mode closed` to deny).
@@ -158,11 +158,11 @@ ingest observe but never block.
 
 ## Step 6: Turn recurring blocks into Findings
 
-Enable at least one diagnostic Rule on the **Findings → Rules** popover. Automatic diagnosis runs
-after a conversation is idle; for existing traces, run a Rule through the backfill dialog. Provon
-publishes only candidates that pass the signal and confidence thresholds, and clusters repeated
-same-kind issues into **one Finding** with an occurrence count. A healthy conversation producing no
-Finding is expected.
+Enable at least one diagnostic Rule on **Rules → Diagnostics** (`/rules?family=diagnostics`, or
+**Configure rules** on the Findings page). Automatic diagnosis runs after a conversation is idle;
+for existing traces, run a Rule through the Historical scan dialog. Provon publishes only candidates
+that pass the signal and confidence thresholds, and clusters repeated same-kind issues into **one
+Finding** with an occurrence count. A healthy conversation producing no Finding is expected.
 
 Review the Finding against its cited evidence, then optionally create a repair work item in
 GitHub, GitLab, Linear, or Jira. See [Findings](../findings/index.md) and
@@ -178,13 +178,13 @@ GitHub, GitLab, Linear, or Jira. See [Findings](../findings/index.md) and
 
 ## Troubleshooting
 
-| Symptom                   | Fix                                                                                                                                        |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Hook or API returns `403` | Key lacks `guardrails:evaluate`; create a default-capability key and re-run `provon setup guard`                                           |
-| The test is allowed       | Use an exact term, confirm the rule action is **Block** and mode is **Enforce**; check the spelling and fuzzy distance in the rule catalog |
-| Hook denies everything    | A broad rule in Enforce mode or fail `closed` during an outage; switch to Audit and review the rule                                        |
-| No trace appears          | Install `provon setup ingest`, verify the key/project, and see [Troubleshooting](./troubleshooting.md)                                     |
-| No Finding appears        | Wait for the idle run, run a Rule backfill, or adjust thresholds; see [Findings troubleshooting](../findings/troubleshooting.md)           |
+| Symptom                   | Fix                                                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Hook or API returns `403` | Key lacks `guardrails:evaluate`; create a default-capability key and re-run `provon setup guard`                                   |
+| The test is allowed       | Use an exact term and confirm the rule is enabled with action **Block**; check the spelling and fuzzy distance in the rule catalog |
+| Hook denies everything    | A broad rule with a Block action or fail `closed` during an outage; set the rule to **Log** and review it                          |
+| No trace appears          | Install `provon setup ingest`, verify the key/project, and see [Troubleshooting](./troubleshooting.md)                             |
+| No Finding appears        | Wait for the idle run, run a Rule backfill, or adjust thresholds; see [Findings troubleshooting](../findings/troubleshooting.md)   |
 
 ## Optional: seed a demo tour
 

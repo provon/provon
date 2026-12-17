@@ -4,9 +4,7 @@ import CircleHelp from '@lucide/svelte/icons/circle-help';
 import ClipboardCheck from '@lucide/svelte/icons/clipboard-check';
 import ClipboardList from '@lucide/svelte/icons/clipboard-list';
 import MessageSquare from '@lucide/svelte/icons/message-square';
-import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 import Wrench from '@lucide/svelte/icons/wrench';
-import type { DiagnosticRuleKey } from '@provon/diagnostics/rules/definitions';
 import type { FindingStage } from '@provon/diagnostics/taxonomy/finding-types';
 import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
 import { findingStage } from './finding-stage-model';
@@ -22,18 +20,6 @@ export const findingStageIcons: Record<FindingStage, FindingIconComponent> = {
   'final-answer': MessageSquare,
   runtime: Bug,
 };
-
-const diagnosticRuleIcons: Record<DiagnosticRuleKey, FindingIconComponent> = {
-  'runtime-reliability': Bug,
-  'tool-correctness': Wrench,
-  'task-fulfillment': ClipboardList,
-  'answer-grounding': MessageSquare,
-  safety: ShieldAlert,
-};
-
-export function iconForDiagnosticRule(ruleKey: DiagnosticRuleKey): FindingIconComponent {
-  return diagnosticRuleIcons[ruleKey];
-}
 
 export function iconForFinding(finding: Finding): FindingIconComponent {
   return findingStageIcons[findingStage(finding)];

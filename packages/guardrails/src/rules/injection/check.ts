@@ -31,7 +31,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
         const scan = await inspectInjectionInput(
           sample.body,
           input.rule.config,
-          input.mode,
+          input.posture,
           settings,
           checkerModel !== null,
         );
@@ -43,7 +43,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
       ...fields,
       execution: 'model',
       active: () => pending.length > 0,
-      audit: input.mode === 'audit' || settings.action === 'audit',
+      audit: input.posture === 'audit' || settings.action === 'audit',
       async check(_sample, services) {
         if (!pending.length) return { status: 'checked', decisions: [] };
         if (services.dryRun && (!services.invokeModel || !checkerModel))
@@ -65,7 +65,7 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
         const timeout = AbortSignal.timeout(settings.checkerTimeoutMs);
         let cached = false;
         const decisions = await evaluateInjectionTargets({
-          mode: input.mode,
+          posture: input.posture,
           settings,
           pending,
           checker,

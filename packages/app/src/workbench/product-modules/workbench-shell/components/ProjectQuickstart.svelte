@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { GuardrailProfile } from '@provon/guardrails/profile';
+  import type { RulesDocument } from '$lib/api/rules';
   import { Button } from '$lib/components/ui/button';
   import * as Popover from '$lib/components/ui/popover';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
@@ -13,14 +13,14 @@
     projectActivatedAt,
     apiBaseUrl,
     maskedApiKey = null,
-    initialProfile = null,
+    initialEnforcement = null,
     initialLoadError = null,
   }: {
     projectId: string;
     projectActivatedAt: number | null;
     apiBaseUrl: string;
     maskedApiKey?: string | null;
-    initialProfile?: GuardrailProfile | null;
+    initialEnforcement?: RulesDocument['enforcement'] | null;
     initialLoadError?: string | null;
   } = $props();
 
@@ -95,7 +95,7 @@
       <FirstRuleSetup
         {projectId}
         compact
-        {initialProfile}
+        {initialEnforcement}
         {initialLoadError}
       />
     </div>

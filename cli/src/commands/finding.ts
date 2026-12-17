@@ -397,7 +397,10 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
   enableRule.action((ruleId: string) =>
     runApiAction(runtime, enableRule, async (client) => {
       client.requireProjectId();
-      writeSuccess(runtime, await client.updateDiagnosticRule<unknown>(ruleId, { enabled: true }));
+      const result = await client.updateDiagnosticRule<{ rule: unknown }>(ruleId, {
+        status: 'enabled',
+      });
+      writeSuccess(runtime, result.rule ?? result);
     }),
   );
 
@@ -408,7 +411,10 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
   disableRule.action((ruleId: string) =>
     runApiAction(runtime, disableRule, async (client) => {
       client.requireProjectId();
-      writeSuccess(runtime, await client.updateDiagnosticRule<unknown>(ruleId, { enabled: false }));
+      const result = await client.updateDiagnosticRule<{ rule: unknown }>(ruleId, {
+        status: 'disabled',
+      });
+      writeSuccess(runtime, result.rule ?? result);
     }),
   );
 
@@ -421,7 +427,10 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
     runApiAction(runtime, configureRule, async (client) => {
       client.requireProjectId();
       const configuration = parseJsonObject(configurationJson, 'configuration');
-      writeSuccess(runtime, await client.updateDiagnosticRule<unknown>(ruleId, { configuration }));
+      const result = await client.updateDiagnosticRule<{ rule: unknown }>(ruleId, {
+        configuration,
+      });
+      writeSuccess(runtime, result.rule ?? result);
     }),
   );
 

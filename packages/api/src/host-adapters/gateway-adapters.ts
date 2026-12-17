@@ -44,7 +44,7 @@ export interface GatewayAssemblyAdapters {
   createModelPricingStore?(input: GatewayFactoryInput): ModelPricingStore | undefined;
   createGatewayModelUsageHook?(input: GatewayFactoryInput): GatewayModelUsageHook | undefined;
   createGatewayUsageLimitStore?(input: GatewayFactoryInput): GatewayUsageLimitStore | undefined;
-  createGatewayToolCheckSettingsStore?(
+  createGatewayToolCheckPolicySource?(
     input: GatewayFactoryInput,
   ): ToolCheckPolicySource | undefined;
   /**

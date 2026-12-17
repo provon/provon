@@ -18,7 +18,7 @@ export async function checkChunk(
   if (!match) return null;
   return {
     decision: guardrailDecisionFromMatch({
-      config: input.config,
+      posture: input.posture,
       pluginId: input.plugin.id,
       direction: 'output',
       effectiveAction: action,

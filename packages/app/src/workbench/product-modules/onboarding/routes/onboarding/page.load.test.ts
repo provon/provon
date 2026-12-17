@@ -22,10 +22,17 @@ function invokeRuleLoad(fetch: typeof fetch, project = 'project_1') {
   } as Parameters<typeof load>[0]);
 }
 
+const rulesDocument = {
+  enforcement: {
+    settings: { mode: 'enforce' },
+    rules: [],
+  },
+  diagnosis: { rules: [] },
+};
+
 describe('onboarding rule stage route data', () => {
-  it('loads the guardrail profile and passes it as route-owned initial data', async () => {
+  it('loads the unified rules document and passes enforcement as route-owned data', async () => {
     const calls: string[] = [];
-    const profile = { schema: 'provon.guardrails/v1', mode: 'enforce', rules: [] };
     const fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       calls.push(url);
@@ -41,23 +48,23 @@ describe('onboarding rule stage route data', () => {
           organizations: [],
         });
       }
-      if (url.includes('/gateway/guardrails')) return jsonResponse(profile);
+      if (url.includes('/rules')) return jsonResponse(rulesDocument);
       return new Response('not found', { status: 404 });
     }) as unknown as typeof fetch;
 
     const data = (await invokeRuleLoad(fetch)) as Awaited<ReturnType<typeof load>> & {
       stage: string;
-      initialProfile: unknown;
+      initialEnforcement: unknown;
       initialLoadError: string | null;
     };
 
     expect(data.stage).toBe('rule');
-    expect(data.initialProfile).toEqual(profile);
+    expect(data.initialEnforcement).toEqual(rulesDocument.enforcement);
     expect(data.initialLoadError).toBeNull();
-    expect(calls.some((url) => url.includes('/projects/project_1/gateway/guardrails'))).toBe(true);
+    expect(calls.some((url) => url.includes('/projects/project_1/rules'))).toBe(true);
   });
 
-  it('marks the profile load as failed instead of throwing the whole step', async () => {
+  it('marks the rules load as failed instead of throwing the whole step', async () => {
     const fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/workspace-initialization')) {
@@ -72,17 +79,17 @@ describe('onboarding rule stage route data', () => {
           organizations: [],
         });
       }
-      if (url.includes('/gateway/guardrails')) return jsonResponse({ error: 'boom' }, 500);
+      if (url.includes('/rules')) return jsonResponse({ error: 'boom' }, 500);
       return new Response('not found', { status: 404 });
     }) as unknown as typeof fetch;
 
     const data = (await invokeRuleLoad(fetch)) as Awaited<ReturnType<typeof load>> & {
-      initialProfile: null;
+      initialEnforcement: null;
       initialLoadError: string;
     };
 
     expect(data.stage).toBe('rule');
-    expect(data.initialProfile).toBeNull();
+    expect(data.initialEnforcement).toBeNull();
     expect(data.initialLoadError).toContain('Could not load');
   });
 });

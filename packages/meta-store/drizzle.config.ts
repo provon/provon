@@ -29,7 +29,7 @@ export default defineConfig({
     './dist/schema/finding-observation-relations.js',
     './dist/schema/finding-review-history.js',
     './dist/schema/finding-work-items.js',
-    './dist/schema/diagnostic-rules.js',
+    './dist/schema/rules.js',
     './dist/schema/observability.js',
     './dist/schema/gateway-usage-limits.js',
     './dist/schema/gateway-provider-keys.js',

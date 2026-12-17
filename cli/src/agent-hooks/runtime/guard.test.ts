@@ -401,9 +401,11 @@ describe('guard hook dispatch', () => {
             await guardResponse({
               status: 'completed',
               decision: 'allow',
-              mode: 'audit',
+              // Project-wide audit mode is gone; an audit-action rule still
+              // reports the resolved policy posture as enforce.
+              mode: 'enforce',
               matched: true,
-              would_block: true,
+              would_block: false,
               would_ask: false,
               decision_source: 'rule',
               assessment: null,

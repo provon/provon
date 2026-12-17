@@ -12,7 +12,6 @@ describe('dry-run rule evaluation', () => {
   it('checks later semantic policies independently after an earlier policy blocks', async () => {
     const calls: string[] = [];
     const output = await dryRunGuardrails({
-      config: { mode: 'enforce' },
       direction: 'input',
       rules: [
         rule('provon.guard.semantic', 'block', {
@@ -39,13 +38,11 @@ describe('dry-run rule evaluation', () => {
   it('distinguishes skipped injection escalation from a clean checked sample', async () => {
     const rules = [rule('provon.guard.injection', 'block', { model: 'm' })];
     const clean = await dryRunGuardrails({
-      config: { mode: 'enforce' },
       direction: 'input',
       rules,
       sample: { messages: [{ role: 'user', content: 'hello' }] },
     });
     const suspicious = await dryRunGuardrails({
-      config: { mode: 'enforce' },
       direction: 'input',
       rules,
       sample: {
@@ -57,7 +54,6 @@ describe('dry-run rule evaluation', () => {
   });
   it('checks content-safety prose samples without requiring a JSON request body', async () => {
     const output = await dryRunGuardrails({
-      config: { mode: 'enforce' },
       direction: 'input',
       rules: [rule('provon.guard.content-safety', 'block', { model: 'm' })],
       sample: 'plain prose',
@@ -72,7 +68,7 @@ describe('dry-run rule evaluation', () => {
       }),
     ];
     const output = await dryRunGuardrails({
-      config: { mode: 'audit' },
+      posture: 'audit',
       rules,
       direction: 'input',
       sample: { messages: [{ role: 'user', content: 'sample' }] },
@@ -86,7 +82,6 @@ describe('dry-run rule evaluation', () => {
 
   it('marks missing direction or checker as not_evaluated', async () => {
     const output = await dryRunGuardrails({
-      config: { mode: 'enforce' },
       rules: [
         rule('provon.guard.estimated-input-tokens', 'block', { limit: 1 }),
         rule('provon.guard.content-safety', 'block', { model: 'm' }),
@@ -104,7 +99,6 @@ describe('dry-run rule evaluation', () => {
 
   it('does not let a dry-run transform change the sample for the next rule', async () => {
     const output = await dryRunGuardrails({
-      config: { mode: 'enforce' },
       rules: [rule('provon.guard.pii', 'transform'), rule('provon.guard.secret-leak', 'block')],
       direction: 'input',
       sample: {

@@ -52,7 +52,7 @@ import {
   parseMinDiagnosticScore,
   parseOnDemandRuleRun,
   parseRuleBackfill,
-  parseRulePatch,
+  parseRuleDryRun,
   parseTimestamp,
   parseWorkItemCreate,
 } from './inputs.js';
@@ -65,6 +65,7 @@ import {
   workItemNotFoundResponse,
   workItemsUnavailableResponse,
 } from './error-responses.js';
+import { DiagnosticRuleDryRunRuleNotFoundError, runDiagnosticRuleDryRun } from './rule-dry-run.js';
 
 export interface DiagnosticsRoutesOptions {
   authResolver?: AuthResolver;
@@ -252,29 +253,6 @@ export function createDiagnosticsRoutes(options: DiagnosticsRoutesOptions): Hono
     return c.json(rule);
   });
 
-  app.patch('/v1/projects/:projectId/diagnostics/rules/:ruleId', async (c) => {
-    const ctx = await resolveAccess(c, 'write');
-    if (isResponse(ctx)) return ctx;
-    const ruleService = options.ruleService;
-    if (!ruleService) return rulesUnavailableResponse();
-    const payload = await readJsonObject(c.req.raw);
-    if (payload instanceof Response) return payload;
-    const patch = parseRulePatch(payload);
-    if (patch instanceof Response) return patch;
-
-    const ruleId = c.req.param('ruleId');
-    try {
-      const rule =
-        patch.kind === 'enabled'
-          ? await ruleService.setRuleEnabled(ctx.projectId, ruleId, patch.enabled)
-          : await ruleService.updateRuleConfiguration(ctx.projectId, ruleId, patch.configuration);
-      if (!rule) return ruleNotFoundResponse();
-      return c.json(rule);
-    } catch (error) {
-      return diagnosticRuleErrorResponse(error);
-    }
-  });
-
   app.post('/v1/projects/:projectId/diagnostics/analysis-runs', async (c) => {
     const ctx = await resolveAccess(c, 'write');
     if (isResponse(ctx)) return ctx;
@@ -313,6 +291,24 @@ export function createDiagnosticsRoutes(options: DiagnosticsRoutesOptions): Hono
       );
     } catch (error) {
       return diagnosticRuleErrorResponse(error);
+    }
+  });
+
+  // Read-only deterministic preview: runs the detector layer on a tiny sample
+  // conversation without model review, persistence, or the backfill pipeline.
+  app.post('/v1/projects/:projectId/diagnostics/rules/:ruleId/dry-run', async (c) => {
+    const ctx = await resolveAccess(c, 'read');
+    if (isResponse(ctx)) return ctx;
+    const payload = await readJsonObject(c.req.raw);
+    if (payload instanceof Response) return payload;
+    const input = parseRuleDryRun(payload);
+    if (input instanceof Response) return input;
+    try {
+      const result = runDiagnosticRuleDryRun(c.req.param('ruleId'), input.messages, ctx.projectId);
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof DiagnosticRuleDryRunRuleNotFoundError) return ruleNotFoundResponse();
+      throw error;
     }
   });
 

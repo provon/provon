@@ -27,17 +27,21 @@ recurring issues into **Findings** you can hand off and verify.
 
 ## Configure and operate
 
-- **Guardrails** — [overview](./guardrails/index.md) · [rule catalog](./guardrails/rules.md) ·
+- **Rules** — the unified configuration surface (`/rules`) with two partitions:
+  **Enforcement** (per-rule actions and status, plugins, templates, Test, and per-rule Record
+  destination) and **Diagnosis** (five failure families, thresholds, review, historical scan).
+- **Guardrails enforcement** — [overview](./guardrails/index.md) · [rule catalog](./guardrails/rules.md) ·
   [sensitive data](./guardrails/sensitive-data.md) · [prompt safety](./guardrails/prompt-safety.md) ·
   [tool governance](./guardrails/tool-governance.md) ·
   [semantic & output](./guardrails/semantic-and-output.md) ·
   [testing & observability](./guardrails/testing-and-observability.md)
+- **Diagnosis rules** — [Findings overview](./findings/index.md) ·
+  [diagnostic rules](./findings/rules.md) ·
+  [repair handoff](./findings/repair-handoff.md) · [troubleshooting](./findings/troubleshooting.md)
 - **Traces** — [overview](./tracing/index.md) · [trace model](./tracing/trace-model.md) ·
   [explore](./tracing/explore.md) · [best practices](./tracing/best-practices.md) ·
   [multi-agent](./tracing/multi-agent.md) · [production](./tracing/production.md) ·
   [architecture](./tracing/telemetry-architecture.md)
-- **Findings** — [overview](./findings/index.md) · [diagnostic rules](./findings/rules.md) ·
-  [repair handoff](./findings/repair-handoff.md) · [troubleshooting](./findings/troubleshooting.md)
 - **CLI** — [overview](./cli/index.md) · [setup hooks](./cli/install-hooks.md) ·
   [commands](./cli/index.md#commands-by-task)
 - **API reference** — [API overview](./api/index.md) ·

@@ -14,7 +14,7 @@ vi.mock('$lib/api/traces', () => ({ getTraceStats: mocks.traces }));
 
 const topology: GatewaySystemTopology = {
   gatewayEnabled: true,
-  guardrailMode: 'enforce',
+  guardrailsActive: true,
   autoRouterEnabled: true,
   modelPolicyCount: 2,
   configuredProviderCount: 3,

@@ -124,7 +124,7 @@ See [Choose an integration](./docs/connect/index.md) for the full comparison.
 
 ### 3. Enable protection and diagnosis
 
-- **Guardrails** — Review matches in **Audit**, then switch to **Enforce** for the policies you want to apply. Add a SystemOne-compatible decision model or any LLM detector alongside the deterministic rules.
+- **Rules** — Configure both in-path **Enforcement** guardrails (review matches in **Audit**, then switch to **Enforce**; add a decision model or LLM detector alongside deterministic rules) and post-hoc **Diagnosis** families on the unified **Rules** page (`/rules`).
 - **Findings** — Enable diagnostic **Rules** and run an agent task with a clear goal and tool activity. Review Findings and hand off repairs to your issue tracker.
 
 Findings appear when recorded evidence supports a diagnosis; a healthy run may produce none.

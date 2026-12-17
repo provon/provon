@@ -23,11 +23,11 @@ export function prepareMatchChecks(
       rule: input.rule,
       pluginId: input.rule.id,
       execution: 'immediate',
-      audit: input.mode === 'audit' || action === 'audit',
+      audit: input.posture === 'audit' || action === 'audit',
       transforms: action === 'transform',
       ...segmentBufferLimits([input.rule]),
       requiresBufferedOutput:
-        input.mode === 'enforce' && input.rule.config?.streamMode === 'segment',
+        input.posture === 'enforce' && input.rule.config?.streamMode === 'segment',
       async check(sample: GuardrailSample): Promise<GuardrailCheckResult> {
         const content = sample.direction === 'output' ? sample.content : undefined;
         if (content) {
@@ -41,7 +41,7 @@ export function prepareMatchChecks(
                 direction: 'output',
                 action,
                 bodyText: text,
-                ...(sample.vault && input.mode === 'enforce' && action === 'transform'
+                ...(sample.vault && input.posture === 'enforce' && action === 'transform'
                   ? { vault: sample.vault }
                   : {}),
                 valueReplacer: sample.valueReplacer,
@@ -50,7 +50,7 @@ export function prepareMatchChecks(
               if (!found) return null;
               return {
                 ...guardrailDecisionFromMatch({
-                  config: { mode: input.mode },
+                  posture: input.posture,
                   pluginId: input.rule.id,
                   direction: 'output',
                   effectiveAction: action,
@@ -107,7 +107,7 @@ export function prepareMatchChecks(
               ? sample.candidate
               : sample.bodyText,
           ...(sample.direction === 'input' ? { body: sample.body } : {}),
-          ...(sample.vault && input.mode === 'enforce' && action === 'transform'
+          ...(sample.vault && input.posture === 'enforce' && action === 'transform'
             ? { vault: sample.vault }
             : {}),
           ...(sample.valueReplacer && redactionModeUsesKey(input.rule.config)
@@ -122,7 +122,7 @@ export function prepareMatchChecks(
           decisions: found
             ? [
                 guardrailDecisionFromMatch({
-                  config: { mode: input.mode },
+                  posture: input.posture,
                   pluginId: input.rule.id,
                   direction: sample.direction,
                   effectiveAction: action,

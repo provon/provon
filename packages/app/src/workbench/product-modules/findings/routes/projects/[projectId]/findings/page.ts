@@ -1,8 +1,8 @@
 import { ApiClient } from '$lib/api/client';
+import { getRulesDocument } from '$lib/api/rules';
 import {
   getFindingFilterCounts,
   getFindingStats,
-  listDiagnosticRules,
   listFindings,
   type ListFindingsParams,
 } from '$lib/api/diagnostics';
@@ -86,8 +86,8 @@ export const load = (async ({ parent, depends, fetch, url }) => {
         stats: null,
         error: cause instanceof Error ? cause.message : 'Failed to load finding statistics.',
       })),
-    listDiagnosticRules(client)
-      .then((rules) => ({ rules, error: null }))
+    getRulesDocument(client)
+      .then((document) => ({ rules: document.diagnosis.rules, error: null }))
       .catch((cause: unknown) => ({
         rules: [],
         error: cause instanceof Error ? cause.message : 'Failed to load diagnostic controls.',

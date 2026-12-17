@@ -5,19 +5,19 @@ import {
   type ContentSafetyVerdict,
 } from './types.js';
 import { ContentSafetyCheckerError } from './model-checker.js';
-import type { GuardrailDecision, GuardrailMode } from '../../types.js';
+import type { GuardrailDecision, GuardrailPosture } from '../../types.js';
 import type { ContentSafetySettings } from './settings.js';
 
 export function contentSafetyDecision(
   direction: 'input' | 'output',
-  mode: GuardrailMode,
+  posture: GuardrailPosture,
   settings: ContentSafetySettings,
   verdict: ContentSafetyVerdict,
   cached = false,
 ): GuardrailDecision {
   return guardrailDecision({
     pluginId: CONTENT_SAFETY_PLUGIN_ID,
-    mode: mode === 'enforce' ? 'enforce' : 'audit',
+    posture,
     action: settings.action,
     direction,
     category: verdict.category,
@@ -30,16 +30,16 @@ export function contentSafetyDecision(
 
 export function contentSafetyFailureDecision(
   direction: 'input' | 'output',
-  mode: GuardrailMode,
+  posture: GuardrailPosture,
   settings: ContentSafetySettings,
   reason: 'content_safety_checker_unavailable' | 'content_safety_checker_parse_failed',
 ): GuardrailDecision {
   const closedBlock =
-    settings.failOpen === false && mode === 'enforce' && settings.action === 'block';
+    settings.failOpen === false && posture === 'enforce' && settings.action === 'block';
   return {
     ...guardrailDecision({
       pluginId: CONTENT_SAFETY_PLUGIN_ID,
-      mode: closedBlock ? 'enforce' : 'audit',
+      posture: closedBlock ? 'enforce' : 'audit',
       action: settings.action,
       direction,
     }),
@@ -86,7 +86,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export async function evaluateContentSafety(input: {
   direction: 'input' | 'output';
-  mode: GuardrailMode;
+  posture: GuardrailPosture;
   settings: ContentSafetySettings;
   text: string;
   checker: ContentSafetyChecker | null;
@@ -100,7 +100,7 @@ export async function evaluateContentSafety(input: {
     return verdict.verdict === 'block'
       ? contentSafetyDecision(
           input.direction,
-          input.mode,
+          input.posture,
           input.settings,
           verdict,
           'cached' in verdict && verdict.cached === true,
@@ -109,7 +109,7 @@ export async function evaluateContentSafety(input: {
   } catch (error) {
     return contentSafetyFailureDecision(
       input.direction,
-      input.mode,
+      input.posture,
       input.settings,
       error instanceof ContentSafetyCheckerError
         ? error.code

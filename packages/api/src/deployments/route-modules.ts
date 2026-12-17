@@ -10,6 +10,7 @@ import type { TelemetryRoutesOptions } from '../observability/telemetry/routes.j
 import type { TraceRoutesOptions } from '../observability/traces/routes.js';
 import type { WorkspaceRoutesOptions } from './routes/workspace.js';
 import type { DiagnosticsRoutesOptions } from '../diagnostics/routes.js';
+import type { RulesRoutesOptions } from '../rules/routes.js';
 import type { McpManagementRoutesOptions } from '../mcp/management/routes.js';
 import type { McpProxyRoutesOptions } from '../mcp/proxy/routes.js';
 import type { AgentHookGuardrailEvaluationRoutesOptions } from '../agent-hooks/guardrail-evaluation-routes.js';
@@ -37,6 +38,7 @@ export interface ApiRouteModules {
   gatewayProxy?: GatewayServiceRoutesOptions;
   workspace?: WorkspaceRoutesOptions;
   diagnostics?: DiagnosticsRoutesOptions;
+  rules?: RulesRoutesOptions;
   playground?: PlaygroundRoutesOptions;
   /** Project-scoped MCP management routes. Mounted by both Node and Worker. */
   mcpManagement?: McpManagementRoutesOptions;

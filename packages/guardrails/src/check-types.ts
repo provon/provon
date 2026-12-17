@@ -3,7 +3,7 @@ import type {
   GuardrailDecision,
   GuardrailDirection,
   GuardrailEndpoint,
-  GuardrailMode,
+  GuardrailPosture,
   GuardrailRule,
   GuardrailCheckRecord,
   GuardrailOutputContent,
@@ -78,7 +78,7 @@ export type GuardrailCheckResult =
     };
 
 export interface GuardrailCheckPreparation {
-  mode: GuardrailMode;
+  posture: GuardrailPosture;
   rule: GuardrailRule;
   direction: GuardrailDirection;
   requestBody?: Record<string, unknown> | null;

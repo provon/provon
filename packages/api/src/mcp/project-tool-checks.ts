@@ -32,6 +32,9 @@ export function createProjectToolChecks(input: {
       try {
         result = await checkToolCall({
           ...(await configured()),
+          // Off projects carry no enabled rules; engine posture stays enforce
+          // and per-rule actions own audit vs block.
+          posture: 'enforce',
           toolName: tool.normalizedToolName,
           arguments: args,
         });
@@ -54,6 +57,7 @@ export function createProjectToolChecks(input: {
       try {
         result = await checkToolResult({
           ...(await configured()),
+          posture: 'enforce',
           toolName: tool?.normalizedToolName ?? '',
           content: output.content,
           structuredContent: output.structuredContent,

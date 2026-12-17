@@ -1,5 +1,5 @@
-import { createDrizzleGatewayToolCheckSettingsStore } from '@provon/meta-store/gateway/tool-check-settings';
-import { createGuardrailToolCheckPolicySource } from '@provon/api/mcp/tool-check-settings';
+import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
+import { createRuleBackedToolCheckPolicySource } from '@provon/api/mcp/tool-check-settings';
 import { createDiagnosticsServices } from '@provon/api/diagnostics/services';
 import { createGatewayDiagnosticModelReadinessResolver } from '@provon/api/diagnostics/model-readiness';
 import { cacheDiagnosticModelReadinessResolver } from '@provon/api/diagnostics/model-readiness-cache';
@@ -86,10 +86,8 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
     pool: opts.resources.mcpConnectionPool,
     hostedRegistry,
     guardrail: opts.resources.mcpGuardrail,
-    toolCheckSettings: createGuardrailToolCheckPolicySource(
-      createDrizzleGatewayToolCheckSettingsStore({
-        db: opts.databases.metaDb,
-      }),
+    toolCheckSettings: createRuleBackedToolCheckPolicySource(
+      new DrizzleRuleStore(opts.databases.metaDb),
     ),
     toolCheckModelClient: () => gatewayRuntime?.modelInvoker,
     outboundUrlPolicy: opts.resources.mcpConnectionPool.outboundUrlPolicy,

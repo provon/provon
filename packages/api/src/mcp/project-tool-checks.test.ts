@@ -8,8 +8,9 @@ const caller = {
   principal: { kind: 'api_key' as const, ref: 'key' },
 };
 const tool = { normalizedToolName: 'lookup', title: 'lookup', description: '', inputSchema: {} };
-const policy = (mode: 'off' | 'audit' | 'enforce', rules: GuardrailRule[]) => ({
-  config: { mode },
+const policy = (posture: 'off' | 'enforce', rules: GuardrailRule[]) => ({
+  config: {},
+  posture,
   rules,
 });
 describe('project tool checks', () => {
@@ -38,11 +39,11 @@ describe('project tool checks', () => {
       payloadChecks: createMcpGuardrail(),
       settings: {
         get: async () =>
-          policy('audit', [
+          policy('enforce', [
             {
               id: 'provon.guard.tool-call-denylist',
               enabled: true,
-              config: { action: 'block', rules: [{ tool: 'lookup' }] },
+              config: { action: 'audit', rules: [{ tool: 'lookup' }] },
             },
           ]),
       },
@@ -118,33 +119,50 @@ describe('project tool checks', () => {
       }),
     );
   });
-  it('audit does not withhold output and disabled protection does not call the reviewer', async () => {
+  it('audit-action rules do not withhold output and disabled protection does not call the reviewer', async () => {
     const chat = vi.fn(async () => ({
       content: '{"verdict":"block"}',
       modelName: 'm',
       requestId: 'r',
       raw: '',
     }));
-    for (const mode of ['audit', 'off'] as const) {
-      const checks = createProjectToolChecks({
-        caller,
-        settings: {
-          get: async () =>
-            policy(mode, [
-              {
-                id: 'provon.guard.injection',
-                enabled: true,
-                config: { action: 'block', model: 'm' },
-              },
-            ]),
-        },
-        payloadChecks: createMcpGuardrail(),
-        modelClient: { chat, decide: chat, resolveDefaultDecisionModel: async () => null },
-      });
-      expect((await checks.scanOutput({ content: 'ordinary', isError: false }, tool)).allowed).toBe(
-        true,
-      );
-    }
+    const modelClient = { chat, decide: chat, resolveDefaultDecisionModel: async () => null };
+    const auditChecks = createProjectToolChecks({
+      caller,
+      settings: {
+        get: async () =>
+          policy('enforce', [
+            {
+              id: 'provon.guard.injection',
+              enabled: true,
+              config: { action: 'audit', model: 'm' },
+            },
+          ]),
+      },
+      payloadChecks: createMcpGuardrail(),
+      modelClient,
+    });
+    expect(
+      (await auditChecks.scanOutput({ content: 'ordinary', isError: false }, tool)).allowed,
+    ).toBe(true);
+    const disabledChecks = createProjectToolChecks({
+      caller,
+      settings: {
+        get: async () =>
+          policy('off', [
+            {
+              id: 'provon.guard.injection',
+              enabled: false,
+              config: { action: 'block', model: 'm' },
+            },
+          ]),
+      },
+      payloadChecks: createMcpGuardrail(),
+      modelClient,
+    });
+    expect(
+      (await disabledChecks.scanOutput({ content: 'ordinary', isError: false }, tool)).allowed,
+    ).toBe(true);
     expect(chat).toHaveBeenCalledOnce();
   });
 });

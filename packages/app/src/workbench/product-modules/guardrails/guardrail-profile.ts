@@ -15,9 +15,6 @@ export interface GuardrailProfileDiff {
   updated: GuardrailProfileRuleChange[];
   unchanged: GuardrailProfileEntry[];
   removed: GuardrailProfileEntry[];
-  modeChanged: boolean;
-  beforeMode: GuardrailProfile['mode'];
-  afterMode: GuardrailProfile['mode'];
   parallelChecksChanged: boolean;
 }
 
@@ -63,9 +60,6 @@ export function diffGuardrailProfiles(
     updated,
     unchanged,
     removed,
-    modeChanged: current.mode !== incoming.mode,
-    beforeMode: current.mode,
-    afterMode: incoming.mode,
     parallelChecksChanged: Boolean(current.parallelChecks) !== Boolean(incoming.parallelChecks),
   };
 }

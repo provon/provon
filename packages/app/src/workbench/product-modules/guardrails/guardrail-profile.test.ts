@@ -2,14 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { GUARDRAIL_PROFILE_SCHEMA, type GuardrailProfile } from '@provon/guardrails/profile';
 import { diffGuardrailProfiles } from './guardrail-profile';
 
-function profile(
-  rules: GuardrailProfile['rules'],
-  mode: GuardrailProfile['mode'] = 'audit',
-  parallelChecks?: boolean,
-): GuardrailProfile {
+function profile(rules: GuardrailProfile['rules'], parallelChecks?: boolean): GuardrailProfile {
   return {
     schema: GUARDRAIL_PROFILE_SCHEMA,
-    mode,
     ...(parallelChecks === undefined ? {} : { parallelChecks }),
     rules,
   };
@@ -38,9 +33,8 @@ describe('diffGuardrailProfiles', () => {
     expect(diff.removed.map((entry) => entry.rule)).toEqual(['word_list']);
   });
 
-  it('detects mode and parallel-check changes', () => {
-    const diff = diffGuardrailProfiles(profile([], 'off', false), profile([], 'audit', true));
-    expect(diff.modeChanged).toBe(true);
+  it('detects parallel-check changes', () => {
+    const diff = diffGuardrailProfiles(profile([], false), profile([], true));
     expect(diff.parallelChecksChanged).toBe(true);
   });
 

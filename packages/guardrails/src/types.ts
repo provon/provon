@@ -1,6 +1,30 @@
 import type { AttributeValue } from '@provon/telemetry-schema';
 
-export type GuardrailMode = 'off' | 'audit' | 'enforce';
+/**
+ * Per-rule recording destination. `trace` retains the hit in the request
+ * trace only; `finding` additionally publishes a Finding referencing it. The
+ * vocabulary is owned by the guardrail family even though other families may
+ * share the same sink tokens.
+ */
+export type GuardrailRecordDestination = 'trace' | 'finding';
+
+/**
+ * Supporting-evidence retention toggles. Which rule hits are retained is owned
+ * by each rule's {@link GuardrailRule.recordDestination}; this family setting
+ * only governs incidental exchanges and review spans.
+ */
+export interface GuardrailEvidenceCaptureConfig {
+  /** Also retain failed exchanges (4xx/5xx or upstream error) as supporting evidence. */
+  includeFailed: boolean;
+  /** Attach model-review calls as child spans of a retained request trace. */
+  includeModelReviews: boolean;
+}
+
+/**
+ * Request-scoped enforcement posture. Production paths always run `enforce`;
+ * the dry-run/test panel may simulate `audit` without persisting anything.
+ */
+export type GuardrailPosture = 'audit' | 'enforce';
 
 export const GUARDRAIL_ACTIONS = ['audit', 'block', 'transform'] as const;
 
@@ -16,32 +40,12 @@ export type GuardrailDecisionAction = GuardrailAction | 'ask';
 /** Host action when a review fails before producing a decision. */
 export type GuardrailFailureDecision = 'allow' | 'deny' | 'ask';
 
-/** Decision actions whose exchanges evidence capture may retain. */
-export const GUARDRAIL_EVIDENCE_ACTIONS = ['block', 'ask', 'audit', 'transform'] as const;
-
-export type GuardrailEvidenceAction = (typeof GUARDRAIL_EVIDENCE_ACTIONS)[number];
-
-/**
- * Guardrail-evidence capture policy: which decision actions are retained,
- * whether failed exchanges count as supporting evidence, and whether model
- * review calls are attached as child spans of the retained request trace.
- */
-export interface GuardrailEvidenceCaptureConfig {
-  /** Decision actions whose requests are retained. Empty means no action-based retention. */
-  actions: readonly GuardrailEvidenceAction[];
-  /** Also retain failed exchanges (4xx/5xx or upstream error) as supporting evidence. */
-  includeFailed: boolean;
-  /** Attach model-review calls as child spans of a retained request trace. */
-  includeModelReviews: boolean;
-}
-
 export interface GuardrailConfig {
-  mode: GuardrailMode;
   /** Opt-in: run model-based input checks in parallel with the upstream call. */
   parallelChecks?: boolean;
   /** Applied when an agent-hook review fails; hooks default to `ask`. */
   onEvaluationFailure?: GuardrailFailureDecision;
-  /** Which guardrail decisions/evidence are retained as traces. */
+  /** Supporting-evidence toggles; which hits are retained is per rule. */
   evidenceCapture?: GuardrailEvidenceCaptureConfig;
 }
 
@@ -136,6 +140,11 @@ export interface GuardrailRule {
   /** Optional advanced override; omitted rules use the engine evaluation order. */
   priority?: number;
   config?: Record<string, unknown>;
+  /**
+   * Where hits of this rule are recorded. Defaults to `trace` (retain the
+   * request trace only); `finding` additionally publishes a Finding.
+   */
+  recordDestination?: GuardrailRecordDestination;
 }
 
 /** The real gateway response endpoints this protection can reassemble. */

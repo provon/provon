@@ -30,7 +30,7 @@ function context(body: Record<string, unknown>, parallelChecks = false): Gateway
     parsedRequest: { body, bodyText },
   } as unknown as GatewayPipelineContext;
   ctx.state.set(GATEWAY_PLUGIN_STATE.observability, {
-    guardrails: { mode: 'enforce', parallelChecks },
+    guardrails: { parallelChecks },
   });
   return ctx;
 }
@@ -74,22 +74,22 @@ describe('single Guardrails input integration', () => {
       expect(i.tasks).toEqual([]);
     },
   );
-  it.each(['missing', 'off'] as const)('is a no-op when configuration is %s', async (mode) => {
-    const i = input([rule('provon.guard.content-safety', { action: 'block', model: 'safety' })]);
-    const ctx = context({ messages: [{ role: 'user', content: 'sample' }] }, true);
-    if (mode === 'missing') ctx.state.delete(GATEWAY_PLUGIN_STATE.observability);
-    else
-      ctx.state.set(GATEWAY_PLUGIN_STATE.observability, {
-        guardrails: { mode: 'off', parallelChecks: true },
-      });
-    const original = ctx.requestBodyText;
-    await createGatewayInputGuardrailPlugin(i.value).phases.preflight!(ctx);
-    expect(ctx.requestBodyText).toBe(original);
-    expect(guardrailDecisionsOf(ctx)).toEqual([]);
-    expect(i.chat).not.toHaveBeenCalled();
-    expect(i.tasks).toEqual([]);
-    expect(ctx.state.get(GUARDRAIL_STATE.slowGateEntries)).toBeUndefined();
-  });
+  it.each(['missing', 'disabled'] as const)(
+    'is a no-op when configuration is %s',
+    async (reason) => {
+      const plugin = rule('provon.guard.content-safety', { action: 'block', model: 'safety' });
+      const i = input([reason === 'disabled' ? { ...plugin, enabled: false } : plugin]);
+      const ctx = context({ messages: [{ role: 'user', content: 'sample' }] }, true);
+      if (reason === 'missing') ctx.state.delete(GATEWAY_PLUGIN_STATE.observability);
+      const original = ctx.requestBodyText;
+      await createGatewayInputGuardrailPlugin(i.value).phases.preflight!(ctx);
+      expect(ctx.requestBodyText).toBe(original);
+      expect(guardrailDecisionsOf(ctx)).toEqual([]);
+      expect(i.chat).not.toHaveBeenCalled();
+      expect(i.tasks).toEqual([]);
+      expect(ctx.state.get(GUARDRAIL_STATE.slowGateEntries)).toBeUndefined();
+    },
+  );
   it('does not evaluate rules after an existing block', async () => {
     const i = input([
       rule('provon.guard.pii', { action: 'transform' }),

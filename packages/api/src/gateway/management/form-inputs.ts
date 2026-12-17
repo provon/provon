@@ -12,13 +12,12 @@ import {
 import { normalizeGuardrailConfig } from '@provon/guardrails/config';
 import { assertGuardrailRule, assertRuleCategories } from '@provon/guardrails/validation';
 import type { GatewayAutoRouterConfig } from '@provon/gateway/routing/types';
-import type { GuardrailAction, GuardrailConfig, GuardrailMode } from '@provon/guardrails/types';
+import type { GuardrailAction, GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
 import type {
   GatewayIntegrationConfig,
   GatewayPluginConfig,
 } from '@provon/gateway/settings/schema';
 import { normalizeGatewayTraceCaptureConfig } from '@provon/gateway/settings/schema';
-import type { GatewaySettingsDocument } from '../settings/document.js';
 import type {
   GatewayTraceCaptureFilter,
   GatewayTraceCaptureMode,
@@ -29,7 +28,6 @@ import {
 } from '@provon/gateway/telemetry/trace-capture';
 import type { GatewayModelPolicyRule } from '@provon/gateway/routing/model-policy';
 import { normalizeGatewayModelPolicyRules } from '@provon/gateway/routing/model-policy';
-import { assertGuardrailPluginAction } from '@provon/guardrails/catalog';
 import { optionalString, isRecord } from '../../http/request/payload.js';
 
 export interface GuardrailRuleJson {
@@ -41,7 +39,6 @@ export interface GuardrailRuleJson {
 }
 
 export interface GuardrailsJsonInput {
-  mode: GuardrailMode;
   rules: GuardrailRuleJson[];
   parallelChecks?: boolean;
 }
@@ -119,30 +116,33 @@ export function normalizeGatewayGuardrailsFromJson(value: unknown): NormalizedGa
   };
 }
 
-/** Projects the stored gateway settings into the transferable Profile document. */
-export function gatewayGuardrailProfile(
-  config: GatewaySettingsDocument | null | undefined,
+/** Projects the unified enforcement family into the transferable Profile document. */
+export function enforcementGuardrailProfile(
+  settings: GuardrailConfig,
+  rules: readonly GuardrailRule[],
 ): GuardrailProfile {
-  const rules: GuardrailProfileEntry[] = [];
-  for (const plugin of config?.plugins ?? []) {
+  const profileRules: GuardrailProfileEntry[] = [];
+  for (const plugin of rules) {
     const rule = GUARDRAIL_RULES_BY_PLUGIN_ID[plugin.id];
     if (!rule) continue;
     const { action, ...params } = plugin.config ?? {};
-    rules.push({
+    profileRules.push({
       rule,
       enabled: plugin.enabled !== false,
       action: normalizeChoice(action, ['audit', 'block', 'transform'], 'audit') as GuardrailAction,
       params,
     });
   }
-  const parallelChecks = config?.guardrails?.parallelChecks;
-  const evidenceCapture = config?.guardrails?.evidenceCapture;
   return {
     schema: GUARDRAIL_PROFILE_SCHEMA,
-    mode: config?.guardrails?.mode ?? 'enforce',
-    ...(parallelChecks === undefined ? {} : { parallelChecks }),
-    ...(evidenceCapture === undefined ? {} : { evidenceCapture }),
-    rules: orderGuardrailProfileEntries(rules),
+    ...(settings.parallelChecks === undefined ? {} : { parallelChecks: settings.parallelChecks }),
+    ...(settings.onEvaluationFailure === undefined
+      ? {}
+      : { onEvaluationFailure: settings.onEvaluationFailure }),
+    ...(settings.evidenceCapture === undefined
+      ? {}
+      : { evidenceCapture: settings.evidenceCapture }),
+    rules: orderGuardrailProfileEntries(profileRules),
   };
 }
 
@@ -266,66 +266,6 @@ export interface NormalizedGatewayGuardrails {
   plugins: GatewayPluginConfig[];
 }
 
-export function normalizeGatewayGuardrails(formData: FormData): NormalizedGatewayGuardrails {
-  const guardrails = normalizeGuardrailConfig({
-    mode: formData.get('guardrailMode'),
-    ...(formData.get('guardrailParallelChecks') === 'true' ? { parallelChecks: true } : {}),
-  });
-  const rules = formData.getAll('guardrailRule').map((value) => String(value));
-  const enabled = new Set(formData.getAll('guardrailEnabled').map((value) => String(value)));
-  const actions = formData.getAll('guardrailAction');
-  const priorities = formData.getAll('guardrailPriority');
-  const params = formData.getAll('guardrailParams');
-
-  return {
-    guardrails,
-    plugins: rules.flatMap((rule, index) => {
-      const normalizedRule = optionalString(rule);
-      if (!normalizedRule) return [];
-      const id = GUARDRAIL_PLUGIN_IDS[normalizedRule as GuardrailRuleId];
-      if (!id) return [];
-      const ruleEnabled = enabled.has(normalizedRule);
-      // Validate the raw action before normalization coerces an unsupported
-      // value to 'audit'; parseGuardrailParams re-runs the full assert with
-      // the parsed params (including direction restrictions) for enabled rules.
-      if (ruleEnabled) assertGuardrailPluginAction(id, { action: actions[index] });
-      const action = normalizeChoice(
-        actions[index],
-        ['audit', 'block', 'transform'],
-        'audit',
-      ) as GuardrailAction;
-      const priority = parseOptionalNonNegativeInteger(priorities[index]);
-      return [
-        {
-          id,
-          enabled: ruleEnabled,
-          ...(priority === undefined ? {} : { priority }),
-          config: {
-            action,
-            ...parseGuardrailParams(params[index], normalizedRule, action, ruleEnabled),
-          },
-        },
-      ];
-    }),
-  };
-}
-
-export function applyGatewayGuardrails(
-  config: GatewaySettingsDocument,
-  input: NormalizedGatewayGuardrails,
-): GatewaySettingsDocument {
-  const guardrailPluginIds = new Set(Object.values(GUARDRAIL_PLUGIN_IDS));
-  const existingPlugins = (config.plugins ?? []).filter(
-    (plugin) => !guardrailPluginIds.has(plugin.id),
-  );
-  return {
-    ...config,
-    providers: config.providers,
-    guardrails: input.guardrails,
-    plugins: [...existingPlugins, ...input.plugins],
-  };
-}
-
 function parseAutoRouterConfig(value: unknown): GatewayAutoRouterConfig | null {
   if (!isRecord(value)) return null;
   const allowedModels = parseStringArray(value.allowedModels).map((entry) => entry.toLowerCase());
@@ -370,13 +310,6 @@ function normalizeChoice<const T extends string>(
   return typeof value === 'string' && allowed.includes(value as T) ? (value as T) : fallback;
 }
 
-function parseOptionalNonNegativeInteger(value: unknown): number | undefined {
-  const text = optionalString(value);
-  if (!text) return undefined;
-  const parsed = Number(text);
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
-}
-
 function parsePositiveInteger(value: unknown, fallback: number): number {
   const text = optionalString(value);
   if (!text) return fallback;
@@ -402,33 +335,6 @@ function stringList(value: unknown): string[] {
         .filter(Boolean),
     ),
   ];
-}
-
-function parseGuardrailParams(
-  value: unknown,
-  rule: string,
-  action: unknown,
-  enabled: boolean,
-): Record<string, unknown> {
-  const text = optionalString(value);
-  if (!text) {
-    if (enabled) assertGuardrailRule(rule, action, {});
-    return {};
-  }
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    const params = isRecord(parsed) ? parsed : {};
-    if (enabled) {
-      assertRuleCategories(rule, params);
-      assertGuardrailRule(rule, action, params);
-    }
-    return params;
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      throw new Error('Guardrail params must be valid JSON objects');
-    }
-    throw error;
-  }
 }
 
 /**

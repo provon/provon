@@ -8,7 +8,6 @@
   import type {
     GuardrailCheckRecord,
     GuardrailDecision,
-    GuardrailMode,
   } from '@provon/guardrails/types';
   import { apiClient } from '$lib/api/browser-client';
   import { cn } from '$lib/utils';
@@ -26,23 +25,22 @@
   import {
     guardrailPluginIds,
     guardrailRules,
-    GUARDRAIL_MODE_LABELS,
-    GUARDRAIL_MODE_OPTIONS,
     type GuardrailRuleDef,
     type GuardrailRuleId,
   } from '../guardrail-rules';
   import {
     blockExpectationReason,
-    evaluationDraft,
     expectationVerdict,
     fingerprintGuardrailDraft,
+    preferredSampleForRule,
     preferredTargetForRule,
     previewDeterminesBlock,
     resolveTestHeadline,
     summarizeCheckGroups,
     type BlockExpectationReason,
     type GuardrailCheckGroup,
-    type GuardrailEvaluationMode,
+    type GuardrailDraftSlice,
+    type GuardrailSimulationPosture,
     type GuardrailTestExpectation,
   } from '../guardrail-test-view';
 
@@ -55,7 +53,7 @@
     onClose,
   }: {
     projectId: string;
-    draft: { mode: unknown; rules: unknown };
+    draft: GuardrailDraftSlice;
     focusRuleId?: GuardrailRuleId | null;
     onClearFocus?: () => void;
     onConfigureModels?: () => void;
@@ -153,29 +151,31 @@
 
   const initialFocusRule = untrack(() => focusRuleId);
   const initialTarget = preferredTargetForRule(initialFocusRule) ?? 'input';
+  const initialSample =
+    preferredSampleForRule(initialFocusRule) ??
+    (initialTarget === 'tool_call' ? TOOL_CALL_SAMPLE : MESSAGE_SAMPLE);
 
   let target = $state<GuardrailPreviewTarget>(initialTarget);
   let toolName = $state('');
   let preview = $state<GuardrailPreviewResult | null>(null);
   let direction: 'input' | 'output' = $derived(target === 'output' ? 'output' : 'input');
-  let sample = $state(initialTarget === 'tool_call' ? TOOL_CALL_SAMPLE : MESSAGE_SAMPLE);
+  let sample = $state(initialSample);
   let results = $state<GatewayGuardrailDryRunResult[]>([]);
   let running = $state(false);
   let error = $state<string | null>(null);
   let expected = $state<GuardrailTestExpectation>('any');
   // Default to a simulated Enforce run so a probe answers whether the rule
-  // itself matches; "current" instead evaluates under the saved project mode.
-  let evaluateAs = $state<GuardrailEvaluationMode>('enforce');
+  // itself matches; Audit simulates a shadow run without changing saved config.
+  let simulatePosture = $state<GuardrailSimulationPosture>('enforce');
   let checkFilter = $state<GuardrailCheckGroup | 'all'>('all');
   let ranRequestKey = $state<string | null>(null);
 
-  const requestDraft = $derived(evaluationDraft(draft, evaluateAs));
-  const requestKey = $derived(fingerprintGuardrailDraft(requestDraft));
+  const requestKey = $derived(fingerprintGuardrailDraft(draft, simulatePosture));
   const stale = $derived(preview !== null && ranRequestKey !== null && ranRequestKey !== requestKey);
   const expectation = $derived(preview ? expectationVerdict(preview, expected) : null);
   const expectationBlocks = $derived(preview ? previewDeterminesBlock(preview) : false);
   const blockReason = $derived(
-    preview ? blockExpectationReason(preview, requestDraft.mode) : null,
+    preview ? blockExpectationReason(preview, simulatePosture) : null,
   );
   const focusPluginId = $derived(focusRuleId ? guardrailPluginIds[focusRuleId] : null);
   const focusLabel = $derived(
@@ -183,23 +183,16 @@
       ? (guardrailRules.find((rule) => rule.rule === focusRuleId)?.label ?? focusRuleId)
       : null,
   );
-  const currentMode = $derived<GuardrailMode>(
-    draft.mode === 'audit' || draft.mode === 'off' ? draft.mode : 'enforce',
-  );
-  const currentModeMeta = $derived(
-    GUARDRAIL_MODE_OPTIONS.find((option) => option.value === currentMode) ??
-      GUARDRAIL_MODE_OPTIONS[0]!,
-  );
 
   /** Business-facing explanation for a met Block expectation that was not enforced. */
   function blockExpectationCopy(reason: BlockExpectationReason): string {
     switch (reason) {
       case 'blocked':
         return 'Blocked as expected.';
-      case 'project-audit':
-        return `Would block as expected. The project is in ${GUARDRAIL_MODE_LABELS.audit} mode, so the match is logged and the request is allowed.`;
+      case 'audit-posture':
+        return 'Would block as expected. The probe ran under simulated Audit posture, so the match is logged and the request is allowed.';
       case 'rule-audit':
-        return `Would block as expected. The matched rule is set to ${GUARDRAIL_MODE_LABELS.audit}, so it logs the match without blocking.`;
+        return 'Would block as expected. The matched rule is set to Log, so it records the match without blocking.';
       default:
         return 'A blocking match was found, but the request was allowed because this evaluation did not enforce it.';
     }
@@ -216,8 +209,12 @@
     const ruleId = focusRuleId;
     checkFilter = 'all';
     const preferred = preferredTargetForRule(ruleId);
-    if (!preferred) return;
-    if (untrack(() => target) !== preferred) setTarget(preferred);
+    if (preferred && untrack(() => target) !== preferred) setTarget(preferred);
+    const presetSample = preferredSampleForRule(ruleId);
+    if (presetSample && untrack(() => sample) !== presetSample) {
+      sample = presetSample;
+      clearTest();
+    }
   });
 
   const targetOptions: ReadonlyArray<{
@@ -292,9 +289,9 @@
         title: 'Would block',
         description: `${joinLabels(labels)}: ${matchSentence.charAt(0).toLowerCase()}${matchSentence.slice(1)}`,
         hint:
-          requestDraft.mode === 'audit'
-            ? 'The project is in Audit mode, so matches are logged but the request is allowed. Set Evaluate under to Enforce (simulated) to preview the block.'
-            : 'This rule is set to Audit, so it logs matches without blocking them.',
+          simulatePosture === 'audit'
+            ? 'The probe ran under simulated Audit posture, so matches are logged but the request is allowed. Switch Evaluate under to Enforce to preview the block.'
+            : 'This rule is set to Log, so it records matches without blocking them.',
       };
     }
 
@@ -469,7 +466,6 @@
     results = [];
     preview = null;
     checkFilter = 'all';
-    const sentDraft = requestDraft;
     const sentKey = requestKey;
     try {
       let parsedSample: unknown = sample;
@@ -488,7 +484,8 @@
         target,
         toolName,
         sample: parsedSample,
-        guardrails: sentDraft,
+        posture: simulatePosture,
+        guardrails: draft,
       });
       results = response.results;
       preview = response.preview;
@@ -650,7 +647,9 @@
 
 <div class="flex h-full min-h-0 flex-col bg-card">
   <header class="flex h-14 shrink-0 items-center gap-2 border-b border-border/60 px-5">
-    <h2 class="min-w-0 flex-1 truncate text-title-lg font-medium">Test guardrails</h2>
+    <h2 class="min-w-0 flex-1 truncate text-title-lg font-medium">
+      {focusLabel ? `Test · ${focusLabel}` : 'Test guardrails'}
+    </h2>
     <Button
       variant="ghost"
       size="icon-sm"
@@ -746,29 +745,29 @@
           </Select.Root>
         </div>
         <div class="space-y-1.5">
-          <label class="block text-label font-medium text-muted-foreground" for="guardrail-test-evaluate">Evaluate under</label>
+          <label class="block text-label font-medium text-muted-foreground" for="guardrail-test-evaluate">Simulate posture</label>
           <Select.Root
             type="single"
             disabled={running}
-            value={evaluateAs}
+            value={simulatePosture}
             onValueChange={(value) => {
-              if (value === 'enforce' || value === 'current') evaluateAs = value;
+              if (value === 'enforce' || value === 'audit') simulatePosture = value;
             }}
           >
             <Select.Trigger id="guardrail-test-evaluate" class="h-9 w-full justify-between rounded-xl text-label shadow-none">
-              {evaluateAs === 'enforce' ? 'Enforce (simulated)' : 'Current project mode'}
+              {simulatePosture === 'enforce' ? 'Enforce' : 'Audit (log only)'}
             </Select.Trigger>
             <Select.Content align="start" class="rounded-xl">
-              <Select.Item value="enforce" class="text-label">Enforce (simulated)</Select.Item>
-              <Select.Item value="current" class="text-label">Current project mode</Select.Item>
+              <Select.Item value="enforce" class="text-label">Enforce</Select.Item>
+              <Select.Item value="audit" class="text-label">Audit (log only)</Select.Item>
             </Select.Content>
           </Select.Root>
         </div>
       </div>
       <p class="text-caption leading-snug text-muted-foreground">
-        {evaluateAs === 'enforce'
-          ? 'Runs this sample as if Enforce were on. The saved project mode is not changed.'
-          : `Uses the project’s current ${currentModeMeta.label} mode — ${currentModeMeta.description}`}
+        {simulatePosture === 'enforce'
+          ? 'Runs the sample with each rule’s configured action. Saved rules are not changed.'
+          : 'Simulates a shadow run: matches are logged but nothing is blocked or rewritten. Saved rules are not changed.'}
       </p>
     </div>
 
