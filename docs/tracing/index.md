@@ -35,7 +35,7 @@ up as an empty or ungrouped view — not as evidence that the system is healthy.
 | Prerequisite                             | What it enables                                                                                                                                          | Where to check                                                                     |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | Project API key with `telemetry:ingest`  | OTLP and CLI uploads authenticate; without it intake returns `401`/`403`                                                                                 | **API keys** in the Workbench; [`provon auth token set`](../cli/authentication.md) |
-| `guardrails:evaluate` for hook decisions | The PreToolUse endpoint returns `403` without it                                                                                                         | **API keys** in the Workbench; [Agent hooks](../connect/agent-hooks.md)            |
+| `evaluations:invoke` for hook decisions  | The PreToolUse endpoint returns `403` without it                                                                                                         | **API keys** in the Workbench; [Agent hooks](../connect/agent-hooks.md)            |
 | Reachable intake target                  | Exporter must point at the Provon OTLP endpoint, not a local debugger or a third-party collector                                                         | [OpenTelemetry](./opentelemetry.md); [Quickstart](../get-started/quickstart.md)    |
 | Real boundary for guardrail facts        | Model-backed guardrail facts come from server-side model reviews; guard API/SDK and hook facts need a decision call or installed trusted PreToolUse hook | [HTTP API](../connect/guard-api.md); [Agent hooks](../connect/agent-hooks.md)      |
 | Conversation identity                    | Requests share one Conversation when they carry `x-otel-gen-ai-conversation-id` (or an alias); CLI transcripts derive the group from their session id    | [Trace model](./trace-model.md)                                                    |
@@ -58,11 +58,11 @@ flowchart LR
   In --> View[Traces, Sessions, Findings]
 ```
 
-| Entry point             | Typical user                                                 | Prerequisites                                                                                         | Docs                                                              |
-| ----------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Guard API & SDK         | Any app or runtime calling the guard API/SDK                 | Project key with `guardrails:evaluate`; OTLP capture for supporting traces                            | [Guard API](../connect/guard-api.md) · [SDKs](../connect/sdks.md) |
-| Agent hooks             | Claude Code, Codex, Cursor, OpenCode, or Pi during a session | `provon setup guard` + `provon setup ingest`; a key with `guardrails:evaluate` and `telemetry:ingest` | [Agent hooks](../connect/agent-hooks.md)                          |
-| DeepSeek Harness plugin | dsh sessions that need guard decisions and complete turns    | `@provon/dsh` installed in the dsh profile; a key with `guardrails:evaluate` and `telemetry:ingest`   | [DeepSeek Harness plugin](../connect/dsh.md)                      |
+| Entry point             | Typical user                                                 | Prerequisites                                                                                        | Docs                                                              |
+| ----------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Guard API & SDK         | Any app or runtime calling the guard API/SDK                 | Project key with `evaluations:invoke`; OTLP capture for supporting traces                            | [Guard API](../connect/guard-api.md) · [SDKs](../connect/sdks.md) |
+| Agent hooks             | Claude Code, Codex, Cursor, OpenCode, or Pi during a session | `provon setup guard` + `provon setup ingest`; a key with `evaluations:invoke` and `telemetry:ingest` | [Agent hooks](../connect/agent-hooks.md)                          |
+| DeepSeek Harness plugin | dsh sessions that need guard decisions and complete turns    | `@provon/dsh` installed in the dsh profile; a key with `evaluations:invoke` and `telemetry:ingest`   | [DeepSeek Harness plugin](../connect/dsh.md)                      |
 
 For the step-by-step first run, follow the [Quickstart](../get-started/quickstart.md).
 

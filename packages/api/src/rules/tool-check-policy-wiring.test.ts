@@ -3,7 +3,7 @@ import { createMcpGuardrail } from '@provon/mcp/guardrail';
 import type { AuthResolver } from '@provon/auth/resolver';
 import type { RequestContext } from '@provon/auth/request-context';
 import type { Rule, RuleFamilySettings, RuleStore, StoredRule } from '@provon/rules';
-import { createAgentHookGuardrailEvaluationRoutes } from '../agent-hooks/guardrail-evaluation-routes.js';
+import { createEvalRoutes } from '../eval/eval-routes.js';
 import { createProjectToolChecks } from '../mcp/project-tool-checks.js';
 import { createRuleBackedToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import { provisionProjectRules } from './builtin-rules.js';
@@ -109,7 +109,7 @@ function hookAuthResolver(): AuthResolver {
         actor: {
           type: 'api_key',
           apiKeyId: 'key_1',
-          apiKeyCapabilities: ['guardrails:evaluate'],
+          apiKeyCapabilities: ['evaluations:invoke'],
           apiKeyScope: { type: 'project', orgId: 'org_1', projectId: PROJECT },
           accessState: 'active',
         },
@@ -120,16 +120,16 @@ function hookAuthResolver(): AuthResolver {
 
 function hookEnvelope(): Record<string, unknown> {
   return {
-    stage: 'pre_tool_use',
+    stage: 'tool_call_pre',
     source: 'claude',
-    session_id: 'session_1',
+    sessionId: 'session_1',
     conversation: {
       transcript: [{ kind: 'user', source: 'root_user', text: 'Run the shell command.' }],
-      is_compacted: false,
-      transcript_truncated: false,
+      isCompacted: false,
+      transcriptTruncated: false,
     },
-    pending_tool_call: {
-      call_id: 'call_1',
+    toolCall: {
+      callId: 'call_1',
       kind: 'shell',
       name: 'Bash',
       arguments: { command: 'ls' },
@@ -165,13 +165,15 @@ describe('rule-backed enforcement policy reaches the synchronous execution plane
     expect(policy.posture).toBe('enforce');
     expect(policy.rules.find((rule) => rule.id === DENYLIST_ID)?.enabled).toBe(true);
 
-    const route = createAgentHookGuardrailEvaluationRoutes({
+    const route = createEvalRoutes({
       authResolver: hookAuthResolver(),
-      settings: source,
-      newReviewId: () => 'rev_test',
-      now: () => 1_000,
+      toolCallPre: {
+        settings: source,
+        newReviewId: () => 'rev_test',
+        now: () => 1_000,
+      },
     });
-    const response = await route.request('/v1/guardrails/evaluate', {
+    const response = await route.request(`/v1/projects/${PROJECT}/eval`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(hookEnvelope()),
@@ -182,7 +184,7 @@ describe('rule-backed enforcement policy reaches the synchronous execution plane
       decision: 'deny',
       mode: 'enforce',
       matched: true,
-      decision_source: 'rule',
+      decisionSource: 'rule',
     });
   });
 

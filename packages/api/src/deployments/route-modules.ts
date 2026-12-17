@@ -13,7 +13,7 @@ import type { DiagnosticsRoutesOptions } from '../diagnostics/routes.js';
 import type { RulesRoutesOptions } from '../rules/routes.js';
 import type { McpManagementRoutesOptions } from '../mcp/management/routes.js';
 import type { McpProxyRoutesOptions } from '../mcp/proxy/routes.js';
-import type { AgentHookGuardrailEvaluationRoutesOptions } from '../agent-hooks/guardrail-evaluation-routes.js';
+import type { EvalRoutesOptions } from '../eval/eval-routes.js';
 import type { WebhookRoutesOptions } from '../webhooks/routes.js';
 
 /**
@@ -28,7 +28,7 @@ import type { WebhookRoutesOptions } from '../webhooks/routes.js';
  * resource modules.
  */
 export interface ApiRouteModules {
-  agentHooks?: AgentHookGuardrailEvaluationRoutesOptions;
+  eval?: EvalRoutesOptions;
   otlp?: OtlpRouteOptions;
   traces?: TraceRoutesOptions;
   modelPricing?: ModelPricingRoutesOptions;

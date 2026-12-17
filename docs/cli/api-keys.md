@@ -37,16 +37,16 @@ provon api-keys create \
 
 When `--capabilities` is omitted, the key receives the default capability set:
 
-| Default capability    | Covers                                          |
-| --------------------- | ----------------------------------------------- |
-| `telemetry:ingest`    | OTLP uploads from `ingest sync` and live hooks  |
-| `telemetry:read`      | Trace read commands                             |
-| `diagnostics:read`    | Finding and rule read commands                  |
-| `rules:read`          | Unified Rules document reads                    |
-| `gateway:invoke`      | Proxied Gateway requests                        |
-| `guardrails:evaluate` | PreToolUse tool-call decisions from agent hooks |
-| `model-pricing:read`  | Model pricing lookups                           |
-| `workspace:read`      | Organization and project read commands          |
+| Default capability   | Covers                                                                     |
+| -------------------- | -------------------------------------------------------------------------- |
+| `telemetry:ingest`   | OTLP uploads from `ingest sync` and live hooks                             |
+| `telemetry:read`     | Trace read commands                                                        |
+| `diagnostics:read`   | Finding and rule read commands                                             |
+| `rules:read`         | Unified Rules document reads                                               |
+| `gateway:invoke`     | Proxied Gateway requests                                                   |
+| `evaluations:invoke` | Unified eval stages: tool-call decisions and settled conversation analysis |
+| `model-pricing:read` | Model pricing lookups                                                      |
+| `workspace:read`     | Organization and project read commands                                     |
 
 Additional grantable capabilities:
 

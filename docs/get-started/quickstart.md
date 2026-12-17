@@ -20,7 +20,7 @@ For the full integration comparison see [Connect your agent](../connect/index.md
 
 - A Provon project in the managed Workbench or a self-hosted deployment. See
   [Install Provon](./install.md).
-- A project API key with `guardrails:evaluate` (the default project key includes it).
+- A project API key with `evaluations:invoke` (the default project key includes it).
 - For the hooks path: the `provon` CLI and a local coding agent (Claude Code, Codex, Cursor,
   OpenCode, dsh, or Pi).
 - A model-provider key only if you use model-backed checks; configure it under Workbench
@@ -48,7 +48,7 @@ The CLI appends `/v1` itself; do not add a `/v1` suffix to `PROVON_API_URL`.
 ## Step 2: Connect one path
 
 Choose the path that matches your agent. The three blocking integrations call the same
-`POST /v1/guardrails/evaluate` contract.
+`POST /v1/eval` contract.
 
 <Tabs group="connect">
 
@@ -80,13 +80,13 @@ provon setup ingest --agent claude-code
 Call the decision endpoint directly with the pending tool call as an evidence envelope:
 
 ```bash
-curl -sS "$PROVON_API_URL/v1/guardrails/evaluate" \
+curl -sS "$PROVON_API_URL/v1/eval" \
   -H "Authorization: Bearer $PROVON_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "stage": "pre_tool_use",
-    "pending_tool_call": {
-      "call_id": "call_1",
+    "stage": "tool_call_pre",
+    "toolCall": {
+      "callId": "call_1",
       "kind": "shell",
       "name": "send_email",
       "arguments": { "to": "team@example.com", "body": "keep the confidential draft internal" }
@@ -139,7 +139,7 @@ result should read **blocked**. The full rule catalog and parameter reference ar
 - **Hooks:** run a real agent task that causes a tool call containing the term. The hook returns a
   deny reason and the tool does not execute.
 - **Guard API:** re-run the curl above; the response contains `"decision": "deny"` with
-  `"rule": { "plugin_id": "provon.guard.word-list" }`.
+  `"rule": { "pluginId": "provon.guard.word-list" }`.
 - **Log action** records the would-be block but allows the call; set the rule's action to
   **Block** to actually stop it.
 
@@ -180,7 +180,7 @@ GitHub, GitLab, Linear, or Jira. See [Findings](../findings/index.md) and
 
 | Symptom                   | Fix                                                                                                                                |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Hook or API returns `403` | Key lacks `guardrails:evaluate`; create a default-capability key and re-run `provon setup guard`                                   |
+| Hook or API returns `403` | Key lacks `evaluations:invoke`; create a default-capability key and re-run `provon setup guard`                                    |
 | The test is allowed       | Use an exact term and confirm the rule is enabled with action **Block**; check the spelling and fuzzy distance in the rule catalog |
 | Hook denies everything    | A broad rule with a Block action or fail `closed` during an outage; set the rule to **Log** and review it                          |
 | No trace appears          | Install `provon setup ingest`, verify the key/project, and see [Troubleshooting](./troubleshooting.md)                             |

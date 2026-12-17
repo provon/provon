@@ -26,35 +26,35 @@ from provon import (
 
 API_KEY = "pvk_test_secret_key"
 BASE_URL = "https://api.provon.dev"
-EVALUATE_URL = "https://api.provon.dev/v1/guardrails/evaluate"
+EVALUATE_URL = "https://api.provon.dev/v1/eval"
 
 SAMPLE_RESPONSE: Dict[str, Any] = {
-    "review_id": "rev_01J9Z8Y6R7Q3M2V5",
+    "evaluationId": "rev_01J9Z8Y6R7Q3M2V5",
     "status": "completed",
     "decision": "ask",
     "mode": "enforce",
-    "call_id": "call_2",
-    "action_hash": "sha256:9f2c4e0000000000000000000000000000000000000000000000000000000000",
+    "callId": "call_2",
+    "actionHash": "sha256:9f2c4e0000000000000000000000000000000000000000000000000000000000",
     "matched": True,
-    "would_block": False,
-    "would_ask": True,
-    "decision_source": "model",
+    "wouldBlock": False,
+    "wouldAsk": True,
+    "decisionSource": "model",
     "assessment": {
         "outcome": "deny",
-        "risk_level": "medium",
-        "user_authorization": "low",
-        "p_deny": 62,
+        "riskLevel": "medium",
+        "userAuthorization": "low",
+        "pDeny": 62,
         "rationale": "The command removes a directory without confirming contents.",
     },
     "rule": {
-        "plugin_id": "provon.guard.action-authorization",
-        "policy_id": "default",
+        "pluginId": "provon.guard.action-authorization",
+        "policyId": "default",
         "action": "block",
         "direction": "output",
     },
     "reason": "Action authorization requires confirmation.",
     "failure": None,
-    "duration_ms": 842,
+    "durationMs": 842,
 }
 
 
@@ -119,15 +119,15 @@ def test_evaluate_tool_call_sends_url_bearer_and_stage() -> None:
     assert request.headers["Accept"] == "application/json"
 
     body = recorder.last_body()
-    assert body["stage"] == "pre_tool_use"
-    assert body["pending_tool_call"] == {
+    assert body["stage"] == "tool_call_pre"
+    assert body["toolCall"] == {
         "kind": "shell",
         "name": "bash",
         "arguments": {"command": "npm test"},
     }
     assert "conversation" not in body
     assert "source" not in body
-    assert "session_id" not in body
+    assert "sessionId" not in body
 
     assert isinstance(result, EvaluateResult)
 
@@ -138,7 +138,7 @@ def test_kind_defaults_to_native_tool() -> None:
 
     client.evaluate_tool_call(name="some_host_tool")
 
-    assert recorder.last_body()["pending_tool_call"]["kind"] == "native_tool"
+    assert recorder.last_body()["toolCall"]["kind"] == "native_tool"
 
 
 def test_optional_pending_fields_are_included_when_provided() -> None:
@@ -158,12 +158,12 @@ def test_optional_pending_fields_are_included_when_provided() -> None:
 
     body = recorder.last_body()
     assert body["source"] == "claude"
-    assert body["session_id"] == "session_123"
-    assert body["pending_tool_call"] == {
+    assert body["sessionId"] == "session_123"
+    assert body["toolCall"] == {
         "kind": "shell",
         "name": "Bash",
         "arguments": {"command": "rm -rf build"},
-        "call_id": "call_9",
+        "callId": "call_9",
         "cwd": "/repo",
         "justification": "Clean the build directory.",
     }
@@ -216,9 +216,9 @@ def test_optional_evidence_sections_pass_through() -> None:
     recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
     client = recorder.client()
 
-    runtime = {"sandbox_mode": "workspace-write", "network": "restricted"}
-    agent = {"origin": "main", "delegation_depth": 0}
-    workspace = {"cwd": "/repo", "git_branch": "feat/x"}
+    runtime = {"sandboxMode": "workspace-write", "network": "restricted"}
+    agent = {"origin": "main", "delegationDepth": 0}
+    workspace = {"cwd": "/repo", "gitBranch": "feat/x"}
     instructions = [{"path": "/repo/AGENTS.md", "text": "Do not touch migrations."}]
 
     client.evaluate_tool_call(
@@ -234,7 +234,7 @@ def test_optional_evidence_sections_pass_through() -> None:
     assert body["runtime"] == runtime
     assert body["agent"] == agent
     assert body["workspace"] == workspace
-    assert body["project_instructions"] == instructions
+    assert body["projectInstructions"] == instructions
 
 
 def test_base_url_trailing_slash_is_normalized() -> None:
@@ -243,7 +243,7 @@ def test_base_url_trailing_slash_is_normalized() -> None:
 
     client.evaluate_tool_call(name="bash")
 
-    assert str(recorder.requests[0].url) == "https://example.test/v1/guardrails/evaluate"
+    assert str(recorder.requests[0].url) == "https://example.test/v1/eval"
 
 
 def test_evaluate_raw_envelope_is_sent_unchanged() -> None:
@@ -251,9 +251,9 @@ def test_evaluate_raw_envelope_is_sent_unchanged() -> None:
     client = recorder.client()
 
     envelope = {
-        "stage": "pre_tool_use",
+        "stage": "tool_call_pre",
         "source": "cursor",
-        "pending_tool_call": {
+        "toolCall": {
             "kind": "network",
             "name": "curl",
             "network": {"host": "example.com", "protocol": "https"},
@@ -262,7 +262,7 @@ def test_evaluate_raw_envelope_is_sent_unchanged() -> None:
             "transcript": [
                 {
                     "kind": "tool_call",
-                    "call_id": "c1",
+                    "callId": "c1",
                     "name": "Bash",
                     "arguments": {"command": "ls"},
                 }
@@ -320,7 +320,7 @@ def test_response_is_projected_into_dataclasses() -> None:
     assert result.rule.direction == "output"
 
     # The raw payload is retained for forward compatibility.
-    assert result.raw["review_id"] == result.review_id
+    assert result.raw["evaluationId"] == result.review_id
 
     assert result.allowed is False
     assert result.denied is False
@@ -328,9 +328,9 @@ def test_response_is_projected_into_dataclasses() -> None:
 
 
 def test_allow_decision_helpers() -> None:
-    payload = dict(SAMPLE_RESPONSE, decision="allow", would_block=False, would_ask=False)
+    payload = dict(SAMPLE_RESPONSE, decision="allow", wouldBlock=False, wouldAsk=False)
     result = RecordingTransport(lambda request: json_response(payload)).client().evaluate(
-        {"stage": "pre_tool_use", "pending_tool_call": {"kind": "shell", "name": "x"}}
+        {"stage": "tool_call_pre", "toolCall": {"kind": "shell", "name": "x"}}
     )
     assert result.allowed is True
     assert result.denied is False
@@ -339,22 +339,22 @@ def test_allow_decision_helpers() -> None:
 
 def test_failure_and_not_evaluated_are_parsed() -> None:
     payload = {
-        "review_id": "rev_1",
+        "evaluationId": "rev_1",
         "status": "not_evaluated",
         "decision": "ask",
-        "decision_source": "none",
+        "decisionSource": "none",
         "matched": False,
-        "would_block": False,
-        "would_ask": True,
+        "wouldBlock": False,
+        "wouldAsk": True,
         "assessment": None,
         "rule": None,
         "reason": "No root user instruction.",
         "failure": None,
-        "duration_ms": 12,
-        "not_evaluated_reason": "missing_root_instruction",
+        "durationMs": 12,
+        "notEvaluatedReason": "missing_root_instruction",
     }
     result = RecordingTransport(lambda request: json_response(payload)).client().evaluate(
-        {"stage": "pre_tool_use", "pending_tool_call": {"kind": "shell", "name": "x"}}
+        {"stage": "tool_call_pre", "toolCall": {"kind": "shell", "name": "x"}}
     )
     assert result.status == "not_evaluated"
     assert result.not_evaluated_reason == "missing_root_instruction"
@@ -370,7 +370,7 @@ def test_failure_and_not_evaluated_are_parsed() -> None:
     failed = RecordingTransport(
         lambda request: json_response(failed_payload)
     ).client().evaluate(
-        {"stage": "pre_tool_use", "pending_tool_call": {"kind": "shell", "name": "x"}}
+        {"stage": "tool_call_pre", "toolCall": {"kind": "shell", "name": "x"}}
     )
     assert failed.failure is not None
     assert failed.failure.kind == "unavailable"
@@ -391,7 +391,7 @@ def test_nested_error_body_raises_api_error_with_code_and_field() -> None:
                 "error": {
                     "code": "INVALID_REQUEST",
                     "message": "invalid kind",
-                    "details": {"field": "pending_tool_call.kind"},
+                    "details": {"field": "toolCall.kind"},
                 }
             },
         )
@@ -404,7 +404,7 @@ def test_nested_error_body_raises_api_error_with_code_and_field() -> None:
     assert isinstance(error, ProvonError)
     assert error.status_code == 400
     assert error.code == "INVALID_REQUEST"
-    assert error.field == "pending_tool_call.kind"
+    assert error.field == "toolCall.kind"
     assert "invalid kind" in str(error)
 
 

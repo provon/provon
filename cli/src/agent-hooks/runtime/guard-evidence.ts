@@ -37,56 +37,17 @@ export function buildGuardEvaluationRequest(input: GuardEvidenceInput): Record<s
   const conversation = readConversation(input.transcriptPath);
   const source = normalizeSource(input.source);
   return {
-    stage: 'pre_tool_use',
+    stage: 'tool_call_pre',
     ...(source ? { source } : {}),
-    ...(input.sessionId ? { session_id: input.sessionId } : {}),
-    ...(conversation ? { conversation: wireConversation(conversation) } : {}),
-    pending_tool_call: pendingToolCallPayload(input),
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(conversation ? { conversation } : {}),
+    toolCall: pendingToolCallPayload(input),
     ...(input.cwd ? { workspace: { cwd: input.cwd } } : {}),
   };
 }
 
 /**
- * Wire form of the conversation. Transcript entries are sent with the endpoint
- * contract's `snake_case` field names; the in-memory entries keep their domain
- * names so the reader stays separate from serialization.
- */
-function wireConversation(conversation: ConversationEnvelope): Record<string, unknown> {
-  return {
-    transcript: conversation.transcript.map(wireTranscriptEntry),
-    retained_user_instructions: conversation.retained_user_instructions,
-    is_compacted: conversation.is_compacted,
-    transcript_truncated: conversation.transcript_truncated,
-  };
-}
-
-function wireTranscriptEntry(entry: ToolCallTranscriptEntry): Record<string, unknown> {
-  if (entry.kind === 'user') {
-    return { kind: 'user', source: entry.source, text: entry.text };
-  }
-  if (entry.kind === 'assistant') {
-    return { kind: 'assistant', text: entry.text };
-  }
-  if (entry.kind === 'tool_call') {
-    return {
-      kind: 'tool_call',
-      ...(entry.callId ? { call_id: entry.callId } : {}),
-      name: entry.name,
-      ...(entry.arguments !== undefined ? { arguments: entry.arguments } : {}),
-    };
-  }
-  return {
-    kind: 'tool_output',
-    call_id: entry.callId,
-    ...(entry.name ? { name: entry.name } : {}),
-    text: entry.text,
-    ...(entry.isError ? { is_error: true } : {}),
-  };
-}
-
-/**
- * Wire form of the pending action. The hook builds `snake_case` explicitly:
- * this object is the endpoint contract, not an internal domain type.
+ * Canonical camelCase form of the pending action.
  */
 export function pendingToolCallPayload(input: GuardEvidenceInput): Record<string, unknown> {
   const mcp = mcpTarget(input.toolName);
@@ -106,7 +67,7 @@ export function pendingToolCallPayload(input: GuardEvidenceInput): Record<string
     ...(kind === 'mcp' && mcp ? { mcp } : {}),
     ...(kind === 'network' && network ? { network } : {}),
     ...(files.length > 0 ? { files } : {}),
-    arguments_truncated: false,
+    argumentsTruncated: false,
   };
 }
 
@@ -209,9 +170,9 @@ function fileTargets(arguments_: unknown): string[] {
 
 type ConversationEnvelope = {
   transcript: ToolCallTranscriptEntry[];
-  retained_user_instructions: string[];
-  is_compacted: boolean;
-  transcript_truncated: boolean;
+  retainedUserInstructions: string[];
+  isCompacted: boolean;
+  transcriptTruncated: boolean;
 };
 
 /**
@@ -241,13 +202,13 @@ export function readConversation(path: string | undefined): ConversationEnvelope
   const bounded = entries.slice(Math.max(0, entries.length - MAX_TRANSCRIPT_ENTRIES));
   return {
     transcript: bounded,
-    retained_user_instructions: [],
+    retainedUserInstructions: [],
     // The compaction summary itself is never retained as an instruction, so the
     // reviewer treats a compacted session without root instructions as unknown.
-    is_compacted: compacted,
+    isCompacted: compacted,
     // Byte-tail loss and entry-cap loss both leave the reviewer with less than
     // the host recorded; either must force the incomplete-evidence ask path.
-    transcript_truncated: tail.truncated || bounded.length !== entries.length,
+    transcriptTruncated: tail.truncated || bounded.length !== entries.length,
   };
 }
 

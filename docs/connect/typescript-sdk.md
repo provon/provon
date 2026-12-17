@@ -30,17 +30,18 @@ import { Provon } from '@provon/sdk';
 
 const provon = new Provon({
   apiKey: process.env.PROVON_API_KEY!,
+  // The project is derived from the API key; no projectId is needed.
   // baseUrl defaults to 'https://api.provon.dev'
   // baseUrl: 'http://127.0.0.1:3000', // self-hosted / local
   // timeoutMs: 8000, // default; raises ProvonError code 'timeout'
 });
 ```
 
-The key needs the `guardrails:evaluate` capability; the default project key includes it.
+The key needs the `evaluations:invoke` capability; the default project key includes it.
 
 ## Evaluate a tool call
 
-`evaluateToolCall` maps the friendly camelCase input to the snake_case wire envelope and returns a
+`evaluateToolCall` maps the friendly camelCase input to the canonical wire envelope and returns a
 camelCase result:
 
 ```ts
@@ -116,7 +117,7 @@ The resolved `EvaluateResult` uses camelCase and projects the server response:
 | `decision`                | Host action: `'allow'`, `'deny'`, or `'ask'`.                                                   |
 | `reason`                  | Client-safe explanation; never contains matched text or raw arguments.                          |
 | `decisionSource`          | `'rule'`, `'model'`, `'fallback'`, or `'none'`.                                                 |
-| `reviewId`                | Stable review identity for retries and support.                                                 |
+| `evaluationId`            | Stable evaluation identity for retries and support.                                             |
 | `status`                  | `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.                              |
 | `durationMs`              | Server-side review time in milliseconds.                                                        |
 | `mode`                    | Project mode: `off`, `audit`, or `enforce`.                                                     |
@@ -125,7 +126,7 @@ The resolved `EvaluateResult` uses camelCase and projects the server response:
 | `rule`                    | The deciding rule (`pluginId`, `action`, ...) or `null`.                                        |
 | `failure`                 | Failure details (`kind`, `retryable`, `message`) or `null`.                                     |
 | `notEvaluatedReason`      | Present when `status` is `not_evaluated`.                                                       |
-| `raw`                     | The original snake_case response for forward compatibility.                                     |
+| `raw`                     | The original canonical camelCase response for forward compatibility.                            |
 
 In `audit` mode the server returns `decision: 'allow'` while `wouldBlock`/`wouldAsk` report what
 enforcement would do. A `not_evaluated` result is not a policy allow.
@@ -136,9 +137,9 @@ If your host already builds the wire payload, post it unchanged:
 
 ```ts
 const result = await provon.evaluate({
-  stage: 'pre_tool_use',
+  stage: 'tool_call_pre',
   source: 'dsh',
-  pending_tool_call: { kind: 'shell', name: 'Bash', arguments: { command: 'ls' } },
+  toolCall: { kind: 'shell', name: 'Bash', arguments: { command: 'ls' } },
   conversation: {
     transcript: [
       /* full wire entries */
@@ -147,7 +148,7 @@ const result = await provon.evaluate({
 });
 ```
 
-`evaluate` accepts the exact `POST /v1/guardrails/evaluate` envelope; see the
+`evaluate` accepts the exact `POST /v1/eval` envelope; see the
 [API reference](../api/guardrail-evaluation.md) for limits and field rules.
 
 ## Error handling and timeouts
@@ -183,8 +184,9 @@ try {
 
 ## Relation to the HTTP API
 
-The SDK is a thin client: it posts to `{baseUrl}/v1/guardrails/evaluate` with
-`Authorization: Bearer <apiKey>` and maps the snake_case response to camelCase. You can replicate
+The SDK is a thin client: it posts to `{baseUrl}/v1/eval` with
+`Authorization: Bearer <apiKey>` and projects the canonical camelCase response. The project is
+derived from the API key scope. You can replicate
 every call with curl; see the [HTTP API overview](./guard-api.md). The SDK is a guard-decision
 client and does not proxy model traffic; model-backed checks run server-side from the model
 configured in Workbench **Settings → Models**.

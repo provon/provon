@@ -4,7 +4,7 @@ import { createBaseApp } from './app.js';
 import {
   DEFAULT_API_BODY_LIMIT_BYTES,
   AUTH_PROTOCOL_BODY_LIMIT_BYTES,
-  GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES,
+  EVALUATION_BODY_LIMIT_BYTES,
   bodyLimitForRoute,
   capRequestBody,
 } from './body-limit.js';
@@ -104,12 +104,12 @@ describe('API request body limits', () => {
   it('caps the guardrail evaluation route at 512 KiB', async () => {
     const handler = vi.fn((c: Context) => c.json({ ok: true }));
     const app = createBaseApp();
-    app.post('/v1/guardrails/evaluate', handler);
+    app.post('/v1/projects/project_1/eval', handler);
 
-    const response = await app.request('/v1/guardrails/evaluate', {
+    const response = await app.request('/v1/projects/project_1/eval', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ value: 'x'.repeat(GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES - 32) }),
+      body: JSON.stringify({ value: 'x'.repeat(EVALUATION_BODY_LIMIT_BYTES - 32) }),
     });
 
     expect(response.status).toBe(200);
@@ -119,12 +119,12 @@ describe('API request body limits', () => {
   it('rejects a guardrail evaluation body over 512 KiB', async () => {
     const handler = vi.fn((c: Context) => c.json({ ok: true }));
     const app = createBaseApp();
-    app.post('/v1/guardrails/evaluate', handler);
+    app.post('/v1/projects/project_1/eval', handler);
 
-    const response = await app.request('/v1/guardrails/evaluate', {
+    const response = await app.request('/v1/projects/project_1/eval', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: 'x'.repeat(GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES + 1),
+      body: 'x'.repeat(EVALUATION_BODY_LIMIT_BYTES + 1),
     });
 
     expect(response.status).toBe(413);
@@ -134,11 +134,11 @@ describe('API request body limits', () => {
   it('rejects an unterminated guardrail evaluation body over 512 KiB without content-length', async () => {
     const handler = vi.fn((c: Context) => c.json({ ok: true }));
     const app = createBaseApp();
-    app.post('/v1/guardrails/evaluate', handler);
+    app.post('/v1/projects/project_1/eval', handler);
 
     const request = streamingRequest(
-      '/v1/guardrails/evaluate',
-      GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES + 1,
+      '/v1/projects/project_1/eval',
+      EVALUATION_BODY_LIMIT_BYTES + 1,
     );
     expect(request.headers.get('content-length')).toBeNull();
 
@@ -154,12 +154,9 @@ describe('API request body limits', () => {
   it('accepts an unterminated guardrail evaluation body of exactly 512 KiB without content-length', async () => {
     const handler = vi.fn((c: Context) => c.json({ ok: true }));
     const app = createBaseApp();
-    app.post('/v1/guardrails/evaluate', handler);
+    app.post('/v1/projects/project_1/eval', handler);
 
-    const request = streamingRequest(
-      '/v1/guardrails/evaluate',
-      GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES,
-    );
+    const request = streamingRequest('/v1/projects/project_1/eval', EVALUATION_BODY_LIMIT_BYTES);
     expect(request.headers.get('content-length')).toBeNull();
 
     const response = await app.request(request);
@@ -172,7 +169,8 @@ describe('API request body limits', () => {
     const limitFor = (path: string) =>
       bodyLimitForRoute(new Request(`https://example.test${path}`, { method: 'POST' }));
 
-    expect(limitFor('/v1/guardrails/evaluate')).toBe(GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES);
+    expect(limitFor('/v1/eval')).toBe(EVALUATION_BODY_LIMIT_BYTES);
+    expect(limitFor('/v1/projects/project_1/eval')).toBe(EVALUATION_BODY_LIMIT_BYTES);
     expect(limitFor('/v1/control')).toBe(DEFAULT_API_BODY_LIMIT_BYTES);
     expect(limitFor('/v1/traces')).toBeNull();
   });

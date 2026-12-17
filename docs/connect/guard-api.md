@@ -1,5 +1,5 @@
 ---
-description: 'Call the Guard decision API directly over HTTP: POST /v1/guardrails/evaluate returns allow, deny, or ask for a pending tool call.'
+description: 'Call the Guard decision API directly over HTTP: POST /v1/eval returns allow, deny, or ask for a pending tool call.'
 updated: 2026-12-12
 ---
 
@@ -21,28 +21,33 @@ Model-backed checks used by guardrails run server-side with a model configured i
 | Guard decisions      | `https://api.provon.dev`              | `http://127.0.0.1:3000`    |
 | Control and read API | `https://<your-provon-api-origin>/v1` | `http://127.0.0.1:3000/v1` |
 
-The guard decision path is `POST {base}/v1/guardrails/evaluate`. Authenticate every request with
-a project API key:
+The guard decision path is `POST {base}/v1/eval`. The project is derived from the project API key's
+scope, so callers must not send a project id in the path or body. Authenticate every request with
+the key:
 
 ```http
 Authorization: Bearer <PROVON_API_KEY>
 ```
 
+Signed-in Workbench users and explicit project-scoped callers can instead use
+`POST {base}/v1/projects/<PROJECT_ID>/eval`; API keys may call that route too, but the path must
+match the key's project scope. API-key integrations (curl, SDKs, CLI, hooks) should use `/v1/eval`.
+
 See [Authentication](../api/authentication.md) for key capabilities and session credentials. The
-default project key contains `guardrails:evaluate`.
+default project key contains `evaluations:invoke`.
 
 ## Evaluate a tool call
 
 Send the pending tool call with enough transcript evidence for the policy and model reviewers:
 
 ```bash
-curl -sS "$PROVON_API_URL/v1/guardrails/evaluate" \
+curl -sS "$PROVON_API_URL/v1/eval" \
   -H "Authorization: Bearer $PROVON_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "stage": "pre_tool_use",
-    "pending_tool_call": {
-      "call_id": "call_1",
+    "stage": "tool_call_pre",
+    "toolCall": {
+      "callId": "call_1",
       "kind": "shell",
       "name": "Bash",
       "arguments": { "command": "rm -rf build" },
@@ -57,10 +62,10 @@ curl -sS "$PROVON_API_URL/v1/guardrails/evaluate" \
   }'
 ```
 
-The response carries `decision` (`allow`, `deny`, `ask`), `reason`, `decisionSource`
-(`rule`, `model`, `fallback`, or `none`), `reviewId`, `status`, `durationMs`, and an optional
-`assessment` and `rule`. In `audit` mode the decision is `allow` while `would_block` and
-`would_ask` report the enforcement-equivalent result.
+The response carries `evaluationId`, `decision` (`allow`, `deny`, `ask`), `reason`,
+`decisionSource` (`rule`, `model`, `fallback`, or `none`), `status`, `durationMs`, and an optional
+`assessment` and `rule`. In `audit` mode the decision is `allow` while `wouldBlock` and
+`wouldAsk` report the enforcement-equivalent result.
 
 ## Enforce the decision
 

@@ -56,19 +56,19 @@ decision = provon.evaluate_tool_call(
 if decision.decision == "deny":
     raise RuntimeError(decision.reason or "Tool call blocked by Provon")`;
   }
-  return `# Evaluate the pending tool call with the Guard decision API.
+  return `# Evaluate the pending tool call with the unified Evaluation API.
 # Blocks are returned as decision="deny" and recorded as trace spans.
-curl -X POST ${input.apiBaseUrl}/v1/guardrails/evaluate \\
+curl -X POST ${input.apiBaseUrl}/v1/eval \\
   -H "Authorization: Bearer ${apiKey}" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "stage": "pre_tool_use",
+    "stage": "tool_call_pre",
     "source": "claude",
-    "session_id": "<SESSION_ID>",
-    "pending_tool_call": {
+    "sessionId": "<SESSION_ID>",
+    "toolCall": {
       "kind": "shell",
       "name": "send_email",
-      "call_id": "<CALL_ID>",
+      "callId": "<CALL_ID>",
       "arguments": {
         "to": "team@example.com",
         "body": "Please keep the confidential draft internal."
@@ -109,7 +109,7 @@ dsh plugin --profile web add @provon/dsh
 dsh --profile web --dump-config | grep -A 2 '@provon/dsh'
 
 # Provide a project API key (the default project key includes
-# guardrails:evaluate and telemetry:ingest)
+# evaluations:invoke and telemetry:ingest)
 export PROVON_API_KEY="${key}"
 
 # Verify inside dsh: the /provon command reports the connection and mode

@@ -62,7 +62,8 @@ describe('API deployment routes', () => {
     expect(inventory).toContain('POST /v1/projects/:projectId/gateway/observability');
     expect(inventory).toContain('POST /v1/projects/:projectId/gateway/pause');
     expect(inventory).toContain('POST /v1/projects/:projectId/gateway/resume');
-    expect(inventory).toContain('POST /v1/guardrails/evaluate');
+    expect(inventory).toContain('POST /v1/eval');
+    expect(inventory).toContain('POST /v1/projects/:projectId/eval');
     expect(inventory.some((route) => /\/:id(?:\/|$)/.test(route))).toBe(false);
     expect(new Set(inventory).size).toBe(inventory.length);
   });
@@ -194,10 +195,7 @@ function otlpOptions() {
  */
 function workerRoutes(): ApiRouteModules {
   return {
-    agentHooks: {
-      authResolver,
-      settings: { get: async () => ({ config: { mode: 'off' }, rules: [] }) },
-    },
+    eval: { authResolver },
     traces: {
       authResolver,
       traceStore: {} as never,

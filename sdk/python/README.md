@@ -95,11 +95,11 @@ If you already build the full evidence envelope (for example with
 ```python
 result = client.evaluate(
     {
-        "stage": "pre_tool_use",
+        "stage": "tool_call_pre",
         "source": "dsh",
-        "session_id": "session_123",
+        "sessionId": "session_123",
         "conversation": {"transcript": [...]},
-        "pending_tool_call": {
+        "toolCall": {
             "kind": "shell",
             "name": "Bash",
             "arguments": {"command": "ls"},
@@ -108,7 +108,7 @@ result = client.evaluate(
 )
 ```
 
-The envelope is posted unchanged to `POST /v1/guardrails/evaluate`.
+The envelope is posted unchanged to `POST /v1/eval`.
 
 ## Result
 

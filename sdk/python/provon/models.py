@@ -1,4 +1,4 @@
-"""Typed projections of Provon guardrail evaluation responses."""
+"""Typed projections of Provon evaluation responses."""
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
@@ -27,11 +27,11 @@ class Assessment:
     @classmethod
     def from_wire(cls, data: Any) -> "Assessment":
         payload = _as_dict(data)
-        p_deny = payload.get("p_deny")
+        p_deny = payload.get("pDeny")
         return cls(
             outcome=payload.get("outcome"),
-            risk_level=payload.get("risk_level"),
-            user_authorization=payload.get("user_authorization"),
+            risk_level=payload.get("riskLevel"),
+            user_authorization=payload.get("userAuthorization"),
             p_deny=p_deny if isinstance(p_deny, int) else None,
             rationale=payload.get("rationale"),
             raw=payload,
@@ -81,8 +81,8 @@ class Rule:
         payload = _as_dict(data)
         location = payload.get("location")
         return cls(
-            plugin_id=payload.get("plugin_id"),
-            policy_id=payload.get("policy_id"),
+            plugin_id=payload.get("pluginId"),
+            policy_id=payload.get("policyId"),
             action=payload.get("action"),
             direction=payload.get("direction"),
             category=payload.get("category"),
@@ -119,10 +119,10 @@ class Failure:
 
 @dataclass
 class EvaluateResult:
-    """Decision returned by ``POST /v1/guardrails/evaluate``.
+    """Decision returned by ``POST /v1/eval``.
 
-    Every snake_case field mirrors the API response; :attr:`raw` keeps the
-    complete original JSON payload for forward compatibility.
+    Python attributes use snake_case while the HTTP wire fields use camelCase.
+    :attr:`raw` keeps the complete original JSON payload.
     """
 
     review_id: Optional[str] = None
@@ -148,24 +148,24 @@ class EvaluateResult:
         assessment = data.get("assessment")
         rule = data.get("rule")
         failure = data.get("failure")
-        duration_ms = data.get("duration_ms")
+        duration_ms = data.get("durationMs")
         return cls(
-            review_id=data.get("review_id"),
+            review_id=data.get("evaluationId"),
             status=data.get("status"),
             decision=data.get("decision"),
             mode=data.get("mode"),
-            call_id=data.get("call_id"),
-            action_hash=data.get("action_hash"),
+            call_id=data.get("callId"),
+            action_hash=data.get("actionHash"),
             matched=data.get("matched") is True,
-            would_block=data.get("would_block") is True,
-            would_ask=data.get("would_ask") is True,
-            decision_source=data.get("decision_source"),
+            would_block=data.get("wouldBlock") is True,
+            would_ask=data.get("wouldAsk") is True,
+            decision_source=data.get("decisionSource"),
             assessment=Assessment.from_wire(assessment) if assessment is not None else None,
             rule=Rule.from_wire(rule) if rule is not None else None,
             reason=data.get("reason"),
             failure=Failure.from_wire(failure) if failure is not None else None,
             duration_ms=duration_ms if isinstance(duration_ms, int) else None,
-            not_evaluated_reason=data.get("not_evaluated_reason"),
+            not_evaluated_reason=data.get("notEvaluatedReason"),
             raw=data,
         )
 

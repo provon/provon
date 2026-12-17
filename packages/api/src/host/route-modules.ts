@@ -8,6 +8,7 @@ import { FindingsDashboardQueryService } from '../dashboards/findings-query-serv
 import { ViewRoutingDashboardQueryService } from '../dashboards/view-routing-query-service.js';
 import { commitGatewayTelemetryRecords } from '../gateway/telemetry-commit.js';
 import { RulesService } from '../rules/rules-service.js';
+import type { OTelSpan } from '@provon/telemetry-schema';
 
 export function createApiHostRouteModules(
   opts: CreateApiHostAssemblyOptions,
@@ -78,36 +79,55 @@ export function createApiHostRouteModules(
     ? new RulesService(analysisStores.ruleStore)
     : undefined;
 
-  return {
-    ...(gatewayManagement.gatewayToolCheckPolicySource
+  const writeGuardrailModelReviewTrace = async (input: {
+    organizationId: string;
+    projectId: string;
+    traceId: string;
+    spans: readonly OTelSpan[];
+    startedAtMs: number;
+    endedAtMs: number;
+  }): Promise<void> => {
+    await commitGatewayTelemetryRecords({
+      origin: 'internal',
+      organizationId: input.organizationId,
+      projectId: input.projectId,
+      traceId: input.traceId,
+      startedAtMs: input.startedAtMs,
+      activatedAtMs: input.endedAtMs,
+      preparedSpans: input.spans.map(prepareNormalizedTelemetrySpanForWrite),
+      meteredSpans: input.spans,
+      traceStore: observability.traceStore,
+      ...(projectActivationStore ? { projectActivationStore } : {}),
+      ...(observabilityAssembly.traceSummaryMaterializationQueue
+        ? {
+            traceSummaryMaterializationQueue:
+              observabilityAssembly.traceSummaryMaterializationQueue,
+          }
+        : {}),
+    });
+  };
+
+  const toolCallPreOptions = gatewayManagement.gatewayToolCheckPolicySource
+    ? {
+        settings: gatewayManagement.gatewayToolCheckPolicySource,
+        ...(resources.modelInvoker ? { modelClient: resources.modelInvoker } : {}),
+        writeModelReviewTrace: writeGuardrailModelReviewTrace,
+      }
+    : undefined;
+
+  const evalRoutes =
+    toolCallPreOptions || diagnosticRuleService
       ? {
-          agentHooks: {
-            authResolver: routeAuthResolver,
-            settings: gatewayManagement.gatewayToolCheckPolicySource,
-            ...(resources.modelInvoker ? { modelClient: resources.modelInvoker } : {}),
-            writeModelReviewTrace: async (input) => {
-              await commitGatewayTelemetryRecords({
-                origin: 'internal',
-                organizationId: input.organizationId,
-                projectId: input.projectId,
-                traceId: input.traceId,
-                startedAtMs: input.startedAtMs,
-                activatedAtMs: input.endedAtMs,
-                preparedSpans: input.spans.map(prepareNormalizedTelemetrySpanForWrite),
-                meteredSpans: input.spans,
-                traceStore: observability.traceStore,
-                ...(projectActivationStore ? { projectActivationStore } : {}),
-                ...(observabilityAssembly.traceSummaryMaterializationQueue
-                  ? {
-                      traceSummaryMaterializationQueue:
-                        observabilityAssembly.traceSummaryMaterializationQueue,
-                    }
-                  : {}),
-              });
-            },
-          },
+          authResolver: routeAuthResolver,
+          ...(toolCallPreOptions ? { toolCallPre: toolCallPreOptions } : {}),
+          ...(diagnosticRuleService
+            ? { conversationSettled: { ruleService: diagnosticRuleService } }
+            : {}),
         }
-      : {}),
+      : undefined;
+
+  return {
+    ...(evalRoutes ? { eval: evalRoutes } : {}),
     traces: {
       authResolver: routeAuthResolver,
       traceStore: observability.traceStore,

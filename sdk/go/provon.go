@@ -3,9 +3,9 @@
 // an allow, deny, or ask decision.
 //
 // The client is a thin, dependency-free wrapper over
-// POST /v1/guardrails/evaluate. Use Client.EvaluateToolCall with the friendly
-// EvaluateToolCallInput shape, or Client.Evaluate with a fully assembled
-// snake_case EvaluationRequest envelope.
+// POST /v1/eval. Use Client.EvaluateToolCall with the
+// friendly EvaluateToolCallInput shape, or Client.Evaluate with a fully
+// assembled EvaluationRequest envelope.
 package provon
 
 import "time"
@@ -19,5 +19,4 @@ const DefaultBaseURL = "https://api.provon.dev"
 // DefaultTimeout is the per-request deadline used when WithTimeout is unset.
 const DefaultTimeout = 8 * time.Second
 
-const evaluatePath = "/v1/guardrails/evaluate"
 const userAgent = "provon-go/" + Version

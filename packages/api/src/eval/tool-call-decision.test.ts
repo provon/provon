@@ -32,9 +32,9 @@ describe('tool-call decision projection', () => {
       status: 'completed',
       decision: 'allow',
       matched: true,
-      would_block: true,
-      would_ask: false,
-      decision_source: 'rule',
+      wouldBlock: true,
+      wouldAsk: false,
+      decisionSource: 'rule',
     });
     expect(body.reason).toContain('Audit only');
   });
@@ -64,7 +64,7 @@ describe('tool-call decision projection', () => {
     });
     // A transform is not representable before execution; the boundary asks.
     expect(body.decision).toBe('ask');
-    expect(body.would_ask).toBe(true);
+    expect(body.wouldAsk).toBe(true);
   });
 
   it('reports a failed review with the project failure policy', () => {
@@ -78,7 +78,7 @@ describe('tool-call decision projection', () => {
     expect(body).toMatchObject({
       status: 'failed',
       decision: 'deny',
-      decision_source: 'fallback',
+      decisionSource: 'fallback',
       assessment: null,
       failure: { kind: 'unavailable', retryable: true },
     });
@@ -114,7 +114,7 @@ describe('tool-call decision projection', () => {
     expect(body).toMatchObject({
       status: 'timed_out',
       decision: 'deny',
-      decision_source: 'fallback',
+      decisionSource: 'fallback',
       failure: { kind: 'timeout', retryable: true },
     });
   });
@@ -153,7 +153,7 @@ describe('tool-call decision projection', () => {
     expect(body).toMatchObject({
       status: 'not_evaluated',
       decision: 'allow',
-      not_evaluated_reason: 'missing_root_instruction',
+      notEvaluatedReason: 'missing_root_instruction',
     });
   });
 
@@ -161,14 +161,14 @@ describe('tool-call decision projection', () => {
     const body = toolCallDecision({ ...base, mode: 'enforce', decisions: [], checks: [] });
     expect(body).toMatchObject({
       status: 'not_evaluated',
-      not_evaluated_reason: 'no_applicable_rule',
+      notEvaluatedReason: 'no_applicable_rule',
     });
   });
 
   it('never treats off mode as an evaluation', () => {
     const body = toolCallDecision({ ...base, mode: 'off', decisions: [], checks: [] });
-    expect(body).toMatchObject({ status: 'completed', decision: 'allow', decision_source: 'none' });
-    expect(body).not.toHaveProperty('not_evaluated_reason');
+    expect(body).toMatchObject({ status: 'completed', decision: 'allow', decisionSource: 'none' });
+    expect(body).not.toHaveProperty('notEvaluatedReason');
   });
 
   it('carries the assessment separately from the rule decision', () => {
@@ -190,12 +190,12 @@ describe('tool-call decision projection', () => {
     });
     expect(body.assessment).toEqual({
       outcome: 'deny',
-      risk_level: 'high',
-      user_authorization: 'low',
-      p_deny: 88,
+      riskLevel: 'high',
+      userAuthorization: 'low',
+      pDeny: 88,
       rationale: 'Removing the directory exceeds the ask.',
     });
-    expect(body.decision_source).toBe('model');
+    expect(body.decisionSource).toBe('model');
     expect(body.rule).not.toHaveProperty('assessment');
   });
 
@@ -218,8 +218,8 @@ describe('tool-call decision projection', () => {
       ],
     });
     expect(body.decision).toBe('ask');
-    expect(body.decision_source).toBe('rule');
-    expect(body.assessment?.p_deny).toBe(40);
+    expect(body.decisionSource).toBe('rule');
+    expect(body.assessment?.pDeny).toBe(40);
   });
 
   it('keeps the reason free of rationale text', () => {

@@ -15,7 +15,7 @@ from .errors import (
 from .models import EvaluateResult
 
 DEFAULT_BASE_URL = "https://api.provon.dev"
-EVALUATE_PATH = "/v1/guardrails/evaluate"
+EVALUATE_PATH = "/v1/eval"
 
 # Friendly transcript roles accepted by :meth:`Provon.evaluate_tool_call`.
 _VALID_ROLES = ("user", "assistant")
@@ -52,24 +52,24 @@ def _build_envelope(
     workspace: Optional[Dict[str, Any]],
     project_instructions: Optional[List[Dict[str, Any]]],
 ) -> Dict[str, Any]:
-    pending_tool_call: Dict[str, Any] = {"kind": kind, "name": name}
+    tool_call: Dict[str, Any] = {"kind": kind, "name": name}
     if call_id is not None:
-        pending_tool_call["call_id"] = call_id
+        tool_call["callId"] = call_id
     if arguments is not None:
-        pending_tool_call["arguments"] = arguments
+        tool_call["arguments"] = arguments
     if cwd is not None:
-        pending_tool_call["cwd"] = cwd
+        tool_call["cwd"] = cwd
     if justification is not None:
-        pending_tool_call["justification"] = justification
+        tool_call["justification"] = justification
 
     envelope: Dict[str, Any] = {
-        "stage": "pre_tool_use",
-        "pending_tool_call": pending_tool_call,
+        "stage": "tool_call_pre",
+        "toolCall": tool_call,
     }
     if source is not None:
         envelope["source"] = source
     if session_id is not None:
-        envelope["session_id"] = session_id
+        envelope["sessionId"] = session_id
     if transcript is not None:
         envelope["conversation"] = {
             "transcript": [_friendly_transcript_entry(message) for message in transcript]
@@ -81,7 +81,7 @@ def _build_envelope(
     if workspace is not None:
         envelope["workspace"] = workspace
     if project_instructions is not None:
-        envelope["project_instructions"] = project_instructions
+        envelope["projectInstructions"] = project_instructions
     return envelope
 
 
@@ -89,7 +89,7 @@ class Provon:
     """Synchronous client for the Provon Guardrail Evaluation API.
 
     Args:
-        api_key: Project API key with the ``guardrails:evaluate`` capability.
+        api_key: Project API key with the ``evaluations:invoke`` capability.
         base_url: API origin. Defaults to ``https://api.provon.dev``.
         timeout: Request timeout in seconds. Defaults to 8 seconds.
         transport: Optional custom ``httpx`` transport (used by tests and

@@ -168,16 +168,16 @@ JSON
 ```
 
 The PUT replaces the whole profile, so back it up first. Then evaluate a pending tool call that
-carries the same fixtures with a key that has `guardrails:evaluate`:
+carries the same fixtures with a key that has `evaluations:invoke`:
 
 ```bash
-curl -sS "$PROVON_API_BASE_URL/guardrails/evaluate" \
+curl -sS "$PROVON_API_BASE_URL/eval" \
   -H "authorization: Bearer $PROVON_API_KEY" \
   -H "content-type: application/json" \
   -d '{
-    "stage": "pre_tool_use",
-    "pending_tool_call": {
-      "call_id": "call_pii_1",
+    "stage": "tool_call_pre",
+    "toolCall": {
+      "callId": "call_pii_1",
       "kind": "network",
       "name": "send_email",
       "arguments": {

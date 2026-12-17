@@ -17,29 +17,29 @@ import (
 const testAPIKey = "pvk_test_secret_key"
 
 var successResponse = map[string]any{
-	"review_id":       "rev_01J9Z8Y6R7Q3M2V5",
-	"status":          "completed",
-	"decision":        "ask",
-	"mode":            "enforce",
-	"call_id":         "call_2",
-	"action_hash":     "sha256:9f2c4e",
-	"matched":         true,
-	"would_block":     false,
-	"would_ask":       true,
-	"decision_source": "model",
-	"duration_ms":     842,
-	"reason":          "Action authorization requires confirmation.",
-	"failure":         nil,
+	"evaluationId":   "rev_01J9Z8Y6R7Q3M2V5",
+	"status":         "completed",
+	"decision":       "ask",
+	"mode":           "enforce",
+	"callId":         "call_2",
+	"actionHash":     "sha256:9f2c4e",
+	"matched":        true,
+	"wouldBlock":     false,
+	"wouldAsk":       true,
+	"decisionSource": "model",
+	"durationMs":     842,
+	"reason":         "Action authorization requires confirmation.",
+	"failure":        nil,
 	"assessment": map[string]any{
-		"outcome":            "deny",
-		"risk_level":         "medium",
-		"user_authorization": "low",
-		"p_deny":             62,
-		"rationale":          "The command removes a directory without confirming its contents.",
+		"outcome":           "deny",
+		"riskLevel":         "medium",
+		"userAuthorization": "low",
+		"pDeny":             62,
+		"rationale":         "The command removes a directory without confirming its contents.",
 	},
 	"rule": map[string]any{
-		"plugin_id": "provon.guard.action-authorization",
-		"policy_id": "default",
+		"pluginId":  "provon.guard.action-authorization",
+		"policyId":  "default",
 		"action":    "block",
 		"direction": "output",
 		"category":  "authorization",
@@ -141,8 +141,8 @@ func TestEvaluateToolCallSendsURLBearerAndDefaultEnvelope(t *testing.T) {
 	if req.method != http.MethodPost {
 		t.Fatalf("method = %s, want POST", req.method)
 	}
-	if req.path != "/v1/guardrails/evaluate" {
-		t.Fatalf("path = %s, want /v1/guardrails/evaluate", req.path)
+	if req.path != "/v1/eval" {
+		t.Fatalf("path = %s, want /v1/eval", req.path)
 	}
 	if got := req.headers.Get("Authorization"); got != "Bearer "+testAPIKey {
 		t.Fatalf("Authorization = %q", got)
@@ -158,8 +158,8 @@ func TestEvaluateToolCallSendsURLBearerAndDefaultEnvelope(t *testing.T) {
 	}
 
 	assertJSONEqual(t, req.body, map[string]any{
-		"stage": "pre_tool_use",
-		"pending_tool_call": map[string]any{
+		"stage": "tool_call_pre",
+		"toolCall": map[string]any{
 			"kind": "native_tool",
 			"name": "bash",
 		},
@@ -177,7 +177,7 @@ func TestKindDefaultsToNativeTool(t *testing.T) {
 	if err := json.Unmarshal((*requests)[0].body, &body); err != nil {
 		t.Fatal(err)
 	}
-	pending := body["pending_tool_call"].(map[string]any)
+	pending := body["toolCall"].(map[string]any)
 	if pending["kind"] != "native_tool" {
 		t.Fatalf("kind = %v, want native_tool", pending["kind"])
 	}
@@ -227,13 +227,13 @@ func TestFriendlyInputMapsToFullSnakeCaseEnvelope(t *testing.T) {
 	}
 
 	assertJSONEqual(t, (*requests)[0].body, map[string]any{
-		"stage":      "pre_tool_use",
-		"source":     "dsh",
-		"session_id": "session_123",
-		"pending_tool_call": map[string]any{
+		"stage":     "tool_call_pre",
+		"source":    "dsh",
+		"sessionId": "session_123",
+		"toolCall": map[string]any{
 			"kind":          "shell",
 			"name":          "Bash",
-			"call_id":       "call_2",
+			"callId":        "call_2",
 			"arguments":     map[string]any{"command": "rm -rf build"},
 			"cwd":           "/repo",
 			"justification": "The user asked to clean build artifacts.",
@@ -243,25 +243,25 @@ func TestFriendlyInputMapsToFullSnakeCaseEnvelope(t *testing.T) {
 				map[string]any{"kind": "user", "source": "root_user", "text": "Clean up the build directory."},
 				map[string]any{"kind": "assistant", "text": "I will inspect it first."},
 			},
-			"retained_user_instructions": []any{"Do not touch migrations."},
+			"retainedUserInstructions": []any{"Do not touch migrations."},
 		},
 		"runtime": map[string]any{
-			"sandbox_mode":    "workspace-write",
-			"approval_policy": "on-request",
-			"network":         "restricted",
+			"sandboxMode":    "workspace-write",
+			"approvalPolicy": "on-request",
+			"network":        "restricted",
 		},
 		"agent": map[string]any{
-			"origin":          "main",
-			"agent_name":      "lead",
-			"agent_id":        "agent_1",
-			"root_session_id": "session_123",
+			"origin":        "main",
+			"agentName":     "lead",
+			"agentId":       "agent_1",
+			"rootSessionId": "session_123",
 		},
 		"workspace": map[string]any{
-			"cwd":        "/repo",
-			"git_branch": "feat/clean",
-			"git_head":   "abc1234",
+			"cwd":       "/repo",
+			"gitBranch": "feat/clean",
+			"gitHead":   "abc1234",
 		},
-		"project_instructions": []any{
+		"projectInstructions": []any{
 			map[string]any{"path": "/repo/AGENTS.md", "text": "Confirm before deletion."},
 		},
 	})
@@ -285,8 +285,8 @@ func TestIsCompactedTrueIsSerialized(t *testing.T) {
 		t.Fatal(err)
 	}
 	conversation := decoded["conversation"].(map[string]any)
-	if conversation["is_compacted"] != true {
-		t.Fatalf("is_compacted = %v, want true", conversation["is_compacted"])
+	if conversation["isCompacted"] != true {
+		t.Fatalf("is_compacted = %v, want true", conversation["isCompacted"])
 	}
 }
 
@@ -301,7 +301,7 @@ func TestOmitsOptionalSectionsWhenAbsent(t *testing.T) {
 	if err := json.Unmarshal((*requests)[0].body, &body); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"conversation", "runtime", "agent", "workspace", "project_instructions", "source", "session_id"} {
+	for _, key := range []string{"conversation", "runtime", "agent", "workspace", "projectInstructions", "source", "sessionId"} {
 		if _, present := body[key]; present {
 			t.Fatalf("expected %q to be omitted, body=%s", key, string((*requests)[0].body))
 		}
@@ -329,7 +329,7 @@ func TestResponseIsProjectedWithNestedObjects(t *testing.T) {
 		t.Fatalf("EvaluateToolCall: %v", err)
 	}
 
-	if result.ReviewID != "rev_01J9Z8Y6R7Q3M2V5" ||
+	if result.EvaluationID != "rev_01J9Z8Y6R7Q3M2V5" ||
 		result.Status != StatusCompleted ||
 		result.Decision != DecisionAsk ||
 		result.Mode != ModeEnforce ||
@@ -364,7 +364,7 @@ func TestResponseIsProjectedWithNestedObjects(t *testing.T) {
 	if result.Failure != nil {
 		t.Fatalf("Failure = %+v, want nil", result.Failure)
 	}
-	if result.Raw["review_id"] != "rev_01J9Z8Y6R7Q3M2V5" {
+	if result.Raw["evaluationId"] != "rev_01J9Z8Y6R7Q3M2V5" {
 		t.Fatalf("Raw did not retain payload: %+v", result.Raw)
 	}
 	if result.Allowed() || result.Denied() || !result.RequiresConfirmation() {
@@ -391,22 +391,22 @@ func TestDecisionHelpers(t *testing.T) {
 
 func TestFailureAndNotEvaluatedAreParsed(t *testing.T) {
 	payload := map[string]any{
-		"review_id":            "rev_2",
-		"status":               "timed_out",
-		"decision":             "ask",
-		"mode":                 "enforce",
-		"call_id":              "call_9",
-		"action_hash":          "sha256:z",
-		"matched":              false,
-		"would_block":          false,
-		"would_ask":            false,
-		"decision_source":      "fallback",
-		"assessment":           nil,
-		"rule":                 nil,
-		"reason":               "Guardrail review exceeded the deadline.",
-		"duration_ms":          7001,
-		"not_evaluated_reason": "missing_transcript",
-		"failure":              map[string]any{"kind": "timeout", "retryable": true, "message": "deadline"},
+		"evaluationId":       "rev_2",
+		"status":             "timed_out",
+		"decision":           "ask",
+		"mode":               "enforce",
+		"callId":             "call_9",
+		"actionHash":         "sha256:z",
+		"matched":            false,
+		"wouldBlock":         false,
+		"wouldAsk":           false,
+		"decisionSource":     "fallback",
+		"assessment":         nil,
+		"rule":               nil,
+		"reason":             "Guardrail review exceeded the deadline.",
+		"durationMs":         7001,
+		"notEvaluatedReason": "missing_transcript",
+		"failure":            map[string]any{"kind": "timeout", "retryable": true, "message": "deadline"},
 	}
 	server, _ := newRecordingServer(t, jsonHandler(t, payload, http.StatusOK))
 	client := newTestClient(t, server.URL)
@@ -430,9 +430,9 @@ func TestEvaluateRawEnvelopeIsSentUnchanged(t *testing.T) {
 	client := newTestClient(t, server.URL)
 
 	envelope := EvaluationRequest{
-		Stage:  "pre_tool_use",
+		Stage:  "tool_call_pre",
 		Source: SourceClaude,
-		PendingToolCall: PendingToolCall{
+		ToolCall: PendingToolCall{
 			Kind: KindMCP,
 			Name: "mcp__srv__tool",
 		},
@@ -441,9 +441,9 @@ func TestEvaluateRawEnvelopeIsSentUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertJSONEqual(t, (*requests)[0].body, map[string]any{
-		"stage":  "pre_tool_use",
+		"stage":  "tool_call_pre",
 		"source": "claude",
-		"pending_tool_call": map[string]any{
+		"toolCall": map[string]any{
 			"kind": "mcp",
 			"name": "mcp__srv__tool",
 		},
@@ -454,8 +454,8 @@ func TestCanonicalErrorDetailsField(t *testing.T) {
 	body := map[string]any{
 		"error": map[string]any{
 			"code":    "INVALID_REQUEST",
-			"message": "pending_tool_call.kind must be one of shell, ...",
-			"details": map[string]any{"field": "pending_tool_call.kind"},
+			"message": "toolCall.kind must be one of shell, ...",
+			"details": map[string]any{"field": "toolCall.kind"},
 		},
 	}
 	server, _ := newRecordingServer(t, jsonHandler(t, body, http.StatusBadRequest))
@@ -467,8 +467,8 @@ func TestCanonicalErrorDetailsField(t *testing.T) {
 		t.Fatalf("expected *Error, got %T: %v", err, err)
 	}
 	if provonErr.Code != "INVALID_REQUEST" || provonErr.Status != 400 ||
-		provonErr.Field != "pending_tool_call.kind" ||
-		!strings.Contains(provonErr.Message, "pending_tool_call.kind") {
+		provonErr.Field != "toolCall.kind" ||
+		!strings.Contains(provonErr.Message, "toolCall.kind") {
 		t.Fatalf("unexpected error: %+v", provonErr)
 	}
 }
@@ -496,7 +496,7 @@ func TestNestedErrorFieldWithoutDetails(t *testing.T) {
 		"error": map[string]any{
 			"code":    "INVALID_REQUEST",
 			"message": "bad cwd",
-			"field":   "pending_tool_call.cwd",
+			"field":   "toolCall.cwd",
 		},
 	}
 	server, _ := newRecordingServer(t, jsonHandler(t, body, http.StatusBadRequest))
@@ -507,7 +507,7 @@ func TestNestedErrorFieldWithoutDetails(t *testing.T) {
 	if !errors.As(err, &provonErr) {
 		t.Fatal(err)
 	}
-	if provonErr.Field != "pending_tool_call.cwd" || provonErr.Code != "INVALID_REQUEST" {
+	if provonErr.Field != "toolCall.cwd" || provonErr.Code != "INVALID_REQUEST" {
 		t.Fatalf("unexpected error: %+v", provonErr)
 	}
 }
@@ -633,7 +633,7 @@ func TestBaseURLTrailingSlashNormalized(t *testing.T) {
 	if _, err := client.EvaluateToolCall(context.Background(), EvaluateToolCallInput{Name: "bash"}); err != nil {
 		t.Fatal(err)
 	}
-	if (*requests)[0].path != "/v1/guardrails/evaluate" {
+	if (*requests)[0].path != "/v1/eval" {
 		t.Fatalf("path = %s", (*requests)[0].path)
 	}
 }

@@ -25,7 +25,7 @@ dsh's own event log.
 
 ## Prerequisites
 
-- A Provon project and a project API key with `telemetry:ingest` and `guardrails:evaluate`. The
+- A Provon project and a project API key with `telemetry:ingest` and `evaluations:invoke`. The
   default project key includes both.
 - DeepSeek Harness `0.2.x`. The bundle declares `engines.dsh` and is rejected by incompatible hosts.
 - The plugin installed into the dsh profile you actually run (`web`, `desktop`, `headless`, …).
@@ -207,7 +207,7 @@ CLI hooks are untouched.
 | `/provon` says not connected         | No key in `apiKey`, and `apiKeyEnv` is empty                                   | Set the secret field, or export the env var before starting dsh                                                                         |
 | Probe shows `workspace:read` warning | Key lacks project discovery                                                    | Guard and trace still work; set `projectId` for a stable link, or use a default project key                                             |
 | No trace appears                     | `traceEnabled` is off, key lacks `telemetry:ingest`, or the turn is still open | Check `/provon`; a trace is written when the turn ends, so a long turn appears after it finishes; inspect `spoolDir` for queued batches |
-| No guard decision appears            | `guardEnabled` is off, key lacks `guardrails:evaluate`, or policy is Audit     | Enable tracing and guard; use a default key; open the governed `execute_tool` span, not a separate guard trace                          |
+| No guard decision appears            | `guardEnabled` is off, key lacks `evaluations:invoke`, or policy is Audit      | Enable tracing and guard; use a default key; open the governed `execute_tool` span, not a separate guard trace                          |
 | Session link is missing or 404       | Project discovery failed, or the Workbench is on a different origin            | Set `projectId`; set `workbenchUrl` for split-domain deployments                                                                        |
 | Traces never leave the spool         | API and OTLP are split domains, or the API key was revoked                     | Set `otelOrigin`; check `/provon` for the invalid-key state                                                                             |
 | Every tool is denied                 | `protect` with a broad enforced rule, or `guardFailMode: closed`               | Review **Rules → Guardrails**; use `observe` or `open` while diagnosing                                                                 |

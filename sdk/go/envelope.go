@@ -12,8 +12,8 @@ func BuildEvaluationRequest(input EvaluateToolCallInput) EvaluationRequest {
 	}
 
 	request := EvaluationRequest{
-		Stage: "pre_tool_use",
-		PendingToolCall: PendingToolCall{
+		Stage:     "tool_call_pre",
+		ToolCall: PendingToolCall{
 			Kind:          kind,
 			Name:          input.Name,
 			CallID:        input.CallID,

@@ -1,8 +1,8 @@
 /**
  * Public types for the Provon guardrail evaluation SDK.
  *
- * The `*Request` / `*ResponseBody` interfaces mirror the snake_case HTTP
- * contract of `POST /v1/guardrails/evaluate` exactly. The friendly
+ * The `*Request` / `*ResponseBody` interfaces mirror the HTTP contract of
+ * `POST /v1/eval` exactly. The friendly
  * `EvaluateToolCallInput` and `EvaluateResult` interfaces use camelCase and are
  * mapped by {@link buildGuardrailEvaluationRequest} and
  * {@link projectEvaluationResponse}.
@@ -64,7 +64,7 @@ export type NotEvaluatedReason =
 export interface PendingToolCallRequest {
   kind: PendingToolCallKind;
   name: string;
-  call_id?: string;
+  callId?: string;
   arguments?: unknown;
   cwd?: string;
   justification?: string;
@@ -73,40 +73,40 @@ export interface PendingToolCallRequest {
 export type TranscriptEntryRequest =
   | { kind: 'user'; source: UserMessageSource; text: string }
   | { kind: 'assistant'; text: string }
-  | { kind: 'tool_call'; name: string; call_id?: string; arguments?: unknown }
+  | { kind: 'tool_call'; name: string; callId?: string; arguments?: unknown }
   | {
       kind: 'tool_output';
-      call_id: string;
+      callId: string;
       name?: string;
       text: string;
-      is_error?: boolean;
+      isError?: boolean;
     };
 
 export interface ConversationRequest {
   transcript?: TranscriptEntryRequest[];
-  retained_user_instructions?: string[];
-  is_compacted?: boolean;
+  retainedUserInstructions?: string[];
+  isCompacted?: boolean;
 }
 
 export interface RuntimeRequest {
-  sandbox_mode?: SandboxMode;
-  approval_policy?: ApprovalPolicy;
+  sandboxMode?: SandboxMode;
+  approvalPolicy?: ApprovalPolicy;
   network?: NetworkPosture;
 }
 
 export interface AgentRequest {
   origin?: AgentOrigin;
-  root_session_id?: string;
-  parent_session_id?: string;
-  agent_id?: string;
-  agent_name?: string;
-  delegation_depth?: number;
+  rootSessionId?: string;
+  parentSessionId?: string;
+  agentId?: string;
+  agentName?: string;
+  delegationDepth?: number;
 }
 
 export interface WorkspaceRequest {
   cwd: string;
-  git_branch?: string;
-  git_head?: string;
+  gitBranch?: string;
+  gitHead?: string;
 }
 
 export interface ProjectInstructionRequest {
@@ -116,28 +116,28 @@ export interface ProjectInstructionRequest {
 
 /**
  * Raw evaluation envelope accepted by the API. `stage` is always
- * `"pre_tool_use"` for this endpoint. Use {@link Provon.evaluate} to send an
+ * `"tool_call_pre"` for this endpoint. Use {@link Provon.evaluate} to send an
  * envelope that was already assembled (for example by a host adapter).
  */
 export interface GuardrailEvaluationRequest {
-  stage: 'pre_tool_use';
+  stage: 'tool_call_pre';
   source?: AgentHookSource;
-  session_id?: string;
-  pending_tool_call: PendingToolCallRequest;
+  sessionId?: string;
+  toolCall: PendingToolCallRequest;
   conversation?: ConversationRequest;
   runtime?: RuntimeRequest;
   agent?: AgentRequest;
   workspace?: WorkspaceRequest;
-  project_instructions?: ProjectInstructionRequest[];
+  projectInstructions?: ProjectInstructionRequest[];
 }
 
 /* ---------------------------- wire response body --------------------------- */
 
 export interface GuardrailAssessmentResponseBody {
   outcome: AssessmentOutcome;
-  risk_level: RiskLevel;
-  user_authorization: UserAuthorization;
-  p_deny: number;
+  riskLevel: RiskLevel;
+  userAuthorization: UserAuthorization;
+  pDeny: number;
   rationale: string;
 }
 
@@ -148,8 +148,8 @@ export interface GuardrailRuleLocationResponseBody {
 }
 
 export interface GuardrailRuleResponseBody {
-  plugin_id: string;
-  policy_id?: string;
+  pluginId: string;
+  policyId?: string;
   action: string;
   direction: 'output';
   category?: string;
@@ -166,24 +166,24 @@ export interface GuardrailFailureResponseBody {
   message: string;
 }
 
-/** Success response of `POST /v1/guardrails/evaluate` (snake_case). */
+/** Success response of `POST /v1/eval`. */
 export interface GuardrailEvaluationResponseBody {
-  review_id: string;
+  evaluationId: string;
   status: EvaluationStatus;
   decision: Decision;
   mode: GuardrailMode;
-  call_id: string;
-  action_hash: string;
+  callId: string;
+  actionHash: string;
   matched: boolean;
-  would_block: boolean;
-  would_ask: boolean;
-  decision_source: DecisionSource;
+  wouldBlock: boolean;
+  wouldAsk: boolean;
+  decisionSource: DecisionSource;
   assessment: GuardrailAssessmentResponseBody | null;
   rule: GuardrailRuleResponseBody | null;
   reason: string | null;
   failure: GuardrailFailureResponseBody | null;
-  duration_ms: number;
-  not_evaluated_reason?: NotEvaluatedReason;
+  durationMs: number;
+  notEvaluatedReason?: NotEvaluatedReason;
 }
 
 /* --------------------------- friendly camelCase API ------------------------- */
@@ -285,7 +285,7 @@ export interface EvaluationFailure {
 
 /** CamelCase projection of {@link GuardrailEvaluationResponseBody}. */
 export interface EvaluateResult {
-  reviewId: string;
+  evaluationId: string;
   status: EvaluationStatus;
   decision: Decision;
   mode: GuardrailMode;
@@ -308,7 +308,7 @@ export interface EvaluateResult {
 /* --------------------------------- client ---------------------------------- */
 
 export interface ProvonOptions {
-  /** Project API key with the `guardrails:evaluate` capability. */
+  /** Project API key with the `evaluations:invoke` capability. */
   apiKey: string;
   /** Defaults to `https://api.provon.dev`. */
   baseUrl?: string;

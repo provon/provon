@@ -5,7 +5,7 @@ evaluation API. It lets an agent hook, IDE extension, or automation ask Provon
 whether a tool call should run **allow**, **deny**, or **ask** a human before it
 executes.
 
-The SDK is a thin, typed client over `POST /v1/guardrails/evaluate`. It has
+The SDK is a thin, typed client over `POST /v1/eval`. It has
 **zero runtime dependencies** and only uses the global `fetch` and
 `AbortController`, so it runs in Node.js 18+ and in modern browsers and edge
 runtimes.
@@ -18,14 +18,16 @@ npm install @provon/sdk
 pnpm add @provon/sdk
 ```
 
-You need a project API key with the `guardrails:evaluate` capability.
+You need a project API key with the `evaluations:invoke` capability.
 
 ## Quick start
 
 ```ts
 import { Provon } from '@provon/sdk';
 
-const provon = new Provon({ apiKey: process.env.PROVON_API_KEY! });
+const provon = new Provon({
+  apiKey: process.env.PROVON_API_KEY!,
+});
 
 const result = await provon.evaluateToolCall({
   name: 'bash',
@@ -70,9 +72,9 @@ result.assessment; // { outcome, riskLevel, userAuthorization, pDeny, rationale 
 result.rule; // deciding rule detail | null
 result.failure; // { kind, retryable, message } | null
 result.durationMs;
-result.reviewId;
+result.evaluationId;
 result.actionHash;
-result.raw; // original snake_case response
+result.raw; // original canonical response
 ```
 
 In `audit` mode the API always returns `decision: 'allow'`; use `wouldBlock` and
@@ -82,23 +84,23 @@ means the review did not run — it must not be treated as a policy allow.
 ## Raw envelope escape hatch
 
 If your adapter already builds the wire contract, send it directly. The envelope
-uses the server's snake_case field names and `stage` must be
-`'pre_tool_use'`:
+uses canonical camelCase field names and `stage` must be
+`'tool_call_pre'`:
 
 ```ts
 import { Provon } from '@provon/sdk';
 
 const result = await provon.evaluate({
-  stage: 'pre_tool_use',
+  stage: 'tool_call_pre',
   source: 'codex',
-  session_id: 'session_123',
-  pending_tool_call: {
+  sessionId: 'session_123',
+  toolCall: {
     kind: 'shell',
     name: 'Bash',
-    call_id: 'call_1',
+    callId: 'call_1',
     arguments: { command: 'git push' },
   },
-  runtime: { sandbox_mode: 'workspace-write', network: 'restricted' },
+  runtime: { sandboxMode: 'workspace-write', network: 'restricted' },
 });
 ```
 

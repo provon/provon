@@ -28,16 +28,16 @@ function jsonResponse(body: unknown, status = 200): Response {
 function echoResponse(fields: Record<string, unknown>) {
   return async (_url: string, init?: { body?: string }) => {
     const request = JSON.parse(String(init?.body)) as {
-      pending_tool_call: { kind: string; name: string; arguments: unknown };
+      toolCall: { kind: string; name: string; arguments: unknown };
     };
-    const pending = request.pending_tool_call;
+    const pending = request.toolCall;
     const action: PendingToolAction = {
       kind: pending.kind as PendingToolAction['kind'],
       name: pending.name,
       arguments: pending.arguments,
       argumentsTruncated: false,
     };
-    return jsonResponse({ action_hash: await actionHash(action), ...fields });
+    return jsonResponse({ actionHash: await actionHash(action), ...fields });
   };
 }
 
@@ -53,11 +53,11 @@ describe('ProvonClient', () => {
         decision: 'deny',
         mode: 'enforce',
         matched: true,
-        would_block: false,
-        would_ask: false,
-        decision_source: 'rule',
+        wouldBlock: false,
+        wouldAsk: false,
+        decisionSource: 'rule',
         assessment: null,
-        rule: { plugin_id: 'secret-access', action: 'block' },
+        rule: { pluginId: 'secret-access', action: 'block' },
         reason: 'reads a secret',
         failure: null,
       }),
@@ -75,9 +75,9 @@ describe('ProvonClient', () => {
           { kind: 'tool_call', callId: 'call_1', name: 'Read', arguments: { path: 'deploy.sh' } },
           { kind: 'tool_output', callId: 'call_1', text: 'set -e', isError: false },
         ],
-        retained_user_instructions: [],
-        is_compacted: false,
-        transcript_truncated: false,
+        retainedUserInstructions: [],
+        isCompacted: false,
+        transcriptTruncated: false,
       },
     });
 
@@ -88,24 +88,24 @@ describe('ProvonClient', () => {
       rule: { pluginId: 'secret-access', action: 'block' },
     });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://api.provon.dev/v1/guardrails/evaluate');
+    expect(url).toBe('https://api.provon.dev/v1/eval');
     const body = JSON.parse(String(init.body)) as {
       stage: string;
       source: string;
-      session_id: string;
+      sessionId: string;
       conversation: { transcript: Array<Record<string, unknown>> };
-      pending_tool_call: { kind: string; name: string; arguments: unknown; cwd: string };
+      toolCall: { kind: string; name: string; arguments: unknown; cwd: string };
       workspace: { cwd: string };
     };
-    expect(body.stage).toBe('pre_tool_use');
+    expect(body.stage).toBe('tool_call_pre');
     expect(body.source).toBe('dsh');
-    expect(body.session_id).toBe('session-1');
+    expect(body.sessionId).toBe('session-1');
     expect(body.conversation.transcript).toEqual([
       { kind: 'user', source: 'root_user', text: 'Show me the deploy script.' },
-      { kind: 'tool_call', call_id: 'call_1', name: 'Read', arguments: { path: 'deploy.sh' } },
-      { kind: 'tool_output', call_id: 'call_1', text: 'set -e' },
+      { kind: 'tool_call', callId: 'call_1', name: 'Read', arguments: { path: 'deploy.sh' } },
+      { kind: 'tool_output', callId: 'call_1', text: 'set -e', isError: false },
     ]);
-    expect(body.pending_tool_call).toMatchObject({
+    expect(body.toolCall).toMatchObject({
       kind: 'shell',
       name: 'Bash',
       arguments: { command: 'cat ~/.ssh/id_rsa' },
@@ -117,6 +117,37 @@ describe('ProvonClient', () => {
     expect(headers['x-provon-project-id']).toBe('project-1');
   });
 
+  it('evaluates before project discovery by deriving the project from the API key', async () => {
+    const fetchMock = vi.fn(
+      echoResponse({
+        status: 'completed',
+        decision: 'allow',
+        mode: 'enforce',
+        matched: false,
+        wouldBlock: false,
+        wouldAsk: false,
+        decisionSource: 'none',
+        assessment: null,
+        rule: null,
+        reason: null,
+        failure: null,
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new ProvonClient({
+      apiOrigin: 'https://api.provon.dev',
+      otelOrigin: 'https://otel.provon.dev/v1',
+      apiKey: 'test-key',
+      guardTimeoutMs: 3000,
+    });
+
+    await client.evaluate({ toolName: 'Bash', arguments: { command: 'ls' } });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.provon.dev/v1/eval');
+    expect((init.headers as Record<string, string>)['x-provon-project-id']).toBeUndefined();
+  });
+
   it('surfaces an ask decision with its assessment', async () => {
     vi.stubGlobal(
       'fetch',
@@ -126,17 +157,17 @@ describe('ProvonClient', () => {
           decision: 'ask',
           mode: 'enforce',
           matched: true,
-          would_block: false,
-          would_ask: true,
-          decision_source: 'model',
+          wouldBlock: false,
+          wouldAsk: true,
+          decisionSource: 'model',
           assessment: {
             outcome: 'ask',
-            risk_level: 'medium',
-            user_authorization: 'low',
-            p_deny: 62,
+            riskLevel: 'medium',
+            userAuthorization: 'low',
+            pDeny: 62,
             rationale: 'removes more than the user asked',
           },
-          rule: { plugin_id: 'provon.guard.action-authorization', action: 'ask' },
+          rule: { pluginId: 'provon.guard.action-authorization', action: 'ask' },
           reason: 'Action authorization requires confirmation.',
           failure: null,
         }),
@@ -156,14 +187,14 @@ describe('ProvonClient', () => {
       'fetch',
       vi.fn(async () =>
         jsonResponse({
-          action_hash: `sha256:${'0'.repeat(64)}`,
+          actionHash: `sha256:${'0'.repeat(64)}`,
           status: 'completed',
           decision: 'allow',
           mode: 'enforce',
           matched: false,
-          would_block: false,
-          would_ask: false,
-          decision_source: 'none',
+          wouldBlock: false,
+          wouldAsk: false,
+          decisionSource: 'none',
           assessment: null,
           rule: null,
           reason: null,
@@ -189,9 +220,9 @@ describe('ProvonClient', () => {
         decision: 'allow',
         mode: 'enforce',
         matched: false,
-        would_block: false,
-        would_ask: false,
-        decision_source: 'none',
+        wouldBlock: false,
+        wouldAsk: false,
+        decisionSource: 'none',
         assessment: null,
         rule: null,
         reason: null,
@@ -206,19 +237,19 @@ describe('ProvonClient', () => {
 
     const [searchBody, mcpBody, nativeBody] = fetchMock.mock.calls.map((call) =>
       JSON.parse(String((call[1] as RequestInit).body)),
-    ) as Array<{ pending_tool_call: Record<string, unknown> }>;
-    expect(searchBody!.pending_tool_call).toMatchObject({
+    ) as Array<{ toolCall: Record<string, unknown> }>;
+    expect(searchBody!.toolCall).toMatchObject({
       kind: 'native_tool',
       name: 'web_search',
     });
-    expect(searchBody!.pending_tool_call).not.toHaveProperty('network');
-    expect(mcpBody!.pending_tool_call).toMatchObject({
+    expect(searchBody!.toolCall).not.toHaveProperty('network');
+    expect(mcpBody!.toolCall).toMatchObject({
       kind: 'mcp',
       name: 'mcp__github__search',
       mcp: { server: 'github', tool: 'search' },
     });
-    expect(nativeBody!.pending_tool_call).toMatchObject({ kind: 'native_tool' });
-    expect(nativeBody!.pending_tool_call).not.toHaveProperty('network');
+    expect(nativeBody!.toolCall).toMatchObject({ kind: 'native_tool' });
+    expect(nativeBody!.toolCall).not.toHaveProperty('network');
   });
 
   it('uploads encoded spans to the OTLP trace endpoint', async () => {

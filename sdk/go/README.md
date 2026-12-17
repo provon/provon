@@ -34,7 +34,9 @@ import (
 )
 
 func main() {
-	client, err := provon.NewClient(os.Getenv("PROVON_API_KEY"))
+	client, err := provon.NewClient(
+		os.Getenv("PROVON_API_KEY"),
+	)
 	if err != nil {
 		panic(err)
 	}
@@ -133,10 +135,10 @@ blocks), send it directly:
 
 ```go
 result, err := client.Evaluate(ctx, provon.EvaluationRequest{
-	Stage:     "pre_tool_use",
+	Stage: "tool_call_pre",
 	Source:    provon.SourceDSH,
 	SessionID: "session_123",
-	PendingToolCall: provon.PendingToolCall{
+	ToolCall: provon.PendingToolCall{
 		Kind:      provon.KindShell,
 		Name:      "Bash",
 		Arguments: map[string]any{"command": "ls"},
@@ -149,32 +151,32 @@ result, err := client.Evaluate(ctx, provon.EvaluationRequest{
 })
 ```
 
-The envelope is posted unchanged to `POST /v1/guardrails/evaluate`.
+The envelope is posted unchanged to `POST /v1/eval`.
 
 ## Result
 
-`EvaluateToolCall` and `Evaluate` return an `*EvaluateResult` whose fields use
-the server's snake_case JSON names:
+`EvaluateToolCall` and `Evaluate` return an `*EvaluateResult` whose JSON fields
+use the server's canonical camelCase names while Go identifiers remain idiomatic:
 
-| Field                  | Go field             | Description                                                        |
-| ---------------------- | -------------------- | ------------------------------------------------------------------ |
-| `decision`             | `Decision`           | `allow`, `deny`, or `ask`.                                         |
-| `reason`               | `Reason`             | Client-safe explanation.                                           |
-| `review_id`            | `ReviewID`           | Stable review identity.                                            |
-| `status`               | `Status`             | `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`. |
-| `mode`                 | `Mode`               | `off`, `audit`, or `enforce`.                                      |
-| `call_id`              | `CallID`             | Echo of the reviewed action id.                                    |
-| `action_hash`          | `ActionHash`         | Server-computed hash of the action.                                |
-| `matched`              | `Matched`            | Whether a rule or assessment threshold matched.                    |
-| `would_block`          | `WouldBlock`         | Enforcement-equivalent block result (relevant in `audit` mode).    |
-| `would_ask`            | `WouldAsk`           | Enforcement-equivalent ask result.                                 |
-| `decision_source`      | `DecisionSource`     | `rule`, `model`, `fallback`, or `none`.                            |
-| `assessment`           | `Assessment`         | `*Assessment` or `nil`.                                            |
-| `rule`                 | `Rule`               | Deciding `*Rule` or `nil`.                                         |
-| `failure`              | `Failure`            | `*EvaluationFailure` or `nil`.                                     |
-| `duration_ms`          | `DurationMS`         | Server-side review time in milliseconds.                           |
-| `not_evaluated_reason` | `NotEvaluatedReason` | Present when `status` is `not_evaluated`.                          |
-| —                      | `Raw`                | The complete original JSON object (`map[string]any`).              |
+| Field                | Go field             | Description                                                        |
+| -------------------- | -------------------- | ------------------------------------------------------------------ |
+| `decision`           | `Decision`           | `allow`, `deny`, or `ask`.                                         |
+| `reason`             | `Reason`             | Client-safe explanation.                                           |
+| `evaluationId`       | `EvaluationID`       | Stable evaluation identity.                                        |
+| `status`             | `Status`             | `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`. |
+| `mode`               | `Mode`               | `off`, `audit`, or `enforce`.                                      |
+| `callId`             | `CallID`             | Echo of the reviewed action id.                                    |
+| `actionHash`         | `ActionHash`         | Server-computed hash of the action.                                |
+| `matched`            | `Matched`            | Whether a rule or assessment threshold matched.                    |
+| `wouldBlock`         | `WouldBlock`         | Enforcement-equivalent block result (relevant in `audit` mode).    |
+| `wouldAsk`           | `WouldAsk`           | Enforcement-equivalent ask result.                                 |
+| `decisionSource`     | `DecisionSource`     | `rule`, `model`, `fallback`, or `none`.                            |
+| `assessment`         | `Assessment`         | `*Assessment` or `nil`.                                            |
+| `rule`               | `Rule`               | Deciding `*Rule` or `nil`.                                         |
+| `failure`            | `Failure`            | `*EvaluationFailure` or `nil`.                                     |
+| `durationMs`         | `DurationMS`         | Server-side review time in milliseconds.                           |
+| `notEvaluatedReason` | `NotEvaluatedReason` | Present when `status` is `not_evaluated`.                          |
+| —                    | `Raw`                | The complete original JSON object (`map[string]any`).              |
 
 Convenience methods: `result.Allowed()`, `result.Denied()`,
 `result.RequiresConfirmation()`.
@@ -193,7 +195,7 @@ client, err := provon.NewClient(
 )
 ```
 
-The key needs the `guardrails:evaluate` capability; the default project key
+The key needs the `evaluations:invoke` capability; the default project key
 includes it. A `Client` is safe for concurrent use and should be reused.
 
 Every call takes a `context.Context`; the configured timeout is applied on top

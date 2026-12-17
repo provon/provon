@@ -18,7 +18,7 @@ describe('apiSdkExample', () => {
 
   it('keeps the curl example on the same origin with the evaluate path', () => {
     const code = apiSdkExample('curl', input);
-    expect(code).toContain('https://guard.self-hosted.example/v1/guardrails/evaluate');
+    expect(code).toContain('https://guard.self-hosted.example/v1/eval');
   });
 
   it('uses the placeholder key when no key is available', () => {

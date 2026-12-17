@@ -20,7 +20,7 @@
 
 - [Connect your agent](./connect/index.md): compare Agent Hooks, Guard API & SDK, and the DSH plugin.
 - [Agent hooks](./connect/agent-hooks.md): PreToolUse guard decisions plus PostToolUse/Stop trace capture for Claude Code, Codex, Cursor, OpenCode, and Pi.
-- [Guard API](./connect/guard-api.md): `POST /v1/guardrails/evaluate` decisions, base URLs, fail modes, and curl example.
+- [Guard API](./connect/guard-api.md): `POST /v1/eval` decisions (project derived from the API key), base URLs, fail modes, and curl example.
 - [SDK overview](./connect/sdks.md): the TypeScript, Python, and Go typed clients for the guard decision endpoint.
 - [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `evaluateToolCall` and raw `evaluate`, decisions, errors, and timeouts.
 - [Python SDK](./connect/python-sdk.md): install `provon`, `evaluate_tool_call` and raw `evaluate`, decisions, errors, and timeouts.
@@ -89,7 +89,7 @@
 ## API Reference
 
 - [API overview](./api/index.md): route groups, base URLs, capabilities, and conventions.
-- [Guardrail Evaluation API](./api/guardrail-evaluation.md): `POST /v1/guardrails/evaluate` synchronous decisions used by hooks and SDKs.
+- [Guardrail Evaluation API](./api/guardrail-evaluation.md): `POST /v1/eval` synchronous decisions used by hooks and SDKs.
 - [Authentication](./api/authentication.md): project API keys with capabilities and browser sessions.
 - [OTLP/HTTP API](./api/otlp.md): telemetry ingest and retry semantics.
 - [Trace Read API](./api/traces.md): Traces, spans, conversations, users, and attachments.

@@ -107,7 +107,7 @@ describe('ConversationWindow', () => {
     const review = window.reviewFor('session-1');
     expect(review?.transcript).toHaveLength(32);
     expect(review?.transcript[0]).toEqual({ kind: 'assistant', text: 'step 8' });
-    expect(review?.transcript_truncated).toBe(true);
+    expect(review?.transcriptTruncated).toBe(true);
   });
 
   it('reads root text from the real top-level user payload', () => {

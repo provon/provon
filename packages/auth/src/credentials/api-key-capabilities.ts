@@ -16,7 +16,7 @@ export const ALL_API_KEY_CAPABILITIES = [
   'rules:write',
   'gateway:invoke',
   'gateway:manage',
-  'guardrails:evaluate',
+  'evaluations:invoke',
   'mcp:invoke',
   'mcp:manage',
   'model-pricing:read',
@@ -35,7 +35,7 @@ export const DEFAULT_PROJECT_API_KEY_CAPABILITIES = [
   'diagnostics:read',
   'rules:read',
   'gateway:invoke',
-  'guardrails:evaluate',
+  'evaluations:invoke',
   'model-pricing:read',
   'workspace:read',
 ] as const satisfies readonly ApiKeyCapability[];

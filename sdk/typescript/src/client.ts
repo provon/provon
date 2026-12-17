@@ -11,7 +11,7 @@ import type {
 export const DEFAULT_BASE_URL = 'https://api.provon.dev';
 export const DEFAULT_TIMEOUT_MS = 8_000;
 
-const EVALUATE_PATH = '/v1/guardrails/evaluate';
+const EVALUATE_PATH = '/v1/eval';
 
 interface ErrorBodyInfo {
   code?: string;
@@ -127,32 +127,32 @@ export class Provon {
   }
 }
 
-/** Projects the snake_case response onto the camelCase result shape. */
+/** Projects the canonical response onto the SDK result shape. */
 export function projectEvaluationResponse(wire: GuardrailEvaluationResponseBody): EvaluateResult {
   return {
-    reviewId: wire.review_id,
+    evaluationId: wire.evaluationId,
     status: wire.status,
     decision: wire.decision,
     mode: wire.mode,
-    callId: wire.call_id,
-    actionHash: wire.action_hash,
+    callId: wire.callId,
+    actionHash: wire.actionHash,
     matched: wire.matched,
-    wouldBlock: wire.would_block,
-    wouldAsk: wire.would_ask,
-    decisionSource: wire.decision_source,
+    wouldBlock: wire.wouldBlock,
+    wouldAsk: wire.wouldAsk,
+    decisionSource: wire.decisionSource,
     assessment: wire.assessment
       ? {
           outcome: wire.assessment.outcome,
-          riskLevel: wire.assessment.risk_level,
-          userAuthorization: wire.assessment.user_authorization,
-          pDeny: wire.assessment.p_deny,
+          riskLevel: wire.assessment.riskLevel,
+          userAuthorization: wire.assessment.userAuthorization,
+          pDeny: wire.assessment.pDeny,
           rationale: wire.assessment.rationale,
         }
       : null,
     rule: wire.rule
       ? {
-          pluginId: wire.rule.plugin_id,
-          ...(wire.rule.policy_id !== undefined ? { policyId: wire.rule.policy_id } : {}),
+          pluginId: wire.rule.pluginId,
+          ...(wire.rule.policyId !== undefined ? { policyId: wire.rule.policyId } : {}),
           action: wire.rule.action,
           direction: wire.rule.direction,
           ...(wire.rule.category !== undefined ? { category: wire.rule.category } : {}),
@@ -181,9 +181,9 @@ export function projectEvaluationResponse(wire: GuardrailEvaluationResponseBody)
           message: wire.failure.message,
         }
       : null,
-    durationMs: wire.duration_ms,
-    ...(wire.not_evaluated_reason !== undefined
-      ? { notEvaluatedReason: wire.not_evaluated_reason }
+    durationMs: wire.durationMs,
+    ...(wire.notEvaluatedReason !== undefined
+      ? { notEvaluatedReason: wire.notEvaluatedReason }
       : {}),
     raw: wire,
   };

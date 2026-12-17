@@ -8,7 +8,6 @@ import {
   type ApiDeploymentFactory,
 } from './route-modules.js';
 import { createWorkspaceDeploymentRoutes } from './routes/workspace-deployment-routes.js';
-import { createAgentHookGuardrailEvaluationRoutes } from '../agent-hooks/guardrail-evaluation-routes.js';
 
 /**
  * The API as deployed by `services/cloudflare` (`wrangler.api.toml`).
@@ -32,7 +31,7 @@ import { createAgentHookGuardrailEvaluationRoutes } from '../agent-hooks/guardra
  *       plane over a service binding.
  */
 const WORKER_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
-  'agentHooks',
+  'eval',
   'traces',
   'modelPricing',
   'dashboards',
@@ -58,8 +57,6 @@ export const createWorkerDeployment: ApiDeploymentFactory = (input: ApiDeploymen
   rejectUnsupportedRoutes(input.routes, WORKER_DEPLOYMENT_ROUTES, 'the worker deployment');
   requireRoutes(input.routes, WORKER_DEPLOYMENT_REQUIRED_ROUTES, 'the worker deployment');
   const app = createBaseApp(input.base);
-  if (input.routes.agentHooks)
-    app.route('/', createAgentHookGuardrailEvaluationRoutes(input.routes.agentHooks));
   app.route('/', createWorkspaceDeploymentRoutes(input.routes));
   return app;
 };

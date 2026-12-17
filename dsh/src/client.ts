@@ -6,9 +6,9 @@ import type {
   PendingToolNetworkTarget,
 } from '@provon/guardrails/types';
 import type { OTelSpan } from '@provon/telemetry-schema';
-import { wireReviewConversation, type ReviewConversation } from './conversation-window.js';
+import type { ReviewConversation } from './conversation-window.js';
 import { asRecord, stringField } from './content.js';
-import { guardEndpoint, projectsEndpoint } from './endpoints.js';
+import { evaluationEndpoint, projectsEndpoint } from './endpoints.js';
 
 export type GuardAction = 'allow' | 'deny' | 'ask';
 
@@ -105,7 +105,7 @@ export class ProvonClient {
 
   async evaluate(input: GuardRequest): Promise<GuardEvaluation> {
     const pending = pendingToolCall(input);
-    const response = await fetch(guardEndpoint(this.options.apiOrigin), {
+    const response = await fetch(evaluationEndpoint(this.options.apiOrigin), {
       method: 'POST',
       headers: {
         ...this.headers(),
@@ -118,11 +118,11 @@ export class ProvonClient {
           : {}),
       },
       body: JSON.stringify({
-        stage: 'pre_tool_use',
+        stage: 'tool_call_pre',
         source: 'dsh',
-        ...(input.sessionId ? { session_id: input.sessionId } : {}),
-        ...(input.conversation ? { conversation: wireReviewConversation(input.conversation) } : {}),
-        pending_tool_call: pending,
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        ...(input.conversation ? { conversation: input.conversation } : {}),
+        toolCall: pending,
         ...(input.cwd ? { workspace: { cwd: input.cwd } } : {}),
       }),
       signal: input.signal
@@ -137,7 +137,7 @@ export class ProvonClient {
     const body = asRecord((await response.json()) as unknown);
     // The action hash is the server's echo of what it reviewed. A mismatch
     // means the decision was not made for this action, so it must not run.
-    if (body?.action_hash !== (await actionHash(actionForHash(pending, input.toolName)))) {
+    if (body?.actionHash !== (await actionHash(actionForHash(pending, input.toolName)))) {
       return {
         decision: 'deny',
         status: 'failed',
@@ -164,19 +164,19 @@ export class ProvonClient {
           ? body.mode
           : 'off',
       matched: body?.matched === true,
-      wouldBlock: body?.would_block === true,
-      wouldAsk: body?.would_ask === true,
+      wouldBlock: body?.wouldBlock === true,
+      wouldAsk: body?.wouldAsk === true,
       assessment: assessment
         ? {
             outcome: guardAction(assessment.outcome),
-            riskLevel: stringField(assessment, 'risk_level') ?? 'unknown',
-            userAuthorization: stringField(assessment, 'user_authorization') ?? 'unknown',
-            pDeny: typeof assessment.p_deny === 'number' ? assessment.p_deny : 0,
+            riskLevel: stringField(assessment, 'riskLevel') ?? 'unknown',
+            userAuthorization: stringField(assessment, 'userAuthorization') ?? 'unknown',
+            pDeny: typeof assessment.pDeny === 'number' ? assessment.pDeny : 0,
           }
         : null,
       rule: rule
         ? {
-            pluginId: stringField(rule, 'plugin_id') ?? 'unknown',
+            pluginId: stringField(rule, 'pluginId') ?? 'unknown',
             action: stringField(rule, 'action') ?? 'unknown',
             ...(stringField(rule, 'category')
               ? { category: stringField(rule, 'category') as string }
@@ -249,7 +249,7 @@ function pendingToolCall(input: GuardRequest): Record<string, unknown> {
     ...(input.cwd ? { cwd: input.cwd } : {}),
     ...(kind === 'mcp' && mcp ? { mcp } : {}),
     ...(kind === 'network' && network ? { network } : {}),
-    arguments_truncated: false,
+    argumentsTruncated: false,
   };
 }
 

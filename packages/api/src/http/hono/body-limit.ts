@@ -4,12 +4,12 @@ import type { MiddlewareHandler } from 'hono';
 export const DEFAULT_API_BODY_LIMIT_BYTES = 1024 * 1024;
 export const PUBLIC_AUTH_BODY_LIMIT_BYTES = 64 * 1024;
 export const AUTH_PROTOCOL_BODY_LIMIT_BYTES = 1024 * 1024;
-/** Agent hooks send a bounded evidence envelope, not a provider payload. */
-export const GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES = 512 * 1024;
+/** Synchronous tool evidence and bounded settlement requests. */
+export const EVALUATION_BODY_LIMIT_BYTES = 512 * 1024;
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const OTLP_INGEST_ROUTE = /^\/v1\/(?:traces|logs|metrics)$/;
-const GUARDRAIL_EVALUATION_ROUTE = '/v1/guardrails/evaluate';
+const EVALUATION_ROUTE = /^\/v1\/eval(?:\/|$)|^\/v1\/projects\/[^/]+\/eval$/;
 const PUBLIC_AUTH_BODY_LIMIT_PATHS: ReadonlySet<string> = new Set([
   '/v1/auth/email-verifications',
   '/v1/auth/email-verification-requests',
@@ -52,7 +52,7 @@ export function bodyLimitForRoute(request: Request): number | null {
   }
   if (!pathname.startsWith('/v1/')) return null;
   if (OTLP_INGEST_ROUTE.test(pathname)) return null;
-  if (pathname === GUARDRAIL_EVALUATION_ROUTE) return GUARDRAIL_EVALUATION_BODY_LIMIT_BYTES;
+  if (EVALUATION_ROUTE.test(pathname)) return EVALUATION_BODY_LIMIT_BYTES;
 
   const publicAuthLimit = publicAuthBodyLimitForPath(pathname);
   if (publicAuthLimit !== null) return publicAuthLimit;

@@ -31,10 +31,10 @@ generated dsh hooks are guard-only for live capture.
 ## Prerequisites
 
 - A Provon project and a project API key with:
-  - `guardrails:evaluate` for the PreToolUse decision;
+  - `evaluations:invoke` for the PreToolUse decision;
   - `telemetry:ingest` for decision and session evidence.
 - A default project API key already includes both capabilities. Re-create older keys that predate
-  `guardrails:evaluate`.
+  `evaluations:invoke`.
 - The `provon` binary must be resolvable from the agent's non-interactive shell. The installer
   prepends the Node directory that contains it.
 - The agent must trust the generated hook command. Codex records trust state automatically; Cursor
@@ -83,7 +83,7 @@ less important than preventing unguarded execution during an outage.
 
 ## Decision semantics
 
-The hook calls `POST /v1/guardrails/evaluate` with a `pre_tool_use` envelope: the exact pending tool
+The hook calls `POST /v1/eval` with a `tool_call_pre` envelope: the exact pending tool
 call plus a bounded evidence pack (transcript, runtime posture, workspace facts, and project
 instructions). The request is not an OpenAI chat request body and does not contain the pending call
 inside the transcript. See [Guardrail Evaluation API](../api/guardrail-evaluation.md) for the full
@@ -123,13 +123,13 @@ The existing transcript hooks upload the surrounding run. In the Workbench, filt
 
 ## Troubleshooting
 
-| Symptom                                | Likely cause                                                                                 | Fix                                                                                                            |
-| -------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Hook installs but never denies         | No enabled Block rule matches, every rule is Off/Log, or the key lacks `guardrails:evaluate` | Check the rule status/action on **Rules → Guardrails**; create a key with the default capabilities; re-install |
-| Hook denies everything                 | A broad rule with a Block action, or fail mode `closed` during an outage                     | Review the rule; set its action to Log; confirm the API origin is reachable from the agent shell               |
-| Decision spans are missing             | PostToolUse/Stop trace hooks not installed, or `telemetry:ingest` missing                    | Re-run the install; check the project key; see [Ingest sync](../cli/sync.md) for upload diagnostics            |
-| Agent reports an untrusted hook        | The agent requires explicit trust for new commands                                           | Approve the Provon hook in the agent's hook/trust settings; Codex trust is written automatically               |
-| Tool arguments contain secrets in logs | The agent or reporter logged the raw payload                                                 | Decision spans store rule ids and bounded reasons, not tool arguments; check the agent's own logging settings  |
+| Symptom                                | Likely cause                                                                                | Fix                                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Hook installs but never denies         | No enabled Block rule matches, every rule is Off/Log, or the key lacks `evaluations:invoke` | Check the rule status/action on **Rules → Guardrails**; create a key with the default capabilities; re-install |
+| Hook denies everything                 | A broad rule with a Block action, or fail mode `closed` during an outage                    | Review the rule; set its action to Log; confirm the API origin is reachable from the agent shell               |
+| Decision spans are missing             | PostToolUse/Stop trace hooks not installed, or `telemetry:ingest` missing                   | Re-run the install; check the project key; see [Ingest sync](../cli/sync.md) for upload diagnostics            |
+| Agent reports an untrusted hook        | The agent requires explicit trust for new commands                                          | Approve the Provon hook in the agent's hook/trust settings; Codex trust is written automatically               |
+| Tool arguments contain secrets in logs | The agent or reporter logged the raw payload                                                | Decision spans store rule ids and bounded reasons, not tool arguments; check the agent's own logging settings  |
 
 ## Uninstall
 

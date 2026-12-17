@@ -168,9 +168,9 @@ auto-router, and observability. Rule configuration — enforcement guardrails an
 | `POST`   | `/v1/projects/:projectId/gateway/resume`             | Resume Gateway for the project                                                                                                                                          |
 
 The profile endpoints are compatibility-shaped views over the unified Rules store. `GET` accepts
-`rules:read` or `guardrails:evaluate` (sessions need `project:read`); `PUT` requires `rules:write`
+`rules:read` or `evaluations:invoke` (sessions need `project:read`); `PUT` requires `rules:write`
 (sessions need `project:update`). The dry-run endpoint accepts `rules:read` or
-`guardrails:evaluate` and can evaluate a temporary `guardrails` draft without persisting it.
+`evaluations:invoke` and can evaluate a temporary `guardrails` draft without persisting it.
 
 ## Rules
 

@@ -6,7 +6,9 @@ updated: 2026-12-12
 # SDKs
 
 The Provon SDKs are typed clients for the guard decision endpoint
-`POST /v1/guardrails/evaluate`. They let your own application or agent runtime ask Provon for an
+`POST /v1/eval`. They authenticate with a project API key, and the project is derived from that
+key's scope, so constructors take only the API key (and optional base URL). They let your own
+application or agent runtime ask Provon for an
 `allow`, `deny`, or `ask` decision before a tool call executes, without hand-building the wire
 envelope.
 
@@ -20,7 +22,7 @@ All three SDKs expose the same two methods:
 
 - `evaluateToolCall(...)` — the friendly workflow: tool name, kind, arguments, and a simple
   `{ role, content }` transcript.
-- `evaluate(envelope)` — the raw, fully assembled snake_case request envelope for host adapters that
+- `evaluate(envelope)` — the raw, fully assembled camelCase request envelope for host adapters that
   already speak the [Guardrail Evaluation API](../api/guardrail-evaluation.md) wire contract.
 
 All authenticate with `Authorization: Bearer <project_api_key>` and default the base URL to

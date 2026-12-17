@@ -41,7 +41,7 @@ Connector can perform its external action. Add synthetic checks with a dedicated
 1. Query an authenticated API endpoint.
 2. Send a small OTLP trace with a unique trace ID.
 3. Poll until the trace is queryable within the evidence-visibility objective.
-4. Send a Guard API decision request and correlate its `reviewId` to the guard trace.
+4. Send a Guard API decision request and correlate its `evaluationId` to the guard trace.
 5. Periodically run a deterministic diagnostic Rule over known evidence.
 
 Keep synthetic data clearly labeled and outside production diagnostic inputs when possible.

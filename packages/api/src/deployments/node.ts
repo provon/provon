@@ -3,7 +3,6 @@ import { createBaseApp } from '../http/hono/app.js';
 import { createGatewayServiceRoutes } from '../gateway/proxy/service-routes.js';
 import { createOtlpRoute } from '../observability/otlp-route.js';
 import { createMcpProxyRoutes } from '../mcp/proxy/routes.js';
-import { createAgentHookGuardrailEvaluationRoutes } from '../agent-hooks/guardrail-evaluation-routes.js';
 import {
   apiRouteCapabilitySet,
   requireRoutes,
@@ -25,7 +24,7 @@ import { createWorkspaceDeploymentRoutes } from './routes/workspace-deployment-r
  * mount `gatewayProxy` and `mcpProxy`, which need a long-lived process.
  */
 const NODE_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
-  'agentHooks',
+  'eval',
   'otlp',
   'traces',
   'modelPricing',
@@ -59,8 +58,6 @@ export const createNodeDeployment: ApiDeploymentFactory = (input: ApiDeploymentI
     'the node deployment',
   );
   const app = createBaseApp(input.base);
-  if (input.routes.agentHooks)
-    app.route('/', createAgentHookGuardrailEvaluationRoutes(input.routes.agentHooks));
   if (input.routes.otlp) app.route('/', createOtlpRoute(input.routes.otlp));
   app.route('/', createWorkspaceDeploymentRoutes(input.routes));
   if (input.routes.gatewayProxy) {

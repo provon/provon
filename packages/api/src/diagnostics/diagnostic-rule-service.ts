@@ -361,6 +361,35 @@ export class DiagnosticRuleEnqueuer {
     }
     // On-demand runs are accepted only for conversations with observed evidence;
     // otherwise the request queues work that can never produce a result.
+    await this.requireConversationActivity(projectId, conversationId);
+    return this.enqueueResolvedOnDemandRun(projectId, conversationId, {
+      lastActivityAt: input.lastActivityAt,
+      traceIds: input.traceIds ?? [],
+    });
+  }
+
+  async enqueueSettledRun(
+    projectId: string,
+    input: {
+      conversationId: string;
+      traceIds?: readonly string[];
+    },
+  ): Promise<DiagnosticRunSubmission> {
+    const conversationId = input.conversationId.trim();
+    if (!conversationId) throw new DiagnosticRuleValidationError('Conversation ID is required.');
+
+    // The client reports settlement, not the authoritative activity watermark.
+    // Resolve it from observed telemetry so clock skew cannot create a stale
+    // revision or an unschedulable job.
+    const activity = await this.requireConversationActivity(projectId, conversationId);
+    return this.enqueueResolvedOnDemandRun(projectId, conversationId, {
+      lastActivityAt: activity.lastActivityAt,
+      traceIds:
+        input.traceIds && input.traceIds.length > 0 ? input.traceIds : activity.sampleTraceIds,
+    });
+  }
+
+  private async requireConversationActivity(projectId: string, conversationId: string) {
     const activity = await this.opts.conversationEvidence.conversationActivity(
       projectId,
       conversationId,
@@ -371,6 +400,14 @@ export class DiagnosticRuleEnqueuer {
         'No traces were found for this conversation yet. Run the agent, then try again.',
       );
     }
+    return activity;
+  }
+
+  private async enqueueResolvedOnDemandRun(
+    projectId: string,
+    conversationId: string,
+    input: { lastActivityAt: number; traceIds: readonly string[] },
+  ): Promise<DiagnosticRunSubmission> {
     await this.opts.store.ensureProject(projectId);
     const rules = await this.opts.store.listEnabledRules(projectId);
     if (rules.length === 0)
@@ -378,7 +415,7 @@ export class DiagnosticRuleEnqueuer {
     const result = await this.enqueueConversationRun(projectId, rules, {
       conversationId,
       lastActivityAt: input.lastActivityAt,
-      traceIds: input.traceIds ?? [],
+      traceIds: input.traceIds,
       origin: 'on_demand',
       availableAt: this.now(),
     });

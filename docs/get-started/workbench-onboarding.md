@@ -30,7 +30,7 @@ immediately — it is shown only once.
 ## Step 2: Connect
 
 Pick one integration. The three options speak the same Guard decision contract
-(`POST /v1/guardrails/evaluate`):
+(`POST /v1/eval`, with the project derived from the API key):
 
 1. **Agent hooks** (recommended for coding agents) — run `provon setup guard` and
    `provon setup ingest`, or the interactive `provon setup`, to install PreToolUse guard hooks plus

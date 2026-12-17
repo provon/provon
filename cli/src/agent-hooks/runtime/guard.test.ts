@@ -14,7 +14,7 @@ const upload = vi.mocked(postOtlpTraces);
 
 interface OtlpKv {
   key: string;
-  value: { stringValue?: string };
+  value: { stringValue?: string; boolValue?: boolean; intValue?: number | string };
 }
 interface OtlpSpan {
   name: string;
@@ -36,6 +36,10 @@ function uploadedOtlpSpan(callIndex = 0): OtlpSpan {
 
 function otlpStringAttribute(span: OtlpSpan, key: string): string | undefined {
   return span.attributes.find((attribute) => attribute.key === key)?.value.stringValue;
+}
+
+function otlpAttribute(span: OtlpSpan, key: string): OtlpKv | undefined {
+  return span.attributes.find((attribute) => attribute.key === key);
 }
 
 function config(overrides: Record<string, unknown> = {}) {
@@ -87,7 +91,7 @@ async function guardResponse(
     arguments: pending.arguments,
     argumentsTruncated: false,
   };
-  return JSON.stringify({ action_hash: await actionHash(action), ...fields });
+  return JSON.stringify({ actionHash: await actionHash(action), ...fields });
 }
 
 let stdout: string;
@@ -156,11 +160,11 @@ describe('guard hook dispatch', () => {
             decision: 'deny',
             mode: 'enforce',
             matched: true,
-            would_block: false,
-            would_ask: false,
-            decision_source: 'rule',
+            wouldBlock: false,
+            wouldAsk: false,
+            decisionSource: 'rule',
             assessment: null,
-            rule: { plugin_id: 'provon.guard.tool-call-denylist', action: 'block' },
+            rule: { pluginId: 'provon.guard.tool-call-denylist', action: 'block' },
             reason: 'Tool call blocked by Provon guardrail tool-call-denylist.',
             failure: null,
           }),
@@ -171,16 +175,16 @@ describe('guard hook dispatch', () => {
 
     await dispatchGuard(['claude', 'PreToolUse'], payload());
 
-    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.example.test/v1/guardrails/evaluate');
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.example.test/v1/eval');
     expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body!)).toEqual({
-      stage: 'pre_tool_use',
+      stage: 'tool_call_pre',
       source: 'claude',
-      session_id: 'session_1',
-      pending_tool_call: {
+      sessionId: 'session_1',
+      toolCall: {
         kind: 'shell',
         name: 'Bash',
         arguments: { command: 'rm -rf /' },
-        arguments_truncated: false,
+        argumentsTruncated: false,
         cwd: '/repo',
       },
       workspace: { cwd: '/repo' },
@@ -224,11 +228,11 @@ describe('guard hook dispatch', () => {
                 decision: 'deny',
                 mode: 'enforce',
                 matched: true,
-                would_block: true,
-                would_ask: false,
-                decision_source: 'rule',
+                wouldBlock: true,
+                wouldAsk: false,
+                decisionSource: 'rule',
                 assessment: null,
-                rule: { plugin_id: 'provon.guard.word-list', action: 'block' },
+                rule: { pluginId: 'provon.guard.word-list', action: 'block' },
                 reason: 'blocked',
                 failure: null,
               },
@@ -257,16 +261,16 @@ describe('guard hook dispatch', () => {
               decision: 'ask',
               mode: 'enforce',
               matched: true,
-              would_block: false,
-              would_ask: true,
-              decision_source: 'model',
+              wouldBlock: false,
+              wouldAsk: true,
+              decisionSource: 'model',
               assessment: {
                 outcome: 'ask',
-                risk_level: 'medium',
-                user_authorization: 'low',
-                p_deny: 62,
+                riskLevel: 'medium',
+                userAuthorization: 'low',
+                pDeny: 62,
               },
-              rule: { plugin_id: 'provon.guard.action-authorization', action: 'ask' },
+              rule: { pluginId: 'provon.guard.action-authorization', action: 'ask' },
               reason:
                 'Action authorization requires confirmation (risk: medium, authorization: low).',
               failure: null,
@@ -293,6 +297,18 @@ describe('guard hook dispatch', () => {
     expect(span.status.code).toBe(2); // OTLP SpanStatusCode.ERROR
     expect(otlpStringAttribute(span, 'provon.guard.decision')).toBe('ask');
     expect(otlpStringAttribute(span, 'error.type')).toBe('provon_guard_asked');
+
+    // OTel attribute keys follow the repo-wide snake_case telemetry convention,
+    // independent of the camelCase HTTP response fields.
+    expect(otlpAttribute(span, 'provon.guard.would_block')?.value.boolValue).toBe(false);
+    expect(otlpAttribute(span, 'provon.guard.would_ask')?.value.boolValue).toBe(true);
+    expect(otlpAttribute(span, 'provon.guard.assessment.p_deny')?.value.intValue).toBe(62);
+    expect(span.attributes.map((attribute) => attribute.key)).not.toContain(
+      'provon.guard.wouldBlock',
+    );
+    expect(span.attributes.map((attribute) => attribute.key)).not.toContain(
+      'provon.guard.assessment.pDeny',
+    );
   });
 
   it('encodes an allowed span as OTLP OK without an error type', async () => {
@@ -306,9 +322,9 @@ describe('guard hook dispatch', () => {
               decision: 'allow',
               mode: 'enforce',
               matched: true,
-              would_block: false,
-              would_ask: false,
-              decision_source: 'none',
+              wouldBlock: false,
+              wouldAsk: false,
+              decisionSource: 'none',
               assessment: null,
               rule: null,
               reason: null,
@@ -341,11 +357,11 @@ describe('guard hook dispatch', () => {
                 decision: 'ask',
                 mode: 'enforce',
                 matched: true,
-                would_block: false,
-                would_ask: true,
-                decision_source: 'model',
+                wouldBlock: false,
+                wouldAsk: true,
+                decisionSource: 'model',
                 assessment: null,
-                rule: { plugin_id: 'provon.guard.action-authorization', action: 'ask' },
+                rule: { pluginId: 'provon.guard.action-authorization', action: 'ask' },
                 reason: 'Action authorization requires confirmation.',
                 failure: null,
               },
@@ -374,9 +390,9 @@ describe('guard hook dispatch', () => {
               decision: 'allow',
               mode: 'enforce',
               matched: false,
-              would_block: false,
-              would_ask: false,
-              decision_source: 'none',
+              wouldBlock: false,
+              wouldAsk: false,
+              decisionSource: 'none',
               assessment: null,
               rule: null,
               reason: null,
@@ -405,11 +421,11 @@ describe('guard hook dispatch', () => {
               // reports the resolved policy posture as enforce.
               mode: 'enforce',
               matched: true,
-              would_block: false,
-              would_ask: false,
-              decision_source: 'rule',
+              wouldBlock: false,
+              wouldAsk: false,
+              decisionSource: 'rule',
               assessment: null,
-              rule: { plugin_id: 'provon.guard.tool-call-denylist', action: 'audit' },
+              rule: { pluginId: 'provon.guard.tool-call-denylist', action: 'audit' },
               reason: 'Audit only: tool-call-denylist would block this tool call.',
               failure: null,
             }),
@@ -441,7 +457,7 @@ describe('guard hook dispatch', () => {
     await dispatchGuard(['claude', 'PreToolUse'], payload());
     expect(JSON.parse(stdout).hookSpecificOutput.permissionDecision).toBe('deny');
     expect(JSON.parse(stdout).hookSpecificOutput.permissionDecisionReason).toContain(
-      'guardrails:evaluate',
+      'evaluations:invoke',
     );
   });
 
@@ -467,9 +483,9 @@ describe('guard hook dispatch', () => {
               decision: 'allow',
               mode: 'enforce',
               matched: false,
-              would_block: false,
-              would_ask: false,
-              decision_source: 'none',
+              wouldBlock: false,
+              wouldAsk: false,
+              decisionSource: 'none',
               assessment: null,
               rule: null,
               reason: null,
@@ -485,11 +501,11 @@ describe('guard hook dispatch', () => {
     await dispatchGuard(['claude', 'PreToolUse'], JSON.stringify({ command: 'rm -rf /tmp/x' }));
 
     const request = JSON.parse(fetchMock.mock.calls[0]![1]!.body!);
-    expect(request.pending_tool_call).toEqual({
+    expect(request.toolCall).toEqual({
       kind: 'shell',
       name: 'Bash',
       arguments: { command: 'rm -rf /tmp/x' },
-      arguments_truncated: false,
+      argumentsTruncated: false,
     });
   });
 
@@ -505,6 +521,39 @@ describe('guard hook dispatch', () => {
     expect(JSON.parse(stdout).hookSpecificOutput.permissionDecisionReason).toContain(
       'no project API key',
     );
+  });
+
+  it('uses the API key to derive the project when project_id is absent', async () => {
+    process.env.PROVON_TRACE_CONFIG = JSON.stringify({
+      api_key: 'sk_test',
+      api_url: 'https://api.example.test',
+      otel_url: 'https://otel.example.test/v1',
+    });
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          await guardResponse({
+            status: 'completed',
+            decision: 'deny',
+            mode: 'enforce',
+            matched: true,
+            wouldBlock: true,
+            wouldAsk: false,
+            decisionSource: 'rule',
+            assessment: null,
+            rule: { pluginId: 'provon.guard.tool-call-denylist', action: 'block' },
+            reason: 'Blocked without a configured project id.',
+            failure: null,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.example.test/v1/eval');
+    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecision).toBe('deny');
   });
 
   it('fails closed when configured to deny on errors', async () => {
@@ -532,11 +581,11 @@ describe('guard hook dispatch', () => {
                 decision: 'deny',
                 mode: 'enforce',
                 matched: true,
-                would_block: false,
-                would_ask: false,
-                decision_source: 'rule',
+                wouldBlock: false,
+                wouldAsk: false,
+                decisionSource: 'rule',
                 assessment: null,
-                rule: { plugin_id: 'provon.guard.pii', action: 'block' },
+                rule: { pluginId: 'provon.guard.pii', action: 'block' },
                 reason: 'Tool call blocked by Provon guardrail pii.',
                 failure: null,
               },
@@ -593,9 +642,9 @@ describe('guard hook dispatch', () => {
                 decision: 'allow',
                 mode: 'enforce',
                 matched: false,
-                would_block: false,
-                would_ask: false,
-                decision_source: 'none',
+                wouldBlock: false,
+                wouldAsk: false,
+                decisionSource: 'none',
                 assessment: null,
                 rule: null,
                 reason: null,
@@ -632,11 +681,11 @@ function stubDenyResponse(hookPayload = payload()): void {
               decision: 'deny',
               mode: 'enforce',
               matched: true,
-              would_block: false,
-              would_ask: false,
-              decision_source: 'rule',
+              wouldBlock: false,
+              wouldAsk: false,
+              decisionSource: 'rule',
               assessment: null,
-              rule: { plugin_id: 'provon.guard.pii', action: 'block' },
+              rule: { pluginId: 'provon.guard.pii', action: 'block' },
               reason: 'Tool call blocked by Provon guardrail pii.',
               failure: null,
             },

@@ -61,7 +61,7 @@ content stance or word list.
   [Agent Hooks](./docs/connect/agent-hooks.md) (PreToolUse for Claude Code, Codex, Cursor,
   OpenCode, and Pi), the [HTTP API](./docs/connect/guard-api.md) and the
   [TypeScript](./docs/connect/typescript-sdk.md)/[Python](./docs/connect/python-sdk.md) SDKs
-  (`POST /v1/guardrails/evaluate`), or the
+  (`POST /v1/eval`, project derived from the API key), or the
   [DeepSeek Harness plugin](./docs/connect/dsh.md).
 - **Observability & findings.** Capture causal traces through
   [OpenTelemetry](./docs/tracing/opentelemetry.md), live hooks, or
@@ -113,7 +113,8 @@ Open the Workbench at `http://127.0.0.1:3000`, create a project, and copy its AP
 
 - **API & SDK** — call the guard decision API from your runtime, or use the
   [TypeScript](./docs/connect/typescript-sdk.md) / [Python](./docs/connect/python-sdk.md) SDK (`npm i @provon/sdk`
-  or `pip install provon`). The guard decision endpoint is `POST /v1/guardrails/evaluate`; see the
+  or `pip install provon`). The guard decision endpoint is `POST /v1/eval`; the project is derived
+  from the API key, so no project id is sent. See the
   [Guard API guide](./docs/connect/guard-api.md) for a curl example. Model-backed checks and
   diagnosis run server-side — add a provider key and enable a model under
   **Workbench Settings → Models**; the deterministic rule in this quickstart needs none.

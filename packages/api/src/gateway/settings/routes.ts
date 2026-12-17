@@ -164,7 +164,7 @@ export function createGatewaySettingsRoutes(
 
   app.get('/v1/projects/:projectId/gateway/guardrails', async (c) => {
     const access = await resolveGuardrailAccess(c, authResolver, {
-      capabilities: ['rules:read', 'guardrails:evaluate'],
+      capabilities: ['rules:read', 'evaluations:invoke'],
       permission: 'project:read',
     });
     if (isResponse(access)) return access;
@@ -218,7 +218,7 @@ export function createGatewaySettingsRoutes(
 
   app.post('/v1/projects/:projectId/gateway/guardrails/dry-run', async (c) => {
     const access = await resolveGuardrailAccess(c, authResolver, {
-      capabilities: ['rules:read', 'guardrails:evaluate'],
+      capabilities: ['rules:read', 'evaluations:invoke'],
       permission: 'project:read',
     });
     if (isResponse(access)) return access;

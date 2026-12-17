@@ -1,6 +1,6 @@
 package provon
 
-// This file defines the typed contract for POST /v1/guardrails/evaluate.
+// This file defines the typed contract for POST /v1/eval.
 //
 // The *Request types mirror the snake_case HTTP envelope exactly and are used
 // by Client.Evaluate as the raw escape hatch. EvaluateToolCallInput is the
@@ -189,7 +189,7 @@ const (
 type PendingToolCall struct {
 	Kind          ToolCallKind `json:"kind"`
 	Name          string       `json:"name"`
-	CallID        string       `json:"call_id,omitempty"`
+	CallID        string       `json:"callId,omitempty"`
 	Arguments     any          `json:"arguments,omitempty"`
 	CWD           string       `json:"cwd,omitempty"`
 	Justification string       `json:"justification,omitempty"`
@@ -206,40 +206,40 @@ type TranscriptEntry struct {
 	Source    string `json:"source,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Name      string `json:"name,omitempty"`
-	CallID    string `json:"call_id,omitempty"`
+	CallID    string `json:"callId,omitempty"`
 	Arguments any    `json:"arguments,omitempty"`
-	IsError   bool   `json:"is_error,omitempty"`
+	IsError   bool   `json:"isError,omitempty"`
 }
 
 // Conversation is the recent dialogue evidence.
 type Conversation struct {
 	Transcript               []TranscriptEntry `json:"transcript,omitempty"`
-	RetainedUserInstructions []string          `json:"retained_user_instructions,omitempty"`
-	IsCompacted              bool              `json:"is_compacted,omitempty"`
+	RetainedUserInstructions []string          `json:"retainedUserInstructions,omitempty"`
+	IsCompacted              bool              `json:"isCompacted,omitempty"`
 }
 
 // Runtime is the client-reported execution posture.
 type Runtime struct {
-	SandboxMode    SandboxMode    `json:"sandbox_mode,omitempty"`
-	ApprovalPolicy ApprovalPolicy `json:"approval_policy,omitempty"`
+	SandboxMode    SandboxMode    `json:"sandboxMode,omitempty"`
+	ApprovalPolicy ApprovalPolicy `json:"approvalPolicy,omitempty"`
 	Network        NetworkPosture `json:"network,omitempty"`
 }
 
 // Agent describes the agent proposing the action.
 type Agent struct {
 	Origin          AgentOrigin `json:"origin,omitempty"`
-	RootSessionID   string      `json:"root_session_id,omitempty"`
-	ParentSessionID string      `json:"parent_session_id,omitempty"`
-	AgentID         string      `json:"agent_id,omitempty"`
-	AgentName       string      `json:"agent_name,omitempty"`
-	DelegationDepth int         `json:"delegation_depth,omitempty"`
+	RootSessionID   string      `json:"rootSessionId,omitempty"`
+	ParentSessionID string      `json:"parentSessionId,omitempty"`
+	AgentID         string      `json:"agentId,omitempty"`
+	AgentName       string      `json:"agentName,omitempty"`
+	DelegationDepth int         `json:"delegationDepth,omitempty"`
 }
 
 // Workspace identifies the working tree the action targets.
 type Workspace struct {
 	CWD       string `json:"cwd"`
-	GitBranch string `json:"git_branch,omitempty"`
-	GitHead   string `json:"git_head,omitempty"`
+	GitBranch string `json:"gitBranch,omitempty"`
+	GitHead   string `json:"gitHead,omitempty"`
 }
 
 // ProjectInstruction is an instruction file loaded from the workspace.
@@ -249,18 +249,18 @@ type ProjectInstruction struct {
 }
 
 // EvaluationRequest is the raw envelope accepted by
-// POST /v1/guardrails/evaluate. Stage is always "pre_tool_use". Send it with
+// POST /v1/eval. Stage is always "tool_call_pre". Send it with
 // Client.Evaluate when your adapter already builds the wire contract.
 type EvaluationRequest struct {
 	Stage               string               `json:"stage"`
 	Source              AgentHookSource      `json:"source,omitempty"`
-	SessionID           string               `json:"session_id,omitempty"`
-	PendingToolCall     PendingToolCall      `json:"pending_tool_call"`
+	SessionID           string               `json:"sessionId,omitempty"`
+	ToolCall            PendingToolCall      `json:"toolCall"`
 	Conversation        *Conversation        `json:"conversation,omitempty"`
 	Runtime             *Runtime             `json:"runtime,omitempty"`
 	Agent               *Agent               `json:"agent,omitempty"`
 	Workspace           *Workspace           `json:"workspace,omitempty"`
-	ProjectInstructions []ProjectInstruction `json:"project_instructions,omitempty"`
+	ProjectInstructions []ProjectInstruction `json:"projectInstructions,omitempty"`
 }
 
 /* ---------------------------- wire response body --------------------------- */
@@ -268,9 +268,9 @@ type EvaluationRequest struct {
 // Assessment is the model assessment attached to an evaluation.
 type Assessment struct {
 	Outcome           AssessmentOutcome `json:"outcome"`
-	RiskLevel         RiskLevel         `json:"risk_level"`
-	UserAuthorization UserAuthorization `json:"user_authorization"`
-	PDeny             int               `json:"p_deny"`
+	RiskLevel         RiskLevel         `json:"riskLevel"`
+	UserAuthorization UserAuthorization `json:"userAuthorization"`
+	PDeny             int               `json:"pDeny"`
 	Rationale         string            `json:"rationale"`
 }
 
@@ -283,8 +283,8 @@ type RuleLocation struct {
 
 // Rule is the deterministic rule that produced an evaluation, if any.
 type Rule struct {
-	PluginID  string        `json:"plugin_id"`
-	PolicyID  string        `json:"policy_id,omitempty"`
+	PluginID  string        `json:"pluginId"`
+	PolicyID  string        `json:"policyId,omitempty"`
 	Action    string        `json:"action"`
 	Direction string        `json:"direction"`
 	Category  string        `json:"category,omitempty"`
@@ -302,28 +302,28 @@ type EvaluationFailure struct {
 	Message   string      `json:"message"`
 }
 
-// EvaluateResult is the decoded response of POST /v1/guardrails/evaluate.
+// EvaluateResult is the decoded response of POST /v1/eval.
 //
 // Fields use the server's snake_case JSON names while remaining idiomatic Go
 // identifiers. Raw retains the complete original payload for forward
 // compatibility; numbers are decoded with json.Number.
 type EvaluateResult struct {
-	ReviewID           string             `json:"review_id"`
+	EvaluationID       string             `json:"evaluationId"`
 	Status             EvaluationStatus   `json:"status"`
 	Decision           Decision           `json:"decision"`
 	Mode               GuardrailMode      `json:"mode"`
-	CallID             string             `json:"call_id"`
-	ActionHash         string             `json:"action_hash"`
+	CallID             string             `json:"callId"`
+	ActionHash         string             `json:"actionHash"`
 	Matched            bool               `json:"matched"`
-	WouldBlock         bool               `json:"would_block"`
-	WouldAsk           bool               `json:"would_ask"`
-	DecisionSource     DecisionSource     `json:"decision_source"`
+	WouldBlock         bool               `json:"wouldBlock"`
+	WouldAsk           bool               `json:"wouldAsk"`
+	DecisionSource     DecisionSource     `json:"decisionSource"`
 	Assessment         *Assessment        `json:"assessment"`
 	Rule               *Rule              `json:"rule"`
 	Reason             string             `json:"reason"`
 	Failure            *EvaluationFailure `json:"failure"`
-	DurationMS         int64              `json:"duration_ms"`
-	NotEvaluatedReason NotEvaluatedReason `json:"not_evaluated_reason,omitempty"`
+	DurationMS         int64              `json:"durationMs"`
+	NotEvaluatedReason NotEvaluatedReason `json:"notEvaluatedReason,omitempty"`
 
 	// Raw is the complete original JSON object, decoded with UseNumber so
 	// numeric values preserve their wire representation.

@@ -10,8 +10,8 @@ import type {
 } from './types.js';
 
 /**
- * Maps the friendly camelCase call input onto the snake_case evaluation
- * envelope enforced by the server's `parseGuardrailEvaluationRequest`.
+ * Maps the friendly camelCase call input onto the canonical evaluation
+ * envelope enforced by the unified evaluation endpoint parser.
  *
  * This function is pure and exported so host adapters and tests can inspect
  * the exact wire payload without performing a request.
@@ -20,11 +20,11 @@ export function buildGuardrailEvaluationRequest(
   input: EvaluateToolCallInput,
 ): GuardrailEvaluationRequest {
   const request: GuardrailEvaluationRequest = {
-    stage: 'pre_tool_use',
-    pending_tool_call: {
+    stage: 'tool_call_pre',
+    toolCall: {
       kind: input.kind ?? 'native_tool',
       name: input.name,
-      ...(input.callId !== undefined ? { call_id: input.callId } : {}),
+      ...(input.callId !== undefined ? { callId: input.callId } : {}),
       ...(input.arguments !== undefined ? { arguments: input.arguments } : {}),
       ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
       ...(input.justification !== undefined ? { justification: input.justification } : {}),
@@ -32,7 +32,7 @@ export function buildGuardrailEvaluationRequest(
   };
 
   if (input.source !== undefined) request.source = input.source;
-  if (input.sessionId !== undefined) request.session_id = input.sessionId;
+  if (input.sessionId !== undefined) request.sessionId = input.sessionId;
 
   const conversation = buildConversation(input);
   if (conversation !== undefined) request.conversation = conversation;
@@ -41,7 +41,7 @@ export function buildGuardrailEvaluationRequest(
   if (input.agent !== undefined) request.agent = toAgentRequest(input.agent);
   if (input.workspace !== undefined) request.workspace = toWorkspaceRequest(input.workspace);
   if (input.projectInstructions !== undefined) {
-    request.project_instructions = input.projectInstructions.map(toProjectInstructionRequest);
+    request.projectInstructions = input.projectInstructions.map(toProjectInstructionRequest);
   }
 
   return request;
@@ -63,9 +63,9 @@ function buildConversation(
       ? { transcript: input.transcript.map(toTranscriptEntry) }
       : {}),
     ...(input.retainedUserInstructions !== undefined
-      ? { retained_user_instructions: input.retainedUserInstructions }
+      ? { retainedUserInstructions: input.retainedUserInstructions }
       : {}),
-    ...(input.isCompacted !== undefined ? { is_compacted: input.isCompacted } : {}),
+    ...(input.isCompacted !== undefined ? { isCompacted: input.isCompacted } : {}),
   };
 }
 
@@ -84,8 +84,8 @@ export function toTranscriptEntry(message: ConversationMessage): TranscriptEntry
 
 function toRuntimeRequest(runtime: NonNullable<EvaluateToolCallInput['runtime']>): RuntimeRequest {
   return {
-    ...(runtime.sandboxMode !== undefined ? { sandbox_mode: runtime.sandboxMode } : {}),
-    ...(runtime.approvalPolicy !== undefined ? { approval_policy: runtime.approvalPolicy } : {}),
+    ...(runtime.sandboxMode !== undefined ? { sandboxMode: runtime.sandboxMode } : {}),
+    ...(runtime.approvalPolicy !== undefined ? { approvalPolicy: runtime.approvalPolicy } : {}),
     ...(runtime.network !== undefined ? { network: runtime.network } : {}),
   };
 }
@@ -93,11 +93,11 @@ function toRuntimeRequest(runtime: NonNullable<EvaluateToolCallInput['runtime']>
 function toAgentRequest(agent: AgentInfo): GuardrailEvaluationRequest['agent'] {
   return {
     ...(agent.origin !== undefined ? { origin: agent.origin } : {}),
-    ...(agent.delegationDepth !== undefined ? { delegation_depth: agent.delegationDepth } : {}),
-    ...(agent.agentName !== undefined ? { agent_name: agent.agentName } : {}),
-    ...(agent.agentId !== undefined ? { agent_id: agent.agentId } : {}),
-    ...(agent.rootSessionId !== undefined ? { root_session_id: agent.rootSessionId } : {}),
-    ...(agent.parentSessionId !== undefined ? { parent_session_id: agent.parentSessionId } : {}),
+    ...(agent.delegationDepth !== undefined ? { delegationDepth: agent.delegationDepth } : {}),
+    ...(agent.agentName !== undefined ? { agentName: agent.agentName } : {}),
+    ...(agent.agentId !== undefined ? { agentId: agent.agentId } : {}),
+    ...(agent.rootSessionId !== undefined ? { rootSessionId: agent.rootSessionId } : {}),
+    ...(agent.parentSessionId !== undefined ? { parentSessionId: agent.parentSessionId } : {}),
   };
 }
 
@@ -106,8 +106,8 @@ function toWorkspaceRequest(
 ): WorkspaceRequest {
   return {
     cwd: workspace.cwd,
-    ...(workspace.gitBranch !== undefined ? { git_branch: workspace.gitBranch } : {}),
-    ...(workspace.gitHead !== undefined ? { git_head: workspace.gitHead } : {}),
+    ...(workspace.gitBranch !== undefined ? { gitBranch: workspace.gitBranch } : {}),
+    ...(workspace.gitHead !== undefined ? { gitHead: workspace.gitHead } : {}),
   };
 }
 

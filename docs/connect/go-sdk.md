@@ -44,11 +44,11 @@ client, err := provon.NewClient(
 )
 ```
 
-The project key needs the `guardrails:evaluate` capability, which the default key includes.
+The project key needs the `evaluations:invoke` capability, which the default key includes.
 
 ## Evaluate a tool call
 
-`EvaluateToolCall` maps the friendly input to the snake_case wire envelope and returns a typed
+`EvaluateToolCall` maps the friendly input to the canonical camelCase wire envelope and returns a typed
 result:
 
 ```go
@@ -167,10 +167,10 @@ If your host already builds the wire payload, post it unchanged with `Evaluate`:
 
 ```go
 result, err := client.Evaluate(ctx, provon.EvaluationRequest{
-    Stage:     "pre_tool_use",
+    Stage: "tool_call_pre",
     Source:    provon.SourceDSH,
     SessionID: "session_123",
-    PendingToolCall: provon.PendingToolCall{
+    ToolCall: provon.PendingToolCall{
         Kind:      provon.KindShell,
         Name:      "Bash",
         Arguments: map[string]any{"command": "ls"},
@@ -183,7 +183,7 @@ result, err := client.Evaluate(ctx, provon.EvaluationRequest{
 })
 ```
 
-`Evaluate` accepts the exact `POST /v1/guardrails/evaluate` envelope; see the
+`Evaluate` accepts the exact `POST /v1/eval` envelope; see the
 [Guardrail Evaluation API](../api/guardrail-evaluation.md) for limits and field rules.
 
 ## Context, timeouts, and errors
@@ -225,8 +225,8 @@ if err != nil {
 
 ## Relation to the HTTP API
 
-The SDK is a thin client: it posts to `{baseUrl}/v1/guardrails/evaluate` with
-`Authorization: Bearer <apiKey>` and decodes the snake_case response into typed Go structs. You
+The SDK is a thin client: it posts to `{baseUrl}/v1/eval` with
+`Authorization: Bearer <apiKey>` and decodes the canonical camelCase response into typed Go structs. You
 can replicate every call with curl; see the [HTTP API overview](./guard-api.md). The SDK is a
 guard-decision client and does not proxy model traffic; model-backed checks run server-side from
 the model configured in Workbench **Settings → Models**.

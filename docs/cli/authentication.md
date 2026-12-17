@@ -77,16 +77,16 @@ provon auth token set \
 The key's capabilities determine which commands can run. A key created without an explicit
 capability list receives the default set:
 
-| Default capability    | Covers                                                          |
-| --------------------- | --------------------------------------------------------------- |
-| `telemetry:ingest`    | OTLP uploads from `ingest sync` and live hooks                  |
-| `telemetry:read`      | `traces list`, `get`, `overview`, `stats`, conversations, users |
-| `diagnostics:read`    | `findings list/get`, `findings rules list/get`                  |
-| `rules:read`          | Read the unified Rules document (enforcement + diagnosis)       |
-| `gateway:invoke`      | Proxied Gateway requests                                        |
-| `guardrails:evaluate` | PreToolUse tool-call decisions from agent hooks                 |
-| `model-pricing:read`  | Model pricing lookups used by Gateway responses                 |
-| `workspace:read`      | Organization and project read commands                          |
+| Default capability   | Covers                                                                     |
+| -------------------- | -------------------------------------------------------------------------- |
+| `telemetry:ingest`   | OTLP uploads from `ingest sync` and live hooks                             |
+| `telemetry:read`     | `traces list`, `get`, `overview`, `stats`, conversations, users            |
+| `diagnostics:read`   | `findings list/get`, `findings rules list/get`                             |
+| `rules:read`         | Read the unified Rules document (enforcement + diagnosis)                  |
+| `gateway:invoke`     | Proxied Gateway requests                                                   |
+| `evaluations:invoke` | Unified eval stages: tool-call decisions and settled conversation analysis |
+| `model-pricing:read` | Model pricing lookups used by Gateway responses                            |
+| `workspace:read`     | Organization and project read commands                                     |
 
 Additional grantable capabilities: `diagnostics:write`, `rules:write`, `gateway:manage`,
 `model-pricing:write`, `workspace:write`, `models:manage`. For example, Finding

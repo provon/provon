@@ -44,7 +44,7 @@ See [Findings](../findings/index.md).
 ## HTTP API and guard decisions
 
 Provon's HTTP API is the API & SDK integration entry. Its guard decision endpoint
-`POST /v1/guardrails/evaluate` returns synchronous `allow`, `deny`, or `ask` decisions for a
+`POST /v1/eval` returns synchronous `allow`, `deny`, or `ask` decisions for a
 pending tool call and the surrounding evidence. Model-backed checks (semantic policies, content
 review, and diagnosis) run server-side through the same model configuration in Workbench
 **Settings → Models**; they resolve the configured model, apply the project's guardrail policy,

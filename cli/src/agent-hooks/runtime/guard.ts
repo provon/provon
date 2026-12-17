@@ -27,26 +27,26 @@ const REQUEST_TIMEOUT_MS = 9_000;
 type GuardAction = 'allow' | 'deny' | 'ask';
 
 interface GuardApiResponse {
-  review_id: string;
+  evaluationId: string;
   status: 'completed' | 'not_evaluated' | 'failed' | 'timed_out' | 'aborted';
   decision: GuardAction;
   mode: 'off' | 'enforce';
-  call_id: string;
-  action_hash: string;
+  callId: string;
+  actionHash: string;
   matched: boolean;
-  would_block: boolean;
-  would_ask: boolean;
-  decision_source: 'rule' | 'model' | 'fallback' | 'none';
+  wouldBlock: boolean;
+  wouldAsk: boolean;
+  decisionSource: 'rule' | 'model' | 'fallback' | 'none';
   assessment: {
     outcome: GuardAction;
-    risk_level: string;
-    user_authorization: string;
-    p_deny: number;
+    riskLevel: string;
+    userAuthorization: string;
+    pDeny: number;
   } | null;
-  rule: { plugin_id: string; action: string; category?: string } | null;
+  rule: { pluginId: string; action: string; category?: string } | null;
   reason: string | null;
   failure: { kind: string; retryable: boolean; message: string } | null;
-  duration_ms: number;
+  durationMs: number;
 }
 
 interface GuardDecision {
@@ -152,7 +152,7 @@ async function evaluateTarget(
     };
   }
   try {
-    const response = await fetch(`${apiBase(target.apiUrl)}/v1/guardrails/evaluate`, {
+    const response = await fetch(`${apiBase(target.apiUrl)}/v1/eval`, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${target.apiKey}`,
@@ -168,7 +168,7 @@ async function evaluateTarget(
       return {
         decision: 'deny',
         reason:
-          'Provon guard rejected the project API key. Create a key with guardrails:evaluate and reinstall the hooks.',
+          'Provon guard rejected the project API key. Create a key with evaluations:invoke and reinstall the hooks.',
         response: null,
         failed: true,
         traceId,
@@ -198,7 +198,7 @@ async function evaluateTarget(
     const body = (await response.json()) as GuardApiResponse;
     // The action hash is the server's echo of what it reviewed. A mismatch
     // means the decision was not made for this action, so it must not run.
-    if (body.action_hash !== (await actionHash(actionForHash(input)))) {
+    if (body.actionHash !== (await actionHash(actionForHash(input)))) {
       return {
         decision: 'deny',
         reason: 'Provon guard returned a decision for a different action.',
@@ -330,21 +330,24 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
             'provon.guard.mode': report.decision.response.mode,
             'provon.guard.status': report.decision.response.status,
             'provon.guard.matched': report.decision.response.matched,
-            'provon.guard.would_block': report.decision.response.would_block,
-            'provon.guard.would_ask': report.decision.response.would_ask,
+            // OTel attribute keys keep the repo-wide snake_case telemetry
+            // convention (mirrors dsh guard-record and guardrails telemetry);
+            // only the HTTP response fields above are camelCase.
+            'provon.guard.would_block': report.decision.response.wouldBlock,
+            'provon.guard.would_ask': report.decision.response.wouldAsk,
             ...(report.decision.response.rule
               ? {
-                  'provon.guard.rule': report.decision.response.rule.plugin_id,
+                  'provon.guard.rule': report.decision.response.rule.pluginId,
                   'provon.guard.action': report.decision.response.rule.action,
                 }
               : {}),
             ...(report.decision.response.assessment
               ? {
                   'provon.guard.assessment.outcome': report.decision.response.assessment.outcome,
-                  'provon.guard.assessment.p_deny': report.decision.response.assessment.p_deny,
-                  'provon.guard.assessment.risk': report.decision.response.assessment.risk_level,
+                  'provon.guard.assessment.p_deny': report.decision.response.assessment.pDeny,
+                  'provon.guard.assessment.risk': report.decision.response.assessment.riskLevel,
                   'provon.guard.assessment.authorization':
-                    report.decision.response.assessment.user_authorization,
+                    report.decision.response.assessment.userAuthorization,
                 }
               : {}),
           }
@@ -364,7 +367,7 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
               name: GUARDRAIL_MATCH_EVENT,
               time_ms: report.endedAtMs,
               attributes: {
-                [GUARDRAIL_PLUGIN_ID_ATTRIBUTE]: report.decision.response.rule.plugin_id,
+                [GUARDRAIL_PLUGIN_ID_ATTRIBUTE]: report.decision.response.rule.pluginId,
                 'provon.guard.action': report.decision.response.rule.action,
               },
             },

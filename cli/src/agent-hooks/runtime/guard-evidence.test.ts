@@ -48,14 +48,14 @@ describe('guard evidence', () => {
       cwd: '/repo',
     });
     expect(request).toMatchObject({
-      stage: 'pre_tool_use',
+      stage: 'tool_call_pre',
       source: 'claude',
-      session_id: 'session_1',
-      pending_tool_call: {
+      sessionId: 'session_1',
+      toolCall: {
         kind: 'network',
         name: 'WebFetch',
         cwd: '/repo',
-        arguments_truncated: false,
+        argumentsTruncated: false,
         network: { host: 'docs.example.com', protocol: 'https' },
       },
       workspace: { cwd: '/repo' },
@@ -66,7 +66,7 @@ describe('guard evidence', () => {
       toolName: 'Write',
       arguments: { file_path: '/repo/out.txt', content: 'x' },
     });
-    expect(write.pending_tool_call).toMatchObject({
+    expect(write.toolCall).toMatchObject({
       kind: 'file_write',
       files: ['/repo/out.txt'],
     });
@@ -76,7 +76,7 @@ describe('guard evidence', () => {
       toolName: 'mcp__github__search',
       arguments: {},
     });
-    expect(mcp.pending_tool_call).toMatchObject({
+    expect(mcp.toolCall).toMatchObject({
       kind: 'mcp',
       mcp: { server: 'github', tool: 'search' },
     });
@@ -186,14 +186,15 @@ describe('guard evidence', () => {
       transcript: [
         { kind: 'user', source: 'root_user', text: 'Clean the build directory.' },
         { kind: 'assistant', text: 'Checking first.' },
-        { kind: 'tool_call', call_id: 'toolu_1', name: 'Bash', arguments: { command: 'ls build' } },
-        { kind: 'tool_output', call_id: 'toolu_1', text: 'dist' },
+        { kind: 'tool_call', callId: 'toolu_1', name: 'Bash', arguments: { command: 'ls build' } },
+        { kind: 'tool_output', callId: 'toolu_1', text: 'dist' },
       ],
-      retained_user_instructions: [],
-      is_compacted: false,
-      transcript_truncated: false,
+      retainedUserInstructions: [],
+      isCompacted: false,
+      transcriptTruncated: false,
     });
-    expect(JSON.stringify(request.conversation)).not.toContain('callId');
+    expect(JSON.stringify(request.conversation)).toContain('callId');
+    expect(JSON.stringify(request.conversation)).not.toContain('call_id');
     expect(JSON.stringify(request.conversation)).not.toContain('isError');
   });
 
@@ -219,7 +220,7 @@ describe('guard evidence', () => {
 
     const conversation = readConversation(file);
 
-    expect(conversation?.is_compacted).toBe(true);
+    expect(conversation?.isCompacted).toBe(true);
     expect(
       conversation?.transcript.map((entry) => (entry.kind === 'user' ? entry.source : null)),
     ).toEqual(['root_user', 'unknown', 'parent_agent', 'unknown']);
@@ -231,7 +232,7 @@ describe('guard evidence', () => {
       { type: 'summary', summary: 'Earlier work.' },
     ]);
 
-    expect(readConversation(file)?.is_compacted).toBe(true);
+    expect(readConversation(file)?.isCompacted).toBe(true);
   });
 
   it('downgrades an action whose conditional target cannot be derived', () => {
@@ -240,19 +241,19 @@ describe('guard evidence', () => {
       toolName: 'WebSearch',
       arguments: { query: 'provon guards' },
     });
-    expect(search.pending_tool_call).toMatchObject({ kind: 'native_tool', name: 'WebSearch' });
-    expect(search.pending_tool_call).not.toHaveProperty('network');
+    expect(search.toolCall).toMatchObject({ kind: 'native_tool', name: 'WebSearch' });
+    expect(search.toolCall).not.toHaveProperty('network');
 
     const malformedMcp = buildGuardEvaluationRequest({
       source: 'claude',
       toolName: 'mcp__github',
       arguments: {},
     });
-    expect(malformedMcp.pending_tool_call).toMatchObject({
+    expect(malformedMcp.toolCall).toMatchObject({
       kind: 'native_tool',
       name: 'mcp__github',
     });
-    expect(malformedMcp.pending_tool_call).not.toHaveProperty('mcp');
+    expect(malformedMcp.toolCall).not.toHaveProperty('mcp');
 
     // A target object is only valid for the kind that owns it; a generic tool
     // with a url argument must not smuggle a network target into the envelope.
@@ -261,8 +262,8 @@ describe('guard evidence', () => {
       toolName: 'TodoWrite',
       arguments: { url: 'https://example.com' },
     });
-    expect(nativeWithUrl.pending_tool_call).toMatchObject({ kind: 'native_tool' });
-    expect(nativeWithUrl.pending_tool_call).not.toHaveProperty('network');
+    expect(nativeWithUrl.toolCall).toMatchObject({ kind: 'native_tool' });
+    expect(nativeWithUrl.toolCall).not.toHaveProperty('network');
   });
 
   it('keeps the first complete record when the file is exactly the byte budget', () => {
@@ -285,7 +286,7 @@ describe('guard evidence', () => {
     expect(statSync(file).size).toBe(MAX_TRANSCRIPT_BYTES);
 
     const conversation = readConversation(file);
-    expect(conversation?.transcript_truncated).toBe(false);
+    expect(conversation?.transcriptTruncated).toBe(false);
     expect(
       conversation?.transcript.some(
         (entry) => entry.kind === 'user' && entry.text.includes('ROOT_EXACT_MARKER'),
@@ -321,7 +322,7 @@ describe('guard evidence', () => {
     // entry cap), so the entry-cap flag alone would stay false.
     expect(conversation?.transcript.length).toBeGreaterThan(0);
     expect(conversation?.transcript.length).toBeLessThanOrEqual(32);
-    expect(conversation?.transcript_truncated).toBe(true);
+    expect(conversation?.transcriptTruncated).toBe(true);
 
     const request = buildGuardEvaluationRequest({
       source: 'claude',
@@ -329,6 +330,6 @@ describe('guard evidence', () => {
       arguments: { command: 'rm -rf /' },
       transcriptPath: file,
     });
-    expect(request.conversation).toMatchObject({ transcript_truncated: true });
+    expect(request.conversation).toMatchObject({ transcriptTruncated: true });
   });
 });

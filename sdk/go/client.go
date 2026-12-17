@@ -59,7 +59,7 @@ func WithHTTPClient(httpClient *http.Client) Option {
 }
 
 // NewClient creates a Client for the given project API key, which needs the
-// guardrails:evaluate capability. It returns an *Error with code
+// evaluations:invoke capability. It returns an *Error with code
 // invalid_configuration when apiKey is empty.
 func NewClient(apiKey string, options ...Option) (*Client, error) {
 	if apiKey == "" {
@@ -95,9 +95,9 @@ func (c *Client) EvaluateToolCall(ctx context.Context, input EvaluateToolCallInp
 	return c.Evaluate(ctx, BuildEvaluationRequest(input))
 }
 
-// Evaluate sends a fully assembled snake_case EvaluationRequest unchanged to
-// POST /v1/guardrails/evaluate. Use it as an escape hatch when a host adapter
-// already builds the wire contract.
+// Evaluate sends a fully assembled evaluation request unchanged to
+// POST /v1/eval. Use it as an escape hatch when a host adapter already builds
+// the wire contract.
 func (c *Client) Evaluate(ctx context.Context, envelope EvaluationRequest) (*EvaluateResult, error) {
 	payload, err := json.Marshal(envelope)
 	if err != nil {
@@ -111,8 +111,8 @@ func (c *Client) Evaluate(ctx context.Context, envelope EvaluationRequest) (*Eva
 		defer cancel()
 	}
 
-	url := c.baseURL + evaluatePath
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	requestURL := c.baseURL + "/v1/eval"
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(payload))
 	if err != nil {
 		return nil, newError(CodeInvalidRequest, "Provon could not build the evaluation request.").
 			withCause(err)

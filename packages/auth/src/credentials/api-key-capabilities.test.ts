@@ -21,6 +21,17 @@ describe('MCP API key capabilities', () => {
     expect(isApiKeyCapability('rules:write')).toBe(true);
   });
 
+  it('registers the unified evaluation capability in the vocabulary', () => {
+    expect(ALL_API_KEY_CAPABILITIES).toContain('evaluations:invoke');
+    expect(isApiKeyCapability('evaluations:invoke')).toBe(true);
+    expect(isApiKeyCapability('guardrails:evaluate')).toBe(false);
+  });
+
+  it('grants evaluations:invoke but not diagnostics:write to default project keys', () => {
+    expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).toContain('evaluations:invoke');
+    expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).not.toContain('diagnostics:write');
+  });
+
   it('grants rules:read but not rules:write to default project keys', () => {
     expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).toContain('rules:read');
     expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).not.toContain('rules:write');

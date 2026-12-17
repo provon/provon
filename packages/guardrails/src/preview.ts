@@ -82,7 +82,7 @@ export async function previewGuardrails(input: {
     });
     decisions = result.decisions;
     // A hook boundary cannot rewrite tool-call arguments, so an enforced
-    // transform decision denies the call, matching guardrail-evaluation-routes.
+    // transform decision denies the call, matching the unified tool-call pre evaluation.
     // Audit posture downgrades transforms to `audit` + `wouldAction`, so an
     // actual `transform` action only exists when the rule is enforced.
     blockingDecision =

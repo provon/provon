@@ -24,46 +24,9 @@ export type ReviewTranscriptEntry =
 
 export interface ReviewConversation {
   transcript: ReviewTranscriptEntry[];
-  retained_user_instructions: string[];
-  is_compacted: boolean;
-  transcript_truncated: boolean;
-}
-
-/**
- * Wire form of the review window. Transcript entries use the evaluation
- * endpoint's `snake_case` field names; the in-memory entries keep their domain
- * names so the window stays separate from serialization.
- */
-export function wireReviewConversation(conversation: ReviewConversation): Record<string, unknown> {
-  return {
-    transcript: conversation.transcript.map(wireReviewEntry),
-    retained_user_instructions: conversation.retained_user_instructions,
-    is_compacted: conversation.is_compacted,
-    transcript_truncated: conversation.transcript_truncated,
-  };
-}
-
-function wireReviewEntry(entry: ReviewTranscriptEntry): Record<string, unknown> {
-  if (entry.kind === 'user') {
-    return { kind: 'user', source: entry.source, text: entry.text };
-  }
-  if (entry.kind === 'assistant') {
-    return { kind: 'assistant', text: entry.text };
-  }
-  if (entry.kind === 'tool_call') {
-    return {
-      kind: 'tool_call',
-      ...(entry.callId ? { call_id: entry.callId } : {}),
-      name: entry.name,
-      ...(entry.arguments !== undefined ? { arguments: entry.arguments } : {}),
-    };
-  }
-  return {
-    kind: 'tool_output',
-    call_id: entry.callId,
-    text: entry.text,
-    ...(entry.isError ? { is_error: true } : {}),
-  };
+  retainedUserInstructions: string[];
+  isCompacted: boolean;
+  transcriptTruncated: boolean;
 }
 
 const MAX_ENTRIES = 32;
@@ -145,9 +108,9 @@ export class ConversationWindow {
     if (!entries || entries.length === 0) return null;
     return {
       transcript: entries,
-      retained_user_instructions: [],
-      is_compacted: false,
-      transcript_truncated: this.truncated.has(sessionId),
+      retainedUserInstructions: [],
+      isCompacted: false,
+      transcriptTruncated: this.truncated.has(sessionId),
     };
   }
 
