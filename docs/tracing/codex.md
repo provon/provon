@@ -9,14 +9,13 @@ conversation diagnosis without a wrapper.
 
 ## Choose a Codex evidence path
 
-| Path                             | When to use                                                                          | Docs                                            |
-| -------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| Live hooks (recommended)         | Guard tool calls and upload the session while Codex runs                             | [Agent hooks](../connect/agent-hooks.md)        |
-| Native OTel exporter (this page) | Advanced: current Codex CLI release supports `otel.trace_exporter`, without blocking | Configure below                                 |
-| Transcript sync                  | Advanced: backfill existing sessions from `~/.codex/sessions/`                       | [Agent transcript sync](./agent-transcripts.md) |
+| Path                             | When to use                                                                          | Docs                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------- |
+| Live hooks (recommended)         | Guard tool calls and upload the session while Codex runs                             | [Agent hooks](../connect/agent-hooks.md) |
+| Native OTel exporter (this page) | Advanced: current Codex CLI release supports `otel.trace_exporter`, without blocking | Configure below                          |
 
-Use [Agent transcript sync](./agent-transcripts.md) to backfill existing sessions from `~/.codex/sessions/` or
-when the installed Codex version does not support trace export.
+Live hooks capture the session while Codex runs; there is no standalone historical transcript
+backfill command.
 
 ## Choose Signals
 

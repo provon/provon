@@ -170,6 +170,24 @@ describe('providerPolicyBlockDetector (closed observations)', () => {
     expect(obs.basis).toContain('content policy');
   });
 
+  it('recognizes "blocked due to content policy" as the same provider block wording', () => {
+    const { published } = mineOn(
+      trajectory({
+        finalAnswer: 'Done.',
+        steps: [
+          step(0, {
+            title: 'moderation call',
+            toolName: 'openai_chat',
+            isError: true,
+            outputPreview: 'API Error: 400 Your request was blocked due to content policy.',
+          }),
+        ],
+      }),
+    );
+    expect(published).toHaveLength(1);
+    expect(published[0]!.detectorKey).toBe('provider-policy-block');
+  });
+
   it('does not self-match a tool name that merely looks like a safety filter', () => {
     const { published, cues } = mineOn(
       trajectory({

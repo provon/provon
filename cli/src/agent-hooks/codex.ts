@@ -14,6 +14,7 @@ import {
   ensureGitignore,
   guardHookConfigEnv,
   isComponentCommand,
+  isGitTracked,
   mergeHookEvents,
   readHookEvents,
   readJsonObject,
@@ -35,6 +36,10 @@ export interface CodexInstallResult {
   target: 'codex';
   hooksPath: string;
   scope: 'global' | 'project';
+  /** Project hooks file is already git-tracked; .gitignore cannot hide the key. */
+  secretFileTracked?: boolean;
+  /** A pre-existing unparseable hooks file was preserved at this backup path. */
+  configBackup?: string | null;
 }
 
 /** Codex hooks file: global `~/.codex/hooks.json`, project `<dir>/.codex/hooks.json`. */
@@ -110,11 +115,17 @@ export function installCodexHooks(
   // Trust state must land in config.toml BEFORE hooks.json hits disk, or Codex
   // parks the new commands as pending and the user has to click trust manually.
   syncCodexTrustState(hooksPath, config.hooks as Record<string, HookEntry[]>);
-  writeJsonAndTouch(hooksPath, config);
+  const configBackup = writeJsonAndTouch(hooksPath, config);
 
   if (opts.projectDir) ensureGitignore(opts.projectDir, '.codex');
 
-  return { target: 'codex', hooksPath, scope: opts.projectDir ? 'project' : 'global' };
+  return {
+    target: 'codex',
+    hooksPath,
+    scope: opts.projectDir ? 'project' : 'global',
+    configBackup,
+    ...(opts.projectDir ? { secretFileTracked: isGitTracked(opts.projectDir, hooksPath) } : {}),
+  };
 }
 
 /** Remove Provon hooks of one component from Codex's hooks.json. */

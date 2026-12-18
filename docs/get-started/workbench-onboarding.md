@@ -32,10 +32,9 @@ immediately — it is shown only once.
 Pick one integration. The three options speak the same Guard decision contract
 (`POST /v1/eval`, with the project derived from the API key):
 
-1. **Agent hooks** (recommended for coding agents) — run `provon setup guard` and
-   `provon setup ingest`, or the interactive `provon setup`, to install PreToolUse guard hooks plus
-   PostToolUse/Stop trace hooks for Claude Code, Codex, Cursor, OpenCode, dsh, and Pi. Each tool
-   call is evaluated before it runs.
+1. **Agent hooks** (recommended for coding agents) — run `provon setup guard` to install
+   PreToolUse guard hooks plus bundled PostToolUse/Stop trace capture for Claude Code, Codex,
+   Cursor, OpenCode, dsh, and Pi. Each tool call is evaluated before it runs.
 2. **HTTP API & SDK** — call the Guard decision API with cURL or the TypeScript/Python/Go SDK and
    enforce the returned `allow` / `deny` decision in your own runtime. The snippet calls the Guard
    decision endpoint directly.

@@ -28,11 +28,31 @@ describe('buildBuiltinRuleSet', () => {
     }
   });
 
-  it('seeds enforcement plugins disabled and diagnosis families enabled', () => {
+  it('enables only the curated high-precision enforcement seeds and keeps diagnosis enabled', () => {
     const enforcement = builtin.rules.filter((r) => r.owner === 'enforcement');
-    expect(enforcement.every((r) => r.rule.enabled === false)).toBe(true);
+    const enabled = enforcement.filter((r) => r.rule.enabled === true).map((r) => r.rule.key);
+    expect(enabled.sort()).toEqual(
+      ['provon.guard.secret-leak', 'provon.guard.tool-call-denylist'].sort(),
+    );
+    // Every other enforcement plugin stays opt-in.
+    expect(
+      enforcement.filter((r) => r.rule.enabled !== true).every((r) => r.rule.enabled === false),
+    ).toBe(true);
     const diagnosis = builtin.rules.filter((r) => r.owner === 'diagnosis');
     expect(diagnosis.every((r) => r.rule.enabled === true)).toBe(true);
+  });
+
+  it('seeds the denylist with a validated catastrophic-command baseline', () => {
+    const denylist = builtin.rules.find(
+      (r) => r.owner === 'enforcement' && r.rule.key === 'provon.guard.tool-call-denylist',
+    );
+    const params = denylist?.rule.evaluators.find((e) => e.kind === 'deterministic')?.params as
+      | { rules?: unknown[] }
+      | undefined;
+    expect(Array.isArray(params?.rules)).toBe(true);
+    expect(
+      (params?.rules ?? []).some((rule) => (rule as { op?: string }).op === 'shell_dangerous'),
+    ).toBe(true);
   });
 
   it('gives each rule a stable key and a project-scoped id', () => {

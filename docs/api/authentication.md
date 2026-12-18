@@ -19,13 +19,13 @@ Use project API keys for machine traffic:
 - Trace, log, metric, conversation, and user reads;
 - Guard decisions (`evaluations:invoke`) and model-settings discovery;
 - Diagnostics reads and writes;
-- CLI commands such as `provon ingest sync`, `provon traces`, and API-backed diagnostics.
+- CLI commands such as `provon traces` and API-backed diagnostics.
 
 Each key carries capabilities. Grant only the capabilities required by the workload:
 
 | Capability            | Default | Typical use                                                                |
 | --------------------- | ------- | -------------------------------------------------------------------------- |
-| `telemetry:ingest`    | Yes     | OTLP exporters and `provon ingest sync` uploads                            |
+| `telemetry:ingest`    | Yes     | OTLP exporters and agent-hook uploads                                      |
 | `telemetry:read`      | Yes     | Trace, log, metric, conversation, and user queries                         |
 | `evaluations:invoke`  | Yes     | Unified eval stages: tool-call decisions and settled conversation analysis |
 | `rules:read`          | Yes     | Read the unified Rules document (enforcement + diagnosis)                  |

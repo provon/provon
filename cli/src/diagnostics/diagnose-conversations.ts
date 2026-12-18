@@ -55,6 +55,8 @@ export interface DiagnoseConversationsResult {
    * dropped.
    */
   reviewRequests: ReviewBundle[];
+  /** In-scope neutral review cues that deterministic rule-signals does not publish. */
+  reviewCueCount: number;
   /**
    * Aggregated publication funnel across conversation-scoped executions.
    */
@@ -109,6 +111,12 @@ export async function diagnoseConversations(input: {
     executions.flatMap((execution) => (execution.status === 'completed' ? execution.findings : [])),
   );
 
+  const reviewCueCount = executions.reduce(
+    (count, execution) =>
+      count + (execution.status === 'completed' ? execution.diagnosis.reviewCueCount : 0),
+    0,
+  );
+
   return {
     capability: diagnoseCapabilities(input.options.profile),
     executions,
@@ -116,6 +124,7 @@ export async function diagnoseConversations(input: {
     findings,
     reviewErrors,
     reviewRequests,
+    reviewCueCount,
     funnel: sumDiagnosisFunnels(funnelInputs),
   };
 }

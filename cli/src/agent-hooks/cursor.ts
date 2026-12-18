@@ -29,6 +29,7 @@ import {
   ensureGitignore,
   guardHookConfigEnv,
   isComponentCommand,
+  isGitTracked,
   mergeHookEvents,
   readHookEvents,
   readJsonObject,
@@ -52,6 +53,10 @@ export interface CursorInstallResult {
   scope: 'global' | 'project';
   /** Human guidance the caller surfaces. */
   notices: string[];
+  /** Project hooks file is already git-tracked; .gitignore cannot hide the key. */
+  secretFileTracked?: boolean;
+  /** A pre-existing unparseable hooks file was preserved at this backup path. */
+  configBackup?: string | null;
 }
 
 /** Cursor's user data dir (`~/.cursor`). */
@@ -124,7 +129,7 @@ export function installCursorHooks(
 
   config.hooks = mergeHookEvents(existingHooks, additions, componentReplacePredicate(component));
   config.version = config.version ?? 1;
-  writeJsonAndTouch(hooksPath, config);
+  const configBackup = writeJsonAndTouch(hooksPath, config);
 
   if (opts.projectDir) ensureGitignore(opts.projectDir, '.cursor');
 
@@ -133,6 +138,8 @@ export function installCursorHooks(
     hooksPath,
     scope: opts.projectDir ? 'project' : 'global',
     notices: [],
+    configBackup,
+    ...(opts.projectDir ? { secretFileTracked: isGitTracked(opts.projectDir, hooksPath) } : {}),
   };
 }
 

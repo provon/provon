@@ -1,5 +1,5 @@
 import type { Observation, DiagnosticDetector, DetectorContext } from '../index.js';
-import { isInvokeAgentSpan } from '../../trajectory/event-roles.js';
+import { isSubagentInvocationSpan } from '../../trajectory/event-roles.js';
 import { resolveSubagentResponse } from '../../trajectory/delegation/response-resolution.js';
 import { participantName } from '../signal-builder.js';
 
@@ -33,7 +33,7 @@ export const handoffResultCueDetector: DiagnosticDetector = {
   evaluate(ctx: DetectorContext): Observation[] {
     const trajectory = ctx.trajectory;
     const events = trajectory.events;
-    const invokeEvents = events.filter((event) => isInvokeAgentSpan(event));
+    const invokeEvents = events.filter((event) => isSubagentInvocationSpan(event));
 
     const invokeCountByTarget = new Map<string, number>();
     for (const invoke of invokeEvents) {

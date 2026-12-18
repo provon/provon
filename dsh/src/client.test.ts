@@ -142,7 +142,7 @@ describe('ProvonClient', () => {
   });
 
   it('omits the cursor on the first request and defaults delta to an empty array', async () => {
-    const fetchMock = vi.fn(echoResponse({ cursor: null }));
+    const fetchMock = vi.fn(echoResponse({ decision: 'allow', cursor: null }));
     vi.stubGlobal('fetch', fetchMock);
 
     const evaluation = await client().evaluate({
@@ -173,6 +173,7 @@ describe('ProvonClient', () => {
       callIndex += 1;
       return jsonResponse({
         actionHash: await actionHash(action),
+        decision: 'allow',
         cursor: callIndex === 1 ? 'cursor-a' : 'cursor-b',
       });
     });
@@ -204,7 +205,7 @@ describe('ProvonClient', () => {
   });
 
   it('keeps identical stable ids when the same delta is retried', async () => {
-    const fetchMock = vi.fn(echoResponse({ cursor: 'cursor-1' }));
+    const fetchMock = vi.fn(echoResponse({ decision: 'allow', cursor: 'cursor-1' }));
     vi.stubGlobal('fetch', fetchMock);
     const delta = [
       { id: 'call-1', kind: 'tool_call' as const, callId: 'call_1', name: 'Read', arguments: {} },
@@ -332,6 +333,25 @@ describe('ProvonClient', () => {
       wouldBlock: true,
       reason: 'Provon guard returned a decision for a different action.',
     });
+  });
+
+  it('rejects an unrecognized decision instead of treating it as allow', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(echoResponse({ status: 'completed', decision: 'maybe', mode: 'enforce' })),
+    );
+
+    await expect(
+      client().evaluate({ toolName: 'Bash', arguments: { command: 'ls' }, conversationId: 's' }),
+    ).rejects.toThrow(/unrecognized guard decision/);
+  });
+
+  it('rejects a missing decision field', async () => {
+    vi.stubGlobal('fetch', vi.fn(echoResponse({ status: 'completed', mode: 'enforce' })));
+
+    await expect(
+      client().evaluate({ toolName: 'Bash', arguments: { command: 'ls' }, conversationId: 's' }),
+    ).rejects.toThrow(/unrecognized guard decision/);
   });
 
   it('downgrades an action whose conditional target cannot be derived', async () => {

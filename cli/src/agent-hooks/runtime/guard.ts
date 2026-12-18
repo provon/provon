@@ -5,7 +5,7 @@
 // child after the decision has been written to stdout.
 
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { actionHash } from '@provon/guardrails/agent-tool-evidence';
 import type { PendingToolAction, PendingToolCallKind } from '@provon/guardrails/types';
 import {
@@ -17,6 +17,7 @@ import type { OTelSpan } from '@provon/telemetry-schema';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
 import {
   buildGuardEvaluationRequest,
+  pendingKind,
   prepareGuardConversation,
   pendingToolCallPayload,
   type PreparedGuardConversation,
@@ -27,8 +28,16 @@ import { debugLog, isTraceEnabled, loadTraceConfig, type ResolvedTraceTarget } f
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const REPORT_ENV = 'PROVON_GUARD_REPORT';
-/** Above the server's 7s review budget, so a slow review is reported, not cancelled. */
-const REQUEST_TIMEOUT_MS = 9_000;
+/**
+ * Server review budget is 7s; keep the client under the hosts' 10s hook
+ * timeout with room for process start, transcript read and evidence spawn.
+ */
+const REQUEST_TIMEOUT_MS = 8_000;
+/**
+ * Set by the installed-command health probe so an empty stdin is a launcher
+ * check rather than a malformed tool call (no decision or evidence).
+ */
+const PROBE_ENV = 'PROVON_GUARD_PROBE';
 
 type GuardAction = 'allow' | 'deny' | 'ask';
 
@@ -109,31 +118,78 @@ function normalizePayload(payload: any): {
   transcriptPath?: string;
 } | null {
   if (!payload || typeof payload !== 'object') return null;
+  // First-party hosts use snake_case; the camelCase / nested forms cover other
+  // hook adapters that pipe into the same runtime. A missing tool name falls
+  // back to a command-only payload, which is canonicalized to the Bash tool.
+  const nestedToolName =
+    payload.tool && typeof payload.tool === 'object' && typeof payload.tool.name === 'string'
+      ? payload.tool.name
+      : undefined;
+  const rawToolName = payload.tool_name ?? payload.toolName ?? nestedToolName;
   const toolName =
-    typeof payload.tool_name === 'string' && payload.tool_name.trim()
-      ? payload.tool_name.trim()
+    typeof rawToolName === 'string' && rawToolName.trim()
+      ? rawToolName.trim()
       : typeof payload.command === 'string' && payload.command.trim()
         ? // Command-only payloads use the canonical shell tool name so Bash rules apply.
           'Bash'
-        : '';
+        : typeof payload.tool === 'string' && payload.tool.trim()
+          ? payload.tool.trim()
+          : '';
   if (!toolName) return null;
-  const args =
+  const rawArgs =
     payload.tool_input !== undefined
       ? payload.tool_input
-      : typeof payload.command === 'string'
-        ? { command: payload.command }
-        : {};
+      : payload.toolInput !== undefined
+        ? payload.toolInput
+        : payload.arguments !== undefined
+          ? payload.arguments
+          : payload.args !== undefined
+            ? payload.args
+            : payload.input !== undefined
+              ? payload.input
+              : typeof payload.command === 'string'
+                ? { command: payload.command }
+                : {};
+  const args = normalizeArguments(rawArgs, toolName);
   return {
     toolName,
     arguments: args,
-    ...(typeof payload.session_id === 'string' && payload.session_id
+    ...(stringField(payload.session_id)
       ? { sessionId: payload.session_id }
-      : {}),
+      : stringField(payload.sessionId)
+        ? { sessionId: payload.sessionId }
+        : {}),
     ...(typeof payload.cwd === 'string' && payload.cwd ? { cwd: payload.cwd } : {}),
-    ...(typeof payload.transcript_path === 'string' && payload.transcript_path
+    ...(stringField(payload.transcript_path)
       ? { transcriptPath: payload.transcript_path }
-      : {}),
+      : stringField(payload.transcriptPath)
+        ? { transcriptPath: payload.transcriptPath }
+        : {}),
   };
+}
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+/**
+ * Adapters vary between an object, a JSON-encoded object string and a bare
+ * command string. Decode the encodable forms so argument-path rules see the
+ * same object the first-party hosts send; a bare string for a shell tool is
+ * the command itself.
+ */
+function normalizeArguments(args: unknown, toolName: string): unknown {
+  if (typeof args !== 'string') return args ?? {};
+  const trimmed = args.trim();
+  if (!trimmed) return {};
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      return JSON.parse(trimmed) as unknown;
+    } catch {
+      // Fall through to the bare-command interpretation.
+    }
+  }
+  return pendingKind(toolName) === 'shell' ? { command: args } : args;
 }
 
 interface GuardEvaluationContext {
@@ -151,8 +207,12 @@ async function evaluateTarget(
   target: ResolvedTraceTarget,
   context: GuardEvaluationContext,
   cursorStore: GuardCursorStore,
+  cursorTargetKey?: string,
 ): Promise<GuardDecision> {
-  const traceId = randomBytes(16).toString('hex');
+  // Reuse the transcript projection's deterministic trace id so the guard span
+  // and the session's transcript spans share one trace; only the span id is
+  // per-call random.
+  const traceId = context.conversation.traceId;
   const spanId = randomBytes(8).toString('hex');
   if (!target.apiKey) {
     return {
@@ -225,10 +285,14 @@ async function evaluateTarget(
     // persistence failure is non-fatal: the next hook re-sends the bounded
     // window and the server de-duplicates by stable entry id.
     try {
-      cursorStore.recordDelivered(context.conversation.conversationId, {
-        cursor: body.cursor ?? null,
-        ids: requestBody.delta.map((entry) => entry.id),
-      });
+      cursorStore.recordDelivered(
+        context.conversation.conversationId,
+        {
+          cursor: body.cursor ?? null,
+          ids: requestBody.delta.map((entry) => entry.id),
+        },
+        cursorTargetKey,
+      );
     } catch (error) {
       debugLog(`guard cursor persist: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -244,12 +308,21 @@ async function evaluateTarget(
         spanId,
       };
     }
+    const decision = parseGuardDecision(body.decision);
+    if (!decision) {
+      return failDecision(
+        target,
+        `Provon guard returned an unrecognized decision: ${String(body.decision)}.`,
+        traceId,
+        spanId,
+      );
+    }
     // A failed review carries the project's own failure policy, which is more
     // specific than the hook's transport-level fail mode.
     const failed =
       body.status === 'failed' || body.status === 'timed_out' || body.status === 'aborted';
     return {
-      decision: body.decision,
+      decision,
       reason: body.reason,
       response: body,
       failed,
@@ -282,6 +355,17 @@ function actionForHash(input: {
   };
 }
 
+function parseGuardDecision(value: unknown): GuardAction | null {
+  return value === 'allow' || value === 'deny' || value === 'ask' ? value : null;
+}
+
+function targetCursorKey(target: ResolvedTraceTarget): string {
+  return createHash('sha256')
+    .update([target.apiUrl, target.projectId, target.apiKey ?? ''].join('\n'))
+    .digest('hex')
+    .slice(0, 16);
+}
+
 function failDecision(
   target: ResolvedTraceTarget,
   reason: string,
@@ -298,10 +382,25 @@ function failDecision(
   };
 }
 
+const HOST_LABELS: Record<string, string> = {
+  cursor: 'Cursor',
+  'cursor-agent': 'Cursor',
+  opencode: 'OpenCode',
+  dsh: 'DeepSeek Harness',
+  'deepseek-harness': 'DeepSeek Harness',
+  pi: 'Pi',
+  codex: 'Codex',
+};
+
 function decisionOutput(source: string, decision: GuardAction, reason: string | null): string {
-  const message = reason ?? 'Blocked by Provon guardrails.';
+  let message = reason ?? 'Blocked by Provon guardrails.';
   // Only Claude exposes a native confirmation flow. Every other host must
-  // downgrade `ask` to a denial rather than run the call unsupervised.
+  // downgrade `ask` to a denial rather than run the call unsupervised; say so
+  // explicitly so the user is not told to "confirm" in a host that cannot.
+  if (decision === 'ask' && source !== 'claude') {
+    const host = HOST_LABELS[source] ?? source;
+    message = `This action requires confirmation under Provon policy, but ${host} has no confirmation prompt, so the call was blocked.${reason ? ` ${reason}` : ''}`;
+  }
   if (source === 'claude')
     return JSON.stringify({
       hookSpecificOutput: {
@@ -444,6 +543,11 @@ export async function dispatchGuard(
   rawInput?: string,
   deps: { cursorStore?: GuardCursorStore } = {},
 ): Promise<void> {
+  // The doctor/setup health probe runs the stored command with empty stdin
+  // purely to verify the launcher starts. Short-circuit before config, parsing
+  // or network work so probes never become synthetic guard failures.
+  if (process.env[PROBE_ENV] === '1') return;
+
   const config = loadTraceConfig();
   const targets = config.targets.filter(isTraceEnabled);
   if (targets.length === 0) {
@@ -469,15 +573,18 @@ export async function dispatchGuard(
   }
 
   const raw = rawInput ?? (await readStdin());
-  if (!raw.trim()) return;
-  let payload: any;
-  try {
-    payload = JSON.parse(raw.trim());
-  } catch {
-    return;
+  let payload: any = null;
+  let malformed = false;
+  if (raw.trim()) {
+    try {
+      payload = JSON.parse(raw.trim());
+    } catch {
+      malformed = true;
+    }
   }
 
   if (process.env[REPORT_ENV] === '1') {
+    if (!payload || typeof payload !== 'object') return;
     const report = payload as GuardReport;
     for (const target of targets.filter((item) => item.projectId === report.projectId)) {
       try {
@@ -490,52 +597,87 @@ export async function dispatchGuard(
   }
 
   const source = (rawArgv[0] || 'claude').toLowerCase();
-  const input = normalizePayload(payload);
-  if (!input) return;
-  const hookName = String(payload.hook_event_name || rawArgv[1] || 'PreToolUse');
-  const startedAtMs = Date.now();
-
-  // One transcript read + conversation id per hook process. The id is derived
-  // exactly like the trace ingest conversation id, so eval history and traces
-  // key the same conversation.
-  const conversation = prepareGuardConversation({
-    source,
-    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-    ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
-  });
-
-  // Persisted delta watermark. A missing/unreadable state file degrades to an
-  // empty delivered set: the request then carries the bounded recent window,
-  // and stable entry ids make any overlap idempotent.
-  const cursorStore = deps.cursorStore ?? createGuardCursorStore();
-  let persisted: ReturnType<GuardCursorStore['load']> = null;
-  try {
-    persisted = cursorStore.load(conversation.conversationId);
-  } catch (error) {
-    debugLog(`guard cursor load: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  const cursor = persisted?.cursor;
-  const deliveredIds = persisted?.sentIds ?? [];
-
-  const evaluated = await Promise.all(
-    targets.map(async (target) => ({
-      target,
-      decision: await evaluateTarget(
-        target,
-        {
-          toolName: input.toolName,
-          arguments: input.arguments,
-          source,
-          conversation,
-          ...(cursor ? { cursor } : {}),
-          deliveredIds,
-          ...(input.cwd ? { cwd: input.cwd } : {}),
-          ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
-        },
-        cursorStore,
-      ),
-    })),
+  const hookName = String(
+    payload?.hook_event_name ?? payload?.hookEventName ?? rawArgv[1] ?? 'PreToolUse',
   );
+  const startedAtMs = Date.now();
+  const input = malformed ? null : normalizePayload(payload);
+
+  // An unreadable / unrecognized payload means the guard cannot certify the
+  // action. Route it through the same per-target fail mode as a transport
+  // failure and still emit evidence: never a silent allow with no audit.
+  let evaluated: Array<{ target: ResolvedTraceTarget; decision: GuardDecision }>;
+  let conversationId = 'unknown';
+  let reportToolName = 'unknown';
+  let reportCwd: string | undefined;
+
+  if (!input) {
+    const reason = !raw.trim()
+      ? 'Provon guard received an empty tool-call payload.'
+      : malformed
+        ? 'Provon guard received malformed tool-call JSON.'
+        : 'Provon guard could not identify the tool call in the hook payload.';
+    evaluated = targets.map((target) => ({
+      target,
+      decision: failDecision(
+        target,
+        reason,
+        randomBytes(16).toString('hex'),
+        randomBytes(8).toString('hex'),
+      ),
+    }));
+  } else {
+    reportToolName = input.toolName;
+    reportCwd = input.cwd;
+    // One transcript read + conversation id per hook process. The id is derived
+    // exactly like the trace ingest conversation id, so eval history and traces
+    // key the same conversation.
+    const conversation = prepareGuardConversation({
+      source,
+      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
+    });
+    conversationId = conversation.conversationId;
+
+    // Persisted delta watermark. A missing/unreadable state file degrades to an
+    // empty delivered set: the request then carries the bounded recent window,
+    // and stable entry ids make any overlap idempotent. Multiple targets have
+    // independent server cursors, so their watermarks are namespaced by target.
+    const cursorStore = deps.cursorStore ?? createGuardCursorStore();
+
+    evaluated = await Promise.all(
+      targets.map(async (target) => {
+        const cursorTargetKey = targets.length === 1 ? undefined : targetCursorKey(target);
+        let persisted: ReturnType<GuardCursorStore['load']> = null;
+        try {
+          persisted = cursorStore.load(conversation.conversationId, cursorTargetKey);
+        } catch (error) {
+          debugLog(`guard cursor load: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        const cursor = persisted?.cursor;
+        const deliveredIds = persisted?.sentIds ?? [];
+        return {
+          target,
+          decision: await evaluateTarget(
+            target,
+            {
+              toolName: input.toolName,
+              arguments: input.arguments,
+              source,
+              conversation,
+              ...(cursor ? { cursor } : {}),
+              deliveredIds,
+              ...(input.cwd ? { cwd: input.cwd } : {}),
+              ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
+            },
+            cursorStore,
+            cursorTargetKey,
+          ),
+        };
+      }),
+    );
+  }
+
   const denied = evaluated.find((item) => item.decision.decision === 'deny');
   const asked = evaluated.find((item) => item.decision.decision === 'ask');
   const decision = denied?.decision ?? asked?.decision ?? evaluated[0]!.decision;
@@ -544,16 +686,16 @@ export async function dispatchGuard(
     await writeStdout(decisionOutput(source, decision.decision, decision.reason));
   }
 
+  // Every evaluation is evidence: clean allows supply the funnel denominator
+  // (total calls / allowed / matched / failed) and join the session trace.
   for (const item of evaluated) {
-    if (item.decision.response && !item.decision.response.matched && !item.decision.failed)
-      continue;
     const report: GuardReport = {
       projectId: item.target.projectId,
       source,
       hook: hookName,
-      toolName: input.toolName,
-      conversationId: conversation.conversationId,
-      ...(input.cwd ? { cwd: input.cwd } : {}),
+      toolName: reportToolName,
+      conversationId,
+      ...(reportCwd ? { cwd: reportCwd } : {}),
       startedAtMs,
       endedAtMs: Date.now(),
       decision: item.decision,

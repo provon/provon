@@ -28,6 +28,13 @@ describe('resolveConfig', () => {
     expect(resolved.apiKey).toBeUndefined();
   });
 
+  it('defaults the mode to protect when omitted', () => {
+    const resolved = resolveConfig({ ...base, mode: undefined } as unknown as Config, {
+      DSH_HOME: '/tmp/dsh-test',
+    });
+    expect(resolved.mode).toBe('protect');
+  });
+
   it('reads the key from the configured environment variable', () => {
     const resolved = resolveConfig(
       { ...base, apiKeyEnv: 'MY_PROVON_KEY' },

@@ -68,15 +68,15 @@ OTLP batches, source/session-derived IDs for transcripts), so safe retries do no
 
 ## Size and payload boundaries
 
-| Bound                              | Default                                                      | Notes                                                                                        |
-| ---------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Decoded OTLP request body          | 10 MiB                                                       | Applied after `gzip`/`deflate` decompression; a small compressed request can still exceed it |
-| CLI sync upload batch              | 8 MiB (`--max-payload-bytes`)                                | Configurable per sync run                                                                    |
-| Transcript string budget           | 32,000 chars (`truncated`); 1,000 (`none`); 256,000 (`full`) | See [Agent transcripts](./agent-transcripts.md#tool-output-policy)                           |
-| Spans per trace read               | 10,000                                                       | Exceeding a budget returns an explicit error; narrow the range                               |
-| Events per trace read              | 10,000                                                       | Same budget rule                                                                             |
-| Bytes per trace read               | 16 MiB                                                       | Same budget rule                                                                             |
-| Candidate traces per summary query | 10,000 rows / 16 MiB                                         | Same budget rule                                                                             |
+| Bound                              | Default                                                | Notes                                                                                        |
+| ---------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Decoded OTLP request body          | 10 MiB                                                 | Applied after `gzip`/`deflate` decompression; a small compressed request can still exceed it |
+| CLI OTLP upload chunk              | 8 MiB                                                  | Default chunk target used by hook transcript uploads                                         |
+| Transcript string budget           | 32,000 chars default; 1,000 (`none`); 256,000 (`full`) | Applied by the CLI transcript projection before upload                                       |
+| Spans per trace read               | 10,000                                                 | Exceeding a budget returns an explicit error; narrow the range                               |
+| Events per trace read              | 10,000                                                 | Same budget rule                                                                             |
+| Bytes per trace read               | 16 MiB                                                 | Same budget rule                                                                             |
+| Candidate traces per summary query | 10,000 rows / 16 MiB                                   | Same budget rule                                                                             |
 
 ## Retention choices
 

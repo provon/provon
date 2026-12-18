@@ -21,24 +21,23 @@ choice — see [Workbench onboarding](../get-started/workbench-onboarding.md).
 
 ## Which path should I choose?
 
-| Situation                                                                            | Start with                                                                                                                      |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| I use Claude Code, Codex, Cursor, OpenCode, or Pi and want blocks before tools run   | [Agent Hooks](./agent-hooks.md)                                                                                                 |
-| I want to call guard decisions from my own code                                      | [TypeScript SDK](./typescript-sdk.md) · [Python SDK](./python-sdk.md) · [Go SDK](./go-sdk.md) · [Guard API](./guard-api.md)     |
-| I run DeepSeek Harness                                                               | [DSH plugin](./dsh.md)                                                                                                          |
-| I already have OTLP instrumentation or historical transcripts and only want evidence | [OpenTelemetry](../tracing/opentelemetry.md) · [Agent transcripts](../tracing/agent-transcripts.md) (observe only, no blocking) |
+| Situation                                                                          | Start with                                                                                                                  |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| I use Claude Code, Codex, Cursor, OpenCode, or Pi and want blocks before tools run | [Agent Hooks](./agent-hooks.md)                                                                                             |
+| I want to call guard decisions from my own code                                    | [TypeScript SDK](./typescript-sdk.md) · [Python SDK](./python-sdk.md) · [Go SDK](./go-sdk.md) · [Guard API](./guard-api.md) |
+| I run DeepSeek Harness                                                             | [DSH plugin](./dsh.md)                                                                                                      |
+| I already have OTLP instrumentation and only want passive evidence                 | [OpenTelemetry](../tracing/opentelemetry.md) (observe only, no blocking)                                                    |
 
 ## The three blocking paths
 
 ### 1. Agent Hooks
 
-`provon setup guard` installs a synchronous `PreToolUse` hook; `provon setup ingest` installs
-asynchronous `PostToolUse`/`Stop` trace hooks. Run both for blocking plus trace evidence:
+`provon setup guard` installs the synchronous `PreToolUse` hook together with the
+asynchronous `PostToolUse`/`Stop` trace capture, so one command gives blocking plus trace evidence:
 
 ```bash
 provon auth login
 provon setup guard
-provon setup ingest
 ```
 
 A deny returns a reason to the agent and the tool never runs. In **Audit** mode the hook records the
@@ -58,10 +57,11 @@ the same endpoint. See the [Guard API](./guard-api.md) for a curl example,
 
 ### 3. DeepSeek Harness plugin
 
-Install `@provon/dsh` into the dsh profile you run. The cordis bundle guards tool calls in-process
-and records one trace per turn, with `observe`/`protect` modes. See the
-[DSH plugin](./dsh.md) for install and configuration. Do not run it together with the generated dsh
-hooks.
+Install `@provon/dsh` into the dsh profile you run. The cordis bundle is the only supported dsh
+integration: it guards tool calls in-process with full conversation context and records one trace
+per turn, with `observe`/`protect` modes. See the [DSH plugin](./dsh.md) for install and
+configuration. The CLI no longer generates dsh hooks; if you have the retired generated plugins,
+remove them with `provon setup guard --agent deepseek-harness --uninstall`.
 
 ### 4. MCP server for investigation
 
@@ -88,10 +88,9 @@ or the Guard API with model-backed checks when agents run tools locally.
 
 ## Troubleshooting
 
-| Symptom                       | Likely cause                                                      | Fix                                                                        |
-| ----------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Hook or SDK returns 403       | Key lacks `evaluations:invoke`, or the hook is not trusted        | Use a default-capability key; re-run `provon setup guard`; trust the hook  |
-| Hook denies everything        | Broad rule with a Block action, or fail `closed` during an outage | Review the rule in **Rules → Guardrails**; set it to Log; check the origin |
-| SDK timeouts                  | Unreachable `baseUrl` or a timeout below the review deadline      | Check origin/network; raise the timeout; set an explicit fail mode         |
-| No trace after a run          | Ingest hook not installed or wrong project key                    | Run `provon setup ingest`; verify the key matches the project              |
-| Transcript sync finds nothing | Unsupported format or empty directory                             | Preview with `--dry-run --print-sample`; see [Ingest sync](../cli/sync.md) |
+| Symptom                 | Likely cause                                                      | Fix                                                                        |
+| ----------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Hook or SDK returns 403 | Key lacks `evaluations:invoke`, or the hook is not trusted        | Use a default-capability key; re-run `provon setup guard`; trust the hook  |
+| Hook denies everything  | Broad rule with a Block action, or fail `closed` during an outage | Review the rule in **Rules → Guardrails**; set it to Log; check the origin |
+| SDK timeouts            | Unreachable `baseUrl` or a timeout below the review deadline      | Check origin/network; raise the timeout; set an explicit fail mode         |
+| No trace after a run    | Trace companion missing or wrong project key                      | Re-run `provon setup guard`; verify the key matches the project            |

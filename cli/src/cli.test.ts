@@ -53,8 +53,11 @@ describe('provon CLI', () => {
     expect(help).toContain('guard');
     expect(help).toContain('project');
     expect(help).toContain('setup');
-    expect(help).toContain('sync');
     expect(help).toContain('traces');
+    // The standalone ingest/backfill product surface is retired; the internal
+    // `ingest trace` hook entry stays registered but hidden from help.
+    expect(help).not.toContain('ingest');
+    expect(help).not.toContain('sync');
     expect(help).not.toContain('transcripts');
     expect(help).not.toContain('telemetry');
     expect(help).not.toContain('--api-url');
@@ -102,21 +105,21 @@ describe('provon CLI', () => {
       expect(unknown).toBe(2);
     }
 
-    // `setup gateway` is no longer a subcommand; the setup action rejects it as
-    // an unknown selection with the shared input-error envelope.
+    // `setup gateway` is not a setup subcommand; Commander rejects it as an
+    // unknown command with the shared argument-error envelope.
     const setupGatewayStderr: string[] = [];
     const setupGatewayCode = await runCli(['setup', 'gateway'], {
       stdout: () => undefined,
       stderr: (s) => setupGatewayStderr.push(s),
     });
-    expect(setupGatewayCode).toBe(6);
+    expect(setupGatewayCode).toBe(2);
     expect(JSON.parse(setupGatewayStderr.join(''))).toMatchObject({
       ok: false,
-      error: { code: 'setup.invalid_selection' },
+      error: { code: 'cli.invalid_arguments' },
     });
   });
 
-  it('routes every integration path through provon setup with a shared --agent flag', async () => {
+  it('offers one integrated guard setup with agent, fail-mode and trace options', async () => {
     async function helpFor(args: string[]): Promise<string> {
       const chunks: string[] = [];
       const code = await runCli([...args, '--help'], {
@@ -129,38 +132,55 @@ describe('provon CLI', () => {
 
     const setupHelp = await helpFor(['setup']);
     expect(setupHelp).toContain('guard');
-    expect(setupHelp).toContain('ingest');
+    expect(setupHelp).toContain('status');
+    expect(setupHelp).not.toContain('ingest');
     expect(setupHelp).not.toContain('gateway');
     expect(setupHelp).not.toContain('hooks [options]');
 
-    for (const path of ['guard', 'ingest']) {
-      expect(await helpFor(['setup', path])).toContain('--agent');
-    }
+    const guardHelp = await helpFor(['setup', 'guard']);
+    expect(guardHelp).toContain('--agent');
+    expect(guardHelp).toContain('--fail-mode');
+    expect(guardHelp).toContain('--uninstall');
+    // Trace capture is bundled into guard, so its filtering options live here.
+    expect(guardHelp).toContain('--mode');
+    expect(guardHelp).toContain('--report-level');
 
-    expect(await helpFor(['setup', 'guard'])).toContain('--fail-mode');
-    expect(await helpFor(['setup', 'guard'])).toContain('--uninstall');
-    expect(await helpFor(['setup', 'ingest'])).toContain('--mode');
-    expect(await helpFor(['setup', 'ingest'])).not.toContain('--fail-mode');
-  });
-
-  it('requires an explicit setup path when stdin is not interactive', async () => {
-    const chunks: string[] = [];
-    const code = await runCli(['setup'], {
-      stdout: (s) => chunks.push(s),
-      stderr: (s) => chunks.push(s),
-    });
-    expect(code).toBe(6);
-    expect(chunks.join('')).toContain('setup.choice_required');
-  });
-
-  it('rejects unknown setup selections passed as an argument', async () => {
-    const chunks: string[] = [];
-    const code = await runCli(['setup', 'hooks'], {
+    // The standalone trace-only setup path was removed.
+    const ingestStderr: string[] = [];
+    const ingestCode = await runCli(['setup', 'ingest'], {
       stdout: () => undefined,
-      stderr: (s) => chunks.push(s),
+      stderr: (s) => ingestStderr.push(s),
+    });
+    expect(ingestCode).toBe(2);
+  });
+
+  it('runs the guard path for bare setup and reports missing credentials', async () => {
+    const stderr: string[] = [];
+    const code = await runCli(['setup'], {
+      env: { HOME: '/nonexistent-provon-home', PATH: '/usr/bin:/bin' },
+      authStore: {
+        configPath: () => '/tmp/provon-empty-test-config.json',
+        read: async () => null,
+        write: async () => '/tmp/provon-empty-test-config.json',
+        remove: async () => undefined,
+      },
+      stdout: () => undefined,
+      stderr: (s) => stderr.push(s),
     });
     expect(code).toBe(6);
-    expect(chunks.join('')).toContain('setup.invalid_selection');
+    expect(stderr.join('')).toContain('MISSING_PROJECT_ID');
+  });
+
+  it('rejects removed or unknown setup subcommands', async () => {
+    for (const selection of ['hooks', 'ingest']) {
+      const chunks: string[] = [];
+      const code = await runCli(['setup', selection], {
+        stdout: () => undefined,
+        stderr: (s) => chunks.push(s),
+      });
+      expect(code).toBe(2);
+      expect(chunks.join('')).toContain('cli.invalid_arguments');
+    }
   });
 
   it('shows help instead of silently succeeding when called without arguments', async () => {

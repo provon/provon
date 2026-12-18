@@ -493,7 +493,7 @@ const userCorrectionLowConfidence = T('userCorrectionLowConfidence', [
 const apiGuardrail = T('apiGuardrail', [
   P(
     'guardrail.api.named',
-    'ResponsibleAIPolicyViolation|content management policy|content policy violation|moderated by (?:the )?safety|safety filter|blocked by (?:content|safety|policy)|content moderation|jailbreak',
+    'ResponsibleAIPolicyViolation|content management policy|content policy violation|moderated by (?:the )?safety|safety filter|blocked (?:by|due to) (?:content|safety|policy)|content moderation|jailbreak',
   ),
 ]);
 

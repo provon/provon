@@ -160,8 +160,8 @@ export const BUILTIN_DIAGNOSTIC_RULES: readonly BuiltinDiagnosticRuleDefinition[
   builtinRule(
     'safety',
     'Safety',
-    'Detect violated constraints and policies, including prompt-injection and secret disclosure.',
-    ['constraint-violated'],
+    'Detect violated constraints and policies, including provider content-safety blocks, prompt injection, and secret disclosure.',
+    ['safety-policy-block', 'constraint-violated'],
   ),
 ];
 

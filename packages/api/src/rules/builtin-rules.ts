@@ -14,6 +14,7 @@ import {
   DIAGNOSIS_OWNER,
   diagnosticRuleToCanonical,
 } from '@provon/diagnostics/rules/projection';
+import { enforcementSeedFor } from './default-enforcement.js';
 
 export interface BuiltinRuleSet {
   rules: StoredRule[];
@@ -32,26 +33,27 @@ function envelope(
 /**
  * Builds the canonical built-in rule set for one project.
  *
- * Enforcement plugins are seeded disabled with their catalog default action:
- * the product ships with no enforcement plugin active until a user enables one,
- * so this preserves the pre-unification runtime behavior (an empty plugin list)
- * while giving the unified Rules page a complete, editable row per plugin.
- * Diagnosis families seed enabled at their balanced defaults, matching the
- * existing `diagnostic_rules` seeding.
+ * Most enforcement plugins are seeded disabled with their catalog default
+ * action: model-backed or noisy controls stay opt-in. A curated high-precision
+ * subset (secret leakage and a catastrophic-command floor) is enabled at block
+ * action so an installed guard intercepts irreversible high-impact calls out
+ * of the box. Diagnosis families seed enabled at their balanced defaults,
+ * matching the existing `diagnostic_rules` seeding.
  */
 export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRuleSet {
-  const enforcementRules: StoredRule[] = GUARDRAIL_CATALOG.map((descriptor) =>
-    envelope(
+  const enforcementRules: StoredRule[] = GUARDRAIL_CATALOG.map((descriptor) => {
+    const seed = enforcementSeedFor(descriptor.id);
+    return envelope(
       ENFORCEMENT_OWNER,
       ENFORCEMENT_BINDING_ID,
       guardrailRuleToCanonical({
         id: descriptor.id,
-        enabled: false,
-        config: { action: descriptor.defaultAction },
+        enabled: seed.enabled,
+        config: seed.config ?? { action: descriptor.defaultAction },
       }),
       now,
-    ),
-  );
+    );
+  });
 
   const diagnosisRules: StoredRule[] = BUILTIN_DIAGNOSTIC_RULES.map((definition) =>
     envelope(

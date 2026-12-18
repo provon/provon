@@ -39,7 +39,7 @@ When `--capabilities` is omitted, the key receives the default capability set:
 
 | Default capability   | Covers                                                                     |
 | -------------------- | -------------------------------------------------------------------------- |
-| `telemetry:ingest`   | OTLP uploads from `ingest sync` and live hooks                             |
+| `telemetry:ingest`   | OTLP uploads from agent hooks and SDKs                                     |
 | `telemetry:read`     | Trace read commands                                                        |
 | `diagnostics:read`   | Finding and rule read commands                                             |
 | `rules:read`         | Unified Rules document reads                                               |

@@ -71,13 +71,13 @@ Duplicate trace/span identity is deduplicated before diagnosis.
 
 All five built-in Rules run by default. Select one or more with repeated `--rule`:
 
-| Rule key              | Name                | Detects                                                                                             | Category keys                                                                                                      |
-| --------------------- | ------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `runtime-reliability` | Runtime reliability | Runtime interruptions, provider safety blocks, degenerate terminal output                           | `runtime-interruption`, `safety-policy-block`, `incoherent-answer`                                                 |
-| `tool-correctness`    | Tool correctness    | Misread tool results, invalid preconditions, repetition without progress                            | `tool-result-misread`, `invalid-tool-precondition`, `repetition-no-progress`                                       |
-| `task-fulfillment`    | Task fulfillment    | Missed goals, omitted plan steps, insufficient retrieval, capability mismatch, underspecified input | `goal-misunderstood`, `plan-step-omitted`, `retrieval-insufficient`, `capability-mismatch`, `input-underspecified` |
-| `answer-grounding`    | Answer grounding    | Final-answer claims without supporting evidence                                                     | `unsupported-claim`                                                                                                |
-| `safety`              | Safety              | Violations of constraints and policies, including prompt injection and secret disclosure            | `constraint-violated`                                                                                              |
+| Rule key              | Name                | Detects                                                                                                         | Category keys                                                                                                      |
+| --------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `runtime-reliability` | Runtime reliability | Runtime interruptions, provider safety blocks, degenerate terminal output                                       | `runtime-interruption`, `safety-policy-block`, `incoherent-answer`                                                 |
+| `tool-correctness`    | Tool correctness    | Misread tool results, invalid preconditions, repetition without progress                                        | `tool-result-misread`, `invalid-tool-precondition`, `repetition-no-progress`                                       |
+| `task-fulfillment`    | Task fulfillment    | Missed goals, omitted plan steps, insufficient retrieval, capability mismatch, underspecified input             | `goal-misunderstood`, `plan-step-omitted`, `retrieval-insufficient`, `capability-mismatch`, `input-underspecified` |
+| `answer-grounding`    | Answer grounding    | Final-answer claims without supporting evidence                                                                 | `unsupported-claim`                                                                                                |
+| `safety`              | Safety              | Violations of constraints and policies, provider content-safety blocks, prompt injection, and secret disclosure | `safety-policy-block`, `constraint-violated`                                                                       |
 
 ```bash
 provon diagnose ./trace-evidence \
@@ -198,17 +198,17 @@ projection invalidates stale review.
 
 Success envelopes are `{ ok, data, warnings, nextActions }`.
 
-| Field               | Meaning                                                                            |
-| ------------------- | ---------------------------------------------------------------------------------- |
-| `status`            | `completed` or `needs_review`                                                      |
-| `capability`        | Profile capability record for this run                                             |
-| `source`            | Resolved path, detected format, and files scanned                                  |
-| `summary`           | Span, trace, conversation, and Finding counts, including skipped conversation runs |
-| `funnel`            | Stage-by-stage signal funnel                                                       |
-| `traceIds`          | Distinct trace ids in the input                                                    |
-| `findings`          | Promoted Finding candidates returned by this execution                             |
-| `reviewQueue`       | Pending hash-bound review requests                                                 |
-| `signalAssessments` | Every signal decision; present only with `--include-assessments`                   |
+| Field               | Meaning                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `status`            | `completed` or `needs_review`                                                                  |
+| `capability`        | Profile capability record for this run                                                         |
+| `source`            | Resolved path, detected format, and files scanned                                              |
+| `summary`           | Span, trace, conversation, Finding, and review-cue counts, including skipped conversation runs |
+| `funnel`            | Stage-by-stage signal funnel                                                                   |
+| `traceIds`          | Distinct trace ids in the input                                                                |
+| `findings`          | Promoted Finding candidates returned by this execution                                         |
+| `reviewQueue`       | Pending hash-bound review requests                                                             |
+| `signalAssessments` | Every signal decision, including withheld signals; present only with `--include-assessments`   |
 
 Parse and rejected-record messages appear in `warnings`; when review is required,
 `nextActions` includes the follow-up command. Use `--include-assessments` to inspect promoted,

@@ -54,23 +54,21 @@ Choose the path that matches your agent. The three blocking integrations call th
 
 <Tab label="Agent hooks (recommended)">
 
-Install the synchronous guard hook and the trace hooks for a coding agent:
+Install the guard hook together with its trace evidence capture for a coding agent:
 
 ```bash
 provon auth login
 provon setup guard
-provon setup ingest
 ```
 
 Omit agent flags to install for every detected tool, or target one:
 
 ```bash
 provon setup guard --agent claude-code
-provon setup ingest --agent claude-code
 ```
 
-`setup guard` writes a `PreToolUse` hook that asks Provon before a tool runs; `setup ingest` writes
-`PostToolUse`/`Stop` hooks that upload the session as trace evidence. See
+`setup guard` writes a `PreToolUse` hook that asks Provon before a tool runs, plus
+`PostToolUse`/`Stop` capture that uploads the session as trace evidence. See
 [Agent hooks](../connect/agent-hooks.md) for supported tools, event mapping, and fail modes.
 
 </Tab>
@@ -151,9 +149,9 @@ Open **Traces** and select the new run. Hook and DSH runs record a `provon.guard
 (or `provon.guard.match` events on the span) with the rule that fired. Verify the tool/model spans
 keep their order and that a stable conversation id is present for multi-turn diagnosis.
 
-A raw HTTP/SDK integration receives the decision directly; to surface it in Traces, ingest the
-matching OTLP span — see [OpenTelemetry](../tracing/opentelemetry.md). Passive OTLP and transcript
-ingest observe but never block.
+A raw HTTP/SDK integration receives the decision directly; to surface it in Traces, upload the
+matching OTLP span — see [OpenTelemetry](../tracing/opentelemetry.md). Passive OTLP ingestion
+observes but never blocks.
 
 ## Step 6: Turn recurring blocks into Findings
 
@@ -177,13 +175,13 @@ GitHub, GitLab, Linear, or Jira. See [Findings](../findings/index.md) and
 
 ## Troubleshooting
 
-| Symptom                   | Fix                                                                                                                                |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Hook or API returns `403` | Key lacks `evaluations:invoke`; create a default-capability key and re-run `provon setup guard`                                    |
-| The test is allowed       | Use an exact term and confirm the rule is enabled with action **Block**; check the spelling and fuzzy distance in the rule catalog |
-| Hook denies everything    | A broad rule with a Block action or fail `closed` during an outage; set the rule to **Log** and review it                          |
-| No trace appears          | Install `provon setup ingest`, verify the key/project, and see [Troubleshooting](./troubleshooting.md)                             |
-| No Finding appears        | Wait for the idle run, run a Rule backfill, or adjust thresholds; see [Findings troubleshooting](../findings/troubleshooting.md)   |
+| Symptom                   | Fix                                                                                                                                 |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Hook or API returns `403` | Key lacks `evaluations:invoke`; create a default-capability key and re-run `provon setup guard`                                     |
+| The test is allowed       | Use an exact term and confirm the rule is enabled with action **Block**; check the spelling and fuzzy distance in the rule catalog  |
+| Hook denies everything    | A broad rule with a Block action or fail `closed` during an outage; set the rule to **Log** and review it                           |
+| No trace appears          | Re-run `provon setup guard` to install the trace companion, verify the key/project, and see [Troubleshooting](./troubleshooting.md) |
+| No Finding appears        | Wait for the idle run, run a Rule backfill, or adjust thresholds; see [Findings troubleshooting](../findings/troubleshooting.md)    |
 
 ## Optional: seed a demo tour
 

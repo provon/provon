@@ -60,6 +60,24 @@ describe('guard cursor store', () => {
     expect(store.load('conv_b')?.sentIds).toEqual(['b1']);
   });
 
+  it('namespaces cursors independently for multiple targets', () => {
+    const file = stateFile();
+    const store = createGuardCursorStore({ filePath: file });
+
+    store.recordDelivered('conv_1', { ids: ['a1'], cursor: 'cursor-a' }, 'target-a');
+    store.recordDelivered('conv_1', { ids: ['b1'], cursor: 'cursor-b' }, 'target-b');
+
+    expect(store.load('conv_1', 'target-a')).toMatchObject({
+      sentIds: ['a1'],
+      cursor: 'cursor-a',
+    });
+    expect(store.load('conv_1', 'target-b')).toMatchObject({
+      sentIds: ['b1'],
+      cursor: 'cursor-b',
+    });
+    expect(store.load('conv_1')).toBeNull();
+  });
+
   it('falls back to empty state when the file is corrupt', () => {
     const file = stateFile();
     writeFileSync(file, '{not json');
@@ -80,11 +98,11 @@ describe('guard cursor store', () => {
   });
 
   it('resolves the default path from XDG_STATE_HOME and the PROVON override', () => {
-    expect(defaultGuardCursorStatePath({ XDG_STATE_HOME: '/xdg/state', HOME: '/home/u' })).toBe(
-      path.join('/xdg/state', 'provon', 'guard-eval-cursors.json'),
-    );
-    expect(defaultGuardCursorStatePath({ HOME: '/home/u' })).toBe(
-      path.join('/home/u', '.local', 'state', 'provon', 'guard-eval-cursors.json'),
+    expect(
+      defaultGuardCursorStatePath({ XDG_STATE_HOME: '/xdg/state', HOME: '/home/test-user' }),
+    ).toBe(path.join('/xdg/state', 'provon', 'guard-eval-cursors.json'));
+    expect(defaultGuardCursorStatePath({ HOME: '/home/test-user' })).toBe(
+      path.join('/home/test-user', '.local', 'state', 'provon', 'guard-eval-cursors.json'),
     );
     expect(defaultGuardCursorStatePath({ PROVON_GUARD_STATE_FILE: '/tmp/custom.json' })).toBe(
       '/tmp/custom.json',

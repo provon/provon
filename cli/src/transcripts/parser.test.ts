@@ -604,6 +604,8 @@ describe('multi-source agent transcripts', () => {
     expect(detectAgentTranscriptFormat({ text }).source).toBe('generic');
     expect(transcript.source).toBe('generic');
     expect(transcript.events).toHaveLength(1);
-    expect(projectAgentTranscriptToSpans(transcript)[0]?.name).toBe('Agent session');
+    const root = projectAgentTranscriptToSpans(transcript)[0];
+    expect(root?.name).toBe('Agent session');
+    expect(root?.attributes?.['provon.conversation.completion_contract']).toBeUndefined();
   });
 });

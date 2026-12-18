@@ -29,14 +29,14 @@ Before instrumenting production workloads, define the trace boundary and evidenc
 
 ## Choose an instrumentation path
 
-| Starting point                                 | Recommended path                                                                     |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Application already exports OTLP/HTTP          | Change the endpoint and authentication header                                        |
-| Framework already emits OTel GenAI spans       | Keep its instrumentor and verify the emitted evidence                                |
-| Application has no tracing                     | Add the standard OTel SDK and manual agent spans                                     |
-| Team needs central policy and fan-out          | Export through an OpenTelemetry Collector                                            |
-| Need a synchronous decision before a tool runs | Use the [Guard API](../connect/guard-api.md) or an [SDK](../connect/sdks.md) instead |
-| Local coding agent writes transcript files     | Use [Agent transcript sync](./agent-transcripts.md)                                  |
+| Starting point                                 | Recommended path                                                                                    |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Application already exports OTLP/HTTP          | Change the endpoint and authentication header                                                       |
+| Framework already emits OTel GenAI spans       | Keep its instrumentor and verify the emitted evidence                                               |
+| Application has no tracing                     | Add the standard OTel SDK and manual agent spans                                                    |
+| Team needs central policy and fan-out          | Export through an OpenTelemetry Collector                                                           |
+| Need a synchronous decision before a tool runs | Use the [Guard API](../connect/guard-api.md) or an [SDK](../connect/sdks.md) instead                |
+| Local coding agent writes transcript files     | Install [Agent hooks](../connect/agent-hooks.md); guard setup captures the transcript automatically |
 
 Provon compatibility is protocol-based. Any instrumentor that emits valid OTLP/HTTP can send telemetry, but not
 every framework emits the messages, tool results, participant identity, and terminal outcome needed by

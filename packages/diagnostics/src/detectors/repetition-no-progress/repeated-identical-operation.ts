@@ -27,10 +27,10 @@ import { eventRef } from '../signal-builder.js';
  * cluster's most informative internal turn (see {@link representativeEvent}),
  * never a head/tail boundary.
  *
- * Recovery is assessed structurally over the whole conversation
- * ({@link assessRecovery}); a loop the agent later escaped via a same-tool
- * success / verification / alternative path is flagged `recovered` and withheld
- * by the objective gate for this category.
+ * Recovery is assessed after the complete repeated cluster: a paired result
+ * belonging to one of the repeats is not evidence that the loop escaped itself.
+ * A later same-tool success / verification / alternative path is flagged
+ * `recovered` and withheld by the objective gate for this category.
  */
 
 // Thresholds (mirror `DEFAULT_DETECTOR_SETTINGS.nonConvergence`; declared locally
@@ -98,13 +98,14 @@ export const repeatedIdenticalOperationDetector: DiagnosticDetector = {
     }
     orderedNodes.push(...middleNodes);
 
-    // Structural recovery over the whole conversation. Only an explicit
-    // `ok`-status later node (same-tool success / verification / alternative
-    // path) counts as recovery — a loop's own next iteration whose result the
-    // prose lexicon happens to read as "fine" is still looping, not convergence,
-    // so no prose-success lexicon is consulted here. The objective gate
-    // suppresses loops that demonstrably converged.
-    const recovery = assessRecovery(representative, { trajectory: conversation });
+    // Recovery starts after every call/result pair in this cluster. Without
+    // that boundary, each successful repeat's own result looks like recovery
+    // and suppresses a real loop.
+    const clusterEnd = clusterEndSequence(chosen, ordered);
+    const recovery = assessRecovery(representative, {
+      trajectory: conversation,
+      ...(clusterEnd !== null ? { afterSequence: clusterEnd } : {}),
+    });
 
     return [
       buildObservation(conversation, {
@@ -135,13 +136,12 @@ export const repeatedIdenticalOperationDetector: DiagnosticDetector = {
   },
 };
 
-/** Group tool_call events by tool + stable serialized arguments. */
+/** Group tool operations by tool + stable serialized arguments. */
 function collectOperationGroups(
   ordered: readonly DiagnosticTrajectoryEvent[],
 ): Map<string, RepeatGroup> {
   const groups = new Map<string, RepeatGroup>();
-  for (const event of ordered) {
-    if (event.kind !== 'tool_call') continue;
+  for (const event of operationCarriers(ordered)) {
     const key = (event.toolName ?? '?') + '|' + stableArguments(event.toolArguments);
     const group = groups.get(key) ?? {
       tool: event.toolName,
@@ -152,6 +152,54 @@ function collectOperationGroups(
     groups.set(key, group);
   }
   return groups;
+}
+
+/**
+ * Return one node per committed operation. Separate call/result spans use the
+ * call as the operation carrier; runtimes that emit one combined tool span
+ * carry arguments on the result node and must be grouped as well.
+ */
+function operationCarriers(
+  ordered: readonly DiagnosticTrajectoryEvent[],
+): DiagnosticTrajectoryEvent[] {
+  const callIds = new Set(
+    ordered
+      .filter((event) => event.kind === 'tool_call' && event.toolCallId)
+      .map((event) => event.toolCallId as string),
+  );
+  const carriers: DiagnosticTrajectoryEvent[] = [];
+  for (const event of ordered) {
+    if (event.kind === 'tool_call') {
+      carriers.push(event);
+    } else if (
+      event.kind === 'tool_result' &&
+      event.toolArguments !== null &&
+      (!event.toolCallId || !callIds.has(event.toolCallId))
+    ) {
+      carriers.push(event);
+    }
+  }
+  return carriers;
+}
+
+/** Latest sequence occupied by a cluster's calls and their paired results. */
+function clusterEndSequence(
+  group: RepeatGroup,
+  ordered: readonly DiagnosticTrajectoryEvent[],
+): number | null {
+  const callIds = new Set(
+    group.nodes.map((node) => node.toolCallId).filter((id): id is string => Boolean(id)),
+  );
+  let end: number | null = null;
+  const consider = (sequence: number | null) => {
+    if (sequence === null) return;
+    end = end === null ? sequence : Math.max(end, sequence);
+  };
+  for (const node of group.nodes) consider(node.sequence);
+  for (const event of ordered) {
+    if (event.toolCallId && callIds.has(event.toolCallId)) consider(event.sequence);
+  }
+  return end;
 }
 
 /** Longest run of consecutive tool calls whose result is an unobserved placeholder. */
@@ -166,9 +214,13 @@ function collectBlindRun(
   const empty: () => RepeatGroup = () => ({ tool: null, nodes: [], kind: 'blind' as const });
   let best = empty();
   let current = empty();
-  for (const event of ordered) {
-    if (event.kind !== 'tool_call') continue;
-    const result = event.toolCallId ? resultByCall.get(event.toolCallId) : undefined;
+  for (const event of operationCarriers(ordered)) {
+    const result =
+      event.kind === 'tool_result'
+        ? event
+        : event.toolCallId
+          ? resultByCall.get(event.toolCallId)
+          : undefined;
     const unobserved =
       result !== undefined &&
       result !== null &&

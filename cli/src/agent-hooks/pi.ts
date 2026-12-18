@@ -22,6 +22,7 @@ import {
   CONFIG_ENV,
   ensureGitignore,
   guardHookConfigEnv,
+  stableNodeExecutable,
   traceConfigElement,
   traceHookConfigEnv,
   type HookComponent,
@@ -108,9 +109,21 @@ import { homedir } from "node:os";
 
 const PROVON_ENV = ${JSON.stringify(env, null, 2)};
 const PROJECT = ${JSON.stringify(project)};
-const NODE_DIR = ${JSON.stringify(path.dirname(process.execPath))};
+const NODE_DIR = ${JSON.stringify(path.dirname(stableNodeExecutable()))};
+// Stable absolute launcher baked at install time: the Pi host may run with a
+// minimal PATH that contains neither node nor the global \`provon\` shim.
+const NODE_BIN = ${JSON.stringify(stableNodeExecutable())};
+const ENTRY_JS = ${JSON.stringify(process.argv[1] ? path.resolve(process.argv[1]) : '')};
 const COMPONENT = ${JSON.stringify(component)};
 const OWNERSHIP = \`provon-pi-\${COMPONENT}-project-extension-loaded\`;
+
+function provonCommand() {
+  return ENTRY_JS ? NODE_BIN : "provon";
+}
+
+function provonArgs(args) {
+  return ENTRY_JS ? [ENTRY_JS, ...args] : args;
+}
 
 function log(line) {
   try {
@@ -141,46 +154,71 @@ function guardExtensionSource(env: Record<string, string>, project: boolean): st
 ${extensionPrelude(env, project, 'guard')}
 const GUARD_TIMEOUT_MS = 12000;
 
+function guardFailClosed() {
+  try {
+    const cfg = JSON.parse(PROVON_ENV.PROVON_TRACE_CONFIG || "{}");
+    return cfg && cfg.guard_fail_mode === "closed";
+  } catch {
+    return false;
+  }
+}
+
+// A transport-level failure must honor the baked fail mode. Pi blocks when
+// the handler returns { block: true }.
+function guardFailureDecision() {
+  return guardFailClosed()
+    ? { block: true, reason: "Provon guard could not be reached; blocked by the fail-closed policy." }
+    : null;
+}
+
 /** Run the guard entry and resolve its decision (null = allow). */
 function runGuard(payload) {
   return new Promise((resolve) => {
     try {
-      const child = spawn("provon", ["guard", "evaluate", "pi", "preToolUse"], {
+      const child = spawn(provonCommand(), provonArgs(["guard", "evaluate", "pi", "preToolUse"]), {
         env: childEnv(),
         stdio: ["pipe", "pipe", "ignore"],
       });
       let out = "";
+      let settled = false;
+      const finish = (decision) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(decision);
+      };
       const timer = setTimeout(() => {
         try {
           child.kill();
         } catch {}
-        resolve(null);
+        log("guard timeout");
+        finish(guardFailureDecision());
       }, GUARD_TIMEOUT_MS);
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk) => (out += chunk));
       child.on("error", (err) => {
-        clearTimeout(timer);
         log(\`guard spawn error: \${err && err.message}\`);
-        resolve(null);
+        finish(guardFailureDecision());
       });
-      child.on("close", () => {
-        clearTimeout(timer);
-        if (!out.trim()) {
-          resolve(null);
+      child.on("close", (code) => {
+        if (out.trim()) {
+          try {
+            finish(JSON.parse(out));
+          } catch (err) {
+            log(\`guard output error: \${err && err.message ? err.message : String(err)}\`);
+            finish(guardFailureDecision());
+          }
           return;
         }
-        try {
-          resolve(JSON.parse(out));
-        } catch (err) {
-          log(\`guard output error: \${err && err.message ? err.message : String(err)}\`);
-          resolve(null);
-        }
+        // The guard entry stays silent on an explicit allow, so exit 0 with no
+        // output is the normal allow path; a non-zero exit is a real failure.
+        finish(code === 0 ? null : guardFailureDecision());
       });
       child.stdin.on("error", () => {});
       child.stdin.end(JSON.stringify(payload));
     } catch (err) {
       log(\`guard error: \${err && err.message ? err.message : String(err)}\`);
-      resolve(null);
+      resolve(guardFailureDecision());
     }
   });
 }
@@ -230,7 +268,7 @@ function report(input, hookName) {
       cwd: input?.cwd || process.cwd(),
       sessionFile: input?.sessionFile,
     });
-    const child = spawn("provon", ["ingest", "trace", "pi", hookName], {
+    const child = spawn(provonCommand(), provonArgs(["ingest", "trace", "pi", hookName]), {
       env: childEnv(),
       stdio: ["pipe", "ignore", "ignore"],
       detached: true,

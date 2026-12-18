@@ -62,6 +62,7 @@ describe('Claude Code transcripts', () => {
     ]);
     expect(spans).toHaveLength(5);
     expect(spans[0]?.conversation_id).toBe('claude-code:session-1');
+    expect(spans[0]?.attributes?.['provon.conversation.completion_contract']).toBe('either');
 
     const tool = spans.find((span) => span.name === 'call Read')!;
     expect(tool.gen_ai?.span_type).toBe('execute_tool');
@@ -71,6 +72,41 @@ describe('Claude Code transcripts', () => {
     const result = spans.find((span) => span.name === 'result toolu-1')!;
     expect(result.gen_ai?.tool.call_result).toContain('[REDACTED]');
     expect(result.parent_span_id).toBe(tool.span_id);
+  });
+
+  it('joins the tool name onto a later tool_result event by tool_use id', () => {
+    const text = [
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'a1',
+        sessionId: 's-join',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu-perm', name: 'Bash', input: { command: 'x' } }],
+        },
+      }),
+      JSON.stringify({
+        type: 'user',
+        uuid: 'u1',
+        sessionId: 's-join',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu-perm',
+              content: 'Permission denied',
+              is_error: true,
+            },
+          ],
+        },
+      }),
+    ].join('\n');
+
+    const transcript = parseClaudeCodeJsonlTranscript({ text });
+    const resultEvent = transcript.events.find((event) => event.kind === 'tool_result');
+    expect(resultEvent?.toolName).toBe('Bash');
+    expect(resultEvent?.status).toBe('error');
   });
 
   it('keeps thinking blocks as reasoning and drops embedded sidechain rows', () => {

@@ -14,7 +14,7 @@ import {
 } from './tool-call-decision.js';
 
 /**
- * The server budget stays below every shipped hook timeout (CLI 9s, DSH 8s),
+ * The server budget stays below every shipped hook timeout (CLI 8s, DSH 8s),
  * so a slow review reports `timed_out` instead of the client giving up first.
  */
 const REVIEW_TIMEOUT_MS = 7_000;
@@ -169,7 +169,7 @@ export async function evaluateToolCallPre(
   ) {
     // Trace persistence is evidence, not the decision. Schedule it without
     // awaiting so a slow/degraded trace store cannot push the response past
-    // the hook client timeout (CLI 9s vs the 7s review budget). Workers keep
+    // the hook client timeout (CLI 8s vs the 7s review budget). Workers keep
     // the task alive with waitUntil; Node detaches it. Failures are logged.
     const write = options.writeModelReviewTrace({
       organizationId: context.organizationId,

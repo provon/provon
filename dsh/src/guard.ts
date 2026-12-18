@@ -1,7 +1,7 @@
 import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
 import type { Logger, PreToolDecision, ToolExecution } from './dsh-types.js';
 import type { GuardEvaluation, GuardRequest, ProvonClient } from './client.js';
-import { isAuthorizationError } from './client.js';
+import { isAuthorizationError, isPayloadTooLargeError } from './client.js';
 import type { ConversationDelta } from './conversation-window.js';
 import { boundReason, errorMessage } from './content.js';
 import type { ResolvedConfig } from './config.js';
@@ -109,7 +109,7 @@ export class ToolGuard {
       return { kind: 'ask', reason: formatAskReason(record) };
     }
     if (record.decision === 'error') {
-      if (record.authorization || config.guardFailMode === 'closed') {
+      if (record.authorization || record.payloadTooLarge || config.guardFailMode === 'closed') {
         return deny(failureReason(record), 'PROVON_GUARD_UNREACHABLE');
       }
       this.host.logger.warn(`Provon guard could not be reached; allowing ${exec.name}.`);
@@ -207,6 +207,7 @@ function evaluationRecord(
     reason: evaluation.reason,
     failed: evaluation.status === 'failed' || evaluation.status === 'timed_out',
     authorization: false,
+    payloadTooLarge: false,
     cwd,
   };
 }
@@ -224,6 +225,7 @@ function failureRecord(error: unknown, startedAt: number, cwd: string): GuardDec
     reason: errorMessage(error),
     failed: true,
     authorization: isAuthorizationError(error),
+    payloadTooLarge: isPayloadTooLargeError(error),
     cwd,
   };
 }
@@ -252,6 +254,9 @@ function formatAskReason(record: GuardDecisionRecord): string {
 function failureReason(record: GuardDecisionRecord): string {
   if (record.authorization) {
     return 'Provon rejected the project API key. Set a default project key in Settings → Plugins → Provon.';
+  }
+  if (record.payloadTooLarge) {
+    return 'The tool call or its conversation evidence is too large for Provon to inspect; this tool call was blocked.';
   }
   return 'Provon guard could not be reached; this tool call was blocked by the configured fail-closed policy.';
 }

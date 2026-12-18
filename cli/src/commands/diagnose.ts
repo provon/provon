@@ -24,7 +24,6 @@ import {
 } from '../transcripts/trace-source-loader.js';
 import { writeSuccess } from '../output.js';
 import {
-  DEFAULT_DIAGNOSIS_PROFILE,
   DIAGNOSIS_PROFILES,
   isDiagnosisProfile,
   type DiagnosisProfile,
@@ -64,9 +63,9 @@ export function registerDiagnoseCommands(program: Command, runtime: CliRuntime):
     .option('--min-confidence <confidence>', 'minimum Finding confidence', parseBoundedNumber)
     .option(
       '--mode <profile>',
-      `diagnosis profile: ${DIAGNOSIS_PROFILES.join(', ')} (default: ${DEFAULT_DIAGNOSIS_PROFILE})`,
+      `diagnosis profile: ${DIAGNOSIS_PROFILES.join(', ')} (offline default: rule-signals; use reviewed-diagnosis with --review-response)`,
       parseDiagnosisProfile,
-      DEFAULT_DIAGNOSIS_PROFILE,
+      'rule-signals',
     )
     .option(
       '--review-response <path>',
@@ -144,6 +143,25 @@ export function registerDiagnoseCommands(program: Command, runtime: CliRuntime):
           { details: { errors: result.reviewErrors } },
         );
       }
+      // A structurally valid verdict can still fail admission (missing cited
+      // facts/evidence) and publish nothing. Surface that instead of reporting
+      // an indistinguishable "clean" completion.
+      const reviewWarnings: string[] = [];
+      if (responses && result.findings.length === 0 && result.signalAssessments.length > 0) {
+        reviewWarnings.push(
+          'The review response was applied but no Finding was published: verdicts were dismissed/inconclusive or lacked the supporting facts required by admission. Re-run with --include-assessments to inspect each signal.',
+        );
+      }
+      if (result.reviewCueCount > 0 && result.findings.length === 0) {
+        reviewWarnings.push(
+          `${result.reviewCueCount} neutral review cue(s) were found but rule-signals does not publish them. Re-run with --mode reviewed-diagnosis to adjudicate whether they are findings.`,
+        );
+      }
+      if (loaded.spans.some((span) => span.attributes?.['provon.content.redacted'] === true)) {
+        reviewWarnings.push(
+          'The trace was captured with summary/redacted content. Structured status and tool names remain available, but argument-, content-, and claim-based diagnosis has reduced evidence.',
+        );
+      }
 
       const traceIds = [...new Set(loaded.spans.map((span) => span.trace_id))].sort();
 
@@ -166,6 +184,7 @@ export function registerDiagnoseCommands(program: Command, runtime: CliRuntime):
               (execution: DiagnosticRuleSetExecutionResult) => execution.status === 'skipped',
             ).length,
             findingCount: result.findings.length,
+            reviewCueCount: result.reviewCueCount,
             /** Leads queued for review (old pendingReviewCount). */
             leadQueueCount: result.reviewRequests.reduce(
               (count, request) => count + request.signals.length,
@@ -182,6 +201,7 @@ export function registerDiagnoseCommands(program: Command, runtime: CliRuntime):
         },
         {
           warnings: [
+            ...reviewWarnings,
             ...loaded.warnings,
             ...loaded.rejected.map((item) => `${item.file} record ${item.index}: ${item.reason}`),
           ],
@@ -190,7 +210,7 @@ export function registerDiagnoseCommands(program: Command, runtime: CliRuntime):
               ? [
                   {
                     label: 'Finalize with current Agent review',
-                    command: `provon diagnose ${shellArgument(source)} --review-response <response.json>`,
+                    command: `provon diagnose ${shellArgument(source)} --mode reviewed-diagnosis --review-response <response.json>`,
                   },
                 ]
               : [],

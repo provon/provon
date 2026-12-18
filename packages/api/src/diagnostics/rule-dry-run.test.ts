@@ -98,7 +98,7 @@ describe('runDiagnosticRuleDryRun', () => {
       { role: 'user', content: 'Hello' },
       { role: 'assistant', content: 'Hi there, how can I help?' },
     ]);
-    expect(result.categoryKeys).toEqual(['constraint-violated']);
+    expect(result.categoryKeys).toEqual(['safety-policy-block', 'constraint-violated']);
   });
 
   it('throws a not-found error for an unknown rule id', () => {

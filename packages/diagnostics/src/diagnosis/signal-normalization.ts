@@ -1,7 +1,29 @@
 import type { FindingSeverity } from '../findings/types.js';
 import type { DiagnosticEvidenceRef } from '../trajectory/model.js';
 import { dedupeEvidenceRefs } from '../trajectory/projection.js';
-import type { DiagnosticSignal, EvidenceKind } from '../signals/types.js';
+import type { DiagnosticSignal, EvidenceKind, SignalWithholdReason } from '../signals/types.js';
+
+export interface SignalThresholds {
+  minScore?: number;
+  minConfidence?: number;
+}
+
+/**
+ * Return the stable publication gate reason when a signal misses the effective
+ * score/confidence policy. Equality passes; thresholds are inclusive floors.
+ */
+export function signalThresholdReason(
+  signal: DiagnosticSignal,
+  thresholds: SignalThresholds,
+): SignalWithholdReason | null {
+  if (thresholds.minScore !== undefined && signal.score < thresholds.minScore) {
+    return 'score_below_min';
+  }
+  if (thresholds.minConfidence !== undefined && signal.confidence < thresholds.minConfidence) {
+    return 'confidence_below_min';
+  }
+  return null;
+}
 
 export function applySeverityOverride(
   signal: DiagnosticSignal,

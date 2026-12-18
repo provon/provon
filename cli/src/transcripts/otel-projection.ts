@@ -19,6 +19,19 @@ export interface AgentTranscriptOtelProjectionOptions {
 }
 
 const SCOPE_NAME = 'provon.agent-transcripts';
+const COMPLETION_CONTRACT_ATTRIBUTE = 'provon.conversation.completion_contract';
+
+/**
+ * Known interactive agent transcript protocols close a run either with a final
+ * user-facing message or a structured terminal/error boundary. The adapter—not
+ * the diagnostics layer—declares that contract; generic transcripts remain
+ * unknown and must abstain on terminal-absence diagnosis.
+ */
+const SOURCE_COMPLETION_CONTRACTS: Partial<Record<AgentTranscriptSource, 'either'>> = {
+  'claude-code': 'either',
+  codex: 'either',
+  pi: 'either',
+};
 
 export function projectAgentTranscriptToSpans(
   transcript: AgentTranscript,
@@ -67,6 +80,9 @@ function rootSpan(
   const usage = aggregateUsage(transcript.events.map((event) => event.usage));
   const attributes = definedAttributes({
     ...transcript.attributes,
+    ...(SOURCE_COMPLETION_CONTRACTS[transcript.source]
+      ? { [COMPLETION_CONTRACT_ATTRIBUTE]: SOURCE_COMPLETION_CONTRACTS[transcript.source] }
+      : {}),
     'gen_ai.operation.name': 'invoke_agent',
     'gen_ai.agent.name': source.agentName,
     'gen_ai.conversation.id': transcript.conversationId,

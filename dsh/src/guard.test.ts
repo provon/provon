@@ -181,6 +181,16 @@ describe('ToolGuard', () => {
     expect((await guards[0]!.task).authorization).toBe(true);
   });
 
+  it('blocks a 413 payload-too-large failure even when fail mode is open', async () => {
+    const { host, guards } = makeHost({ error: new ProvonHttpError(413, 'too large') });
+    const result = await new ToolGuard(host).handle(exec, next);
+
+    expect(result.kind).toBe('deny');
+    if (result.kind === 'deny') expect(result.reason).toContain('too large');
+    const record = await guards[0]!.task;
+    expect(record.payloadTooLarge).toBe(true);
+  });
+
   it('blocks protect mode when no project key is configured', async () => {
     const { host } = makeHost({ client: false });
     const result = await new ToolGuard(host).handle(exec, next);

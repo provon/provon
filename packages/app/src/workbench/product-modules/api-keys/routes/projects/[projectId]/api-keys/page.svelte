@@ -575,7 +575,7 @@
           <Input
             id="create-name"
             name="name"
-            placeholder="Production ingestion"
+            placeholder="Production guard"
             bind:value={createName}
             disabled={submittingAction === 'createApiKey'}
             autocomplete="off"
@@ -811,7 +811,7 @@
               id="edit-name"
               name="name"
               bind:value={editName}
-              placeholder="Production ingestion"
+              placeholder="Production guard"
               disabled={submittingAction === 'renameApiKey'}
               autocomplete="off"
               class="h-8 rounded-md text-body shadow-none"

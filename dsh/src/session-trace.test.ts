@@ -196,6 +196,7 @@ describe('SessionTrace', () => {
       reason: 'reads a secret',
       failed: false,
       authorization: false,
+      payloadTooLarge: false,
       cwd: '/workspace',
     };
     expect(trace.recordGuard('call-1', 'Bash', Promise.resolve(record))).toBe(true);

@@ -18,13 +18,13 @@ recurring, same-kind issues into reviewable Findings your team can hand off and 
 
 | Your boundary                                             | Use                                          | What changes                                                      |
 | --------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
-| Tool calls in Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](../connect/agent-hooks.md)     | Install PreToolUse guard hooks plus trace hooks.                  |
+| Tool calls in Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](../connect/agent-hooks.md)     | Install PreToolUse guard hooks plus bundled trace capture.        |
 | Guard decisions from your own app or runtime              | [Guard API & SDK](../connect/guard-api.md)   | Call the guard API directly or use the TypeScript/Python/Go SDKs. |
 | Tool calls and turns in DeepSeek Harness                  | [DeepSeek Harness plugin](../connect/dsh.md) | Install the native bundle; guard and trace run in-process.        |
 
-These entries can block in real time. Application instrumentation and historical transcript
-backfill remain available as [advanced ingest](../tracing/opentelemetry.md); they observe but cannot
-block.
+These entries can block in real time. Application instrumentation via
+[OpenTelemetry](../tracing/opentelemetry.md) remains available as passive evidence; it observes but
+cannot block.
 
 [Connect your agent](../connect/index.md) compares the paths before changing an existing setup.
 
@@ -56,7 +56,7 @@ flowchart LR
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Guard API and SDKs | `POST /v1/eval` and the TypeScript/Python/Go SDKs return synchronous allow/deny/ask decisions for tool calls; the project is derived from the API key. |
 | Agent hooks        | Guards local tool calls before execution and uploads the surrounding session as trace evidence.                                                        |
-| Tracing            | Collects and displays evidence from SDK, hook, and OTLP capture; advanced OTLP and transcript ingest remain available.                                 |
+| Tracing            | Collects and displays evidence from hook and OTLP capture; traces are the underlying store for guard decisions and diagnostics.                        |
 | Findings           | Presents supported diagnostic problems for review, confirmation, dismissal, and repair handoff.                                                        |
 | Playground         | Compares model selections, prompts, messages, and generation parameters using the models configured in Workbench Settings → Models.                    |
 

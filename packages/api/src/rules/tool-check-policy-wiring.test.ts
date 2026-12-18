@@ -136,13 +136,23 @@ function hookEnvelope(): Record<string, unknown> {
 
 describe('rule-backed enforcement policy reaches the synchronous execution planes', () => {
   it('exposes off posture before any enforcement rule is enabled', async () => {
+    // An unprovisioned project has no rule rows at all, hence no enabled rule.
     const store = new MemoryRuleStore();
-    await provisionProjectRules(store, PROJECT);
     const source = createRuleBackedToolCheckPolicySource(store);
 
     const policy = await source.get({ projectId: PROJECT });
     expect(policy.posture).toBe('off');
     expect(policy.rules.every((rule) => rule.enabled === false)).toBe(true);
+  });
+
+  it('provisions the secure-by-default baseline as enforce posture', async () => {
+    const store = new MemoryRuleStore();
+    await provisionProjectRules(store, PROJECT);
+    const source = createRuleBackedToolCheckPolicySource(store);
+
+    const policy = await source.get({ projectId: PROJECT });
+    expect(policy.posture).toBe('enforce');
+    expect(policy.rules.filter((rule) => rule.enabled)).toHaveLength(2);
   });
 
   it('lets RulesService-enabled rules block the agent-hook evaluation endpoint', async () => {

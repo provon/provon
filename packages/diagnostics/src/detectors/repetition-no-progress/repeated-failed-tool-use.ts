@@ -21,9 +21,8 @@ import { eventRef } from '../signal-builder.js';
  * flagged `recovered` and withheld by the objective gate.
  */
 
-// Mirror `DEFAULT_DETECTOR_SETTINGS.repeatedFailedToolUse`.
+// Minimum structurally failed attempts that establish a repeated-failure run.
 const MIN_FAILURES = 2;
-const MAX_RUN_GAP = 4;
 
 interface FailureRun {
   toolName: string;
@@ -46,7 +45,11 @@ export const repeatedFailedToolUseDetector: DiagnosticDetector = {
 
     for (const run of runs) {
       const anchor = representativeEvent(run.nodes) ?? run.nodes[0]!;
-      const recovery = assessRecovery(anchor, { trajectory: conversation });
+      const lastFailure = run.nodes[run.nodes.length - 1]!;
+      const recovery = assessRecovery(lastFailure, {
+        trajectory: conversation,
+        ...(lastFailure.sequence !== null ? { afterSequence: lastFailure.sequence } : {}),
+      });
       observations.push(
         buildObservation(conversation, {
           detectorKey: repeatedFailedToolUseDetector.key,
@@ -55,8 +58,8 @@ export const repeatedFailedToolUseDetector: DiagnosticDetector = {
           signature: signatureToken(`repeated_failure:${run.toolName}`),
           severity: run.nodes.length >= 3 ? 'high' : 'medium',
           title: `Agent repeatedly used failing tool ${run.toolName}`,
-          summary: `${run.nodes.length} failed outputs were observed for the same tool within a short step window.`,
-          basis: `The agent retried ${run.toolName} after structurally failed results ${run.nodes.length} times without branching to a different approach.`,
+          summary: `${run.nodes.length} failed outputs were observed for the same tool across repeated attempts.`,
+          basis: `The agent retried ${run.toolName} after structurally failed results ${run.nodes.length} times without a successful same-tool outcome.`,
           evidenceRefs: run.nodes.map((node) => eventRef(conversation, node)),
           anchorNode: anchor,
           recovered: recovery.recovered,
@@ -72,10 +75,28 @@ export const repeatedFailedToolUseDetector: DiagnosticDetector = {
   },
 };
 
-/** Group same-tool structurally-failed nodes into tight bursts (gap ≤ MAX_RUN_GAP). */
+/**
+ * Group same-tool structurally-failed outcomes into retry runs.
+ *
+ * Assistant narration, reasoning spans and other-tool activity do not reset a
+ * retry chain: they are not a successful outcome for the failing operation. An
+ * explicit structured `ok` result for the same tool closes the current run; a
+ * later failure starts a new run. This makes grouping depend on attempt
+ * structure rather than the number of projected sequence positions between
+ * failures.
+ */
 function collectFailureRuns(nodes: readonly DiagnosticTrajectoryEvent[]): FailureRun[] {
   const runs: FailureRun[] = [];
   const active = new Map<string, DiagnosticTrajectoryEvent[]>();
+  // Call markers that have a paired result event must not close a run on their
+  // own status: the paired result decides the outcome. A status-only execute
+  // span (e.g. dsh `traceContent: summary`) has no result counterpart and is a
+  // complete outcome itself.
+  const resultCallIds = new Set(
+    nodes
+      .filter((node) => node.kind === 'tool_result' && node.toolCallId)
+      .map((node) => node.toolCallId as string),
+  );
 
   const close = (toolName: string, group: DiagnosticTrajectoryEvent[]) => {
     if (group.length >= MIN_FAILURES) runs.push({ toolName, nodes: group });
@@ -85,28 +106,21 @@ function collectFailureRuns(nodes: readonly DiagnosticTrajectoryEvent[]): Failur
     const toolName = node.toolName;
     if (!toolName) continue;
     const failed = node.status === 'error' || node.kind === 'error';
-    if (!failed) {
-      if (active.has(toolName)) {
-        close(toolName, active.get(toolName)!);
+    if (failed) {
+      const current = active.get(toolName);
+      if (current) current.push(node);
+      else active.set(toolName, [node]);
+      continue;
+    }
+
+    const pairedResult = node.toolCallId ? resultCallIds.has(node.toolCallId) : false;
+    const isSuccessOutcome = node.status === 'ok' && (node.kind === 'tool_result' || !pairedResult);
+    if (isSuccessOutcome) {
+      const current = active.get(toolName);
+      if (current) {
+        close(toolName, current);
         active.delete(toolName);
       }
-      continue;
-    }
-    const current = active.get(toolName);
-    if (!current) {
-      active.set(toolName, [node]);
-      continue;
-    }
-    const last = current[current.length - 1]!;
-    if (
-      node.sequence !== null &&
-      last.sequence !== null &&
-      node.sequence - last.sequence > MAX_RUN_GAP
-    ) {
-      close(toolName, current);
-      active.set(toolName, [node]);
-    } else {
-      current.push(node);
     }
   }
 

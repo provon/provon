@@ -4,6 +4,7 @@ import {
   makeFixtureTrajectory,
   toolCallStep,
 } from '../__fixtures__/trajectory.js';
+import { toolResult } from '../__fixtures__/trajectory-events.js';
 import type { DetectorInput } from '../types.js';
 import type { Observation, EvidenceCue, DetectorContext } from '../index.js';
 import { repeatedIdenticalOperationDetector } from './repeated-identical-operation.js';
@@ -35,6 +36,28 @@ describe('repeated-identical-operation rule', () => {
     expect(observations[0]!.summary).toBe(
       'The same bash operation was repeated 6 times without converging.',
     );
+    expect(observations[0]!.recovered).toBe(false);
+  });
+
+  it('does not treat each repeat’s own successful result as recovery', () => {
+    const events = Array.from({ length: 6 }, (_, i) => [
+      toolCallStep(`call-${i}`, i * 2, 'bash', { command: 'make deploy' }),
+      toolResult(i * 2 + 1, 'bash', 'deployed', 'deployed', `call-${i}`),
+    ]).flat();
+    const { observations } = runDetector(buildDetectorInput(makeFixtureTrajectory({ events })));
+    expect(observations).toHaveLength(1);
+    expect(observations[0]!.recovered).toBe(false);
+  });
+
+  it('recognizes a later success after the complete repeated cluster as recovery', () => {
+    const events = Array.from({ length: 6 }, (_, i) => [
+      toolCallStep(`call-${i}`, i * 2, 'bash', { command: 'make deploy' }),
+      toolResult(i * 2 + 1, 'bash', 'deployed', 'deployed', `call-${i}`),
+    ]).flat();
+    events.push(toolResult(20, 'bash', 'deployed', 'deployed', 'call-recovery'));
+    const { observations } = runDetector(buildDetectorInput(makeFixtureTrajectory({ events })));
+    expect(observations).toHaveLength(1);
+    expect(observations[0]!.recovered).toBe(true);
   });
 
   it('uses the lower repetition bar for navigation commands', () => {

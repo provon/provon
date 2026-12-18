@@ -1,41 +1,25 @@
 ---
-description: 'Install guard hooks or trace hooks for a coding agent through the single provon setup entry point.'
-updated: 2026-12-12
+description: 'Install the integrated guard and trace-evidence hooks for a coding agent through provon setup guard.'
+updated: 2026-12-17
 ---
 
 # Setup CLI
 
-`provon setup` is the single entry point for connecting a coding agent to Provon. It branches into
-the synchronous guard boundary or asynchronous trace capture.
+`provon setup` is the single entry point for connecting a coding agent to Provon. The guard
+integration is one product path: the synchronous `PreToolUse` hook evaluates each tool call
+against your Rules and can block it, while the companion trace capture uploads the session
+evidence that guard decisions, Findings, and the Traces view read. There is no standalone
+trace-only setup or transcript backfill command.
 
-| Command               | What it configures                 |
-| --------------------- | ---------------------------------- |
-| `provon setup guard`  | Synchronous PreToolUse guard hooks |
-| `provon setup ingest` | Asynchronous trace hooks           |
+```bash
+provon setup guard
+```
 
-Every subcommand accepts the same `--agent <id>` option, so the usage is identical across paths.
+Running bare `provon setup` performs the same guard installation with default options.
 
 > This page is the command reference. For the end-to-end walkthrough, supported agents, event
 > mappings, and fail modes, see [Agent hooks](../connect/agent-hooks.md) and
 > [Connect your agent](../connect/index.md).
-
-## Interactive Setup
-
-Run `provon setup` with no arguments in a terminal. It opens a checklist: use ↑/↓ to move,
-space to select or clear a path, `a` to toggle all, or type a selection such as `1,2` or
-`guard ingest`, then press enter to confirm.
-
-```text
-? What do you want to set up?
-❯ ◉ Guard hooks — block tool calls before they run
-  ◯ Trace hooks — capture agent sessions
-↑/↓ move · space toggle · a all · type 1,2 or names · enter confirm
-```
-
-At least one path must be selected. When both are selected, guard hooks install before trace
-hooks. Select both `guard` and `ingest` to install both hook components. In a non-interactive
-shell the prompt is skipped and the command returns `setup.choice_required`; pass a selection such
-as `provon setup 1,2`, or one or more subcommands instead.
 
 ## Agents
 
@@ -43,27 +27,27 @@ as `provon setup 1,2`, or one or more subcommands instead.
 
 ```bash
 provon setup guard --agent claude-code --agent codex
-provon setup ingest --agent opencode,pi
+provon setup guard --agent opencode,pi
 ```
 
-Hook-supported agents are `claude-code`, `codex`, `cursor`, `opencode`, `deepseek-harness`, and
-`pi`.
+Generated hook agents are `claude-code`, `codex`, `cursor`, `opencode`, and `pi`.
 
-> For DeepSeek Harness, prefer the native [DeepSeek Harness plugin](../connect/dsh.md).
-> The generated dsh hooks are guard-only for live capture and must not run alongside the bundle.
+DeepSeek Harness (`deepseek-harness`) is integrated through the native
+[@provon/dsh bundle](../connect/dsh.md), which guards calls in-process with full
+conversation context and records complete turn traces. `provon setup guard
+--agent deepseek-harness` does not write spawner plugins; it prints the bundle
+install steps and removes any retired generated hooks when you pass
+`--uninstall`.
 
 Omitting `--agent` auto-detects installed agents. An explicitly named agent is always configured,
 even when detection misses it; `--all` opts every supported agent into a bare run.
 
-## Hooks
+## Installation
 
-Guard and trace installation are independent. Run both commands when you want both components, or
-select both in the interactive prompt:
+`provon setup guard` installs both hook components for each selected agent:
 
-```bash
-provon setup guard
-provon setup ingest
-```
+- `PreToolUse` guard hooks that block or allow a tool call before it runs.
+- `PostToolUse`/`Stop` (or agent-equivalent) trace hooks that upload the session as evidence.
 
 Hooks auto-detect installed agents from config directories or commands on `PATH`; skipped tools are
 listed with a reason. Use `--all` to write every supported hook target, or name agents explicitly
@@ -87,27 +71,25 @@ By default hooks are written to the user's global config. Scope them to one repo
 
 ```bash
 provon setup guard --project-dir /path/to/project
-provon setup ingest --project-dir /path/to/project
 ```
 
-dsh has no project-level config and is skipped for `--project-dir` runs.
+dsh has no project-level generated hook; its bundle is installed into a dsh profile globally, and `--project-dir` is ignored for the dsh guidance/cleanup path.
 
 ### Uninstall
 
-Remove only the selected component:
+Remove the integrated guard and trace hooks together:
 
 ```bash
 provon setup guard --uninstall
-provon setup ingest --uninstall
 ```
 
-`--uninstall` accepts the same `--agent` and `--project-dir` filters. Only Provon-owned entries of
-the selected component are removed; other tools' hooks, the other component's hooks, and unrelated
-config keys are preserved. For Codex, trust-state entries are re-synced to the remaining hooks.
+`--uninstall` accepts the same `--agent` and `--project-dir` filters. Only Provon-owned entries are
+removed; other tools' hooks and unrelated config keys are preserved. For Codex, trust-state entries
+are re-synced to the remaining hooks.
 
 ## Trace Options
 
-`provon setup ingest` accepts the trace recording options:
+The bundled trace capture accepts the recording options:
 
 | Option                                        | Purpose                                                                  |
 | --------------------------------------------- | ------------------------------------------------------------------------ |
@@ -126,6 +108,9 @@ config keys are preserved. For Codex, trust-state entries are re-synced to the r
 
 The selectors are stored inside the baked `PROVON_TRACE_CONFIG` target record; treat them as recorded
 metadata rather than a guaranteed runtime filter in the current build.
+
+The `provon ingest trace` argv entry remains as the hidden runtime target invoked by installed
+hooks; it is not a manual command and has no standalone setup path.
 
 ## Prerequisites
 
@@ -175,15 +160,15 @@ metadata rather than a guaranteed runtime filter in the current build.
 
 ## Troubleshooting
 
-| Symptom                               | Likely cause                                                                            | Fix                                                                                                            |
-| ------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `setup.choice_required`               | Bare `provon setup` ran without an interactive terminal                                 | Run `provon setup guard\|ingest`, or pass a selection such as `provon setup 1,2`                               |
-| `setup.hooks.unknown_agent`           | Agent id has no hook support                                                            | Use `claude-code`, `codex`, `cursor`, `opencode`, `deepseek-harness`, or `pi`                                  |
-| `setup.hooks.missing_project_api_key` | Only a browser-login credential was available                                           | `provon auth token set --api-key <key> --project <id>`, then reinstall                                         |
-| `MISSING_PROJECT_ID`                  | No project in flags or profile                                                          | `provon project use <id>`, `provon auth token set`, or pass `--project <id>`                                   |
-| Target listed under `skipped`         | Tool not detected                                                                       | Verify the tool exists, or use `--all` (or an explicit `--agent`)                                              |
-| Hook installs but never denies        | No enabled Block rule matches, every rule is Off/Log, or key lacks `evaluations:invoke` | Check rule status/action on **Rules → Guardrails**; create a key with the default capabilities; re-run setup   |
-| Hook denies everything                | A broad rule with a Block action, or fail mode `closed` during an outage                | Review the rule; set it to Log; check the API origin from the agent shell                                      |
-| No traces for dsh                     | The generated dsh trace hook does not read dsh session logs                             | Install the [DeepSeek Harness plugin](../connect/dsh.md); keep the CLI guard only if you cannot use the bundle |
-| Codex hooks parked as pending trust   | Codex was running during setup                                                          | Re-run `provon setup guard --agent codex` / `provon setup ingest --agent codex`                                |
-| Duplicate traces for one session      | Two targets report the same project                                                     | Uninstall trace hooks and reinstall a single target; remove stale plugin files                                 |
+| Symptom                                | Likely cause                                                                            | Fix                                                                                                                                                                    |
+| -------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setup.hooks.unknown_agent`            | Agent id has no hook support                                                            | Use `claude-code`, `codex`, `cursor`, `opencode`, `deepseek-harness`, or `pi`                                                                                          |
+| `setup.hooks.missing_project_api_key`  | Only a browser-login credential was available                                           | `provon auth token set --api-key <key> --project <id>`, then reinstall                                                                                                 |
+| `MISSING_PROJECT_ID`                   | No project in flags or profile                                                          | `provon project use <id>`, `provon auth token set`, or pass `--project <id>`                                                                                           |
+| `TARGET_CONFLICT`                      | Hooks already report another project                                                    | Re-run with `--append`, or uninstall the existing target                                                                                                               |
+| Target listed under `skipped`          | Tool not detected                                                                       | Verify the tool exists, or use `--all` (or an explicit `--agent`)                                                                                                      |
+| Hook installs but never denies         | No enabled Block rule matches, every rule is Off/Log, or key lacks `evaluations:invoke` | Check rule status/action on **Rules → Guardrails**; create a key with the default capabilities; re-run setup                                                           |
+| Hook denies everything                 | A broad rule with a Block action, or fail mode `closed` during an outage                | Review the rule; set it to Log; check the API origin from the agent shell                                                                                              |
+| dsh guard/trace not active after setup | `deepseek-harness` is bundle-only; setup prints guidance instead of writing hooks       | Install [@provon/dsh](../connect/dsh.md) into the profile and restart dsh; remove any retired CLI hooks with `provon setup guard --agent deepseek-harness --uninstall` |
+| Codex hooks parked as pending trust    | Codex was running during setup                                                          | Re-run `provon setup guard --agent codex`                                                                                                                              |
+| Duplicate traces for one session       | Two targets report the same project                                                     | Uninstall hooks and reinstall a single target; remove stale plugin files                                                                                               |

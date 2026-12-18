@@ -64,9 +64,8 @@ content stance or word list.
   (`POST /v1/eval`, project derived from the API key), or the
   [DeepSeek Harness plugin](./docs/connect/dsh.md).
 - **Observability & findings.** Capture causal traces through
-  [OpenTelemetry](./docs/tracing/opentelemetry.md), live hooks, or
-  [transcript sync](./docs/tracing/agent-transcripts.md). Analyze the goal, tool activity, and final
-  answer together; group supported failures into **[Findings](./docs/findings/index.md)** with trace
+  [OpenTelemetry](./docs/tracing/opentelemetry.md) or the trace companion bundled with live
+  guard hooks. Analyze the goal, tool activity, and final answer together; group supported failures into **[Findings](./docs/findings/index.md)** with trace
   evidence, cause assessments, and repair directions. Coding agents can investigate the same
   evidence through the published [`@provon/mcp-server`](./docs/connect/mcp-server.md).
 - **Hand off the fix.** Send Findings to GitHub, GitLab, Linear, or Jira with evidence and

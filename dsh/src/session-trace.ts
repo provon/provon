@@ -590,6 +590,7 @@ export class SessionTrace {
             reason: errorMessage(error),
             failed: true,
             authorization: false,
+            payloadTooLarge: false,
             cwd: turn.cwd ?? '',
           };
         }

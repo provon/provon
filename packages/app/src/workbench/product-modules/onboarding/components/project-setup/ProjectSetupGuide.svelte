@@ -267,10 +267,9 @@
         ariaLabel="Agent hooks example"
       />
       <p class="mt-2 text-caption leading-4 text-muted-foreground">
-        Runs <code>provon setup guard</code> and <code>provon setup ingest</code> to install
-        PreToolUse guard hooks plus PostToolUse/Stop trace hooks for detected agents. Each tool
-        call is evaluated against this project's guardrails before it runs; matches are recorded as
-        trace evidence.
+        Runs <code>provon setup guard</code> to install PreToolUse guard hooks plus PostToolUse/Stop
+        trace capture for detected agents. Each tool call is evaluated against this project's rules
+        before it runs; decisions and matches are recorded as trace evidence for Findings.
       </p>
     </div>
   {:else if activeGuide === 'api-sdk'}

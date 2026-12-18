@@ -50,7 +50,6 @@
 - [Production tracing](./tracing/production.md): sampling, batching, privacy, and retention.
 - [Telemetry ingestion boundaries](./tracing/telemetry-architecture.md): OTLP and CLI intake boundaries; accepted signals and retention.
 - [OpenTelemetry for agent traces](./tracing/opentelemetry.md): SDK, Collector, and OTLP/HTTP configuration.
-- [Agent transcripts](./tracing/agent-transcripts.md): sync Claude Code, Codex, Pi, and generic JSON/JSONL sessions into normalized spans.
 - [Claude Code native telemetry](./tracing/claude-code.md): native Claude Code trace export.
 - [Codex native telemetry](./tracing/codex.md): native Codex trace export.
 
@@ -75,13 +74,11 @@
 ## CLI
 
 - [CLI overview](./cli/index.md): installation, command groups, and output contract.
-- [Setup CLI](./cli/install-hooks.md): `provon setup` for guard hooks and trace hooks; command reference.
+- [Setup CLI](./cli/install-hooks.md): `provon setup guard` installs guard hooks with bundled trace evidence; command reference.
 - [CLI authentication](./cli/authentication.md): profiles, credentials, projects, and origins.
 - [Workspace CLI](./cli/workspace.md): organizations, projects, members, and invitations.
 - [API keys CLI](./cli/api-keys.md): project API keys and usage policies.
 - [Tracing CLI](./cli/traces.md): query, inspect, summarize, and export traces.
-- [Ingest sync](./cli/sync.md): upload persisted transcripts as traces.
-- [Unified ingest](./cli/ingest.md): unified agent-session ingest (live hooks and sync).
 - [CLI diagnosis](./cli/diagnose.md): diagnose local evidence without persistence.
 - [Findings CLI](./cli/findings.md): review, hand off, and manage Findings.
 - [Connectors CLI](./cli/connectors.md): project connector integrations.

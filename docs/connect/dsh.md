@@ -9,19 +9,21 @@ Each turn is one trace. A guard decision is recorded on the `execute_tool` span 
 a separate trace; only profiles with tracing disabled fall back to a standalone guard span.
 
 > [!TIP]
-> Use this plugin instead of `provon setup guard --agent deepseek-harness` and
-> `provon setup ingest --agent deepseek-harness` for dsh. The generated CLI hooks remain available,
-> but they are guard-only for live capture and must not run alongside the plugin.
+> This bundle is the only supported dsh integration. `provon setup guard --agent
+deepseek-harness` now prints these install steps instead of generating CLI hooks. If you installed
+> the old generated plugins, remove them with `provon setup guard --agent deepseek-harness
+--uninstall` before enabling the bundle so a call is not evaluated twice.
 
 ## Choose the dsh integration
 
-| Path                        | What runs                                             | Live traces                        | Recommended                |
-| --------------------------- | ----------------------------------------------------- | ---------------------------------- | -------------------------- |
-| `@provon/dsh` bundle (this) | In-process cordis plugin: guard + session-event trace | Yes, one trace per turn            | Yes                        |
-| `provon setup` hooks        | Generated `.mjs` plugins that call the `provon` CLI   | No; dsh is guard-only in this path | Only for existing installs |
+| Path                           | What runs                                                                                | Live traces             | Recommended                      |
+| ------------------------------ | ---------------------------------------------------------------------------------------- | ----------------------- | -------------------------------- |
+| `@provon/dsh` bundle (this)    | In-process cordis plugin: guard + session-event trace                                    | Yes, one trace per turn | Yes, the only supported dsh path |
+| `provon setup` generated hooks | Retired; the command now prints bundle guidance and removes old plugins on `--uninstall` | No                      | No                               |
 
-Both paths can deny a tool call. Only the bundle records complete turn, model, and tool spans from
-dsh's own event log.
+Only the bundle can deny a tool call with full conversation context and record complete turn,
+model, and tool spans from dsh's own event log. Do not run retired generated hooks alongside the
+bundle, or a call is evaluated twice.
 
 ## Prerequisites
 
@@ -71,12 +73,12 @@ Open **Settings → Plugins → Provon**. DSH generates the form from the plugin
 | `apiKey`          | empty                    | Project API key. Prefer `apiKeyEnv` so the key stays out of the patch.  |
 | `apiKeyEnv`       | `PROVON_API_KEY`         | Environment variable read when `apiKey` is empty.                       |
 | `projectId`       | discovered               | Optional override when project discovery is unavailable.                |
-| `mode`            | `observe`                | `observe` records; `protect` enforces deny decisions.                   |
+| `mode`            | `protect`                | `protect` enforces deny decisions; `observe` records without blocking.  |
 | `guardEnabled`    | `true`                   | Evaluate `tools/pre-execute` calls.                                     |
 | `traceEnabled`    | `true`                   | Project dsh session events into traces.                                 |
 | `traceContent`    | `full`                   | `full` includes message text and tool input/output; `summary` omits it. |
 | `guardFailMode`   | `open`                   | Behavior when the decision API is unreachable in `protect` mode.        |
-| `guardTimeoutMs`  | `3000`                   | Decision budget for protect and background observe evaluations.         |
+| `guardTimeoutMs`  | `8000`                   | Decision budget for protect and background observe evaluations.         |
 | `flushIntervalMs` | `2000`                   | Batch and spool-drain interval.                                         |
 | `spoolDir`        | `$DSH_HOME/provon/spool` | Local queue for batches that cannot reach Provon.                       |
 | `workbenchUrl`    | `apiOrigin`              | Origin used by `/provon link`; set it for split-domain deployments.     |
@@ -134,7 +136,9 @@ ends.
 
 `traceContent: full` uploads model messages and tool input/output. Use `summary` when source code or
 tool payloads must stay out of Provon; the span structure, model, usage, tool name, status, and
-structured error types remain. Reasoning, tool contents and error messages are omitted in summary.
+structured error types remain. Reasoning, tool contents and error messages are omitted in summary, so
+structured failure repetition still works but argument-, content-, and claim-based diagnosis has less
+evidence.
 
 Batches flush at turn boundaries and on `flushIntervalMs`. A turn larger than 64 spans is split into
 64-span uploads. A failed upload is written to `spoolDir` with user-only permissions and retried on
@@ -175,20 +179,20 @@ trace.
 4. Switch back to `observe` and repeat. The tool should run, and the same span should show
    `wouldBlock` without a separate guard trace.
 
-## Legacy CLI hooks
+## Migrating from the retired CLI hooks
 
-`provon setup guard` / `provon setup ingest` with `--agent deepseek-harness` write generated plugins
-under `$DSH_HOME` and patch each profile. Do not run them with the bundle.
+Earlier releases generated `provon-guard-plugin.mjs` / `provon-trace-plugin.mjs` under `$DSH_HOME`
+and patched each profile. That path is retired: it reviewed calls without dsh conversation context,
+used a different conversation identity than the bundle, and could not record session traces.
 
-Remove the generated components before installing the bundle:
+Remove the retired components (one command clears both the guard and trace files and patch rows):
 
 ```bash
-provon setup guard --uninstall --agent deepseek-harness
-provon setup ingest --uninstall --agent deepseek-harness
+provon setup guard --agent deepseek-harness --uninstall
 ```
 
-The CLI path is still useful for existing installations, but its trace handler does not read dsh's
-session log; see [Agent hooks](./agent-hooks.md).
+Then install the bundle above and restart dsh. Do not keep the generated plugins alongside the
+bundle, or every tool call is evaluated and recorded twice.
 
 ## Remove
 
@@ -211,7 +215,7 @@ CLI hooks are untouched.
 | Session link is missing or 404       | Project discovery failed, or the Workbench is on a different origin            | Set `projectId`; set `workbenchUrl` for split-domain deployments                                                                        |
 | Traces never leave the spool         | API and OTLP are split domains, or the API key was revoked                     | Set `otelOrigin`; check `/provon` for the invalid-key state                                                                             |
 | Every tool is denied                 | `protect` with a broad enforced rule, or `guardFailMode: closed`               | Review **Rules → Guardrails**; use `observe` or `open` while diagnosing                                                                 |
-| Duplicate decisions or spans         | Legacy generated dsh hooks still installed                                     | Uninstall the CLI guard/ingest components for `deepseek-harness`; keep only the bundle                                                  |
+| Duplicate decisions or spans         | Retired generated dsh hooks still installed                                    | Run `provon setup guard --agent deepseek-harness --uninstall`; keep only the bundle                                                     |
 | Guard adds noticeable latency        | Decision round-trip exceeds the budget                                         | Move Provon closer to dsh, keep `guardTimeoutMs` within the network budget, or run `observe`; use at least 6000 for semantic rules      |
 
 Rotate a leaked project key in **API keys**, then update the plugin secret or environment variable.

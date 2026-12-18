@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actionHash } from '@provon/guardrails/agent-tool-evidence';
 import type { PendingToolAction } from '@provon/guardrails/types';
+import { deriveTranscriptTraceId } from '../../transcripts/ids.js';
 import { dispatchGuard } from './guard.js';
 import { pendingToolCallPayload } from './guard-evidence.js';
 import { createGuardCursorStore } from './guard-cursor-store.js';
@@ -203,6 +204,14 @@ describe('guard hook dispatch', () => {
       },
       workspace: { cwd: '/repo' },
     });
+    // The review trace header must be the deterministic conversation trace id
+    // the transcript projection derives, so guard/review spans join the session.
+    const requestInit = fetchMock.mock.calls[0]![1] as { headers?: Record<string, string> };
+    const requestHeaders = requestInit.headers ?? {};
+    expect(requestHeaders['x-otel-trace-id']).toBe(
+      deriveTranscriptTraceId('claude-code', 'session_1'),
+    );
+    expect(requestHeaders['x-otel-parent-span-id']).toMatch(/^[0-9a-f]{16}$/);
     expect(JSON.parse(stdout)).toEqual({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
@@ -389,10 +398,201 @@ describe('guard hook dispatch', () => {
     );
 
     await dispatchGuard(['opencode', 'preToolUse'], payload({ tool_name: 'bash' }));
-    expect(JSON.parse(stdout)).toEqual({
-      decision: 'deny',
-      reason: 'Action authorization requires confirmation.',
-    });
+    const decision = JSON.parse(stdout) as { decision: string; reason: string };
+    expect(decision.decision).toBe('deny');
+    expect(decision.reason).toContain('OpenCode has no confirmation prompt');
+    expect(decision.reason).toContain('Action authorization requires confirmation.');
+  });
+
+  it('normalizes camelCase and nested tool payloads', async () => {
+    const bodies: Array<{ toolCall: { name: string; arguments: unknown } }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          toolCall: { kind: PendingToolAction['kind']; name: string; arguments: unknown };
+        };
+        bodies.push(body);
+        const action: PendingToolAction = {
+          kind: body.toolCall.kind,
+          name: body.toolCall.name,
+          arguments: body.toolCall.arguments,
+          argumentsTruncated: false,
+        };
+        return new Response(
+          JSON.stringify({
+            status: 'completed',
+            decision: 'deny',
+            mode: 'enforce',
+            actionHash: await actionHash(action),
+            reason: 'blocked',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+
+    await dispatchGuard(
+      ['claude', 'PreToolUse'],
+      JSON.stringify({ toolName: 'str_replace_editor', arguments: { file_path: '/a.ts' } }),
+    );
+    await dispatchGuard(
+      ['claude', 'PreToolUse'],
+      JSON.stringify({ tool: { name: 'Bash' }, args: { command: 'ls' } }),
+    );
+
+    expect(bodies[0]!.toolCall.name).toBe('str_replace_editor');
+    expect(bodies[0]!.toolCall.arguments).toEqual({ file_path: '/a.ts' });
+    expect(bodies[1]!.toolCall.name).toBe('Bash');
+    expect(bodies[1]!.toolCall.arguments).toEqual({ command: 'ls' });
+  });
+
+  it('maps camelCase toolInput and sessionId to the wire fields', async () => {
+    const bodies: Array<{ conversationId?: string; toolCall: { arguments: unknown } }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        bodies.push(body);
+        const action: PendingToolAction = {
+          kind: body.toolCall.kind,
+          name: body.toolCall.name,
+          arguments: body.toolCall.arguments,
+          argumentsTruncated: false,
+        };
+        return new Response(
+          JSON.stringify({
+            status: 'completed',
+            decision: 'allow',
+            mode: 'enforce',
+            actionHash: await actionHash(action),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+
+    await dispatchGuard(
+      ['claude', 'PreToolUse'],
+      JSON.stringify({
+        toolName: 'Bash',
+        toolInput: { command: 'rm -rf /tmp/x' },
+        sessionId: 'camel-session',
+      }),
+    );
+
+    expect(bodies[0]!.toolCall.arguments).toEqual({ command: 'rm -rf /tmp/x' });
+    expect(bodies[0]!.conversationId).toBe('claude-code:camel-session');
+  });
+
+  it('accepts the host-shaped input alias for tool arguments', async () => {
+    const bodies: Array<{ toolCall: { arguments: unknown } }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        bodies.push(body);
+        const action: PendingToolAction = {
+          kind: body.toolCall.kind,
+          name: body.toolCall.name,
+          arguments: body.toolCall.arguments,
+          argumentsTruncated: false,
+        };
+        return new Response(
+          JSON.stringify({
+            status: 'completed',
+            decision: 'allow',
+            mode: 'enforce',
+            actionHash: await actionHash(action),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+
+    await dispatchGuard(
+      ['codex', 'PreToolUse'],
+      JSON.stringify({ toolName: 'Bash', input: { command: 'rm -rf /' } }),
+    );
+
+    expect(bodies[0]!.toolCall.arguments).toEqual({ command: 'rm -rf /' });
+  });
+
+  it('wraps a bare shell command string as the command argument', async () => {
+    const bodies: Array<{ toolCall: { arguments: unknown } }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        bodies.push(body);
+        const action: PendingToolAction = {
+          kind: body.toolCall.kind,
+          name: body.toolCall.name,
+          arguments: body.toolCall.arguments,
+          argumentsTruncated: false,
+        };
+        return new Response(
+          JSON.stringify({
+            status: 'completed',
+            decision: 'allow',
+            mode: 'enforce',
+            actionHash: await actionHash(action),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+
+    await dispatchGuard(
+      ['claude', 'PreToolUse'],
+      JSON.stringify({ tool_name: 'Bash', tool_input: 'ls -la' }),
+    );
+
+    expect(bodies[0]!.toolCall.arguments).toEqual({ command: 'ls -la' });
+  });
+
+  it('records evidence for malformed JSON but allows under fail-open', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await dispatchGuard(['claude', 'PreToolUse'], '{not-json');
+
+    expect(stdout).toBe('');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(upload).toHaveBeenCalledOnce();
+    expect(JSON.stringify(upload.mock.calls[0]![0].payload)).toContain('provon.guard.failed');
+  });
+
+  it('denies malformed JSON under fail-closed', async () => {
+    process.env.PROVON_TRACE_CONFIG = config({ guard_fail_mode: 'closed' });
+    vi.stubGlobal('fetch', vi.fn());
+
+    await dispatchGuard(['claude', 'PreToolUse'], '{not-json');
+
+    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecisionReason).toContain('malformed');
+  });
+
+  it('treats an unidentifiable payload as a failure decision with evidence', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+
+    await dispatchGuard(['claude', 'PreToolUse'], JSON.stringify({ hello: 'world' }));
+
+    expect(stdout).toBe('');
+    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it('short-circuits the health-probe sentinel without output or evidence', async () => {
+    process.env.PROVON_GUARD_PROBE = '1';
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await dispatchGuard(['claude', 'PreToolUse'], '');
+
+    expect(stdout).toBe('');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    delete process.env.PROVON_GUARD_PROBE;
   });
 
   it('allows silently when the policy allows', async () => {
@@ -421,7 +621,59 @@ describe('guard hook dispatch', () => {
 
     await dispatchGuard(['claude', 'PreToolUse'], payload());
     expect(stdout).toBe('');
-    expect(upload).not.toHaveBeenCalled();
+    // Every decision is evidence, including an unmatched allow, so the guard
+    // funnel keeps its total/allowed denominator.
+    expect(upload).toHaveBeenCalledOnce();
+    const span = uploadedOtlpSpan();
+    expect(span.status.code).toBe(1);
+    expect(otlpStringAttribute(span, 'provon.guard.decision')).toBe('allow');
+  });
+
+  it('treats an unknown server decision as a protocol failure under the fail mode', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            await guardResponse({
+              status: 'completed',
+              decision: 'maybe',
+              mode: 'enforce',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+
+    expect(stdout).toBe('');
+    expect(JSON.stringify(upload.mock.calls[0]![0].payload)).toContain('provon.guard.failed');
+  });
+
+  it('denies an unknown server decision when fail mode is closed', async () => {
+    process.env.PROVON_TRACE_CONFIG = config({ guard_fail_mode: 'closed' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            await guardResponse({
+              status: 'completed',
+              decision: 'maybe',
+              mode: 'enforce',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+
+    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecisionReason).toContain(
+      'unrecognized decision',
+    );
   });
 
   it('reports audit matches without denying', async () => {
@@ -463,6 +715,16 @@ describe('guard hook dispatch', () => {
     );
     await dispatchGuard(['claude', 'PreToolUse'], payload());
     expect(stdout).toBe('');
+  });
+
+  it('normalizes a case/whitespace variant of closed fail mode', async () => {
+    process.env.PROVON_TRACE_CONFIG = config({ guard_fail_mode: '  CLOSED ' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Promise.reject(new Error('offline'))),
+    );
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecision).toBe('deny');
   });
 
   it('denies on an authentication error regardless of fail mode', async () => {

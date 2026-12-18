@@ -3,7 +3,9 @@ import { createApiClient } from '../api-client-factory.js';
 import {
   guardTraceCompanionWarnings,
   hookInstallationStatuses,
+  probeInstalledHookCommands,
 } from '../agent-hooks/installation-status.js';
+import { hookAgentId } from '../agent-hooks/install-targets.js';
 import { CliCommandInputError } from '../cli-errors.js';
 import type { CliRuntime } from '../cli-runtime.js';
 import { configureCommandIo, runCommandAction } from '../command-action.js';
@@ -29,6 +31,9 @@ export function registerDoctorCommand(program: Command, runtime: CliRuntime): vo
     runCommandAction(runtime, async () => {
       const client = await createApiClient(runtime, doctor);
       const hooks = hookInstallationStatuses();
+      // Active launcher probe: detects hooks that are textually present but
+      // cannot start under a minimal GUI/IDE PATH. Best-effort and offline-safe.
+      const hookHealth = probeInstalledHookCommands();
       const report = {
         api: {
           url: client.resolvedApiUrl,
@@ -45,6 +50,7 @@ export function registerDoctorCommand(program: Command, runtime: CliRuntime): vo
           role: null as string | null,
         },
         hooks,
+        hookHealth,
       };
 
       let projects: DoctorProject[] = [];
@@ -80,6 +86,22 @@ export function registerDoctorCommand(program: Command, runtime: CliRuntime): vo
       }
 
       warnings.push(...guardTraceCompanionWarnings(hooks));
+
+      const brokenHooks = hookHealth.filter((entry) => !entry.ok);
+      for (const broken of brokenHooks) {
+        // The setup --agent vocabulary uses stable agent ids (`claude-code`),
+        // not the internal target name (`claude`).
+        const agentId = hookAgentId(broken.target);
+        warnings.push(
+          `Provon ${broken.component} hook for ${agentId} could not start under a minimal PATH (exit ${broken.status ?? 'spawn error'}${broken.error ? `: ${broken.error}` : ''}). Reinstall with \`provon setup guard --agent ${agentId}\` so the command uses an absolute launcher.`,
+        );
+      }
+      const guardCommands = hookHealth.filter((entry) => entry.component === 'guard');
+      if (guardCommands.length > 0 && guardCommands.every((entry) => !entry.failClosed)) {
+        warnings.push(
+          'Installed guard hooks use the fail-open policy: an unreachable Provon API allows tool calls. Use `provon setup guard --fail-mode closed` for fail-closed enforcement.',
+        );
+      }
 
       writeSuccess(runtime, report, { warnings });
     }),

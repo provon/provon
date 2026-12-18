@@ -1,0 +1,124 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  hookLauncher,
+  isGitTracked,
+  isProvonGuardCommand,
+  isProvonOwnedCommand,
+  isProvonTraceCommand,
+  stableNodeExecutable,
+  writeJsonAndTouch,
+} from './merge.js';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('hook command ownership', () => {
+  it('recognizes legacy bare provon commands', () => {
+    expect(isProvonGuardCommand('provon guard evaluate claude preToolUse')).toBe(true);
+    expect(isProvonTraceCommand('provon ingest trace claude postToolUse')).toBe(true);
+    expect(isProvonGuardCommand('provon ingest guard claude preToolUse')).toBe(true);
+  });
+
+  it('recognizes the self-contained absolute node + bin.js launcher', () => {
+    const guard =
+      'PATH="/opt/node/bin:$PATH" PROVON_TRACE_CONFIG=\'{"project_id":"p"}\' ' +
+      "'/opt/node/bin/node' '/opt/provon/cli/dist/bin.js' guard evaluate dsh preToolUse";
+    const trace =
+      "PATH=\"/opt/node/bin:$PATH\" '/opt/node/bin/node' '/opt/provon/cli/dist/bin.js' ingest trace pi stop";
+    expect(isProvonGuardCommand(guard)).toBe(true);
+    expect(isProvonTraceCommand(trace)).toBe(true);
+    expect(isProvonOwnedCommand(guard)).toBe(true);
+    expect(isProvonOwnedCommand(trace)).toBe(true);
+  });
+
+  it('does not claim unrelated commands', () => {
+    expect(isProvonGuardCommand('npm test')).toBe(false);
+    expect(isProvonTraceCommand('node /opt/other/dist/bin.js build')).toBe(false);
+  });
+
+  it('builds an absolute launcher from the stable node and entry', () => {
+    const launcher = hookLauncher();
+    expect(launcher).toContain(stableNodeExecutable());
+    expect(launcher).toContain(path.resolve(process.argv[1] ?? ''));
+  });
+
+  it('prefers the upgrade-stable Homebrew symlink over a versioned Cellar path', () => {
+    const versioned = '/opt/homebrew/Cellar/node@22/22.23.5_3/bin/node';
+    // On this machine the stable symlink exists; elsewhere the helper falls
+    // back to the concrete path rather than inventing a missing binary.
+    const resolved = stableNodeExecutable(versioned);
+    if (existsSync('/opt/homebrew/bin/node')) {
+      expect(resolved).toBe('/opt/homebrew/bin/node');
+    } else {
+      expect(resolved).toBe(versioned);
+    }
+  });
+});
+
+describe('writeJsonAndTouch', () => {
+  it('backs up an unparseable config instead of destroying it', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'provon-corrupt-'));
+    dirs.push(root);
+    const file = path.join(root, 'settings.json');
+    const corrupt = '{ "model": "keep-me", broken,,,';
+    writeFileSync(file, corrupt);
+
+    const backup = writeJsonAndTouch(file, { hooks: {} });
+
+    expect(backup).toBeTruthy();
+    expect(readFileSync(backup!, 'utf8')).toBe(corrupt);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ hooks: {} });
+  });
+
+  it('does not back up a valid file', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'provon-valid-'));
+    dirs.push(root);
+    const file = path.join(root, 'settings.json');
+    writeFileSync(file, JSON.stringify({ model: 'x' }));
+
+    expect(writeJsonAndTouch(file, { model: 'y' })).toBeNull();
+  });
+});
+
+describe('isGitTracked', () => {
+  it('reports a tracked file and false for an untracked one', () => {
+    let gitAvailable = true;
+    try {
+      execFileSync('git', ['--version'], { stdio: 'ignore' });
+    } catch {
+      gitAvailable = false;
+    }
+    if (!gitAvailable) return;
+
+    const root = mkdtempSync(path.join(tmpdir(), 'provon-git-tracked-'));
+    dirs.push(root);
+    execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: root,
+      stdio: 'ignore',
+    });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: root, stdio: 'ignore' });
+
+    const tracked = path.join(root, '.claude', 'settings.json');
+    mkdirSync(path.dirname(tracked), { recursive: true });
+    writeFileSync(tracked, '{}');
+    execFileSync('git', ['add', '.claude/settings.json'], { cwd: root, stdio: 'ignore' });
+
+    expect(isGitTracked(root, tracked)).toBe(true);
+    expect(isGitTracked(root, path.join(root, '.claude', 'untracked.json'))).toBe(false);
+  });
+
+  it('returns false outside a git repository', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'provon-no-git-'));
+    dirs.push(root);
+    const file = path.join(root, 'settings.json');
+    writeFileSync(file, '{}');
+    expect(isGitTracked(root, file)).toBe(false);
+  });
+});

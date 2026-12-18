@@ -12,6 +12,7 @@ import {
   ensureGitignore,
   guardHookConfigEnv,
   isComponentCommand,
+  isGitTracked,
   mergeHookEvents,
   readJsonObject,
   traceHookConfigEnv,
@@ -32,6 +33,10 @@ export interface ClaudeInstallResult {
   target: 'claude';
   settingsPath: string;
   scope: 'global' | 'project';
+  /** Project settings file is already git-tracked; .gitignore cannot hide the key. */
+  secretFileTracked?: boolean;
+  /** A pre-existing unparseable settings file was preserved at this backup path. */
+  configBackup?: string | null;
 }
 
 /** Claude settings file: global `~/.claude/settings.json`, project `<dir>/.claude/settings.json`. */
@@ -121,11 +126,19 @@ export function installClaudeHooks(
         };
 
   settings.hooks = mergeHookEvents(existingHooks, additions, componentReplacePredicate(component));
-  writeJsonAndTouch(settingsPath, settings);
+  const configBackup = writeJsonAndTouch(settingsPath, settings);
 
-  if (opts.projectDir) ensureGitignore(opts.projectDir, '.claude');
+  if (opts.projectDir) {
+    ensureGitignore(opts.projectDir, '.claude');
+  }
 
-  return { target: 'claude', settingsPath, scope: opts.projectDir ? 'project' : 'global' };
+  return {
+    target: 'claude',
+    settingsPath,
+    scope: opts.projectDir ? 'project' : 'global',
+    configBackup,
+    ...(opts.projectDir ? { secretFileTracked: isGitTracked(opts.projectDir, settingsPath) } : {}),
+  };
 }
 
 /** Remove Provon hooks of one component from Claude's settings.json. */

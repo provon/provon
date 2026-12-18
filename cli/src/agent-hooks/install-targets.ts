@@ -7,7 +7,7 @@ import type { HookComponent, HookConfigOptions, UninstallResult } from './merge.
 import { claudeConfigPresent, installClaudeHooks, uninstallClaudeHooks } from './claude.js';
 import { codexConfigPresent, installCodexHooks, uninstallCodexHooks } from './codex.js';
 import { cursorConfigPresent, installCursorHooks, uninstallCursorHooks } from './cursor.js';
-import { dshConfigPresent, installDshHooks, uninstallDshHooks } from './dsh.js';
+import { dshConfigPresent, uninstallDshHooks } from './dsh.js';
 import { installOpencodeHooks, opencodeConfigPresent, uninstallOpencodeHooks } from './opencode.js';
 import { installPiHooks, piConfigPresent, uninstallPiHooks } from './pi.js';
 
@@ -86,12 +86,14 @@ export function installHookTarget(input: {
       return installCodexHooks(common, input.component) as unknown as Record<string, unknown>;
     case 'opencode':
       return installOpencodeHooks(common, input.component) as unknown as Record<string, unknown>;
-    case 'dsh':
-      return installDshHooks(common, input.component) as unknown as Record<string, unknown>;
     case 'cursor':
       return installCursorHooks(common, input.component) as unknown as Record<string, unknown>;
     case 'pi':
       return installPiHooks(common, input.component) as unknown as Record<string, unknown>;
+    case 'dsh':
+      // dsh is converged on the @provon/dsh bundle; runHookSetup handles it
+      // with bundle guidance and never reaches the per-target installer.
+      throw new Error('dsh uses the @provon/dsh bundle instead of generated CLI hooks');
   }
 }
 
@@ -108,7 +110,8 @@ export function uninstallHookTarget(
     case 'opencode':
       return uninstallOpencodeHooks({ projectDir }, component);
     case 'dsh':
-      return uninstallDshHooks(component);
+      // The retired dsh path is removed wholesale (guard + trace artifacts).
+      return uninstallDshHooks();
     case 'cursor':
       return uninstallCursorHooks({ projectDir }, component);
     case 'pi':

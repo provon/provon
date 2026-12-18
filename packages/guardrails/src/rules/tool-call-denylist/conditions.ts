@@ -1,6 +1,8 @@
 import { isRecord } from '../../json.js';
+import { hasCatastrophicShellCommand } from './shell-command.js';
 import type { ToolCallDenylistRule } from './config.js';
 export function toolCallDenylistRuleMatches(rule: ToolCallDenylistRule, actual: unknown): boolean {
+  if (rule.operator === 'shell_dangerous') return hasCatastrophicShellCommand(actual);
   if (rule.operator === 'exists') return actual !== undefined && actual !== null;
   if (rule.operator === 'not_exists') return actual === undefined || actual === null;
   if (rule.operator === 'eq') return primitiveEquals(actual, rule.expectedValue);

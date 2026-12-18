@@ -33,6 +33,12 @@ export interface RecoveryContext {
    * (the common case). When omitted only an explicit `ok` status counts.
    */
   lexicon?: CompiledLexicon;
+  /**
+   * Exclusive sequence floor for cluster-scoped recovery. A repeated-operation
+   * cluster's own calls and paired results must not be treated as recovery of
+   * that same cluster; recovery starts only after the whole cluster ends.
+   */
+  afterSequence?: number;
 }
 
 const EXECUTION_NODE_KINDS: ReadonlySet<DiagnosticTrajectoryEvent['kind']> = new Set([
@@ -70,14 +76,15 @@ export function assessRecovery(
   ctx: RecoveryContext,
 ): RecoveryAssessment {
   const errorSequence = errorNode.sequence;
-  if (errorSequence === null) {
+  const recoveryStartSequence = ctx.afterSequence ?? errorSequence;
+  if (recoveryStartSequence === null) {
     return { recovered: false, recoveryType: null, recoveryEventIds: [] };
   }
   const errorReferences = concreteReferences(errorNode);
   const errorTool = errorNode.toolName ?? null;
 
   for (const node of ctx.trajectory.events) {
-    if (node.sequence === null || node.sequence <= errorSequence) continue;
+    if (node.sequence === null || node.sequence <= recoveryStartSequence) continue;
     if (!EXECUTION_NODE_KINDS.has(node.kind)) continue;
     if (!isSuccessfulNode(node, ctx.lexicon)) continue;
 

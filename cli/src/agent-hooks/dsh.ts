@@ -1,77 +1,47 @@
-// Install DeepSeek Harness (dsh) hooks. dsh has no shell-hooks file of its own
-// — its native extension mechanism is cordis plugins — so Provon GENERATES
-// self-contained plugins (like the OpenCode installer) instead of relying on
-// dsh's optional Claude-Code bridge package:
+// DeepSeek Harness (dsh) integration.
 //
-//   1. `$DSH_HOME/provon-guard-plugin.mjs` — a dependency-free ESM cordis plugin
-//      (node builtins only) that answers the `tools/pre-execute` waterfall with a
-//      synchronous `provon guard evaluate dsh preToolUse` decision.
-//   2. `$DSH_HOME/provon-trace-plugin.mjs` — fires on `agent/turn-stopping`
-//      (→ Stop) and `tools/post-execute` (→ PostToolUse) and hands a CC-shaped
-//      payload ({session_id, transcript_path, cwd, hook_event_name}) to a
-//      DETACHED `provon ingest trace dsh <hook>`.
-//   3. A plugin row in each profile's `$DSH_HOME/profiles/<p>/cordis.patch.yml`
-//      mounting the file by ABSOLUTE PATH. Each component owns its own
-//      marker-fenced block, so guard and trace install/uninstall independently
-//      without touching the user's own patch rows.
+// dsh has ONE supported Provon integration: the in-process `@provon/dsh`
+// cordis bundle (see ../../../dsh). It guards `tools/pre-execute` and projects
+// committed session events into complete turn traces inside the host process,
+// with native ask support, spool/retry and a stable conversation identity.
 //
-// dsh has no project-level config dir: installs are always global ($DSH_HOME),
-// and install-hooks skips dsh under `--project-dir`.
+// The CLI used to generate self-contained guard/trace `.mjs` plugins that spawned
+// the `provon` binary per event. That path was retired: it could not read dsh's
+// session events (so semantic/authorization reviews had no conversation context),
+// used a different conversation namespace than the bundle, and duplicated every
+// decision when both paths were mounted. This module now only:
+//   1. detects an existing dsh home / profiles;
+//   2. reports the bundle installation guidance;
+//   3. removes the retired generated plugins and their patch rows (migration).
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {
-  CONFIG_ENV,
-  HOOK_MARKER,
-  guardHookConfigEnv,
-  traceHookConfigEnv,
-  type HookComponent,
-  type HookConfigOptions,
-  type UninstallResult,
-} from './merge.js';
+import { HOOK_MARKER, type HookComponent, type UninstallResult } from './merge.js';
 
-const PLUGIN_FILES: Record<HookComponent, string> = {
+const LEGACY_PLUGIN_FILES: Record<HookComponent, string> = {
   guard: 'provon-guard-plugin.mjs',
   trace: 'provon-trace-plugin.mjs',
 };
 
-/** Stable patch-row ids, so dsh's loader treats re-installs as the same entry. */
+/** Stable patch-row ids, so removal can find the rows older installs wrote. */
 const PATCH_ROW_IDS: Record<HookComponent, string> = {
   guard: 'provon-guard-hooks',
   trace: 'provon-trace-hooks',
 };
-
-export interface DshInstallOptions extends HookConfigOptions {
-  /** Accepted for signature uniformity; dsh has no project-level config dir —
-   *  the caller (install-hooks) skips dsh entirely under --project-dir. */
-  projectDir?: string;
-}
-
-export interface DshInstallResult {
-  target: 'dsh';
-  component: HookComponent;
-  /** The generated cordis plugin ($DSH_HOME/provon-<component>-plugin.mjs). */
-  pluginPath: string;
-  scope: 'global';
-  /** Profiles whose cordis.patch.yml now mounts the plugin → hooks are live there. */
-  patchedProfiles: string[];
-  /** Human guidance for anything the install couldn't finish on its own. */
-  notices: string[];
-}
 
 /** dsh home dir — $DSH_HOME when set, else ~/.dsh. */
 export function dshHome(): string {
   return process.env.DSH_HOME?.trim() || path.join(os.homedir(), '.dsh');
 }
 
-/** The generated plugin path for one component. */
+/** Path of a retired generated plugin for one component. */
 export function dshPluginPath(component: HookComponent): string {
-  return path.join(dshHome(), PLUGIN_FILES[component]);
+  return path.join(dshHome(), LEGACY_PLUGIN_FILES[component]);
 }
 
 /**
- * Whether dsh's global home exists (`~/.dsh` / $DSH_HOME) — sessions, profiles
+ * Whether dsh's global home exists (~/.dsh / $DSH_HOME) — sessions, profiles
  * and settings all live under it, so its presence is the install evidence.
  * ORed with `which dsh` by the install-hooks gate.
  */
@@ -104,218 +74,73 @@ function profilePatchPath(profile: string): string {
   return path.join(profilesDir(), profile, 'cordis.patch.yml');
 }
 
-function patchBlock(component: HookComponent): { begin: string; end: string; rowId: string } {
+function patchBlock(component: HookComponent): { begin: string; end: string } {
   const label = `provon-${component}`;
   return {
     begin: `# >>> ${label} hooks >>> (managed by \`provon\`; do not edit this block)`,
     end: `# <<< ${label} hooks <<<`,
-    rowId: PATCH_ROW_IDS[component],
   };
 }
 
-/**
- * The header shared by both generated plugins: baked env and the installer node's
- * bin dir (hooks may run under a GUI-launched dsh with a minimal PATH). Node
- * builtins only — a throwing plugin fails dsh BOOT, so every entry point is fenced.
- */
-function pluginPrelude(env: Record<string, string>): string {
-  return `// Generated by \`provon\`; re-running \`provon setup guard\` /
-// \`provon setup ingest\` regenerates it and their \`--uninstall\` forms remove it
-// (with its cordis.patch.yml row). Marker: ${HOOK_MARKER}.
-import { spawn } from "node:child_process";
-import { appendFileSync } from "node:fs";
-import { join } from "node:path";
-import { homedir } from "node:os";
-
-const PROVON_ENV = ${JSON.stringify(env, null, 2)};
-const NODE_DIR = ${JSON.stringify(path.dirname(process.execPath))};
-
-function log(line) {
-  try {
-    appendFileSync(
-      join(homedir(), ".provon", "dsh-plugin.log"),
-      \`[\${new Date().toISOString()}] \${line}\\n\`,
-    );
-  } catch {}
-}
-
-function childEnv() {
-  return {
-    ...process.env,
-    PATH: \`\${NODE_DIR}:\${process.env.PATH || ""}\`,
-    ...PROVON_ENV,
-  };
-}
-`;
-}
-
-/** `tools/pre-execute` answers with the synchronous guard decision. */
-function guardPluginSource(env: Record<string, string>): string {
-  return `// Provon DeepSeek Harness (dsh) guard plugin — tool-call guardrails.
-${pluginPrelude(env)}
-export const name = "provon-guard";
-const GUARD_TIMEOUT_MS = 12000;
-
-/** Run the guard entry and resolve its decision (null = allow). */
-function runGuard(payload) {
-  return new Promise((resolve) => {
+/** Whether any retired CLI-generated dsh plugin or patch row is still on disk. */
+export function legacyDshHooksPresent(): boolean {
+  for (const component of ['guard', 'trace'] as const) {
     try {
-      const child = spawn("provon", ["guard", "evaluate", "dsh", "preToolUse"], {
-        env: childEnv(),
-        stdio: ["pipe", "pipe", "ignore"],
-      });
-      let out = "";
-      const timer = setTimeout(() => {
-        try {
-          child.kill();
-        } catch {}
-        resolve(null);
-      }, GUARD_TIMEOUT_MS);
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk) => (out += chunk));
-      child.on("error", (err) => {
-        clearTimeout(timer);
-        log(\`guard spawn error: \${err && err.message}\`);
-        resolve(null);
-      });
-      child.on("close", () => {
-        clearTimeout(timer);
-        if (!out.trim()) {
-          resolve(null);
-          return;
-        }
-        try {
-          resolve(JSON.parse(out));
-        } catch (err) {
-          log(\`guard output error: \${err && err.message ? err.message : String(err)}\`);
-          resolve(null);
-        }
-      });
-      child.stdin.on("error", () => {});
-      child.stdin.end(JSON.stringify(payload));
-    } catch (err) {
-      log(\`guard error: \${err && err.message ? err.message : String(err)}\`);
-      resolve(null);
+      if (fs.existsSync(dshPluginPath(component))) return true;
+    } catch {
+      /* ignore */
     }
-  });
-}
-
-export function apply(ctx) {
-  ctx.on("tools/pre-execute", async (exec, next) => {
+  }
+  for (const profile of listDshProfiles()) {
     try {
-      const decision = await runGuard({
-        hook_event_name: "PreToolUse",
-        tool_name: exec && exec.name,
-        tool_input: exec && exec.arguments !== undefined ? exec.arguments : {},
-        session_id: exec && exec.agent ? exec.agent.id : undefined,
-        cwd: process.cwd(),
-      });
-      if (decision && decision.kind === "deny") {
-        return { kind: "deny", reason: decision.reason || "Blocked by Provon guardrails." };
+      const content = fs.readFileSync(profilePatchPath(profile), 'utf8');
+      if (
+        content.includes(HOOK_MARKER) ||
+        content.includes(PATCH_ROW_IDS.guard) ||
+        content.includes(PATCH_ROW_IDS.trace)
+      ) {
+        return true;
       }
-    } catch (err) {
-      log(\`guard error: \${err && err.message ? err.message : String(err)}\`);
+    } catch {
+      /* ignore */
     }
-    return next();
-  });
-}
-`;
-}
-
-/** Session traces on turn-stopping / post-execute. */
-function tracePluginSource(env: Record<string, string>): string {
-  return `// Provon DeepSeek Harness (dsh) trace plugin — reports session traces to Provon.
-${pluginPrelude(env)}
-export const name = "provon-trace";
-
-function report(payload, hookName) {
-  try {
-    const child = spawn("provon", ["ingest", "trace", "dsh", hookName], {
-      env: childEnv(),
-      stdio: ["pipe", "ignore", "ignore"],
-      detached: true,
-    });
-    child.on("error", (err) => log(\`spawn error: \${err && err.message}\`));
-    child.stdin.on("error", () => {});
-    child.stdin.end(JSON.stringify(payload));
-    child.unref();
-  } catch (err) {
-    log(\`report error: \${err && err.message ? err.message : String(err)}\`);
   }
+  return false;
 }
 
-export function apply(ctx) {
-  ctx.on("agent/turn-stopping", (session) => {
-    try {
-      report({
-        hook_event_name: "stop",
-        session_id: session?.id,
-        transcript_path: session?.transcriptPath,
-        cwd: session?.cwd || process.cwd(),
-      }, "stop");
-    } catch (err) {
-      log(\`turn-stopping handler error: \${err && err.message}\`);
-    }
-  });
-  ctx.on("tools/post-execute", (session, tool) => {
-    try {
-      report({
-        hook_event_name: "postToolUse",
-        session_id: session?.id,
-        transcript_path: session?.transcriptPath,
-        cwd: session?.cwd || process.cwd(),
-        tool_name: tool?.name,
-      }, "postToolUse");
-    } catch (err) {
-      log(\`post-execute handler error: \${err && err.message}\`);
-    }
-  });
-}
-`;
+export interface DshBundleGuidance {
+  target: 'dsh';
+  integration: '@provon/dsh';
+  /** Why the CLI no longer installs generated hooks for dsh. */
+  reason: string;
+  installCommand: string;
+  keyHint: string;
+  restart: string;
+  profiles: string[];
+  legacyInstalled: boolean;
+  cleanupCommand: string;
 }
 
-/** Replace (or insert) one component's marker-fenced plugin row in a cordis.patch.yml file. */
-function patchProfileYml(
-  profile: string,
-  component: HookComponent,
-  pluginAbsPath: string,
-): boolean {
-  const patchPath = profilePatchPath(profile);
-  let content = '';
-  try {
-    content = fs.readFileSync(patchPath, 'utf8');
-  } catch {
-    content = '';
-  }
-
-  const { begin, end, rowId } = patchBlock(component);
-  const block = `${begin}\n- id: ${rowId}\n  path: ${pluginAbsPath}\n${end}`;
-
-  const beginRe = new RegExp(begin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const endRe = new RegExp(end.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-
-  if (beginRe.test(content) && endRe.test(content)) {
-    // Replace existing block.
-    const beginIdx = content.search(beginRe);
-    const endMatch = content.slice(beginIdx).match(endRe);
-    if (endMatch && endMatch.index !== undefined) {
-      const endIdx = beginIdx + endMatch.index + endMatch[0].length;
-      content = content.slice(0, beginIdx) + block + content.slice(endIdx);
-    } else {
-      return false;
-    }
-  } else {
-    // Append new block.
-    if (content && !content.endsWith('\n')) content += '\n';
-    content += block + '\n';
-  }
-
-  fs.mkdirSync(path.dirname(patchPath), { recursive: true });
-  fs.writeFileSync(patchPath, content, 'utf8');
-  return true;
+/** User-facing migration/onboarding guidance for the supported dsh bundle. */
+export function dshBundleGuidance(): DshBundleGuidance {
+  const profiles = listDshProfiles();
+  const profileFlag = profiles[0] ? ` --profile ${profiles[0]}` : '';
+  return {
+    target: 'dsh',
+    integration: '@provon/dsh',
+    reason:
+      'The in-process @provon/dsh plugin guards tool calls with full conversation context and records complete turn traces; the retired CLI-generated hooks were guard-only and could not feed session diagnosis.',
+    installCommand: `dsh plugin${profileFlag} add @provon/dsh`,
+    keyHint:
+      'Set the project API key in Settings → Plugins → Provon (apiKey), or export PROVON_API_KEY before starting dsh. The key needs evaluations:invoke and telemetry:ingest.',
+    restart: 'Restart dsh after installing the plugin, then verify with /provon.',
+    profiles,
+    legacyInstalled: legacyDshHooksPresent(),
+    cleanupCommand: 'provon setup guard --agent deepseek-harness --uninstall',
+  };
 }
 
-/** Remove one component's marker-fenced plugin row from a cordis.patch.yml file. */
+/** Remove one component's retired marker-fenced patch block from all profiles. */
 function unpatchProfileYml(profile: string, component: HookComponent): boolean {
   const patchPath = profilePatchPath(profile);
   let content = '';
@@ -336,71 +161,46 @@ function unpatchProfileYml(profile: string, component: HookComponent): boolean {
   if (!endMatch || endMatch.index === undefined) return false;
   const endIdx = beginIdx + endMatch.index + endMatch[0].length;
   content = content.slice(0, beginIdx) + content.slice(endIdx);
-  // Clean up trailing whitespace.
   content = content.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
   fs.writeFileSync(patchPath, content, 'utf8');
   return true;
 }
 
-export function installDshHooks(
-  opts: DshInstallOptions,
-  component: HookComponent,
-): DshInstallResult {
-  const pluginPath = dshPluginPath(component);
-  fs.mkdirSync(dshHome(), { recursive: true });
-  const env =
-    component === 'guard'
-      ? guardHookConfigEnv(opts)
-      : traceHookConfigEnv({}, { ...opts, append: false });
-  fs.writeFileSync(
-    pluginPath,
-    component === 'guard' ? guardPluginSource(env) : tracePluginSource(env),
-    'utf8',
-  );
-
-  const profiles = listDshProfiles();
-  const patchedProfiles: string[] = [];
-  for (const profile of profiles) {
-    if (patchProfileYml(profile, component, pluginPath)) patchedProfiles.push(profile);
-  }
-
-  const notices: string[] = [];
-  if (profiles.length === 0) {
-    notices.push(
-      'No dsh profiles found under $DSH_HOME/profiles — the plugin was generated but not mounted. Create a profile and re-run, or manually add the plugin path to your cordis.patch.yml.',
-    );
-  }
-
-  return { target: 'dsh', component, pluginPath, scope: 'global', patchedProfiles, notices };
-}
-
-/** Remove one component's generated plugin and its cordis.patch.yml rows from all profiles. */
-export function uninstallDshHooks(component: HookComponent): UninstallResult {
-  const pluginPath = dshPluginPath(component);
+/**
+ * Remove ALL retired CLI-generated dsh components (guard + trace plugin files
+ * and their cordis.patch.yml rows). The legacy path is fully retired, so a
+ * single cleanup clears both even when invoked from one component's uninstall.
+ */
+export function uninstallDshHooks(): UninstallResult {
   let existed = false;
   let removed = 0;
 
-  // Remove plugin file.
-  try {
-    if (fs.existsSync(pluginPath)) {
-      existed = true;
-      const content = fs.readFileSync(pluginPath, 'utf8');
-      if (content.includes(HOOK_MARKER) || content.includes(CONFIG_ENV)) {
-        fs.unlinkSync(pluginPath);
-        removed++;
+  for (const component of ['guard', 'trace'] as const) {
+    const pluginPath = dshPluginPath(component);
+    try {
+      if (fs.existsSync(pluginPath)) {
+        const content = fs.readFileSync(pluginPath, 'utf8');
+        if (content.includes(HOOK_MARKER) || content.includes('Provon DeepSeek Harness')) {
+          fs.unlinkSync(pluginPath);
+          removed++;
+        }
+        existed = true;
+      }
+    } catch {
+      /* best-effort */
+    }
+
+    for (const profile of listDshProfiles()) {
+      try {
+        if (unpatchProfileYml(profile, component)) {
+          existed = true;
+          removed++;
+        }
+      } catch {
+        /* best-effort */
       }
     }
-  } catch {
-    /* best-effort */
   }
 
-  // Remove patch rows from all profiles.
-  for (const profile of listDshProfiles()) {
-    if (unpatchProfileYml(profile, component)) {
-      existed = true;
-      removed++;
-    }
-  }
-
-  return { target: 'dsh', path: pluginPath, scope: 'global', existed, removed };
+  return { target: 'dsh', path: dshHome(), scope: 'global', existed, removed };
 }

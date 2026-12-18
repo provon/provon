@@ -25,18 +25,22 @@ and full-width digits, non-breaking spaces, and CJK/IDN addresses are normalised
 
 ### Secrets
 
-| Category         | Detects                         |
-| ---------------- | ------------------------------- |
-| `openai_api_key` | OpenAI-style API key material   |
-| `aws_access_key` | AWS access key id patterns      |
-| `jwt`            | Signed JSON Web Token structure |
-| `private_key`    | PEM private key blocks          |
+| Category         | Detects                                |
+| ---------------- | -------------------------------------- |
+| `openai_api_key` | OpenAI-style API key material          |
+| `aws_access_key` | AWS access key id patterns             |
+| `jwt`            | Signed JSON Web Token structure        |
+| `private_key`    | PEM private key blocks                 |
+| `github_token`   | Classic and fine-grained GitHub tokens |
+| `stripe_api_key` | Stripe live secret/restricted keys     |
+| `slack_token`    | Slack bot/user/app token prefixes      |
+| `google_api_key` | Google API key material                |
 
 ## Rule parameters
 
 - **categories** — optional allowlist of detector names; an unknown name is rejected at settings
   write time with `400`. Omitting it enables only the default-on detectors: `email`, `credit_card`,
-  `ssn`, `ipv4`, `phone_number` for PII and all four secret detectors. `url` and `iban` are
+  `ssn`, `ipv4`, `phone_number` for PII and all eight secret detectors. `url` and `iban` are
   opt-in because ordinary document links and a regional account format produce more noise.
 - **maxAllowedMatches** — number of distinct values tolerated before the rule triggers; defaults
   to `0`, meaning any match triggers.
@@ -57,9 +61,10 @@ Replaces the value with an exchange-local typed placeholder such as `<EMAIL_ADDR
 unmasking can restore caller-submitted originals on the response.
 
 Placeholder labels are a closed set (`EMAIL_ADDRESS`, `CREDIT_CARD`, `US_SSN`, `IP_ADDRESS`,
-`PHONE_NUMBER`, `URL`, `IBAN`, `OPENAI_API_KEY`, `AWS_ACCESS_KEY`, `JWT`, `PRIVATE_KEY`). Angle
-brackets keep placeholders distinct from JSON/SSE framing characters. Placeholders are never
-persisted or emitted in telemetry.
+`PHONE_NUMBER`, `URL`, `IBAN`, `OPENAI_API_KEY`, `AWS_ACCESS_KEY`, `JWT`, `PRIVATE_KEY`,
+`GITHUB_TOKEN`, `STRIPE_API_KEY`, `SLACK_TOKEN`, `GOOGLE_API_KEY`). Angle brackets keep
+placeholders distinct from JSON/SSE framing characters. Placeholders are never persisted or emitted
+in telemetry.
 
 ### `masking`
 

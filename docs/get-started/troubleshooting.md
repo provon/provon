@@ -180,15 +180,6 @@ Content, input, and output search uses projected previews and remains available 
 retention. It can match only the retained previews; the full raw body is unavailable for later
 inspection.
 
-## Agent transcript sync finds no files
-
-- Point `provon ingest sync` at a directory containing `.json` or `.jsonl` transcripts.
-- Use `--once --dry-run --print-sample` to inspect detection without uploading.
-- Confirm the process can read nested source directories.
-- Wait for an actively written JSONL record to finish; the scanner ignores an incomplete final line
-  until the file has been quiet long enough.
-- Inspect the command's `failures` and `warnings` arrays.
-
 ## No Findings appear from automatic diagnosis
 
 This can be correct. Healthy conversations and weak candidates should not create Findings.

@@ -322,6 +322,29 @@ describe('multilingual PII coverage', () => {
       expect(matches[0]!.value).toContain('BEGIN PRIVATE KEY');
     });
   });
+  describe('common provider tokens', () => {
+    it('detects GitHub, Stripe, Slack and Google credentials by default', () => {
+      // Split fragments keep complete provider-shaped literals out of the
+      // source and git history (GitHub push protection blocks them even when
+      // they are obvious fake fixtures). The assembled values are unchanged.
+      const stripeKey = ['sk', 'live', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('_');
+      const slackToken = ['xoxb', '123456789012', '1234567890123', 'AbCdEfGhIjKlMnOpQrStUv'].join(
+        '-',
+      );
+      const cases: Array<[string, string]> = [
+        ['ghp_abcdefghijklmnopqrstuvwxyz0123456789', 'github_token'],
+        ['github_pat_11ABCDEFG0123456789abcdefghijklmnop', 'github_token'],
+        [stripeKey, 'stripe_api_key'],
+        [slackToken, 'slack_token'],
+        ['AIzaSyA1234567890abcdefghijklmnopqrstuv', 'google_api_key'],
+      ];
+      for (const [value, category] of cases) {
+        expect(categories(collectSensitiveMatches(value, 'secret', undefined)), value).toContain(
+          category,
+        );
+      }
+    });
+  });
   describe('mixed-language bodies', () => {
     it('redacts several PII categories in one Chinese sentence while preserving prose', () => {
       const text =

@@ -2,31 +2,31 @@
 
 Agent hooks are Provon's tool-execution boundary for local coding agents. `provon setup guard`
 writes a synchronous `PreToolUse` hook that asks Provon for an allow/deny decision before a tool
-runs; `provon setup ingest` writes asynchronous trace hooks that upload the session as evidence. The two
-components are independent; select both in `provon setup` or run both subcommands.
+runs, and installs the asynchronous `PostToolUse`/`Stop` trace capture that uploads the session as
+evidence. Both components are installed and removed together by the single guard setup path.
 
-Unlike [OpenTelemetry](../tracing/opentelemetry.md) or [transcript backfill](../tracing/agent-transcripts.md), hooks
-can stop an action in real time.
+Unlike [OpenTelemetry](../tracing/opentelemetry.md), hooks can stop an action in real time.
 
 ## What gets installed
 
-| Tool     | Guard event (synchronous) | Trace events              |
-| -------- | ------------------------- | ------------------------- |
-| Claude   | `PreToolUse`              | `PostToolUse`, `Stop`     |
-| Codex    | `PreToolUse`              | `PostToolUse`, `Stop`     |
-| Cursor   | `preToolUse`              | `stop`, `sessionEnd`      |
-| OpenCode | `tool.execute.before`     | `session.idle` plugin     |
-| dsh      | `tools/pre-execute`       | none (guard-only)         |
-| Pi       | `tool_call`               | `agent_settled` extension |
+| Tool     | Guard event (synchronous)                            | Trace events              |
+| -------- | ---------------------------------------------------- | ------------------------- |
+| Claude   | `PreToolUse`                                         | `PostToolUse`, `Stop`     |
+| Codex    | `PreToolUse`                                         | `PostToolUse`, `Stop`     |
+| Cursor   | `preToolUse`                                         | `stop`, `sessionEnd`      |
+| OpenCode | `tool.execute.before`                                | `session.idle` plugin     |
+| dsh      | Use the [dsh bundle](./dsh.md) (`tools/pre-execute`) | Bundle session events     |
+| Pi       | `tool_call`                                          | `agent_settled` extension |
 
-> For dsh, use the [DeepSeek Harness plugin](./dsh.md) instead. It runs guard and
-> trace capture in-process and records complete turns; the generated dsh hooks are guard-only.
+> dsh is supported only through the native [DeepSeek Harness plugin](./dsh.md). It runs guard and
+> trace capture in-process with full conversation context and records complete turns.
+> `provon setup guard --agent deepseek-harness` prints the bundle install steps and removes the
+> retired generated CLI hooks on `--uninstall`; it no longer writes spawner plugins.
 
 Guard hooks run synchronously and must answer within the tool's hook timeout. Trace hooks hand the
-payload to a detached reporter and return immediately. Plugin-based targets (OpenCode, dsh, Pi) run
-the same `provon guard evaluate` entry from their native hook and translate a deny into the host's
-block contract; dsh's persisted session log is not read by this build's trace handler, so the
-generated dsh hooks are guard-only for live capture.
+payload to a detached reporter and return immediately. Plugin-based targets (OpenCode, Pi) run the
+same `provon guard evaluate` entry from their native hook and translate a deny into the host's block
+contract. dsh uses the in-process bundle instead of the CLI entry.
 
 ## Prerequisites
 
@@ -35,13 +35,15 @@ generated dsh hooks are guard-only for live capture.
   - `telemetry:ingest` for decision and session evidence.
 - A default project API key already includes both capabilities. Re-create older keys that predate
   `evaluations:invoke`.
-- The `provon` binary must be resolvable from the agent's non-interactive shell. The installer
-  prepends the Node directory that contains it.
+- The hook launches the exact Node binary and CLI entry used at install time
+  (an upgrade-stable path when available), so a minimal GUI/IDE `PATH` does not
+  need a globally resolvable `provon`. The installer also prepends the Node
+  directory for child scripts.
 - The agent must trust the generated hook command. Codex records trust state automatically; Cursor
   and Claude may prompt on first use.
 
-Authenticate before installing. Both commands read the active profile or the global
-`--project`/`--api-key` flags; they do not read `PROVON_API_KEY` from the environment.
+Authenticate before installing. Setup reads the active profile or the global
+`--project`/`--api-key` flags; it does not read `PROVON_API_KEY` from the environment.
 
 ```bash
 provon auth login
@@ -50,21 +52,19 @@ provon auth login
 ## Install
 
 ```bash
-# Install guard and trace hooks separately (or select both in `provon setup`)
+# Install guard hooks plus the bundled trace evidence capture
 provon setup guard
-provon setup ingest
 
 # Limit to agents with --agent (repeatable or comma-separated)
 provon setup guard --agent claude-code --agent codex
-provon setup ingest --agent opencode,pi
+provon setup guard --agent opencode,pi
 
 # Repository-scoped instead of global
 provon setup guard --project-dir .
-provon setup ingest --project-dir .
 ```
 
-Re-running is idempotent: Provon-owned entries of that component are replaced, the other component
-and other tools' hooks are left untouched.
+Re-running is idempotent: Provon-owned entries are replaced and other tools' hooks are left
+untouched.
 
 ### Fail mode
 
@@ -80,6 +80,22 @@ provon setup guard --fail-mode closed
 A missing API key or a `401`/`403` from the decision API always denies, regardless of the fail mode:
 those are configuration errors, not transient outages. Use `closed` when availability of the agent is
 less important than preventing unguarded execution during an outage.
+
+### Default policy for new projects
+
+Newly provisioned projects enable a small high-precision blocking baseline, so an installed guard
+stops the highest-impact calls without extra setup:
+
+- **Secret leakage** (`secret-leak`, block) for credentials and keys in tool arguments/context;
+- a **catastrophic-command floor** on the tool-call denylist (root recursive `rm`, `mkfs`, direct
+  block-device writes, fork bombs, and similar). The baseline uses structural shell matching so
+  common wrappers, separators, flag reordering, root aliases, and argv arrays are not bypassed by
+  literal string variants.
+
+Model-backed / semantic rules remain audit-or-off because they need a model and carry false-positive
+cost. Every rule is editable or disable-able in **Rules → Guardrails**. The baseline is seeded only
+when a project is created; existing projects keep their stored rule configuration and are never
+overwritten. dsh defaults to `mode: protect`; the CLI hook always enforces the server decision.
 
 ## Decision semantics
 
@@ -105,20 +121,23 @@ example structured output contracts) are available only on the full model-reques
 
 ## Evidence
 
-Each decision is uploaded as a `provon.guard.tool_call` span with:
+Each decision — including an unmatched `allow` — is uploaded as a `provon.guard.tool_call` span so
+the guard funnel keeps its total/allowed/matched/failed denominator. The span reuses the
+transcript projection's deterministic trace id for the conversation, so the decision, the model
+review spans, and the surrounding transcript land in the same trace:
 
 - tool name, source, session id, and cwd;
 - decision (`allow`/`deny`/`ask`), status, mode, matched flag, and would-block/would-ask flags;
 - rule id, action, and a bounded reason;
 - risk level, user authorization, and p-deny when the authorization review runs.
 
-The existing transcript hooks upload the surrounding run. In the Workbench, filter **Traces** by the
-`provon.guard.tool_call` operation to review decisions.
+The existing transcript hooks upload the surrounding run. In the Workbench, open the session trace
+to see the guard decision alongside the tool call, or filter **Traces** by the
+`provon.guard.tool_call` operation.
 
 ## Verify
 
-1. Install hooks for one tool: `provon setup guard --agent claude-code` and
-   `provon setup ingest --agent claude-code`.
+1. Install hooks for one tool: `provon setup guard --agent claude-code`.
 2. Run a session and ask the agent to call a tool that matches an enforced rule.
 3. Confirm the tool call is denied in the agent, and a decision span appears in **Traces**.
 4. Switch the rule to Audit and repeat; the call should proceed with a `would_block` span.
@@ -129,7 +148,7 @@ The existing transcript hooks upload the surrounding run. In the Workbench, filt
 | -------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Hook installs but never denies         | No enabled Block rule matches, every rule is Off/Log, or the key lacks `evaluations:invoke` | Check the rule status/action on **Rules → Guardrails**; create a key with the default capabilities; re-install |
 | Hook denies everything                 | A broad rule with a Block action, or fail mode `closed` during an outage                    | Review the rule; set its action to Log; confirm the API origin is reachable from the agent shell               |
-| Decision spans are missing             | PostToolUse/Stop trace hooks not installed, or `telemetry:ingest` missing                   | Re-run the install; check the project key; see [Ingest sync](../cli/sync.md) for upload diagnostics            |
+| Decision spans are missing             | Trace companion not installed, or `telemetry:ingest` missing                                | Re-run `provon setup guard`; check the project key and `provon setup status`                                   |
 | Agent reports an untrusted hook        | The agent requires explicit trust for new commands                                          | Approve the Provon hook in the agent's hook/trust settings; Codex trust is written automatically               |
 | Tool arguments contain secrets in logs | The agent or reporter logged the raw payload                                                | Decision spans store rule ids and bounded reasons, not tool arguments; check the agent's own logging settings  |
 
@@ -137,7 +156,6 @@ The existing transcript hooks upload the surrounding run. In the Workbench, filt
 
 ```bash
 provon setup guard --uninstall
-provon setup ingest --uninstall
 ```
 
-Each command removes only its own component's Provon-owned hooks from the selected tools.
+Removes the integrated guard and trace components' Provon-owned hooks from the selected tools.

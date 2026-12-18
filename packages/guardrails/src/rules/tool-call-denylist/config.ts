@@ -13,7 +13,8 @@ export type ToolCallDenylistOperator =
   | 'starts_with'
   | 'ends_with'
   | 'any_of'
-  | 'none_of';
+  | 'none_of'
+  | 'shell_dangerous';
 
 export interface ToolCallDenylistRule {
   id: string;
@@ -39,6 +40,7 @@ const OPERATORS: readonly string[] = [
   'ends_with',
   'any_of',
   'none_of',
+  'shell_dangerous',
 ];
 
 /** Explicit deny conditions only: no rules means no additional restriction. */
@@ -81,7 +83,10 @@ export function parseToolCallDenylistRules(
     const operator = value.op ?? (argumentPath ? 'eq' : 'exists');
     if (typeof operator !== 'string' || !OPERATORS.includes(operator))
       throw new Error('unknown tool-call denylist operator');
-    if (!['exists', 'not_exists'].includes(operator) && value.value === undefined)
+    if (
+      !['exists', 'not_exists', 'shell_dangerous'].includes(operator) &&
+      value.value === undefined
+    )
       throw new Error('tool-call denylist comparison requires a value');
     if (
       ['any_of', 'none_of'].includes(operator) &&

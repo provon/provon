@@ -88,17 +88,14 @@ export function hooksExample(): string {
   return `# Authenticate with the project that should guard these sessions
 provon auth login
 
-# Install guard and trace hooks for every detected coding tool
+# Install guard hooks; the same setup captures the trace evidence behind Findings
 provon setup guard
-provon setup ingest
 
 # Install for specific agents
 # provon setup guard --agent claude-code --agent codex
-# provon setup ingest --agent claude-code --agent codex
 
 # Keep the hooks scoped to this repository
-# provon setup guard --project-dir .
-# provon setup ingest --project-dir .`;
+# provon setup guard --project-dir .`;
 }
 
 export function dshExample(apiKey?: string | null): string {

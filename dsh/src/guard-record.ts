@@ -20,6 +20,8 @@ export interface GuardDecisionRecord {
   failed: boolean;
   /** Authorization failures are configuration errors; protect always denies them. */
   authorization: boolean;
+  /** The evidence envelope exceeded the evaluation limit and could not be inspected. */
+  payloadTooLarge: boolean;
   cwd: string;
 }
 
@@ -37,6 +39,7 @@ export function guardAttributes(record: GuardDecisionRecord): Record<string, Att
   }
   if (record.reason) attributes['provon.guard.reason'] = boundReason(record.reason);
   if (record.failed) attributes['provon.guard.failed'] = true;
+  if (record.payloadTooLarge) attributes['provon.guard.payload_too_large'] = true;
   return attributes;
 }
 

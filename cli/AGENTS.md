@@ -9,8 +9,8 @@ Its responsibility is to provide command-line automation that matches Workbench 
 ## Design Principles
 
 - The CLI is the command-line form of the Workbench, not a separate product line. Its feature semantics should stay aligned with the Workbench wherever possible.
-- The CLI owns argument parsing, runtime orchestration, user-facing output, process lifecycle management, and the transcript format adaptation used only by CLI workflows. `src/transcripts` keeps parsing and OTel projection runtime-agnostic and separate from filesystem access, sync state, and upload orchestration.
-- Local transcript workflows are provided by `provon ingest sync` (upload to a Provon project), `provon diagnose` (local diagnostic analysis), and direct filesystem access. The CLI does not host a local transcript viewer and does not expose a dedicated `transcripts` command.
+- The CLI owns argument parsing, runtime orchestration, user-facing output, process lifecycle management, and the transcript format adaptation used only by CLI workflows. `src/transcripts` keeps parsing and OTel projection runtime-agnostic and separate from filesystem access and upload orchestration.
+- Agent transcript capture is an internal companion of the guard integration: `provon setup guard` installs the trace hooks and the hidden `provon ingest trace` runtime entry uploads projected spans. There is no standalone `ingest sync` backfill command or trace-only setup path; `provon diagnose` provides local diagnostic analysis and the CLI does not host a local transcript viewer or expose a dedicated `transcripts` command.
 - Core business logic should live in the appropriate domain package or deployable entrypoint. Avoid duplicating business logic inside the CLI.
 - Command implementations should remain testable: business functions should prefer explicit parameters and injectable `stdout` / `stderr` handlers instead of depending directly on global process state.
 - This project is still under active development, so historical compatibility shims are not required. If a command structure or package boundary is poorly shaped, refactor it directly into a clearer architecture.

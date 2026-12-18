@@ -70,6 +70,37 @@ function reply(
 }
 
 describe('delegatedResponseFailedDetector (mechanical closure)', () => {
+  it('does not attribute the root agent’s own tool failures to a subagent', () => {
+    const root: EventInput = {
+      eventId: 'root-agent',
+      sequence: 1,
+      kind: 'invoke_agent',
+      spanType: 'invoke_agent',
+      status: 'ok',
+      parentSpanId: null,
+      title: 'DeepSeek Harness turn',
+      participantName: 'DeepSeek Harness',
+      content: 'Deploy the service',
+      metadata: { completionMode: 'either' },
+      evidenceRefs: refOf('root-agent', 1),
+    };
+    const failures: EventInput[] = [2, 3, 4].map((sequence) => ({
+      eventId: `root-tool-${sequence}`,
+      sequence,
+      kind: 'tool_result',
+      status: 'error',
+      parentSpanId: 'span-root-agent',
+      toolName: 'Bash',
+      title: 'Bash',
+      content: 'Permission denied',
+      evidenceRefs: refOf(`root-tool-${sequence}`, sequence),
+    }));
+
+    const { ctx } = ctxFor([root, ...failures]);
+
+    expect(delegatedResponseFailedDetector.evaluate(ctx)).toHaveLength(0);
+  });
+
   it('closes a delegation whose subagent reply carries a structured error status', () => {
     const { ctx } = ctxFor([
       invoke('orchestrator_7', 6, 'WebSurfer'),

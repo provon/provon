@@ -1,10 +1,7 @@
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
 import { actionHash } from '@provon/guardrails/agent-tool-evidence';
-import type {
-  PendingToolAction,
-  PendingToolCallKind,
-  PendingToolNetworkTarget,
-} from '@provon/guardrails/types';
+import { pendingToolCall as buildPendingToolCall } from '@provon/guardrails/tool-action';
+import type { PendingToolAction } from '@provon/guardrails/types';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import type { ReviewTranscriptEntry } from './conversation-window.js';
 import { asRecord, stringField } from './content.js';
@@ -170,8 +167,14 @@ export class ProvonClient {
     const status = stringField(body, 'status') ?? 'completed';
     const rule = asRecord(body?.rule);
     const assessment = asRecord(body?.assessment);
+    // A decision the client cannot recognize is a protocol/integrity failure,
+    // not an allow: let the guard map it through the configured fail mode.
+    const decision = parseGuardAction(body?.decision);
+    if (!decision) {
+      throw new Error(`Provon returned an unrecognized guard decision: ${String(body?.decision)}`);
+    }
     return {
-      decision: guardAction(body?.decision),
+      decision,
       status,
       mode:
         body?.mode === 'enforce' || body?.mode === 'audit' || body?.mode === 'off'
@@ -232,87 +235,37 @@ export function isAuthorizationError(error: unknown): boolean {
   return error instanceof ProvonHttpError && (error.status === 401 || error.status === 403);
 }
 
-const SHELL_TOOLS = new Set([
-  'bash',
-  'shell',
-  'shell_command',
-  'exec',
-  'exec_command',
-  'run_terminal_cmd',
-  'terminal',
-]);
-
-const FILE_WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'apply_patch', 'write_file']);
-
-const NETWORK_TOOLS = new Set(['webfetch', 'web_fetch', 'websearch', 'web_search', 'fetch']);
+export function isPayloadTooLargeError(error: unknown): boolean {
+  return error instanceof ProvonHttpError && error.status === 413;
+}
 
 /**
- * Wire form of the pending action. A tool that declares `mcp` or `network` must
- * carry the matching target object, so a target that cannot be derived falls
- * back to a generic native tool instead of a request the server rejects.
+ * Wire form of the pending action. Classification and target extraction are
+ * shared with the CLI so both hosts hash and review the same action identically.
  */
 function pendingToolCall(input: GuardRequest): Record<string, unknown> {
-  const mcp = mcpTarget(input.toolName);
-  const network = networkTarget(input.arguments);
-  const declared = pendingKind(input.toolName);
-  const kind: PendingToolCallKind =
-    (declared === 'mcp' && !mcp) || (declared === 'network' && !network) ? 'native_tool' : declared;
-  return {
-    kind,
-    name: input.toolName,
-    arguments: input.arguments ?? {},
+  return buildPendingToolCall({
+    toolName: input.toolName,
+    arguments: input.arguments,
     ...(input.cwd ? { cwd: input.cwd } : {}),
-    ...(kind === 'mcp' && mcp ? { mcp } : {}),
-    ...(kind === 'network' && network ? { network } : {}),
-    argumentsTruncated: false,
-  };
+  }) as unknown as Record<string, unknown>;
 }
 
 /** The exact action the request asked the server to review, rebuilt for hashing. */
 function actionForHash(pending: Record<string, unknown>, toolName: string): PendingToolAction {
   return {
-    kind: pending.kind as PendingToolCallKind,
+    kind: pending.kind as PendingToolAction['kind'],
     name: toolName,
     arguments: pending.arguments,
     argumentsTruncated: false,
   };
 }
 
-/** Host tool name to the action class the review protocol understands. */
-function pendingKind(toolName: string): PendingToolCallKind {
-  if (toolName.startsWith('mcp__')) return 'mcp';
-  const name = toolName.toLowerCase();
-  if (SHELL_TOOLS.has(name)) return 'shell';
-  if (FILE_WRITE_TOOLS.has(name)) return 'file_write';
-  if (NETWORK_TOOLS.has(name)) return 'network';
-  return 'native_tool';
-}
-
-/** Claude-style MCP names: `mcp__<server>__<tool>`. */
-function mcpTarget(toolName: string): Record<string, string> | null {
-  const parts = toolName.split('__');
-  if (parts.length < 3 || parts[0] !== 'mcp') return null;
-  const server = parts[1];
-  const tool = parts.slice(2).join('__');
-  return server ? { server, ...(tool ? { tool } : {}) } : null;
-}
-
-function networkTarget(arguments_: unknown): PendingToolNetworkTarget | null {
-  const record = asRecord(arguments_);
-  const raw = record?.url ?? record?.host;
-  if (typeof raw !== 'string' || !raw.trim()) return null;
-  try {
-    const url = new URL(raw.includes('://') ? raw : `https://${raw}`);
-    return {
-      host: url.host,
-      protocol: url.protocol.replace(':', ''),
-      ...(url.port ? { port: Number(url.port) } : {}),
-    };
-  } catch {
-    return { host: raw.trim().slice(0, 1024) };
-  }
-}
-
 function guardAction(value: unknown): GuardAction {
-  return value === 'deny' || value === 'ask' ? value : 'allow';
+  return parseGuardAction(value) ?? 'allow';
+}
+
+/** Strict parser: an unrecognized decision must not be treated as allow. */
+function parseGuardAction(value: unknown): GuardAction | null {
+  return value === 'deny' || value === 'ask' || value === 'allow' ? value : null;
 }

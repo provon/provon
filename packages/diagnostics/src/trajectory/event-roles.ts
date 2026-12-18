@@ -121,6 +121,31 @@ export function isInvokeAgentSpan(node: DiagnosticTrajectoryEvent): boolean {
   return !!node.spanType && DELEGATION_INSTRUCTION_SPAN_TYPES.has(node.spanType);
 }
 
+/**
+ * The runtime-designated root agent span is the conversation's own main agent.
+ * It uses the same `invoke_agent` operation name as a child delegation, but it is
+ * not a caller-to-subagent handoff: treating its descendant tool failures as a
+ * delegate response attributes ordinary root-agent work to a subagent.
+ *
+ * The fact layer marks the authoritative root with an explicit completion
+ * contract in event metadata. A parentless `invoke_agent` without that marker
+ * may be a standalone/synthetic delegation and remains eligible; reconstructed
+ * delegation instructions usually remain `assistant_message` nodes.
+ */
+export function isRootAgentSpan(node: DiagnosticTrajectoryEvent): boolean {
+  if (node.kind !== 'invoke_agent' || node.parentSpanId !== null) return false;
+  return (
+    node.metadata.completionMode === 'final-message' ||
+    node.metadata.completionMode === 'structured-terminal' ||
+    node.metadata.completionMode === 'either'
+  );
+}
+
+/** True when the node represents a child-agent invocation rather than the root agent. */
+export function isSubagentInvocationSpan(node: DiagnosticTrajectoryEvent): boolean {
+  return isInvokeAgentSpan(node) && !isRootAgentSpan(node);
+}
+
 /** Kind-level agent lifecycle/instruction operations (OTel GenAI agent spans). */
 export const AGENT_LIFECYCLE_KINDS: ReadonlySet<DiagnosticTrajectoryEvent['kind']> = new Set([
   'invoke_agent',

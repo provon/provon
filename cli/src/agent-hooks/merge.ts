@@ -5,6 +5,7 @@
 // re-install drops our previous entries of the same component and appends fresh
 // ones, leaving the other component and other tools' hooks untouched.
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -48,6 +49,8 @@ export const APPEND_MARKER = 'PROVON_HOOK_APPEND';
 const TRACE_ENTRY_PATTERNS: RegExp[] = [
   /\bprovon(?:\.cmd|\.exe)?\b[^\n]{0,200}?\bingest\s+trace\b/,
   /\bprovon-ingest-trace\b/,
+  // Self-contained launcher form: "<node>" "<abs>/.../bin.js" ingest trace …
+  /[\\/]bin\.js['"]?[^\n]{0,160}?\bingest\s+trace\b/,
 ];
 
 /**
@@ -59,6 +62,8 @@ const TRACE_ENTRY_PATTERNS: RegExp[] = [
 const GUARD_ENTRY_PATTERNS: RegExp[] = [
   /\bprovon(?:\.cmd|\.exe)?\b[^\n]{0,200}?\bguard\s+evaluate\b/,
   /\bprovon(?:\.cmd|\.exe)?\b[^\n]{0,200}?\bingest\s+guard\b/,
+  // Self-contained launcher form: "<node>" "<abs>/.../bin.js" guard evaluate …
+  /[\\/]bin\.js['"]?[^\n]{0,160}?\bguard\s+evaluate\b/,
 ];
 
 /**
@@ -296,9 +301,31 @@ export function readJsonObject(file: string): Record<string, any> {
   }
 }
 
-/** Write pretty JSON and bump mtime so the agent reloads its config. */
-export function writeJsonAndTouch(file: string, data: unknown): void {
+/**
+ * Write pretty JSON and bump mtime so the agent reloads its config.
+ *
+ * An existing but unparseable file must never be silently destroyed: preserve
+ * its bytes in a timestamped `.corrupt-<ms>.bak` next to the target before
+ * overwriting, and return the backup path (null when nothing was backed up).
+ */
+export function writeJsonAndTouch(file: string, data: unknown): string | null {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  let backupPath: string | null = null;
+  try {
+    if (fs.existsSync(file)) {
+      const existing = fs.readFileSync(file, 'utf8');
+      if (existing.trim()) {
+        try {
+          JSON.parse(existing);
+        } catch {
+          backupPath = `${file}.corrupt-${Date.now()}.bak`;
+          fs.writeFileSync(backupPath, existing, 'utf8');
+        }
+      }
+    }
+  } catch {
+    // Backup is best-effort; the write below still proceeds.
+  }
   fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
   try {
     const now = Date.now() / 1000;
@@ -306,6 +333,7 @@ export function writeJsonAndTouch(file: string, data: unknown): void {
   } catch {
     /* mtime bump is best-effort */
   }
+  return backupPath;
 }
 
 /** Add `entry` to projectRoot/.gitignore, creating the file when needed. */
@@ -317,6 +345,27 @@ export function ensureGitignore(projectRoot: string, entry: string): boolean {
     if (new RegExp(`^/?${escaped}/?$`, 'm').test(content)) return true;
     if (content && !content.endsWith('\n')) content += '\n';
     fs.writeFileSync(gi, `${content}${entry}\n`, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `file` is already tracked by git in `projectRoot`. A `.gitignore`
+ * entry cannot protect a tracked file, so a project-scoped hook config that
+ * bakes an API key and is already committed needs an explicit warning. Any
+ * failure (not a git repo, git absent, outside the work tree) means "not
+ * tracked" for the purposes of the warning.
+ */
+export function isGitTracked(projectRoot: string, file: string): boolean {
+  try {
+    const relative = path.relative(projectRoot, file);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return false;
+    execFileSync('git', ['ls-files', '--error-unmatch', '--', relative], {
+      cwd: projectRoot,
+      stdio: 'ignore',
+    });
     return true;
   } catch {
     return false;
@@ -358,6 +407,50 @@ export function buildGuardCommand(
   return buildHookEntryCommand(env, 'guard evaluate', source, hook);
 }
 
+/**
+ * Resolve a node path that survives runtime upgrades.
+ *
+ * Homebrew executes node from a versioned Cellar directory
+ * (`/opt/homebrew/Cellar/node@22/22.23.5_3/bin/node`) which `brew upgrade`
+ * removes; baking that exact path makes the hook fail after an upgrade. The
+ * stable prefix symlink (`/opt/homebrew/bin/node`) is updated in place and is
+ * preferred when present. Other layouts (nvm, official installers, Windows)
+ * keep `process.execPath`.
+ */
+export function stableNodeExecutable(execPath: string = process.execPath): string {
+  if (process.platform === 'win32') return execPath;
+  const segments = execPath.split(path.sep);
+  const cellarIndex = segments.lastIndexOf('Cellar');
+  if (cellarIndex > 0) {
+    const prefix = segments.slice(0, cellarIndex).join(path.sep) || path.sep;
+    const stable = path.join(prefix, 'bin', 'node');
+    try {
+      if (fs.existsSync(stable)) return stable;
+    } catch {
+      /* fall through to the concrete path */
+    }
+  }
+  return execPath;
+}
+
+/**
+ * Shell tokens that launch this CLI entry without consulting PATH.
+ *
+ * Hooks run in a non-interactive host shell that may inherit a minimal PATH
+ * (GUI/IDE-launched agents). A bare `provon` name is therefore not reliable:
+ * the installer's node directory is not necessarily the directory holding the
+ * `provon` shim (the official layout keeps node under `~/.provon/node/bin` and
+ * the shim under `~/.provon/bin`). Bake the stable node binary and absolute
+ * entry script that are running the installer — the same pair the runtime uses
+ * to re-spawn its detached reporter. Falls back to the bare bin only when the
+ * entry path is unavailable (embedded/test hosts).
+ */
+export function hookLauncher(): string {
+  const node = shellQuote(stableNodeExecutable());
+  const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
+  return entry ? `${node} ${shellQuote(entry)}` : 'provon';
+}
+
 function buildHookEntryCommand(
   env: Record<string, string>,
   entry: 'ingest trace' | 'guard evaluate',
@@ -367,8 +460,10 @@ function buildHookEntryCommand(
   const envStr = Object.entries(env)
     .map(([k, v]) => `${k}=${shellQuote(v)}`)
     .join(' ');
-  const nodeDir = path.dirname(process.execPath);
-  return `PATH="${nodeDir}:$PATH" ${envStr} provon ${entry} ${source} ${hook}`;
+  const nodeDir = path.dirname(stableNodeExecutable());
+  // The launcher is absolute, so the hook does not depend on the host PATH or a
+  // global `provon` shim. The node-dir prefix stays for child tag scripts.
+  return `PATH="${nodeDir}:$PATH" ${envStr} ${hookLauncher()} ${entry} ${source} ${hook}`;
 }
 
 /**

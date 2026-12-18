@@ -67,6 +67,47 @@ describe('conversation diagnosis (Wave 3)', () => {
     expect(result.rootCauseFindingId).toBeNull();
   });
 
+  it('applies effective score and confidence floors in rule-signals output', async () => {
+    const diagnose = createDiagnose();
+    const base = {
+      trajectory: trajectory({
+        conversationId: 'conv-threshold',
+        userGoal: 'Read the config file.',
+        steps: [
+          trajectoryStep(1, {
+            title: 'read_file',
+            toolName: 'read_file',
+            outputPreview: 'error: ENOENT file not found',
+            isError: true,
+          }),
+        ],
+      }),
+      window: { ...window, conversationIds: ['conv-threshold'] },
+    };
+
+    const scoreResult = await diagnose({
+      ...base,
+      options: { categoryPolicies: { 'runtime-interruption': { minScore: 0.9 } } },
+    });
+    expect(scoreResult.findings).toHaveLength(0);
+    expect(scoreResult.signalAssessments).toContainEqual(
+      expect.objectContaining({ decision: { status: 'withheld', reason: 'score_below_min' } }),
+    );
+
+    const confidenceResult = await diagnose({
+      ...base,
+      options: {
+        categoryPolicies: { 'runtime-interruption': { minDiagnosticConfidence: 0.95 } },
+      },
+    });
+    expect(confidenceResult.findings).toHaveLength(0);
+    expect(confidenceResult.signalAssessments).toContainEqual(
+      expect.objectContaining({
+        decision: { status: 'withheld', reason: 'confidence_below_min' },
+      }),
+    );
+  });
+
   it('emits flat findings under rule-signals (no causal relations / symptom roles / root / tiering)', async () => {
     const diagnose = createDiagnose();
     const result = await diagnose({
@@ -294,6 +335,13 @@ describe('conversation diagnosis (Wave 3)', () => {
       window: { ...window, conversationIds: ['conv-ru-recovered'] },
     });
     expect(result.findings.some((c) => c.categoryKey === 'runtime-interruption')).toBe(false);
+    expect(
+      result.signalAssessments.some(
+        (assessment) =>
+          assessment.decision.status === 'withheld' &&
+          assessment.signal.categoryKey === 'runtime-interruption',
+      ),
+    ).toBe(true);
   });
 
   it('still promotes a constraint-violated finding', async () => {

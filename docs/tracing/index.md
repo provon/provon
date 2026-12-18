@@ -58,16 +58,16 @@ flowchart LR
   In --> View[Traces, Sessions, Findings]
 ```
 
-| Entry point             | Typical user                                                 | Prerequisites                                                                                        | Docs                                                              |
-| ----------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Guard API & SDK         | Any app or runtime calling the guard API/SDK                 | Project key with `evaluations:invoke`; OTLP capture for supporting traces                            | [Guard API](../connect/guard-api.md) · [SDKs](../connect/sdks.md) |
-| Agent hooks             | Claude Code, Codex, Cursor, OpenCode, or Pi during a session | `provon setup guard` + `provon setup ingest`; a key with `evaluations:invoke` and `telemetry:ingest` | [Agent hooks](../connect/agent-hooks.md)                          |
-| DeepSeek Harness plugin | dsh sessions that need guard decisions and complete turns    | `@provon/dsh` installed in the dsh profile; a key with `evaluations:invoke` and `telemetry:ingest`   | [DeepSeek Harness plugin](../connect/dsh.md)                      |
+| Entry point             | Typical user                                                 | Prerequisites                                                                                      | Docs                                                              |
+| ----------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Guard API & SDK         | Any app or runtime calling the guard API/SDK                 | Project key with `evaluations:invoke`; OTLP capture for supporting traces                          | [Guard API](../connect/guard-api.md) · [SDKs](../connect/sdks.md) |
+| Agent hooks             | Claude Code, Codex, Cursor, OpenCode, or Pi during a session | `provon setup guard`; a key with `evaluations:invoke` and `telemetry:ingest`                       | [Agent hooks](../connect/agent-hooks.md)                          |
+| DeepSeek Harness plugin | dsh sessions that need guard decisions and complete turns    | `@provon/dsh` installed in the dsh profile; a key with `evaluations:invoke` and `telemetry:ingest` | [DeepSeek Harness plugin](../connect/dsh.md)                      |
 
 For the step-by-step first run, follow the [Quickstart](../get-started/quickstart.md).
 
-Application OTLP/HTTP and transcript backfill remain available as [advanced ingest](./opentelemetry.md).
-They add evidence but do not intercept model calls or tool execution.
+Application OTLP/HTTP instrumentation remains available as [advanced ingest](./opentelemetry.md).
+It adds evidence but does not intercept model calls or tool execution.
 
 ## Hierarchy
 
@@ -98,10 +98,10 @@ See [Explore traces](./explore.md).
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | What does `200` on intake mean? | Payload decoded, authorized, and accepted into processing. It is not proof the trace is rendered yet; read after processing, not immediately after the POST    |
 | Which signals are accepted?     | Traces (and logs where the runtime enables them); unsupported signals receive `501`; code and retry behavior are listed in [OpenTelemetry](./opentelemetry.md) |
-| Payload size                    | Default decoded OTLP request limit is 10 MiB; a single sync upload batch defaults to 8 MiB; oversized payloads receive `413`                                   |
-| Duplicate uploads               | Stable transcript-derived ids and per-file content-hash state keep sync idempotent; retries do not duplicate traces                                            |
-| Secrets on transcript sync      | The CLI redacts sensitive key names and known secret patterns before upload; see [Agent transcripts](./agent-transcripts.md)                                   |
-| What stays local                | Transcript files themselves; sync state (content hashes, upload timestamps) in the CLI state directory                                                         |
+| Payload size                    | Default decoded OTLP request limit is 10 MiB; clients chunk large batches below the limit; oversized payloads receive `413`                                    |
+| Duplicate uploads               | Stable transcript-derived trace and span ids make hook re-uploads idempotent; retries do not duplicate traces                                                  |
+| Secrets on transcript capture   | The CLI redacts sensitive key names and known secret patterns before hook upload                                                                               |
+| What stays local                | Transcript files themselves; hook cursor state in the CLI state directory                                                                                      |
 
 ## Diagnosis and repair checks
 
@@ -127,7 +127,6 @@ See [Explore traces](./explore.md).
 | Use native Claude Code telemetry                            | [Claude Code](./claude-code.md)                     |
 | Use native Codex telemetry                                  | [Codex](./codex.md)                                 |
 | Correlate multiple agents in one conversation               | [Multi-agent tracing](./multi-agent.md)             |
-| Backfill transcript files                                   | [Agent transcripts](./agent-transcripts.md)         |
 | Read traces in the Workbench and CLI                        | [Explore traces](./explore.md)                      |
 | Understand spans, ids, and causality                        | [Trace model](./trace-model.md)                     |
 | Keep evidence diagnosis-ready                               | [Diagnosis-ready tracing](./best-practices.md)      |

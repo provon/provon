@@ -25,7 +25,8 @@ All five support audit and block; none rewrite payloads.
 
 A denylist rule matches a wildcard tool name and optional argument-path conditions. A match is
 denied under **Block**, recorded under **Audit**, and an unmatched call gains no additional
-restriction. No business deny conditions ship enabled by default.
+restriction. Custom deny conditions are opt-in; newly provisioned projects receive only the
+curated high-precision catastrophic-command baseline.
 
 Each condition matches:
 
@@ -37,16 +38,17 @@ Each condition matches:
 
 ### Operators
 
-| Operator                    | Matches when the field…              |
-| --------------------------- | ------------------------------------ |
-| `exists`                    | is present and not null              |
-| `not_exists`                | is absent or null                    |
-| `eq` / `neq`                | equals (or does not equal) the value |
-| `any_of`                    | equals any member of the value list  |
-| `none_of`                   | equals no member of the value list   |
-| `gt`/`gte`/`lt`/`lte`       | compares numerically                 |
-| `contains` / `not_contains` | contains the literal text            |
-| `starts_with` / `ends_with` | matches a literal boundary           |
+| Operator                    | Matches when the field…                              |
+| --------------------------- | ---------------------------------------------------- |
+| `exists`                    | is present and not null                              |
+| `not_exists`                | is absent or null                                    |
+| `eq` / `neq`                | equals (or does not equal) the value                 |
+| `any_of`                    | equals any member of the value list                  |
+| `none_of`                   | equals no member of the value list                   |
+| `gt`/`gte`/`lt`/`lte`       | compares numerically                                 |
+| `contains` / `not_contains` | contains the literal text                            |
+| `starts_with` / `ends_with` | matches a literal boundary                           |
+| `shell_dangerous`           | interprets shell structure for catastrophic commands |
 
 Example intent:
 
@@ -59,10 +61,11 @@ action:       Block
 ```
 
 String conditions are literal matches, not filesystem path, SQL, or URL semantic authorization;
-resource-specific enforcement remains with the executing tool. Invalid operators, missing
-comparison values, and duplicate rule identifiers are rejected at settings write time rather than
-silently ignored. A rule without a field matches the entire tool; with a field it evaluates that
-argument path.
+resource-specific enforcement remains with the executing tool. `shell_dangerous` is the bounded
+structural exception used by the default baseline. Invalid operators, missing comparison values
+for value-based operators, and duplicate rule identifiers are rejected at settings write time
+rather than silently ignored. A rule without a field matches the entire tool; with a field it
+evaluates that argument path.
 
 ## Loop and duplicate detection
 
@@ -82,7 +85,9 @@ legitimate retries (for example one re-attempt after a transient failure) do not
 ## Tool argument validation
 
 `provon.guard.tool-arguments` is output-only and validates generated tool-call arguments against
-the request's tool definitions (`function.parameters`, `parameters`, or `input_schema`). An
+the request's tool definitions (`function.parameters`, `parameters`, or `input_schema`). It runs
+on model-request and MCP paths that carry those schemas; local agent PreToolUse hooks do not receive
+the provider's tool definitions, so this rule is not part of the hook evaluation subset. An
 undeclared tool name is flagged when the request carries schema-bearing tool definitions.
 
 - No schema-bearing definitions means `not_evaluated`, not an imposed format.

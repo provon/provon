@@ -69,8 +69,8 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('provon setup guard|ingest', () => {
-  it('installs guard together with the required trace companion and removes guard alone', async () => {
+describe('provon setup guard', () => {
+  it('installs guard together with the trace companion and removes both on uninstall', async () => {
     const home = tempDir();
     const projectDir = tempDir();
 
@@ -84,14 +84,6 @@ describe('provon setup guard|ingest', () => {
     expect(hooks?.PostToolUse).toBeDefined();
 
     expect(
-      (await runSetup(['ingest', '--agent', 'claude-code', '--project-dir', projectDir], home))
-        .code,
-    ).toBe(0);
-    hooks = hooksOf(projectDir);
-    expect(hooks?.PreToolUse).toBeDefined();
-    expect(hooks?.PostToolUse).toBeDefined();
-
-    expect(
       (
         await runSetup(
           ['guard', '--agent', 'claude-code', '--project-dir', projectDir, '--uninstall'],
@@ -100,9 +92,9 @@ describe('provon setup guard|ingest', () => {
       ).code,
     ).toBe(0);
     hooks = hooksOf(projectDir);
-    // `setup guard --uninstall` removes only guard; trace stays independently.
+    // Guard and trace are one integrated setup, so uninstall removes both.
     expect(hooks?.PreToolUse).toBeUndefined();
-    expect(hooks?.PostToolUse).toBeDefined();
+    expect(hooks?.PostToolUse).toBeUndefined();
   });
 
   it('reports the bundled components in the guard setup result', async () => {
@@ -143,16 +135,36 @@ describe('provon setup guard|ingest', () => {
     expect(result.output).toContain('deepseek-harness');
   });
 
-  it('skips trace installation for DeepSeek Harness', async () => {
+  it('guides DeepSeek Harness to the bundle instead of generating trace plugins', async () => {
     const home = tempDir();
     const dshHome = tempDir();
-    const result = await runSetup(['ingest', '--agent', 'deepseek-harness'], home, {
+    const result = await runSetup(['guard', '--agent', 'deepseek-harness'], home, {
       DSH_HOME: dshHome,
     });
 
     expect(result.code).toBe(0);
-    expect(result.output).toContain('dsh trace capture is not available');
+    expect(result.output).toContain('@provon/dsh');
+    expect(result.output).toContain('dsh plugin');
+    // No legacy spawner plugins are generated anymore.
     expect(fs.existsSync(path.join(dshHome, 'provon-trace-plugin.mjs'))).toBe(false);
+    expect(fs.existsSync(path.join(dshHome, 'provon-guard-plugin.mjs'))).toBe(false);
+  });
+
+  it('gives dsh bundle guidance even without CLI credentials', async () => {
+    const home = tempDir();
+    const dshHome = tempDir();
+    const chunks: string[] = [];
+    const code = await runCli(['setup', 'guard', '--agent', 'deepseek-harness'], {
+      env: { HOME: home, SHELL: '/bin/zsh', DSH_HOME: dshHome },
+      authStore,
+      stdout: (chunk) => chunks.push(chunk),
+      stderr: (chunk) => chunks.push(chunk),
+    });
+
+    expect(code).toBe(0);
+    const output = chunks.join('');
+    expect(output).toContain('@provon/dsh');
+    expect(output).toContain('evaluations:invoke');
   });
 
   it('refuses to install hooks from a browser-login credential alone', async () => {
@@ -232,16 +244,50 @@ describe('provon setup guard|ingest', () => {
     });
   });
 
-  it('reports the dsh trace companion skip when installing guard', async () => {
+  it('detects legacy dsh hooks and removes both components on uninstall', async () => {
     const home = tempDir();
     const dshHome = tempDir();
-    const result = await runSetup(['guard', '--agent', 'deepseek-harness'], home, {
-      DSH_HOME: dshHome,
-    });
+    const previousDshHome = process.env.DSH_HOME;
+    process.env.DSH_HOME = dshHome;
+    const profilePatch = path.join(dshHome, 'profiles', 'default', 'cordis.patch.yml');
+    fs.mkdirSync(path.dirname(profilePatch), { recursive: true });
+    // Simulate an install written by the retired CLI generator.
+    fs.writeFileSync(path.join(dshHome, 'provon-guard-plugin.mjs'), '// PROVON_TRACE_HOOK\n');
+    fs.writeFileSync(path.join(dshHome, 'provon-trace-plugin.mjs'), '// PROVON_TRACE_HOOK\n');
+    fs.writeFileSync(
+      profilePatch,
+      [
+        '# >>> provon-guard hooks >>> (managed by `provon`; do not edit this block)',
+        '- id: provon-guard-hooks',
+        '  path: /x/provon-guard-plugin.mjs',
+        '# <<< provon-guard hooks <<<',
+        '# >>> provon-trace hooks >>> (managed by `provon`; do not edit this block)',
+        '- id: provon-trace-hooks',
+        '  path: /x/provon-trace-plugin.mjs',
+        '# <<< provon-trace hooks <<<',
+        'other: keep',
+      ].join('\n'),
+    );
 
-    expect(result.code).toBe(0);
-    // Guard itself is installed; the CLI orchestration still skips dsh trace.
-    expect(result.output).toContain('provon-guard-plugin.mjs');
-    expect(result.output).toContain('dsh trace capture is not available');
+    try {
+      const result = await runSetup(['guard', '--agent', 'deepseek-harness'], home);
+      expect(result.code).toBe(0);
+      expect(result.output).toContain('@provon/dsh');
+      expect(result.output).toContain('Remove retired CLI dsh hooks');
+      // Install guidance must not regenerate the retired files.
+      expect(fs.existsSync(path.join(dshHome, 'provon-guard-plugin.mjs'))).toBe(true);
+
+      const removed = await runSetup(['guard', '--agent', 'deepseek-harness', '--uninstall'], home);
+      expect(removed.code).toBe(0);
+      expect(fs.existsSync(path.join(dshHome, 'provon-guard-plugin.mjs'))).toBe(false);
+      expect(fs.existsSync(path.join(dshHome, 'provon-trace-plugin.mjs'))).toBe(false);
+      const patch = fs.readFileSync(profilePatch, 'utf8');
+      expect(patch).not.toContain('provon-guard-hooks');
+      expect(patch).not.toContain('provon-trace-hooks');
+      expect(patch).toContain('other: keep');
+    } finally {
+      if (previousDshHome === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = previousDshHome;
+    }
   });
 });

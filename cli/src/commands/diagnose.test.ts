@@ -80,6 +80,48 @@ describe('provon diagnose commands', () => {
     }
   });
 
+  it('applies CLI thresholds and exposes withheld assessments', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'provon-diagnose-threshold-'));
+    const tracePath = join(tempDir, 'spans.jsonl');
+    try {
+      await writeFile(
+        tracePath,
+        diagnosticSourceSpans('runtime-error')
+          .map((span) => JSON.stringify(span))
+          .join('\n'),
+      );
+      const chunks: string[] = [];
+      const code = await runCli(
+        [
+          'diagnose',
+          tracePath,
+          '--mode',
+          'rule-signals',
+          '--min-score',
+          '0.9',
+          '--include-assessments',
+        ],
+        { env: {}, stdout: (chunk) => chunks.push(chunk), stderr: () => undefined },
+      );
+
+      expect(code).toBe(0);
+      const output = jsonOutput<{
+        data: {
+          summary: { findingCount: number };
+          signalAssessments: Array<{ decision: { status: string; reason?: string } }>;
+        };
+      }>(chunks).data;
+      expect(output.summary.findingCount).toBe(0);
+      expect(output.signalAssessments).toContainEqual(
+        expect.objectContaining({
+          decision: { status: 'withheld', reason: 'score_below_min' },
+        }),
+      );
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('finalizes source-based diagnosis with a response from the current Agent model', async () => {
     const tempDir = await mkdtemp(join(tmpdir(), 'provon-diagnose-agent-'));
     const tracePath = join(tempDir, 'spans.jsonl');
@@ -92,11 +134,14 @@ describe('provon diagnose commands', () => {
           .join('\n'),
       );
       const firstChunks: string[] = [];
-      const firstCode = await runCli(['diagnose', tracePath, '--rule', 'task-fulfillment'], {
-        env: {},
-        stdout: (chunk) => firstChunks.push(chunk),
-        stderr: () => undefined,
-      });
+      const firstCode = await runCli(
+        ['diagnose', tracePath, '--mode', 'reviewed-diagnosis', '--rule', 'task-fulfillment'],
+        {
+          env: {},
+          stdout: (chunk) => firstChunks.push(chunk),
+          stderr: () => undefined,
+        },
+      );
       expect(firstCode).toBe(0);
       const first = jsonOutput<{
         data: {
@@ -149,7 +194,16 @@ describe('provon diagnose commands', () => {
 
       const finalChunks: string[] = [];
       const finalCode = await runCli(
-        ['diagnose', tracePath, '--rule', 'task-fulfillment', '--review-response', responsePath],
+        [
+          'diagnose',
+          tracePath,
+          '--mode',
+          'reviewed-diagnosis',
+          '--rule',
+          'task-fulfillment',
+          '--review-response',
+          responsePath,
+        ],
         {
           env: {},
           stdout: (chunk) => finalChunks.push(chunk),

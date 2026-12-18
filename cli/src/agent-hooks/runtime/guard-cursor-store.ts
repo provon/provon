@@ -42,7 +42,7 @@ interface GuardCursorStateFile {
 export interface GuardCursorStore {
   readonly filePath: string;
   /** Returns null when there is no usable state (absent, corrupt, unreadable). */
-  load(conversationId: string): GuardConversationCursorState | null;
+  load(conversationId: string, targetKey?: string): GuardConversationCursorState | null;
   /**
    * Merge newly delivered ids and the newest server cursor into the durable
    * record. Reads the latest file first so sequential and in-process calls
@@ -55,6 +55,7 @@ export interface GuardCursorStore {
   recordDelivered(
     conversationId: string,
     update: { cursor?: string | null; ids: readonly string[] },
+    targetKey?: string,
   ): GuardConversationCursorState;
 }
 
@@ -78,9 +79,9 @@ export function createGuardCursorStore(
   return {
     filePath,
 
-    load(conversationId) {
+    load(conversationId, targetKey) {
       const file = readStateFile(filePath);
-      const state = file.conversations[conversationId];
+      const state = file.conversations[cursorStateKey(conversationId, targetKey)];
       if (!state || !Array.isArray(state.sentIds)) return null;
       return {
         sentIds: state.sentIds.filter((id): id is string => typeof id === 'string'),
@@ -89,9 +90,10 @@ export function createGuardCursorStore(
       };
     },
 
-    recordDelivered(conversationId, update) {
+    recordDelivered(conversationId, update, targetKey) {
       const file = readStateFile(filePath);
-      const previous = file.conversations[conversationId];
+      const stateKey = cursorStateKey(conversationId, targetKey);
+      const previous = file.conversations[stateKey];
       const sentIds = mergeSentIds(previous?.sentIds ?? [], update.ids);
       const cursor =
         typeof update.cursor === 'string' && update.cursor ? update.cursor : previous?.cursor;
@@ -100,7 +102,7 @@ export function createGuardCursorStore(
         updatedAtMs: now(),
         ...(cursor ? { cursor } : {}),
       };
-      file.conversations[conversationId] = next;
+      file.conversations[stateKey] = next;
       pruneConversations(file.conversations);
       writeStateFile(filePath, file);
       return next;
@@ -134,6 +136,10 @@ function readStateFile(filePath: string): GuardCursorStateFile {
 
 function emptyStateFile(): GuardCursorStateFile {
   return { version: GUARD_CURSOR_STATE_VERSION, conversations: {} };
+}
+
+function cursorStateKey(conversationId: string, targetKey?: string): string {
+  return targetKey ? `${conversationId}#${targetKey}` : conversationId;
 }
 
 function mergeSentIds(previous: readonly string[], added: readonly string[]): string[] {

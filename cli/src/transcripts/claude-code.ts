@@ -90,6 +90,18 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
     input.filePath,
   );
 
+  // Claude records the tool name on the assistant `tool_use` block and only the
+  // id on the later user `tool_result`. Join them file-wide so result events
+  // (and the error/repetition detectors keyed on the failed result) carry the
+  // tool name instead of an id-only node.
+  const toolNamesById = new Map<string, string>();
+  for (const { record } of parsedLines) {
+    const content = objectField(record, 'message')?.content ?? record.content;
+    for (const call of toolCallsFromContent(content, ctx.sanitization)) {
+      if (call.id && call.name) toolNamesById.set(call.id, call.name);
+    }
+  }
+
   for (const { record: parsed, lineNumber } of parsedLines) {
     const type = stringField(parsed, 'type');
     if (parsed.isSidechain === true && !identity.standaloneSidechain) {
@@ -113,7 +125,7 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
       continue;
     }
 
-    events.push(...eventsFromClaudeLine(parsed, lineNumber, ctx));
+    events.push(...eventsFromClaudeLine(parsed, lineNumber, ctx, toolNamesById));
   }
 
   const resolvedSessionId = sessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
@@ -140,6 +152,7 @@ function eventsFromClaudeLine(
   record: Record<string, unknown>,
   lineNumber: number,
   ctx: ParseContext,
+  toolNamesById: ReadonlyMap<string, string> = new Map(),
 ): AgentTranscriptEvent[] {
   const type = stringField(record, 'type');
   const message = objectField(record, 'message');
@@ -243,6 +256,7 @@ function eventsFromClaudeLine(
         timestampMs,
         text: typeof tool.result === 'string' ? tool.result : null,
         toolCallId: tool.toolCallId,
+        toolName: tool.toolCallId ? (toolNamesById.get(tool.toolCallId) ?? null) : null,
         toolResult: tool.result,
         status: tool.isError ? 'error' : 'ok',
         cwd,

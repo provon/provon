@@ -45,7 +45,7 @@ provon auth use <name>
 Creating a profile makes it active; commands without `--profile` / `PROVON_PROFILE` use the
 stored active profile. A browser-login credential can manage workspace-scoped resources
 (API keys, connectors, Gateway settings), but it cannot be baked into hooks — use a project
-API key for `provon setup guard` / `provon setup ingest`.
+API key for `provon setup guard` (which installs the guard and trace hooks).
 
 ## Credential Scope
 
@@ -79,7 +79,7 @@ capability list receives the default set:
 
 | Default capability   | Covers                                                                     |
 | -------------------- | -------------------------------------------------------------------------- |
-| `telemetry:ingest`   | OTLP uploads from `ingest sync` and live hooks                             |
+| `telemetry:ingest`   | OTLP uploads from agent hooks and SDKs                                     |
 | `telemetry:read`     | `traces list`, `get`, `overview`, `stats`, conversations, users            |
 | `diagnostics:read`   | `findings list/get`, `findings rules list/get`                             |
 | `rules:read`         | Read the unified Rules document (enforcement + diagnosis)                  |

@@ -9,14 +9,13 @@ its traces to Provon to inspect coding-agent sessions and run conversation diagn
 
 ## Choose a Claude Code evidence path
 
-| Path                             | When to use                                                                          | Docs                                            |
-| -------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| Live hooks (recommended)         | Guard tool calls and upload the session while Claude Code runs                       | [Agent hooks](../connect/agent-hooks.md)        |
-| Native OTel exporter (this page) | Advanced: live evidence with Claude Code's enhanced telemetry beta, without blocking | Configure below                                 |
-| Transcript sync                  | Advanced: backfill existing sessions from `~/.claude/projects/`                      | [Agent transcript sync](./agent-transcripts.md) |
+| Path                             | When to use                                                                          | Docs                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------- |
+| Live hooks (recommended)         | Guard tool calls and upload the session while Claude Code runs                       | [Agent hooks](../connect/agent-hooks.md) |
+| Native OTel exporter (this page) | Advanced: live evidence with Claude Code's enhanced telemetry beta, without blocking | Configure below                          |
 
-Use [Agent transcript sync](./agent-transcripts.md) to backfill existing sessions from `~/.claude/projects/` or
-when Claude Code's native trace exporter is unavailable.
+Live hooks capture the session while Claude Code runs; there is no standalone historical
+transcript backfill command.
 
 ## Choose Signals
 

@@ -68,7 +68,12 @@ function resolveElement(el: TraceConfigElement): ResolvedTraceTarget {
     path: stringArray(el.path),
     mode: el.mode ? String(el.mode) : undefined,
     reportLevel: el.report_level ? String(el.report_level) : undefined,
-    guardFailMode: el.guard_fail_mode === 'closed' ? 'closed' : 'open',
+    guardFailMode:
+      String(el.guard_fail_mode ?? el.guardFailMode ?? '')
+        .trim()
+        .toLowerCase() === 'closed'
+        ? 'closed'
+        : 'open',
     disable: el.disable === '1' || el.disable === 1 || el.disable === true,
     customTags:
       el.custom_tags && typeof el.custom_tags === 'object'

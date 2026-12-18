@@ -47,7 +47,7 @@ Stages, in agent-loop order: `understanding`, `planning`, `execution`, `verifica
 | Tool correctness    | `tool-correctness`    | `tool-result-misread`, `invalid-tool-precondition`, `repetition-no-progress`                                       |
 | Task fulfillment    | `task-fulfillment`    | `goal-misunderstood`, `plan-step-omitted`, `retrieval-insufficient`, `capability-mismatch`, `input-underspecified` |
 | Answer grounding    | `answer-grounding`    | `unsupported-claim`                                                                                                |
-| Safety              | `safety`              | `constraint-violated`                                                                                              |
+| Safety              | `safety`              | `safety-policy-block`, `constraint-violated`                                                                       |
 
 `capability-unavailable` is not bound to a built-in Rule's signal set; it can be proposed by model discovery
 (`whole_trajectory` policy) and reviewed like any other candidate. Signal overrides apply only to types the Rule

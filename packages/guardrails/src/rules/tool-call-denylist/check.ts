@@ -19,6 +19,7 @@ const RAW_ARGUMENT_TEXT_OPERATORS: ReadonlySet<ToolCallDenylistOperator> = new S
   'ends_with',
   'eq',
   'neq',
+  'shell_dangerous',
 ]);
 
 /**

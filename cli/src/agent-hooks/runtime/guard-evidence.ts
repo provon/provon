@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
-import type {
-  PendingToolCallKind,
-  PendingToolNetworkTarget,
-  ToolCallTranscriptEntry,
-  UserMessageOrigin,
-} from '@provon/guardrails/types';
+import {
+  pendingToolCall,
+  pendingToolCallKind as pendingKind,
+} from '@provon/guardrails/tool-action';
+import type { ToolCallTranscriptEntry, UserMessageOrigin } from '@provon/guardrails/types';
 import { resolveClaudeCodeIdentityFromText } from '../../transcripts/claude-code.js';
-import { transcriptConversationId } from '../../transcripts/ids.js';
+import { deriveTranscriptTraceId, transcriptConversationId } from '../../transcripts/ids.js';
+
+export { pendingKind };
 
 /**
  * Builds the pre-execution evidence envelope from a host hook payload.
@@ -57,6 +58,12 @@ export interface GuardTranscript {
 
 export interface PreparedGuardConversation {
   conversationId: string;
+  /**
+   * Deterministic trace id the transcript projection derives for this
+   * conversation. The guard decision span reuses it so the decision and the
+   * session's transcript spans land in ONE trace instead of an orphan trace.
+   */
+  traceId: string;
   transcript: GuardTranscript | null;
 }
 
@@ -145,13 +152,13 @@ export function prepareGuardConversation(input: {
     transcriptNamespace(input.source) === 'claude-code' && input.transcriptPath
       ? readClaudeAuthoritativeSessionId(input.transcriptPath)
       : null;
-  const conversationId = resolveGuardConversationId({
+  const identity = resolveGuardConversationIdentity({
     source: input.source,
     sessionId: input.sessionId,
     transcriptPath: input.transcriptPath,
     transcriptSessionId: authoritativeSessionId ?? transcript?.sessionId ?? null,
   });
-  return { conversationId, transcript };
+  return { conversationId: identity.conversationId, traceId: identity.traceId, transcript };
 }
 
 function readClaudeAuthoritativeSessionId(transcriptPath: string): string | null {
@@ -181,6 +188,22 @@ export function resolveGuardConversationId(input: {
   transcriptPath?: string;
   transcriptSessionId?: string | null;
 }): string {
+  return resolveGuardConversationIdentity(input).conversationId;
+}
+
+/**
+ * Resolves the shared conversation identity. The trace id is derived from the
+ * full raw session id through the exact same rule the transcript parsers use
+ * (`deriveTranscriptTraceId(namespace, sessionId)`), so a guard span uploaded
+ * before the transcript hooks joins the session's existing trace instead of
+ * forming an orphan trace.
+ */
+export function resolveGuardConversationIdentity(input: {
+  source: string;
+  sessionId?: string;
+  transcriptPath?: string;
+  transcriptSessionId?: string | null;
+}): { namespace: string; rawSessionId: string; conversationId: string; traceId: string } {
   const namespace = transcriptNamespace(input.source);
   const rawSessionId =
     trimToUndefined(input.transcriptSessionId) ??
@@ -191,7 +214,12 @@ export function resolveGuardConversationId(input: {
   const budget = MAX_CONVERSATION_ID_CHARS - namespace.length - 1;
   const bounded =
     rawSessionId.length > budget ? rawSessionId.slice(0, Math.max(1, budget)) : rawSessionId;
-  return transcriptConversationId(namespace, bounded);
+  return {
+    namespace,
+    rawSessionId,
+    conversationId: transcriptConversationId(namespace, bounded),
+    traceId: deriveTranscriptTraceId(namespace, rawSessionId),
+  };
 }
 
 /**
@@ -215,69 +243,11 @@ function transcriptNamespace(source: string): string {
  * Canonical camelCase form of the pending action.
  */
 export function pendingToolCallPayload(input: GuardEvidenceInput): Record<string, unknown> {
-  const mcp = mcpTarget(input.toolName);
-  const network = networkTarget(input.arguments);
-  // `mcp` and `network` are required by the endpoint whenever their kind is
-  // declared. A tool whose target cannot be derived is reviewed as a generic
-  // native tool instead of sending an envelope the server must reject.
-  const declared = pendingKind(input.toolName);
-  const kind: PendingToolCallKind =
-    (declared === 'mcp' && !mcp) || (declared === 'network' && !network) ? 'native_tool' : declared;
-  const files = kind === 'file_write' ? fileTargets(input.arguments) : [];
-  return {
-    kind,
-    name: input.toolName,
-    arguments: input.arguments ?? {},
+  return pendingToolCall({
+    toolName: input.toolName,
+    arguments: input.arguments,
     ...(input.cwd ? { cwd: input.cwd } : {}),
-    ...(kind === 'mcp' && mcp ? { mcp } : {}),
-    ...(kind === 'network' && network ? { network } : {}),
-    ...(files.length > 0 ? { files } : {}),
-    argumentsTruncated: false,
-  };
-}
-
-const SHELL_TOOLS = new Set([
-  'bash',
-  'shell',
-  'shell_command',
-  'exec',
-  'exec_command',
-  'run_terminal_cmd',
-  'terminal',
-  'exec_command_tool',
-]);
-
-const FILE_WRITE_TOOLS = new Set([
-  'write',
-  'edit',
-  'multiedit',
-  'apply_patch',
-  'str_replace_editor',
-  'write_file',
-  'edit_file',
-  'create_file',
-  'notebookedit',
-  'notebook_edit',
-]);
-
-const NETWORK_TOOLS = new Set([
-  'webfetch',
-  'web_fetch',
-  'websearch',
-  'web_search',
-  'fetch',
-  'http',
-]);
-
-export function pendingKind(toolName: string): PendingToolCallKind {
-  if (toolName.startsWith('mcp__')) return 'mcp';
-  const name = toolName.toLowerCase();
-  if (SHELL_TOOLS.has(name)) return 'shell';
-  if (FILE_WRITE_TOOLS.has(name)) return 'file_write';
-  if (NETWORK_TOOLS.has(name)) return 'network';
-  if (name === 'askuserquestion' || name === 'request_permissions' || name === 'requestpermissions')
-    return 'permissions';
-  return 'native_tool';
+  }) as unknown as Record<string, unknown>;
 }
 
 function normalizeSource(source: string): string | undefined {
@@ -294,44 +264,6 @@ function normalizeSource(source: string): string | undefined {
 }
 
 const HOOK_SOURCES = ['claude', 'codex', 'cursor', 'opencode', 'dsh', 'pi'] as const;
-
-/** Claude names MCP tools `mcp__<server>__<tool>`. */
-function mcpTarget(toolName: string): Record<string, string> | null {
-  const parts = toolName.split('__');
-  if (parts.length < 3 || parts[0] !== 'mcp') return null;
-  const server = parts[1];
-  const tool = parts.slice(2).join('__');
-  return server ? { server, ...(tool ? { tool } : {}) } : null;
-}
-
-function networkTarget(arguments_: unknown): PendingToolNetworkTarget | null {
-  if (!isRecord(arguments_)) return null;
-  const raw = arguments_.url ?? arguments_.host;
-  if (typeof raw !== 'string' || !raw.trim()) return null;
-  const wire = (value: { host: string; protocol?: string; port?: number }) => ({
-    host: value.host,
-    ...(value.protocol ? { protocol: value.protocol } : {}),
-    ...(value.port ? { port: value.port } : {}),
-  });
-  try {
-    const url = new URL(raw.includes('://') ? raw : `https://${raw}`);
-    return wire({
-      host: url.host,
-      protocol: url.protocol.replace(':', ''),
-      ...(url.port ? { port: Number(url.port) } : {}),
-    });
-  } catch {
-    return { host: raw.trim().slice(0, 1024) };
-  }
-}
-
-function fileTargets(arguments_: unknown): string[] {
-  if (!isRecord(arguments_)) return [];
-  return ['file_path', 'path', 'notebook_path', 'target_file']
-    .map((key) => arguments_[key])
-    .filter((value): value is string => typeof value === 'string' && value.length > 0)
-    .slice(0, 32);
-}
 
 /**
  * Reads the newest part of a Claude Code JSONL transcript. The file grows with

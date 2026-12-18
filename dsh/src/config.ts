@@ -27,7 +27,7 @@ export interface Config {
   mode: ProtectionMode;
   guardEnabled: boolean;
   traceEnabled: boolean;
-  /** `summary` omits message text and tool arguments/results from spans. */
+  /** `summary` omits message text and tool arguments/results from spans, reducing content-based diagnosis coverage. */
   traceContent: TraceContent;
   /** Behavior when the decision API cannot be reached in protect mode. */
   guardFailMode: GuardFailMode;
@@ -55,11 +55,13 @@ export const Config: Schema<Config> = Schema.object({
   projectId: Schema.string().description('Optional project override; discovered from the API key.'),
   mode: Schema.union(['observe', 'protect'] as const)
     .description('observe records decisions without blocking; protect enforces denials.')
-    .default('observe'),
+    .default('protect'),
   guardEnabled: Schema.boolean().default(true),
   traceEnabled: Schema.boolean().default(true),
   traceContent: Schema.union(['full', 'summary'] as const)
-    .description('full includes message text and tool input/output; summary omits content.')
+    .description(
+      'full includes message text and tool input/output; summary omits content and reduces argument/content diagnosis coverage.',
+    )
     .default('full'),
   guardFailMode: Schema.union(['open', 'closed'] as const)
     .description('Behavior when the decision API is unreachable in protect mode.')
@@ -94,7 +96,7 @@ export function resolveConfig(
     otelOrigin: resolveOtelOrigin(config.otelOrigin, apiOrigin),
     apiKey,
     projectId: config.projectId?.trim() || undefined,
-    mode: config.mode === 'protect' ? 'protect' : 'observe',
+    mode: config.mode === 'observe' ? 'observe' : 'protect',
     traceContent: config.traceContent === 'summary' ? 'summary' : 'full',
     guardFailMode: config.guardFailMode === 'closed' ? 'closed' : 'open',
     spoolDir: config.spoolDir?.trim() || path.join(dshHome(env), 'provon', 'spool'),

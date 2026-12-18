@@ -107,6 +107,8 @@ export interface ConversationDiagnosisResult {
   findings: FindingCandidate[];
   causalRelations: FindingObservationRelationCandidate[];
   trajectory: DiagnosticTrajectory;
+  /** Number of in-scope neutral review cues available to a reviewed run. */
+  reviewCueCount: number;
 }
 
 /**

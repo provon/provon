@@ -122,7 +122,7 @@ export const guardrailRules: GuardrailRuleDef[] = [
     rule: 'tool_arguments',
     label: 'Tool arguments',
     summary:
-      'Validates complete generated tool arguments against request tool definitions before delivery. Unknown tool names are flagged; this does not execute or rewrite tools.',
+      'Validates complete generated tool arguments against request tool definitions on model/MCP paths. Local hooks lack tool schemas, so this rule does not run in PreToolUse.',
     group: 'tooling',
     icon: Wrench,
     actions: ['audit', 'block'],
@@ -221,12 +221,17 @@ export const guardrailRules: GuardrailRuleDef[] = [
         kind: 'choiceList',
         key: 'categories',
         label: 'Categories',
-        default: 'openai_api_key, aws_access_key, jwt, private_key',
+        default:
+          'openai_api_key, aws_access_key, jwt, private_key, github_token, stripe_api_key, slack_token, google_api_key',
         choices: [
           { value: 'openai_api_key', label: 'OpenAI keys' },
           { value: 'aws_access_key', label: 'AWS keys' },
           { value: 'jwt', label: 'JWTs' },
           { value: 'private_key', label: 'Private keys' },
+          { value: 'github_token', label: 'GitHub tokens' },
+          { value: 'stripe_api_key', label: 'Stripe keys' },
+          { value: 'slack_token', label: 'Slack tokens' },
+          { value: 'google_api_key', label: 'Google API keys' },
         ],
       },
       {

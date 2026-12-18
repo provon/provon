@@ -82,6 +82,10 @@
     aws_access_key: ['AWS access key', 'AWS access keys'],
     jwt: ['JWT', 'JWTs'],
     private_key: ['private key', 'private keys'],
+    github_token: ['GitHub token', 'GitHub tokens'],
+    stripe_api_key: ['Stripe API key', 'Stripe API keys'],
+    slack_token: ['Slack token', 'Slack tokens'],
+    google_api_key: ['Google API key', 'Google API keys'],
     banned_word: ['policy term', 'policy terms'],
   };
 

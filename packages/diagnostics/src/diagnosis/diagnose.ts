@@ -17,12 +17,12 @@ import {
 import { projectFindingCandidates } from './finding-candidates/projection.js';
 import { assignFindingCandidateTiers } from './finding-candidates/tiering.js';
 import { computeDiagnosisConfidence, computeDiagnosisOutcome } from './diagnosis-outcome.js';
-import { applySeverityOverride } from './signal-normalization.js';
+import { applySeverityOverride, signalThresholdReason } from './signal-normalization.js';
 import { hashDiagnosisInput, hashEnvIdentity } from './diagnosis-identity.js';
 import { clamp01 } from '../findings/severity.js';
 import { observationToSignal, cueReviewSignals } from '../detectors/review-bridge.js';
 import { diagnosticDetectors } from '../detectors/catalog.js';
-import { confirmed, lead } from './signal-decision.js';
+import { confirmed, lead, withheld } from './signal-decision.js';
 
 const DEFAULT_MAX_FINDINGS = 3;
 
@@ -79,26 +79,67 @@ export async function diagnoseConversation<Context = void>(
   const observationSignals = detection.published.map((observation) =>
     applySeverityOverride(observationToSignal(observation, trajectory), severityOverrides),
   );
+  const reviewCueSignals = cueReviewSignals(detection.cues, diagnosticDetectors, trajectory).filter(
+    (signal) => !selectedCategoryKeys || selectedCategoryKeys.has(signal.categoryKey),
+  );
+
+  const thresholdsFor = (signal: EvaluatedSignal['signal']) => {
+    const policy = options.categoryPolicies?.[signal.categoryKey];
+    return {
+      minScore: policy?.minScore ?? options.minScore,
+      minConfidence: policy?.minDiagnosticConfidence ?? options.minDiagnosticConfidence,
+    };
+  };
+
+  const objectiveWithheldAssessments: EvaluatedSignal[] = detection.withheld.map((observation) => ({
+    signal: applySeverityOverride(observationToSignal(observation, trajectory), severityOverrides),
+    decision: withheld(observation.gateReason ?? 'proof_not_closed'),
+    observationRole: 'independent',
+    rootSignalId: null,
+    pendingReview: false,
+  }));
+
+  const thresholdGatedAssessments: EvaluatedSignal[] = [];
 
   let signalAssessments: EvaluatedSignal[];
   if (!runsReviewed) {
-    // RULE PATH: closed, gated observations are confirmed findings. Cues are
-    // never surfaced here (they bundle only for model review). No lead tier.
-    signalAssessments = observationSignals.map((signal) => ({
-      signal,
-      decision: confirmed('deterministic'),
-      observationRole: 'independent',
-      rootSignalId: null,
-      pendingReview: false,
-    }));
+    // RULE PATH: closed, gated observations are confirmed findings unless the
+    // effective score/confidence policy withholds them. Objective gate failures
+    // remain in the assessment stream so --include-assessments can explain them.
+    signalAssessments = observationSignals.map((signal) => {
+      const thresholdReason = signalThresholdReason(signal, thresholdsFor(signal));
+      return {
+        signal,
+        decision: thresholdReason ? withheld(thresholdReason) : confirmed('deterministic'),
+        observationRole: 'independent',
+        rootSignalId: null,
+        pendingReview: false,
+      };
+    });
   } else {
     // REVIEW SURFACE: neutral cues become de-duplicated lexical review candidates
     // routed under the emitting detector's static review lens. Observations and cues
     // are provisional; the structured model resolves every one of them.
-    const cueSignals = cueReviewSignals(detection.cues, diagnosticDetectors, trajectory)
-      .filter((signal) => !selectedCategoryKeys || selectedCategoryKeys.has(signal.categoryKey))
-      .map((signal) => applySeverityOverride(signal, severityOverrides));
-    signalAssessments = [...observationSignals, ...cueSignals].map((signal) => ({
+    const cueSignals = reviewCueSignals.map((signal) =>
+      applySeverityOverride(signal, severityOverrides),
+    );
+
+    const reviewableSignals = [...observationSignals, ...cueSignals].filter((signal) => {
+      const scoreReason = signalThresholdReason(signal, {
+        minScore: thresholdsFor(signal).minScore,
+      });
+      if (!scoreReason) return true;
+      thresholdGatedAssessments.push({
+        signal,
+        decision: withheld(scoreReason),
+        observationRole: 'independent',
+        rootSignalId: null,
+        pendingReview: false,
+      });
+      return false;
+    });
+
+    signalAssessments = reviewableSignals.map((signal) => ({
       signal,
       // Provisional disposition; review execution overwrites every reached candidate.
       decision: lead('review_inconclusive', signal.handoff),
@@ -140,6 +181,19 @@ export async function diagnoseConversation<Context = void>(
       signal: applySeverityOverride(assessment.signal, severityOverrides),
     })),
   );
+
+  // Review may revise scores/confidence, so enforce the full policy once on the
+  // final confirmed candidate set. Gated and objective-withheld assessments are
+  // retained for output but never enter causal adjudication or findings.
+  for (const assessment of signalAssessments) {
+    if (assessment.decision.status !== 'confirmed') continue;
+    const thresholdReason = signalThresholdReason(
+      assessment.signal,
+      thresholdsFor(assessment.signal),
+    );
+    if (thresholdReason) assessment.decision = withheld(thresholdReason);
+  }
+  signalAssessments.push(...thresholdGatedAssessments, ...objectiveWithheldAssessments);
 
   // Causal adjudication, root-cause selection and diversity tiering are reviewed
   // pipeline stages. rule-signals emits flat findings: it keeps only the pure
@@ -211,5 +265,6 @@ export async function diagnoseConversation<Context = void>(
     findings,
     causalRelations,
     trajectory,
+    reviewCueCount: reviewCueSignals.length,
   };
 }

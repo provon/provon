@@ -28,7 +28,8 @@ export type ToolCallDenylistOperator =
   | 'starts_with'
   | 'ends_with'
   | 'any_of'
-  | 'none_of';
+  | 'none_of'
+  | 'shell_dangerous';
 
 export interface ToolCallDenylistRuleDraft {
   key: string;
@@ -56,6 +57,7 @@ export const TOOL_CALL_DENYLIST_OPERATOR_LABELS: Record<ToolCallDenylistOperator
   ends_with: 'Ends with',
   any_of: 'Is one of',
   none_of: 'Is none of',
+  shell_dangerous: 'Dangerous shell command',
 };
 
 export const TOOL_CALL_DENYLIST_OPERATORS = Object.entries(
@@ -171,7 +173,7 @@ export function serializeToolCallDenylistRules(
 }
 
 export function toolCallDenylistOperatorRequiresValue(op: ToolCallDenylistOperator): boolean {
-  return op !== 'exists' && op !== 'not_exists';
+  return op !== 'exists' && op !== 'not_exists' && op !== 'shell_dangerous';
 }
 
 export function isToolCallDenylistOperator(value: unknown): value is ToolCallDenylistOperator {

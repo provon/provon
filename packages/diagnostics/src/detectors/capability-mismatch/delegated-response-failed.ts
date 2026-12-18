@@ -6,7 +6,7 @@ import {
   type DetectorContext,
 } from '../index.js';
 import { eventRef, participantName } from '../signal-builder.js';
-import { isInvokeAgentSpan } from '../../trajectory/event-roles.js';
+import { isSubagentInvocationSpan } from '../../trajectory/event-roles.js';
 import { resolveSubagentResponse } from '../../trajectory/delegation/response-resolution.js';
 import { assessRecovery } from '../../trajectory/recovery.js';
 
@@ -41,7 +41,7 @@ export const delegatedResponseFailedDetector: DiagnosticDetector = {
   evaluate(ctx: DetectorContext): Observation[] {
     const trajectory = ctx.trajectory;
     const events = trajectory.events;
-    const invokeEvents = events.filter((event) => isInvokeAgentSpan(event));
+    const invokeEvents = events.filter((event) => isSubagentInvocationSpan(event));
 
     const invokeCountByTarget = new Map<string, number>();
     for (const invoke of invokeEvents) {
