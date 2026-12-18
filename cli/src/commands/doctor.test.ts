@@ -75,7 +75,7 @@ describe('provon doctor', () => {
                 hooks: [
                   {
                     type: 'command',
-                    command: 'false # provon guard evaluate claude preToolUse',
+                    command: 'false # provon hook invoke claude preToolUse',
                   },
                 ],
               },

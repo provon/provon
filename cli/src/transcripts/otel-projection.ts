@@ -190,6 +190,11 @@ function eventAttributes(
   const attributes: Record<string, AttributeValue | undefined> = {
     ...event.attributes,
     'gen_ai.conversation.id': transcript.conversationId,
+    // Shared identity with the guard delta entry id and the source record:
+    // `provon.record.id` is the JSONL line, `provon.record.item_id` is the
+    // exact projected item id (== guard delta `id`).
+    'provon.record.id': event.recordKey ?? event.id,
+    'provon.record.item_id': event.id,
   };
 
   assignUsageAttributes(attributes, event.usage);
@@ -217,6 +222,15 @@ function eventAttributes(
     attributes['gen_ai.tool.call.arguments'] = event.toolArguments ?? undefined;
     attributes['gen_ai.tool.call.result'] = event.toolResult ?? undefined;
     if (event.status === 'error') attributes['error.type'] = 'tool_error';
+    return definedAttributes(attributes);
+  }
+
+  if (event.kind === 'lifecycle') {
+    attributes['gen_ai.operation.name'] = 'session_lifecycle';
+    // The full record is already in `provon.transcript.record`; mirror the
+    // human-readable summary under a lifecycle-specific key, never as model
+    // output messages (these records are agent/runtime state, not assistant text).
+    if (event.text) attributes['provon.lifecycle.text'] = event.text;
     return definedAttributes(attributes);
   }
 
@@ -255,7 +269,23 @@ function spanName(event: AgentTranscriptEvent): string {
   if (event.kind === 'tool_result') {
     return event.toolCallId ? `result ${event.toolCallId}` : 'tool result';
   }
+  if (event.kind === 'lifecycle') return lifecycleSpanName(event.lifecycleType);
   return 'session event';
+}
+
+function lifecycleSpanName(type: AgentTranscriptEvent['lifecycleType']): string {
+  switch (type) {
+    case 'context_compaction':
+      return 'context compaction';
+    case 'compaction_boundary':
+      return 'compaction boundary';
+    case 'message_splice':
+      return 'message splice';
+    case 'permission_mode':
+      return 'permission mode change';
+    default:
+      return 'lifecycle event';
+  }
 }
 
 function rootSpanIdForTranscript(transcript: AgentTranscript): string {

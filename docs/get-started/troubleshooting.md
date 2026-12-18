@@ -86,13 +86,13 @@ pnpm dev -- --port 3100
 
 ## Agent hooks
 
-| Symptom                          | Check                                                                                                 |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Hook installs but never denies   | No enabled Block/Transform rule matches, every rule is Off/Log, or the key lacks `evaluations:invoke` |
-| Hook denies everything           | A broad rule with a Block action, or `provon setup guard --fail-mode closed` during an API outage     |
-| No `provon.guard.tool_call` span | The PreToolUse hook is not trusted, or the project key lacks `evaluations:invoke`/`telemetry:ingest`  |
-| `403` from the decision API      | Create a project key with the default capabilities, then re-run `provon setup guard`                  |
-| Agent ignores the hook           | The agent must reload or trust new hook commands; restart it after install                            |
+| Symptom                          | Check                                                                                              |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Hook installs but never denies   | No enabled Block/Transform rule matches, every rule is Off/Log, or the key lacks `guard:invoke`    |
+| Hook denies everything           | A broad rule with a Block action, or `provon hook install --fail-mode closed` during an API outage |
+| No `provon.guard.tool_call` span | The PreToolUse hook is not trusted, or the project key lacks `guard:invoke`/`telemetry:ingest`     |
+| `403` from the decision API      | Create a project key with the default capabilities, then re-run `provon hook install`              |
+| Agent ignores the hook           | The agent must reload or trust new hook commands; restart it after install                         |
 
 See [Agent hooks](../connect/agent-hooks.md).
 

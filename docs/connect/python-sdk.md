@@ -32,7 +32,7 @@ client = Provon(
 ```
 
 For a self-hosted or local deployment set `base_url` to your API origin, for example
-`http://127.0.0.1:3000`. The project key needs the `evaluations:invoke` capability, which the
+`http://127.0.0.1:3000`. The project key needs the `guard:invoke` capability, which the
 default key includes. Use the client as a context manager to close its connection pool:
 
 ```python
@@ -136,7 +136,6 @@ If you already build the wire envelope, send it unchanged:
 ```python
 result = client.evaluate(
     {
-        "stage": "tool_call_pre",
         "source": "dsh",
         "conversationId": "session_123",
         "cursor": previous_cursor,
@@ -152,7 +151,7 @@ result = client.evaluate(
 )
 ```
 
-The envelope is posted to `POST /v1/eval` exactly as provided. The project is derived from the
+The envelope is posted to `POST /v1/guard` exactly as provided. The project is derived from the
 API key. See the
 [Guardrail Evaluation API](../api/guardrail-evaluation.md) for the complete contract and limits.
 
@@ -186,7 +185,7 @@ except ProvonNetworkError:
 
 ## Relation to the HTTP API
 
-The SDK is a synchronous wrapper around `POST /v1/eval` with
+The SDK is a synchronous wrapper around `POST /v1/guard` with
 `Authorization: Bearer <api_key>`; the project is derived from the key. Every call can be reproduced with curl as shown in the
 [HTTP API overview](./guard-api.md). The SDK is a guard-decision client and does not proxy model
 traffic; model-backed checks run server-side from the model configured in Workbench

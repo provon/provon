@@ -12,10 +12,16 @@ import {
   timestampMsFromValue,
   type TranscriptEventContext,
 } from './transcript-event.js';
-import { deriveTranscriptTraceId, transcriptConversationId } from './ids.js';
+import {
+  canonicalRecordKey,
+  deriveTranscriptTraceId,
+  recordItemId,
+  transcriptConversationId,
+} from './ids.js';
 import type {
   AgentTranscript,
   AgentTranscriptEvent,
+  AgentTranscriptLifecycleType,
   AgentTranscriptTokenUsage,
 } from './transcript.js';
 import { sanitizeTranscriptValue, type TranscriptSanitizationOptions } from './sanitization.js';
@@ -43,6 +49,7 @@ interface ToolResultPart {
 interface ParsedClaudeLine {
   record: Record<string, unknown>;
   lineNumber: number;
+  rawLine: string;
 }
 
 const TRANSPORT_TYPES = new Set([
@@ -82,7 +89,7 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
 
     const parsed = parseJsonLine(line, lineNumber, warnings);
     if (!parsed) continue;
-    parsedLines.push({ record: parsed, lineNumber });
+    parsedLines.push({ record: parsed, lineNumber, rawLine: line.trim() });
   }
 
   const identity = identityFromClaudeRecords(
@@ -102,12 +109,17 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
     }
   }
 
-  for (const { record: parsed, lineNumber } of parsedLines) {
+  for (const { record: parsed, lineNumber, rawLine } of parsedLines) {
     const type = stringField(parsed, 'type');
+    const recordKey = canonicalRecordKey(stringField(parsed, 'uuid'), rawLine);
     if (parsed.isSidechain === true && !identity.standaloneSidechain) {
       warnings.push(`Line ${lineNumber}: dropped Claude Code sidechain record.`);
       continue;
     }
+    // Shape-changing records (compaction, permission mode) are not chat
+    // messages but must remain visible in the trace as lifecycle spans.
+    const lifecycleEvent = lifecycleEventFromClaudeRecord(parsed, lineNumber, ctx, recordKey);
+    if (lifecycleEvent) events.push(lifecycleEvent);
     if (type && TRANSPORT_TYPES.has(type)) continue;
     const parsedSessionId =
       identity.standaloneAgentId ??
@@ -125,7 +137,7 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
       continue;
     }
 
-    events.push(...eventsFromClaudeLine(parsed, lineNumber, ctx, toolNamesById));
+    events.push(...eventsFromClaudeLine(parsed, lineNumber, ctx, toolNamesById, recordKey));
   }
 
   const resolvedSessionId = sessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
@@ -153,12 +165,12 @@ function eventsFromClaudeLine(
   lineNumber: number,
   ctx: ParseContext,
   toolNamesById: ReadonlyMap<string, string> = new Map(),
+  recordKey: string = `line-${lineNumber}`,
 ): AgentTranscriptEvent[] {
   const type = stringField(record, 'type');
   const message = objectField(record, 'message');
   const role = roleFromValue(stringField(message, 'role') ?? type);
   const timestampMs = timestampMsFromValue(record.timestamp);
-  const uuid = stringField(record, 'uuid') ?? `line-${lineNumber}`;
   const parentId = stringField(record, 'parentUuid');
   const cwd = stringField(record, 'cwd');
   const model = stringField(message, 'model') ?? stringField(record, 'model');
@@ -166,6 +178,7 @@ function eventsFromClaudeLine(
   const version = stringField(record, 'version');
   const baseAttributes = lineAttributes(record);
   assignString(baseAttributes, 'gen_ai.response.id', stringField(message, 'id'));
+  attachCompactionAttributes(baseAttributes, record, message);
   const stopReason = stringField(message, 'stop_reason') ?? stringField(message, 'stopReason');
   if (stopReason) baseAttributes['gen_ai.response.finish_reasons'] = [stopReason];
   const usage = usageFromMessage(message);
@@ -178,7 +191,7 @@ function eventsFromClaudeLine(
     out.push(
       buildTranscriptEvent({
         lineNumber,
-        id: `${uuid}:reasoning:${index}`,
+        id: recordItemId(recordKey, 'reasoning', index),
         parentId,
         kind: 'reasoning',
         role: 'assistant',
@@ -199,7 +212,7 @@ function eventsFromClaudeLine(
     out.push(
       buildTranscriptEvent({
         lineNumber,
-        id: uuid,
+        id: recordKey,
         parentId,
         kind: 'message',
         role,
@@ -222,8 +235,8 @@ function eventsFromClaudeLine(
     out.push(
       buildTranscriptEvent({
         lineNumber,
-        id: `${uuid}:tool-call:${index}`,
-        parentId: uuid,
+        id: recordItemId(recordKey, 'tool-call', index),
+        parentId: recordKey,
         kind: 'tool_call',
         role: 'assistant',
         timestampMs,
@@ -249,7 +262,7 @@ function eventsFromClaudeLine(
     out.push(
       buildTranscriptEvent({
         lineNumber,
-        id: `${uuid}:tool-result:${index}`,
+        id: recordItemId(recordKey, 'tool-result', index),
         parentId,
         kind: 'tool_result',
         role: 'tool',
@@ -274,7 +287,7 @@ function eventsFromClaudeLine(
     out.push(
       buildTranscriptEvent({
         lineNumber,
-        id: uuid,
+        id: recordKey,
         parentId,
         kind: 'unknown',
         role,
@@ -290,6 +303,8 @@ function eventsFromClaudeLine(
       }),
     );
   }
+
+  for (const event of out) event.recordKey = recordKey;
 
   return out;
 }
@@ -317,6 +332,94 @@ function lineAttributes(record: Record<string, unknown>): Record<string, JsonVal
   assignUserAttributes(out, record);
   assignString(out, 'gen_ai.agent.version', stringField(record, 'version'));
   return out;
+}
+
+/**
+ * A compaction summary arrives as a machine-authored user turn carrying
+ * `isCompactSummary` and/or `compactMetadata` (trigger + token counts). The
+ * summary text stays on the message span; this adds the structured boundary
+ * facts so compaction is queryable without re-reading the raw record.
+ */
+function attachCompactionAttributes(
+  attributes: Record<string, JsonValue>,
+  record: Record<string, unknown>,
+  message: Record<string, unknown>,
+): void {
+  const metadata =
+    recordField(record, 'compactMetadata') ?? recordField(message, 'compactMetadata');
+  if (record.isCompactSummary !== true && !metadata) return;
+  attributes['provon.compaction.summary'] = true;
+  if (!metadata) return;
+  assignString(attributes, 'provon.compaction.trigger', stringField(metadata, 'trigger'));
+  const preTokens = firstIntegerField(metadata, ['preTokens', 'pre_tokens']);
+  if (preTokens !== null) attributes['provon.compaction.pre_tokens'] = preTokens;
+  const postTokens = firstIntegerField(metadata, ['postTokens', 'post_tokens']);
+  if (postTokens !== null) attributes['provon.compaction.post_tokens'] = postTokens;
+}
+
+function recordField(
+  record: Record<string, unknown> | null | undefined,
+  key: string,
+): Record<string, unknown> | null {
+  const value = record?.[key];
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Project a non-conversational transcript record that changes conversation
+ * shape (compaction summary / compact boundary / permission mode) into a
+ * lifecycle event. The complete sanitized record is retained under
+ * `provon.transcript.record`; known fields are flattened for direct queries.
+ */
+function lifecycleEventFromClaudeRecord(
+  record: Record<string, unknown>,
+  lineNumber: number,
+  ctx: ParseContext,
+  recordKey: string,
+): AgentTranscriptEvent | null {
+  const type = stringField(record, 'type');
+  const subtype = stringField(record, 'subtype');
+  let lifecycleType: AgentTranscriptLifecycleType | null = null;
+  if (type === 'summary') lifecycleType = 'context_compaction';
+  else if (type === 'system' && subtype === 'compact_boundary')
+    lifecycleType = 'compaction_boundary';
+  else if (type === 'permission-mode') lifecycleType = 'permission_mode';
+  if (!lifecycleType) return null;
+
+  const id = `${recordKey}:lifecycle:${lifecycleType}`;
+  const text =
+    stringField(record, 'summary') ??
+    stringField(record, 'permissionMode') ??
+    stringField(record, 'mode') ??
+    null;
+  const attributes: Record<string, JsonValue> = {
+    'provon.lifecycle.type': lifecycleType,
+    'provon.transcript.record_type': type ?? 'unknown',
+    'provon.transcript.record': sanitizeTranscriptValue(record, ctx.sanitization),
+  };
+  attachCompactionAttributes(attributes, record, {});
+  assignString(attributes, 'provon.permission.mode', stringField(record, 'permissionMode'));
+
+  return buildTranscriptEvent({
+    lineNumber,
+    id,
+    recordKey,
+    parentId: stringField(record, 'parentUuid'),
+    kind: 'lifecycle',
+    lifecycleType,
+    role: null,
+    timestampMs: timestampMsFromValue(record.timestamp),
+    text,
+    cwd: stringField(record, 'cwd'),
+    model: null,
+    requestId: stringField(record, 'requestId'),
+    version: stringField(record, 'version'),
+    attributes,
+    usage: {},
+    context: ctx,
+  });
 }
 
 function textFromMessageContent(value: unknown): string | null {
@@ -350,23 +453,45 @@ function reasoningPartsFromContent(value: unknown): string[] {
   return out;
 }
 
+/**
+ * Every content block typed `tool_use`, in document order. This full sequence
+ * is the index basis for `<recordKey>:tool-call:<i>` item ids: consumers that
+ * omit blocks (the bounded guard delta skips unnamed calls) must number against
+ * these canonical indices so their stable ids stay equal to the trace spans.
+ */
+export function listClaudeToolUseBlocks(content: unknown): Record<string, unknown>[] {
+  return listTypedBlocks(content, 'tool_use');
+}
+
+/**
+ * Every content block typed `tool_result`, in document order. Counts blocks
+ * even without a usable `tool_use_id`, matching the trace projection's ordinal
+ * assignment so a preceding id-less result cannot shift later item ids.
+ */
+export function listClaudeToolResultBlocks(content: unknown): Record<string, unknown>[] {
+  return listTypedBlocks(content, 'tool_result');
+}
+
+function listTypedBlocks(content: unknown, type: string): Record<string, unknown>[] {
+  if (!Array.isArray(content)) return [];
+  const blocks: Record<string, unknown>[] = [];
+  for (const part of content) {
+    if (!part || typeof part !== 'object' || Array.isArray(part)) continue;
+    const record = part as Record<string, unknown>;
+    if (stringField(record, 'type') === type) blocks.push(record);
+  }
+  return blocks;
+}
+
 function toolCallsFromContent(
   value: unknown,
   sanitization: TranscriptSanitizationOptions | undefined,
 ): ToolCallPart[] {
-  if (!Array.isArray(value)) return [];
-  const out: ToolCallPart[] = [];
-  for (const part of value) {
-    if (!part || typeof part !== 'object' || Array.isArray(part)) continue;
-    const record = part as Record<string, unknown>;
-    if (stringField(record, 'type') !== 'tool_use') continue;
-    out.push({
-      id: stringField(record, 'id'),
-      name: stringField(record, 'name'),
-      input: sanitizeTranscriptValue(record.input ?? null, sanitization),
-    });
-  }
-  return out;
+  return listClaudeToolUseBlocks(value).map((record) => ({
+    id: stringField(record, 'id'),
+    name: stringField(record, 'name'),
+    input: sanitizeTranscriptValue(record.input ?? null, sanitization),
+  }));
 }
 
 function toolResultsFromContent(
@@ -375,18 +500,13 @@ function toolResultsFromContent(
   sanitization: TranscriptSanitizationOptions | undefined,
 ): ToolResultPart[] {
   const out: ToolResultPart[] = [];
-  if (Array.isArray(value)) {
-    for (const part of value) {
-      if (!part || typeof part !== 'object' || Array.isArray(part)) continue;
-      const record = part as Record<string, unknown>;
-      if (stringField(record, 'type') !== 'tool_result') continue;
-      const result = topLevelToolResult ?? toolResultContent(record.content) ?? null;
-      out.push({
-        toolCallId: stringField(record, 'tool_use_id') ?? stringField(record, 'toolUseId'),
-        result: sanitizeTranscriptValue(result, sanitization),
-        isError: booleanField(record, 'is_error') ?? booleanField(record, 'isError') ?? false,
-      });
-    }
+  for (const record of listClaudeToolResultBlocks(value)) {
+    const result = topLevelToolResult ?? toolResultContent(record.content) ?? null;
+    out.push({
+      toolCallId: stringField(record, 'tool_use_id') ?? stringField(record, 'toolUseId'),
+      result: sanitizeTranscriptValue(result, sanitization),
+      isError: booleanField(record, 'is_error') ?? booleanField(record, 'isError') ?? false,
+    });
   }
 
   if (out.length === 0 && topLevelToolResult !== undefined) {

@@ -25,6 +25,7 @@ export interface ProjectTranscriptOptions {
   filePath?: string;
   includeToolOutput?: ToolOutputMode;
   resourceAttributes?: OTelResourceAttributes;
+  sourceOverride?: AgentTranscriptSource;
 }
 
 export interface ProjectedTranscript {
@@ -44,10 +45,14 @@ export function projectTranscriptText(
   options: ProjectTranscriptOptions = {},
 ): ProjectedTranscript {
   const includeToolOutput = options.includeToolOutput ?? 'truncated';
-  const transcript = parseAgentTranscript({ text, filePath: options.filePath });
+  const transcript = parseAgentTranscript({
+    text,
+    filePath: options.filePath,
+    sourceOverride: options.sourceOverride,
+  });
   const sanitized = applyTranscriptToolOutputMode(transcript, includeToolOutput);
   const detection = detectAgentTranscriptFormat({ text, filePath: options.filePath });
-  const source = detection?.source ?? transcript.source;
+  const source = options.sourceOverride ?? detection.source ?? transcript.source;
   const spans = projectAgentTranscriptToSpans(sanitized, {
     resourceAttributes: options.resourceAttributes,
   });

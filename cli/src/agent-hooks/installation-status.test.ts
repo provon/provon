@@ -4,9 +4,11 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   guardTraceCompanionWarnings,
+  hookInstallationStatuses,
   probeInstalledHookCommands,
   type HookTargetStatus,
 } from './installation-status.js';
+import { installPiHooks } from './pi.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -34,7 +36,7 @@ describe('guardTraceCompanionWarnings', () => {
     ]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('claude-code');
-    expect(warnings[0]).toContain('provon setup guard --agent claude-code');
+    expect(warnings[0]).toContain('provon hook install --agent claude-code');
   });
 
   it('stays silent when both components are installed', () => {
@@ -67,6 +69,25 @@ describe('guardTraceCompanionWarnings', () => {
   });
 });
 
+describe('generated plugin status', () => {
+  it('recognizes real Pi guard and trace extensions by their own markers', () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-pi-status-'));
+    dirs.push(projectDir);
+    installPiHooks(
+      { projectDir, projectId: 'p', apiKey: 'k', apiUrl: 'https://api.example.test' },
+      'guard',
+    );
+    installPiHooks(
+      { projectDir, projectId: 'p', apiKey: 'k', apiUrl: 'https://api.example.test' },
+      'trace',
+    );
+
+    const pi = hookInstallationStatuses(projectDir).find((entry) => entry.target === 'pi');
+    expect(pi?.guard.installed).toBe(true);
+    expect(pi?.trace.installed).toBe(true);
+  });
+});
+
 describe('probeInstalledHookCommands', () => {
   it('reports whether stored commands start under a minimal PATH', () => {
     if (process.platform === 'win32') return;
@@ -82,8 +103,8 @@ describe('probeInstalledHookCommands', () => {
             {
               matcher: '*',
               hooks: [
-                { type: 'command', command: 'true # provon guard evaluate claude preToolUse' },
-                { type: 'command', command: 'false # provon guard evaluate claude preToolUse' },
+                { type: 'command', command: 'true # provon hook invoke claude preToolUse' },
+                { type: 'command', command: 'false # provon hook invoke claude preToolUse' },
               ],
             },
           ],

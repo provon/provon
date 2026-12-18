@@ -1,24 +1,32 @@
-import { createHash } from 'node:crypto';
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import {
   pendingToolCall,
   pendingToolCallKind as pendingKind,
 } from '@provon/guardrails/tool-action';
 import type { ToolCallTranscriptEntry, UserMessageOrigin } from '@provon/guardrails/types';
-import { resolveClaudeCodeIdentityFromText } from '../../transcripts/claude-code.js';
-import { deriveTranscriptTraceId, transcriptConversationId } from '../../transcripts/ids.js';
+import {
+  listClaudeToolResultBlocks,
+  listClaudeToolUseBlocks,
+  resolveClaudeCodeIdentityFromText,
+} from '../../transcripts/claude-code.js';
+import {
+  canonicalRecordKey,
+  deriveTranscriptTraceId,
+  recordItemId,
+  transcriptConversationId,
+} from '../../transcripts/ids.js';
 
 export { pendingKind };
 
 /**
  * Builds the pre-execution evidence envelope from a host hook payload.
  *
- * The eval endpoint is incremental: the hook sends a stable `conversationId`
+ * The guard endpoint is incremental: the hook sends a stable `conversationId`
  * (aligned with the OTel `gen_ai.conversation.id` the trace ingest derives) and
  * only the transcript entries not already delivered (`delta`). Each delta
  * entry carries a client-stable `id` so a retried/duplicate delivery is
  * de-duplicated server-side. The delivered set and the opaque server cursor are
- * persisted by {@link ./guard-cursor-store.ts}; this module stays a pure
+ * persisted by {@link ./session-checkpoint-store.ts}; this module stays a pure
  * projection over one transcript read.
  *
  * Hooks differ in how much context they expose; the envelope is filled only
@@ -84,7 +92,6 @@ export interface GuardEvidenceInput {
 }
 
 export interface GuardEvaluationRequest {
-  stage: 'tool_call_pre';
   conversationId: string;
   cursor?: string;
   source?: string;
@@ -103,7 +110,6 @@ export function buildGuardEvaluationRequest(input: GuardEvidenceInput): GuardEva
   const delta = entries.filter((entry) => !delivered.has(entry.id));
   const deltaIds = new Set(delta.map((entry) => entry.id));
   return {
-    stage: 'tool_call_pre',
     conversationId: prepared.conversationId,
     ...(input.cursor ? { cursor: input.cursor } : {}),
     ...(source ? { source } : {}),
@@ -365,28 +371,85 @@ function parseTranscriptLine(line: string): ParsedTranscriptLine | null {
   if (role === 'user') projected = userEntries(content, userOrigin(record));
   else if (role === 'assistant') projected = assistantEntries(content);
   else projected = [];
-  const recordKey = stableRecordKey(record, trimmed);
-  const entries: GuardDeltaEntry[] = projected.map((entry, index) => ({
-    ...entry,
-    id: stableEntryId(recordKey, index),
-  }));
+  // Same canonical record/item ids as the transcript trace projection, so a
+  // guard delta entry and its OTel span share one identity in Traces.
+  const recordKey = canonicalRecordKey(stringField(record, 'uuid'), trimmed);
+  const entries: GuardDeltaEntry[] = assignEntryIds(
+    recordKey,
+    projected,
+    canonicalItemOrdinals(content),
+  );
   const conversational = role === 'user' || role === 'assistant';
   return { entries, compacted, sessionId, agentId, sidechain, conversational };
 }
 
-/**
- * Stable per-record key. Claude records carry a globally unique `uuid`; hosts
- * whose tail records lack one are keyed by the immutable raw line bytes.
- */
-function stableRecordKey(record: Record<string, unknown>, rawLine: string): string {
-  const uuid = stringField(record, 'uuid');
-  if (uuid) return uuid;
-  return `h${createHash('sha256').update(rawLine).digest('hex').slice(0, 24)}`;
+interface CanonicalItemOrdinals {
+  /** Canonical `<i>` indices of emitted tool calls, in projection order. */
+  toolCall: number[];
+  /** Canonical `<i>` indices of emitted tool results, in projection order. */
+  toolResult: number[];
 }
 
-function stableEntryId(recordKey: string, index: number): string {
-  const id = `${recordKey}#e${index}`;
-  return id.length > MAX_ITEM_ID_CHARS ? id.slice(0, MAX_ITEM_ID_CHARS) : id;
+/**
+ * Canonical indices of the blocks the bounded guard projection emits. The trace
+ * parser numbers the FULL block sequence (including unnamed/id-less blocks
+ * that guard omits), so guard ids must use those same indices rather than a
+ * dense counter over emitted entries; otherwise a skipped earlier block shifts
+ * every later item id and breaks the guard↔trace join.
+ */
+function canonicalItemOrdinals(content: unknown): CanonicalItemOrdinals {
+  return {
+    toolCall: emittedBlockOrdinals(
+      listClaudeToolUseBlocks(content),
+      (block) => typeof block.name === 'string',
+    ),
+    toolResult: emittedBlockOrdinals(
+      listClaudeToolResultBlocks(content),
+      (block) => typeof block.tool_use_id === 'string',
+    ),
+  };
+}
+
+function emittedBlockOrdinals(
+  blocks: readonly Record<string, unknown>[],
+  shouldEmit: (block: Record<string, unknown>) => boolean,
+): number[] {
+  const ordinals: number[] = [];
+  blocks.forEach((block, index) => {
+    if (shouldEmit(block)) ordinals.push(index);
+  });
+  return ordinals;
+}
+
+/**
+ * Assign the canonical item ids used by the trace parser: collapsed text uses
+ * the bare record key; tool calls/results use `<record>:tool-call|tool-result:i`
+ * with the same canonical ordinal the parser assigns.
+ */
+function assignEntryIds(
+  recordKey: string,
+  entries: readonly ToolCallTranscriptEntry[],
+  ordinals: CanonicalItemOrdinals,
+): GuardDeltaEntry[] {
+  let toolCallSeen = 0;
+  let toolResultSeen = 0;
+  return entries.map((entry) => {
+    let id: string;
+    if (entry.kind === 'tool_call') {
+      const index = ordinals.toolCall[toolCallSeen] ?? toolCallSeen;
+      toolCallSeen += 1;
+      id = recordItemId(recordKey, 'tool-call', index);
+    } else if (entry.kind === 'tool_output') {
+      const index = ordinals.toolResult[toolResultSeen] ?? toolResultSeen;
+      toolResultSeen += 1;
+      id = recordItemId(recordKey, 'tool-result', index);
+    } else {
+      // user/assistant text is projected as one collapsed message per record.
+      id = recordKey;
+    }
+    if (id.length > MAX_ITEM_ID_CHARS) id = id.slice(0, MAX_ITEM_ID_CHARS);
+    return { ...entry, id };
+  });
 }
 
 function stringField(record: Record<string, unknown>, key: string): string | null {
@@ -433,6 +496,9 @@ function userEntries(content: unknown, origin: UserMessageOrigin): ToolCallTrans
     return text ? [userEntry(text, origin)] : [];
   }
   if (!Array.isArray(content)) return [];
+  // Collapse all text blocks into one message entry, matching the trace parser
+  // (one message span per record, id = record key); tool results stay separate.
+  const textParts: string[] = [];
   const entries: ToolCallTranscriptEntry[] = [];
   for (const block of content) {
     if (!isRecord(block)) continue;
@@ -446,10 +512,11 @@ function userEntries(content: unknown, origin: UserMessageOrigin): ToolCallTrans
       continue;
     }
     if (block.type === 'text' && typeof block.text === 'string') {
-      const text = bound(block.text, MAX_MESSAGE_CHARS);
-      if (text) entries.push(userEntry(text, origin));
+      textParts.push(block.text);
     }
   }
+  const text = bound(textParts.join('\n'), MAX_MESSAGE_CHARS);
+  if (text) entries.unshift(userEntry(text, origin));
   return entries;
 }
 
@@ -459,16 +526,18 @@ function assistantEntries(content: unknown): ToolCallTranscriptEntry[] {
     return text ? [{ kind: 'assistant', text }] : [];
   }
   if (!Array.isArray(content)) return [];
-  const entries: ToolCallTranscriptEntry[] = [];
+  // Same collapse as the trace parser: one assistant message (record key)
+  // followed by the tool calls in content order.
+  const textParts: string[] = [];
+  const toolCalls: ToolCallTranscriptEntry[] = [];
   for (const block of content) {
     if (!isRecord(block)) continue;
     if (block.type === 'text' && typeof block.text === 'string') {
-      const text = bound(block.text, MAX_MESSAGE_CHARS);
-      if (text) entries.push({ kind: 'assistant', text });
+      textParts.push(block.text);
       continue;
     }
     if (block.type === 'tool_use' && typeof block.name === 'string') {
-      entries.push({
+      toolCalls.push({
         kind: 'tool_call',
         ...(typeof block.id === 'string' ? { callId: block.id } : {}),
         name: block.name,
@@ -476,6 +545,10 @@ function assistantEntries(content: unknown): ToolCallTranscriptEntry[] {
       });
     }
   }
+  const entries: ToolCallTranscriptEntry[] = [];
+  const text = bound(textParts.join('\n'), MAX_MESSAGE_CHARS);
+  if (text) entries.push({ kind: 'assistant', text });
+  entries.push(...toolCalls);
   return entries;
 }
 

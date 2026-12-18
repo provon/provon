@@ -1,6 +1,6 @@
-// Read-only inspection of installed guard/trace hook components. `provon setup
-// status` reports what each supported agent currently has on disk; it never
-// installs, rewrites, or calls the network. The active {@link probeInstalledHookCommands}
+// Read-only inspection of installed Agent Hook components. `provon hook status`
+// reports what each supported agent currently has on disk; it never installs,
+// rewrites, or calls the network. The active {@link probeInstalledHookCommands}
 // executes the stored commands with an empty stdin under a minimal PATH so
 // `doctor` can detect the "installed but the launcher cannot start" failure
 // (e.g. a bare `provon` that is absent from a GUI launch PATH).
@@ -11,17 +11,19 @@ import { claudeSettingsPath } from './claude.js';
 import { codexHooksPath } from './codex.js';
 import { cursorHooksPath } from './cursor.js';
 import { dshPluginPath } from './dsh.js';
-import { ALL_TARGETS, hookAgentId, targetDetected, type TargetName } from './install-targets.js';
+import { HOOK_TARGETS, hookAgentId, targetDetected, type TargetName } from './install-targets.js';
 import {
   entryHooks,
   isProvonOwnedCommand,
+  provonCommandPhase,
   readHookEvents,
   readJsonObject,
+  CONFIG_ENV,
   HOOK_MARKER,
   type HookComponent,
 } from './merge.js';
 import { opencodePluginPath } from './opencode.js';
-import { piExtensionPath } from './pi.js';
+import { PI_HOOK_MARKERS, piExtensionPath } from './pi.js';
 
 export interface HookComponentStatus {
   installed: boolean;
@@ -38,18 +40,36 @@ export interface HookTargetStatus {
 
 /**
  * Claude/Codex/Cursor share one JSON hooks file, so the generated command text
- * identifies the component. OpenCode/Pi/dsh generate one plugin file per
+ * identifies the event set. OpenCode/Pi generate one plugin file per
  * component, so the ownership marker plus the file itself is the evidence.
  */
 const SHARED_CONFIG_TARGETS: ReadonlySet<TargetName> = new Set(['claude', 'codex', 'cursor']);
 
-const COMPONENT_PROBE: Record<HookComponent, string> = {
-  guard: 'guard evaluate',
-  trace: 'ingest trace',
+/** Evidence event tokens each shared-config host bakes into `hook invoke`. */
+const EVIDENCE_EVENTS: Partial<Record<TargetName, string[]>> = {
+  claude: ['postToolUse', 'stop', 'subagentStop', 'preCompact', 'sessionStart', 'sessionEnd'],
+  codex: [
+    'postToolUse',
+    'stop',
+    'subagentStop',
+    'preCompact',
+    'postCompact',
+    'sessionStart',
+    'sessionEnd',
+  ],
+  cursor: [
+    'postToolUse',
+    'postToolUseFailure',
+    'stop',
+    'subagentStop',
+    'preCompact',
+    'sessionStart',
+    'sessionEnd',
+  ],
 };
 
 export function hookInstallationStatuses(projectDir?: string): HookTargetStatus[] {
-  return ALL_TARGETS.map((target) => ({
+  return HOOK_TARGETS.map((target) => ({
     agent: hookAgentId(target),
     target,
     detected: targetDetected(target),
@@ -59,11 +79,9 @@ export function hookInstallationStatuses(projectDir?: string): HookTargetStatus[
 }
 
 /**
- * Guard now requires the trace companion for the incremental conversation
- * window. Existing guard-only installs (created before the bundle) are reported
- * so `doctor` can guide a re-install. dsh's trace component is intentionally
- * not installed by the CLI orchestration (its own harness ships capture), so it
- * is excluded from this CLI-side guidance.
+ * A complete Agent Hook install carries both the decision events and the
+ * evidence events. A guard-only install (older builds) is reported so
+ * `doctor` can guide a re-install.
  */
 export function guardTraceCompanionWarnings(statuses: readonly HookTargetStatus[]): string[] {
   return statuses
@@ -72,8 +90,22 @@ export function guardTraceCompanionWarnings(statuses: readonly HookTargetStatus[
     )
     .map(
       (status) =>
-        `Agent ${status.agent} has guard hooks but no trace capture. Run \`provon setup guard --agent ${status.agent}\` to install the required trace component.`,
+        `Agent ${status.agent} has decision hooks but no evidence capture. Run \`provon hook install --agent ${status.agent}\` to install the complete Agent Hook.`,
     );
+}
+
+function sharedConfigContains(
+  target: TargetName,
+  component: HookComponent,
+  content: string,
+): boolean {
+  if (component === 'guard') {
+    return /\bhook\s+invoke\s+\S+\s+preToolUse\b/.test(content);
+  }
+  const events = EVIDENCE_EVENTS[target] ?? [];
+  return events.some((event) =>
+    new RegExp(`\\bhook\\s+invoke\\s+${target}\\s+${event}\\b`).test(content),
+  );
 }
 
 function componentStatus(
@@ -91,10 +123,21 @@ function componentStatus(
   }
   return {
     installed: SHARED_CONFIG_TARGETS.has(target)
-      ? content.includes(COMPONENT_PROBE[component])
-      : content.includes(HOOK_MARKER),
+      ? sharedConfigContains(target, component, content)
+      : generatedPluginContains(target, component, content),
     path,
   };
+}
+
+function generatedPluginContains(
+  target: TargetName,
+  component: HookComponent,
+  content: string,
+): boolean {
+  if (target === 'pi') {
+    return content.includes(PI_HOOK_MARKERS[component]) || content.includes(CONFIG_ENV);
+  }
+  return content.includes(HOOK_MARKER) || content.includes(CONFIG_ENV);
 }
 
 function componentPath(
@@ -114,8 +157,7 @@ function componentPath(
     case 'pi':
       return piExtensionPath(projectDir, component);
     case 'dsh':
-      // dsh only supports a global install; a project-scoped status has nothing
-      // to report for it.
+      // dsh is managed by `provon plugin`, not the hook status surface.
       return projectDir ? null : dshPluginPath(component);
   }
 }
@@ -133,10 +175,6 @@ export interface HookCommandHealth {
 }
 
 const PROBE_TIMEOUT_MS = 6_000;
-
-function commandComponent(command: string): HookComponent {
-  return /\bingest\s+trace\b/.test(command) ? 'trace' : 'guard';
-}
 
 /**
  * Run each installed Provon shell command with an empty stdin under a minimal
@@ -159,9 +197,10 @@ export function probeInstalledHookCommands(projectDir?: string): HookCommandHeal
           const command = hook.command;
           if (!command || !isProvonOwnedCommand(command) || seen.has(command)) continue;
           seen.add(command);
+          const phase = provonCommandPhase(command);
           results.push({
             target,
-            component: commandComponent(command),
+            component: phase === 'decision' ? 'guard' : 'trace',
             command,
             ...probeHookCommand(command),
             failClosed: /guard_fail_mode["']?\s*:\s*["']closed["']/.test(command),

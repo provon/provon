@@ -5,7 +5,7 @@ evaluation API. It lets an agent hook, IDE extension, or automation ask Provon
 whether a tool call should run **allow**, **deny**, or **ask** a human before it
 executes.
 
-The SDK is a thin, typed client over `POST /v1/eval`. It has
+The SDK is a thin, typed client over `POST /v1/guard`. It has
 **zero runtime dependencies** and only uses the global `fetch` and
 `AbortController`, so it runs in Node.js 18+ and in modern browsers and edge
 runtimes.
@@ -18,7 +18,7 @@ npm install @provon/sdk
 pnpm add @provon/sdk
 ```
 
-You need a project API key with the `evaluations:invoke` capability.
+You need a project API key with the `guard:invoke` capability.
 
 ## Quick start
 
@@ -105,14 +105,13 @@ means the review did not run — it must not be treated as a policy allow.
 ## Raw envelope escape hatch
 
 If your adapter already builds the wire contract, send it directly. The envelope
-uses canonical camelCase field names and `stage` must be
-`'tool_call_pre'`:
+uses canonical camelCase field names and is the same pending-tool-call payload
+`POST /v1/guard` accepts; there is no `stage` field:
 
 ```ts
 import { Provon } from '@provon/sdk';
 
 const result = await provon.evaluate({
-  stage: 'tool_call_pre',
   conversationId: 'conv_123',
   cursor: 'cur_previous',
   source: 'codex',

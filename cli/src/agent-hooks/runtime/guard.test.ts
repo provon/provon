@@ -7,10 +7,10 @@ import type { PendingToolAction } from '@provon/guardrails/types';
 import { deriveTranscriptTraceId } from '../../transcripts/ids.js';
 import { dispatchGuard } from './guard.js';
 import { pendingToolCallPayload } from './guard-evidence.js';
-import { createGuardCursorStore } from './guard-cursor-store.js';
+import { createSessionCheckpointStore, targetCheckpointKey } from './session-checkpoint-store.js';
 
 vi.mock('../../ingest/otlp-upload.js', () => ({
-  postOtlpTraces: vi.fn(async () => undefined),
+  postOtlpTraces: vi.fn(async () => true),
 }));
 
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
@@ -107,7 +107,7 @@ beforeEach(() => {
   stdout = '';
   stateDir = mkdtempSync(path.join(tmpdir(), 'provon-guard-test-state-'));
   stateDirectories.push(stateDir);
-  process.env.PROVON_GUARD_STATE_FILE = path.join(stateDir, 'cursors.json');
+  process.env.PROVON_SESSION_STATE_FILE = path.join(stateDir, 'checkpoints.json');
   process.env.PROVON_TRACE_SYNC = '1';
   process.env.PROVON_TRACE_CONFIG = config();
   vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, callback?: unknown) => {
@@ -123,7 +123,7 @@ afterEach(() => {
   delete process.env.PROVON_TRACE_SYNC;
   delete process.env.PROVON_TRACE_CONFIG;
   delete process.env.PROVON_GUARD_REPORT;
-  delete process.env.PROVON_GUARD_STATE_FILE;
+  delete process.env.PROVON_SESSION_STATE_FILE;
   for (const dir of stateDirectories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -187,9 +187,8 @@ describe('guard hook dispatch', () => {
 
     await dispatchGuard(['claude', 'PreToolUse'], payload());
 
-    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.example.test/v1/eval');
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.example.test/v1/guard');
     expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body!)).toEqual({
-      stage: 'tool_call_pre',
       source: 'claude',
       conversationId: 'claude-code:session_1',
       delta: [],
@@ -624,6 +623,9 @@ describe('guard hook dispatch', () => {
     // Every decision is evidence, including an unmatched allow, so the guard
     // funnel keeps its total/allowed denominator.
     expect(upload).toHaveBeenCalledOnce();
+    // The detached best-effort report must carry a bounded fetch timeout so a
+    // dead OTLP endpoint cannot leave an orphan reporter hanging.
+    expect(upload.mock.calls[0]![0].timeoutMs).toBe(10_000);
     const span = uploadedOtlpSpan();
     expect(span.status.code).toBe(1);
     expect(otlpStringAttribute(span, 'provon.guard.decision')).toBe('allow');
@@ -735,7 +737,7 @@ describe('guard hook dispatch', () => {
     await dispatchGuard(['claude', 'PreToolUse'], payload());
     expect(JSON.parse(stdout).hookSpecificOutput.permissionDecision).toBe('deny');
     expect(JSON.parse(stdout).hookSpecificOutput.permissionDecisionReason).toContain(
-      'evaluations:invoke',
+      'guard:invoke',
     );
   });
 
@@ -830,7 +832,7 @@ describe('guard hook dispatch', () => {
 
     await dispatchGuard(['claude', 'PreToolUse'], payload());
 
-    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.example.test/v1/eval');
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.example.test/v1/guard');
     expect(JSON.parse(stdout).hookSpecificOutput.permissionDecision).toBe('deny');
   });
 
@@ -1013,7 +1015,7 @@ describe('guard hook dispatch', () => {
     );
 
     // A fresh process would construct the default disk-backed store; dispatch
-    // reads the same PROVON_GUARD_STATE_FILE the first call wrote.
+    // reads the same PROVON_SESSION_STATE_FILE the first call wrote.
     await dispatchGuard(['claude', 'PreToolUse'], hookPayload);
     const secondBody = JSON.parse(fetchMock.mock.calls[1]![1]!.body!) as {
       cursor?: string;
@@ -1023,18 +1025,20 @@ describe('guard hook dispatch', () => {
     expect(secondBody.delta).toHaveLength(1);
     expect(secondBody.delta[0]).toMatchObject({ kind: 'assistant', text: 'New step' });
 
-    const disk = JSON.parse(readFileSync(process.env.PROVON_GUARD_STATE_FILE!, 'utf8')) as {
-      conversations: Record<string, { cursor: string; sentIds: string[] }>;
+    const disk = JSON.parse(readFileSync(process.env.PROVON_SESSION_STATE_FILE!, 'utf8')) as {
+      conversations: Record<string, { guard?: { cursor: string; sentIds: string[] } }>;
     };
-    const persisted = disk.conversations['claude-code:sess-persist'];
-    expect(persisted?.cursor).toBe('srv-cursor-1');
-    expect(persisted?.sentIds).toHaveLength(2);
+    const persisted = disk.conversations['claude-code:sess-persist']!.guard!;
+    expect(persisted.cursor).toBe('srv-cursor-1');
+    expect(persisted.sentIds).toHaveLength(2);
   });
 
   it('does not crash or duplicate when the cursor store cannot be written', async () => {
     const blocked = path.join(stateDir, 'blocked');
     writeFileSync(blocked, 'i am a file');
-    const store = createGuardCursorStore({ filePath: path.join(blocked, 'nested', 'state.json') });
+    const store = createSessionCheckpointStore({
+      filePath: path.join(blocked, 'nested', 'state.json'),
+    });
     vi.stubGlobal(
       'fetch',
       vi.fn(
@@ -1059,8 +1063,113 @@ describe('guard hook dispatch', () => {
     );
 
     await expect(
-      dispatchGuard(['claude', 'PreToolUse'], payload(), { cursorStore: store }),
+      dispatchGuard(['claude', 'PreToolUse'], payload(), { checkpointStore: store }),
     ).resolves.toBeUndefined();
+  });
+
+  it('clears a cursor rejected with field=cursor and retries once without it', async () => {
+    const store = createSessionCheckpointStore();
+    store.recordGuardDelivered('claude-code:session_1', {
+      cursor: 'bad-cursor',
+      ids: ['old-id'],
+    });
+
+    const fetchMock = vi.fn();
+    fetchMock
+      .mockImplementationOnce(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: 'INVALID_GUARD_REQUEST', details: { field: 'cursor' } },
+            }),
+            { status: 400, headers: { 'content-type': 'application/json' } },
+          ),
+      )
+      .mockImplementationOnce(
+        async () =>
+          new Response(
+            await guardResponse({
+              status: 'completed',
+              decision: 'allow',
+              mode: 'enforce',
+              matched: false,
+              wouldBlock: false,
+              wouldAsk: false,
+              decisionSource: 'none',
+              assessment: null,
+              rule: null,
+              reason: null,
+              failure: null,
+              cursor: 'fresh-cursor',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await dispatchGuard(['claude', 'PreToolUse'], payload());
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstBody = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)) as {
+      cursor?: string;
+    };
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1]![1]?.body)) as {
+      cursor?: string;
+    };
+    expect(firstBody.cursor).toBe('bad-cursor');
+    expect(secondBody).not.toHaveProperty('cursor');
+    // An allow writes no decision JSON.
+    expect(stdout).toBe('');
+    const checkpoint = store.loadGuard('claude-code:session_1');
+    expect(checkpoint?.cursor).toBe('fresh-cursor');
+    // The retained delivered ids survive the cursor reset.
+    expect(checkpoint?.sentIds).toContain('old-id');
+  });
+
+  it('routes a REPORT_ENV child to exactly the target keyed in the report', async () => {
+    const targetA = {
+      project_id: 'proj',
+      api_url: 'https://a.example.test',
+      otel_url: 'https://otel-a.example.test/v1',
+      api_key: 'key-a',
+    };
+    const targetB = {
+      project_id: 'proj',
+      api_url: 'https://b.example.test',
+      otel_url: 'https://otel-b.example.test/v1',
+      api_key: 'key-b',
+    };
+    process.env.PROVON_TRACE_CONFIG = JSON.stringify([targetA, targetB]);
+    process.env.PROVON_GUARD_REPORT = '1';
+    const keyA = targetCheckpointKey({
+      apiUrl: targetA.api_url,
+      projectId: 'proj',
+      apiKey: 'key-a',
+    });
+
+    const report = {
+      projectId: 'proj',
+      targetKey: keyA,
+      source: 'claude',
+      hook: 'PreToolUse',
+      toolName: 'Bash',
+      conversationId: 'claude-code:session_1',
+      startedAtMs: 1,
+      endedAtMs: 2,
+      decision: {
+        decision: 'allow',
+        reason: null,
+        response: null,
+        failed: false,
+        traceId: 'a'.repeat(32),
+        spanId: 'b'.repeat(16),
+      },
+    };
+
+    await dispatchGuard(['claude', 'PreToolUse'], JSON.stringify(report));
+
+    expect(upload).toHaveBeenCalledOnce();
+    expect(upload.mock.calls[0]![0].endpoint).toBe('https://otel-a.example.test/v1');
   });
 });
 

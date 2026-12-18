@@ -8,8 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_EVENTS_PATH,
-  buildGuardCommand,
-  buildTraceCommand,
+  buildHookInvokeCommand,
   componentReplacePredicate,
   ensureGitignore,
   guardHookConfigEnv,
@@ -82,7 +81,7 @@ export function installCodexHooks(
               hooks: [
                 {
                   type: 'command',
-                  command: buildGuardCommand(env, 'codex', 'preToolUse'),
+                  command: buildHookInvokeCommand(env, 'codex', 'preToolUse'),
                   timeout: 10,
                 },
               ],
@@ -96,7 +95,7 @@ export function installCodexHooks(
               hooks: [
                 {
                   type: 'command',
-                  command: buildTraceCommand(env, 'codex', 'postToolUse'),
+                  command: buildHookInvokeCommand(env, 'codex', 'postToolUse'),
                   timeout: 30,
                 },
               ],
@@ -105,7 +104,66 @@ export function installCodexHooks(
           Stop: [
             {
               hooks: [
-                { type: 'command', command: buildTraceCommand(env, 'codex', 'stop'), timeout: 30 },
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'codex', 'stop'),
+                  timeout: 30,
+                },
+              ],
+            },
+          ],
+          SubagentStop: [
+            {
+              hooks: [
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'codex', 'subagentStop'),
+                  timeout: 30,
+                },
+              ],
+            },
+          ],
+          PreCompact: [
+            {
+              hooks: [
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'codex', 'preCompact'),
+                  timeout: 15,
+                },
+              ],
+            },
+          ],
+          PostCompact: [
+            {
+              hooks: [
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'codex', 'postCompact'),
+                  timeout: 30,
+                },
+              ],
+            },
+          ],
+          SessionStart: [
+            {
+              hooks: [
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'codex', 'sessionStart'),
+                  timeout: 10,
+                },
+              ],
+            },
+          ],
+          SessionEnd: [
+            {
+              hooks: [
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'codex', 'sessionEnd'),
+                  timeout: 30,
+                },
               ],
             },
           ],

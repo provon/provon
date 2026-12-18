@@ -21,23 +21,23 @@ export type IncrementalTranscriptEntry = ToolCallTranscriptEntry & {
   id?: string;
 };
 
-export interface EvalCursorState {
+export interface GuardCursorState {
   v: 1;
   conversationId: string;
   /** Persisted trace watermark (epoch ms) the client has already observed. */
   watermark?: number;
 }
 
-export function encodeEvalCursor(state: EvalCursorState): string {
+export function encodeGuardCursor(state: GuardCursorState): string {
   return toBase64Url(new TextEncoder().encode(JSON.stringify(state)));
 }
 
-export function decodeEvalCursor(cursor: unknown): EvalCursorState | null {
+export function decodeGuardCursor(cursor: unknown): GuardCursorState | null {
   if (typeof cursor !== 'string' || cursor.length === 0 || cursor.length > 1024) return null;
   try {
     const bytes = fromBase64Url(cursor);
     const json = new TextDecoder().decode(bytes);
-    const value = JSON.parse(json) as Partial<EvalCursorState>;
+    const value = JSON.parse(json) as Partial<GuardCursorState>;
     if (value.v !== 1 || typeof value.conversationId !== 'string' || !value.conversationId) {
       return null;
     }

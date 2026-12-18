@@ -5,9 +5,10 @@
 //
 //   - provon-guard.js: `tool.execute.before` asks Provon for a synchronous
 //     decision and throws on deny.
-//   - provon-trace.js: on every session.idle, fetches the session + full message
-//     list via OpenCode's in-process SDK client and pipes them to
-//     `provon ingest trace opencode session_idle` (fire-and-forget, detached).
+//   - provon-trace.js: on tool completion, session idle, and compaction
+//     boundaries, fetches normalized session messages via OpenCode's SDK and
+//     pipes them to `provon hook invoke opencode <hook>`; compaction uses a
+//     bounded barrier flush.
 //
 // Guard and trace install independently, so each writes (and uninstalls) only its
 // own file. Idempotency: the generated file carries the PROVON_TRACE_HOOK marker;
@@ -159,7 +160,7 @@ function guardFailureDecision() {
 function runGuard(payload) {
   return new Promise((resolve) => {
     try {
-      const child = spawn(provonCommand(), provonArgs(["guard", "evaluate", "opencode", "preToolUse"]), {
+      const child = spawn(provonCommand(), provonArgs(["hook", "invoke", "opencode", "preToolUse"]), {
         env: childEnv(),
         stdio: ["pipe", "pipe", "ignore"],
       });
@@ -226,16 +227,48 @@ export const ProvonGuard = async ({ directory }) => {
 `;
 }
 
-/** Session traces on session.idle, read through OpenCode's in-process SDK client. */
+/** Session traces on tool completion, idle, and compaction boundaries. */
 function tracePluginSource(env: Record<string, string>): string {
   return `// Provon OpenCode trace plugin — reports session traces to Provon.
 ${pluginPrelude(env)}
 export const ProvonTrace = async ({ client, directory }) => {
   const fetchMessages = async (id) => {
     const res = await client.session.messages({ path: { id } });
-    return res && Array.isArray(res.data) ? res.data : [];
+    if (Array.isArray(res)) return res;
+    if (res && Array.isArray(res.data)) return res.data;
+    return [];
   };
-  const report = async (sessionID, hookName) => {
+  const send = (payload, hookName, barrier) => new Promise((resolve) => {
+    const child = spawn(provonCommand(), provonArgs(["hook", "invoke", "opencode", hookName]), {
+      env: childEnv(),
+      stdio: ["pipe", "ignore", "ignore"],
+      detached: !barrier,
+    });
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = barrier ? setTimeout(() => {
+      try { child.kill(); } catch {}
+      finish();
+    }, 8000) : null;
+    child.on("error", (err) => {
+      log(\`spawn error: \${err && err.message}\`);
+      finish();
+    });
+    child.stdin.on("error", () => finish());
+    child.stdin.end(payload);
+    if (barrier) {
+      child.on("close", finish);
+    } else {
+      child.unref();
+      finish();
+    }
+  });
+  const report = async (sessionID, hookName, barrier = false) => {
     try {
       const sessionRes = await client.session.get({ path: { id: sessionID } });
       const session = sessionRes && sessionRes.data ? sessionRes.data : null;
@@ -248,24 +281,31 @@ export const ProvonTrace = async ({ client, directory }) => {
         session,
         messages,
       });
-      const child = spawn(provonCommand(), provonArgs(["ingest", "trace", "opencode", hookName]), {
-        env: childEnv(),
-        stdio: ["pipe", "ignore", "ignore"],
-        detached: true,
-      });
-      child.on("error", (err) => log(\`spawn error: \${err && err.message}\`));
-      child.stdin.on("error", () => {});
-      child.stdin.end(payload);
-      child.unref();
-      log(\`session_idle \${sessionID}: handed \${messages.length} message(s) to provon\`);
+      await send(payload, hookName, barrier);
+      log(\`\${hookName} \${sessionID}: handed \${messages.length} message(s) to provon\`);
     } catch (err) {
       log(\`report error: \${err && err.message ? err.message : String(err)}\`);
     }
   };
+  const sessionIdOf = (input) => input && (input.sessionID || input.sessionId);
   return {
+    "tool.execute.after": (input) => {
+      const sessionID = sessionIdOf(input);
+      if (sessionID) void report(sessionID, "tool_execute_after");
+    },
+    "experimental.session.compacting": async (input) => {
+      const sessionID = sessionIdOf(input) || input?.properties?.sessionID;
+      if (sessionID) await report(sessionID, "preCompact", true);
+    },
     event: async ({ event }) => {
-      if (event && event.type === "session.idle" && event.properties && event.properties.sessionID) {
-        await report(event.properties.sessionID, "session_idle");
+      const sessionID = event && event.properties && event.properties.sessionID;
+      if (!sessionID) return;
+      if (event.type === "session.idle") {
+        await report(sessionID, "session_idle");
+      } else if (event.type === "experimental.session.compacting") {
+        return;
+      } else if (/compact/i.test(event.type)) {
+        await report(sessionID, "postCompact");
       }
     },
   };

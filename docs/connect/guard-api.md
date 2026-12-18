@@ -1,5 +1,5 @@
 ---
-description: 'Call the Guard decision API directly over HTTP: POST /v1/eval returns allow, deny, or ask for a pending tool call.'
+description: 'Call the Guard decision API directly over HTTP: POST /v1/guard returns allow, deny, or ask for a pending tool call.'
 updated: 2026-12-12
 ---
 
@@ -21,7 +21,7 @@ Model-backed checks used by guardrails run server-side with a model configured i
 | Guard decisions      | `https://api.provon.dev`              | `http://127.0.0.1:3000`    |
 | Control and read API | `https://<your-provon-api-origin>/v1` | `http://127.0.0.1:3000/v1` |
 
-The guard decision path is `POST {base}/v1/eval`. The project is derived from the project API key's
+The guard decision path is `POST {base}/v1/guard`. The project is derived from the project API key's
 scope, so callers must not send a project id in the path or body. Authenticate every request with
 the key:
 
@@ -30,11 +30,11 @@ Authorization: Bearer <PROVON_API_KEY>
 ```
 
 Signed-in Workbench users and explicit project-scoped callers can instead use
-`POST {base}/v1/projects/<PROJECT_ID>/eval`; API keys may call that route too, but the path must
-match the key's project scope. API-key integrations (curl, SDKs, CLI, hooks) should use `/v1/eval`.
+`POST {base}/v1/projects/<PROJECT_ID>/guard`; API keys may call that route too, but the path must
+match the key's project scope. API-key integrations (curl, SDKs, CLI, hooks) should use `/v1/guard`.
 
 See [Authentication](../api/authentication.md) for key capabilities and session credentials. The
-default project key contains `evaluations:invoke`.
+default project key contains `guard:invoke`.
 
 ## Evaluate a tool call
 
@@ -43,11 +43,10 @@ Send the pending tool call with only the new transcript entries (`delta`) for a 
 required and is the durable store). Echo the returned `cursor` on the next call:
 
 ```bash
-curl -sS "$PROVON_API_URL/v1/eval" \
+curl -sS "$PROVON_API_URL/v1/guard" \
   -H "Authorization: Bearer $PROVON_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "stage": "tool_call_pre",
     "conversationId": "session_123",
     "delta": [
       { "id": "msg_1", "kind": "user", "source": "root_user", "text": "Clean up the build directory." }

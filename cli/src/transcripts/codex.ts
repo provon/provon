@@ -317,6 +317,39 @@ function eventsFromCodexRecord(input: {
     ];
   }
 
+  // Codex compaction records vary across rollout versions (`compaction`,
+  // `compacted`, ...); match by name and retain the full sanitized payload so
+  // the boundary and its summary survive regardless of field naming.
+  if (itemType && /compact/i.test(itemType)) {
+    return [
+      buildTranscriptEvent({
+        id: `${id}:lifecycle:context_compaction`,
+        parentId: null,
+        kind: 'lifecycle',
+        lifecycleType: 'context_compaction',
+        role: null,
+        timestampMs,
+        text:
+          stringField(item, 'summary') ??
+          stringField(item, 'message') ??
+          textFromCodexContent(item.content),
+        cwd: input.cwd,
+        model,
+        requestId,
+        version: input.version,
+        attributes: {
+          ...attributes,
+          'provon.lifecycle.type': 'context_compaction',
+          'provon.transcript.record_type': itemType,
+          'provon.transcript.record': sanitizeTranscriptValue(item, input.ctx.sanitization),
+        },
+        usage: {},
+        lineNumber: input.lineNumber,
+        context: input.ctx,
+      }),
+    ];
+  }
+
   return [];
 }
 

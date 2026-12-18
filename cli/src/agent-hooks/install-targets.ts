@@ -16,20 +16,30 @@ export type TargetName = 'claude' | 'codex' | 'opencode' | 'dsh' | 'cursor' | 'p
 export const ALL_TARGETS: TargetName[] = ['claude', 'codex', 'opencode', 'dsh', 'cursor', 'pi'];
 
 /**
+ * Hosts that install the CLI Agent Hook (one unified decision + evidence
+ * integration). dsh is intentionally absent: it is served by the in-process
+ * `@provon/dsh` plugin managed by `provon plugin install dsh`.
+ */
+export const HOOK_TARGETS: TargetName[] = ['claude', 'codex', 'opencode', 'cursor', 'pi'];
+
+/**
  * Hook agent ids deliberately follow the Gateway setup vocabulary
- * (`claude-code`, `deepseek-harness`, …) and add Cursor, which has no Gateway
- * adapter but does support hook installation.
+ * (`claude-code`, …) and add Cursor, which has no Gateway adapter but does
+ * support hook installation. `deepseek-harness` is a plugin target, not a hook
+ * target, and is rejected with a pointer to `provon plugin install dsh`.
  */
 export const HOOK_AGENT_TARGETS: Record<string, TargetName> = {
   'claude-code': 'claude',
   codex: 'codex',
   cursor: 'cursor',
   opencode: 'opencode',
-  'deepseek-harness': 'dsh',
   pi: 'pi',
 };
 
 export const HOOK_AGENT_IDS = Object.keys(HOOK_AGENT_TARGETS);
+
+/** Agent id accepted by the plugin surface for DeepSeek Harness. */
+export const DSH_AGENT_ID = 'deepseek-harness';
 
 export function hookAgentId(target: TargetName): string {
   return HOOK_AGENT_IDS.find((id) => HOOK_AGENT_TARGETS[id] === target) ?? target;

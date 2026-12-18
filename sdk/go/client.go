@@ -59,7 +59,7 @@ func WithHTTPClient(httpClient *http.Client) Option {
 }
 
 // NewClient creates a Client for the given project API key, which needs the
-// evaluations:invoke capability. It returns an *Error with code
+// guard:invoke capability. It returns an *Error with code
 // invalid_configuration when apiKey is empty.
 func NewClient(apiKey string, options ...Option) (*Client, error) {
 	if apiKey == "" {
@@ -96,7 +96,7 @@ func (c *Client) EvaluateToolCall(ctx context.Context, input EvaluateToolCallInp
 }
 
 // Evaluate sends a fully assembled evaluation request unchanged to
-// POST /v1/eval. Use it as an escape hatch when a host adapter already builds
+// POST /v1/guard. Use it as an escape hatch when a host adapter already builds
 // the wire contract.
 func (c *Client) Evaluate(ctx context.Context, envelope EvaluationRequest) (*EvaluateResult, error) {
 	payload, err := json.Marshal(envelope)
@@ -111,7 +111,7 @@ func (c *Client) Evaluate(ctx context.Context, envelope EvaluationRequest) (*Eva
 		defer cancel()
 	}
 
-	requestURL := c.baseURL + "/v1/eval"
+	requestURL := c.baseURL + "/v1/guard"
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(payload))
 	if err != nil {
 		return nil, newError(CodeInvalidRequest, "Provon could not build the evaluation request.").

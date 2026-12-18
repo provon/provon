@@ -52,13 +52,13 @@ flowchart LR
 
 ## What Provon controls
 
-| Capability         | Scope                                                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Guard API and SDKs | `POST /v1/eval` and the TypeScript/Python/Go SDKs return synchronous allow/deny/ask decisions for tool calls; the project is derived from the API key. |
-| Agent hooks        | Guards local tool calls before execution and uploads the surrounding session as trace evidence.                                                        |
-| Tracing            | Collects and displays evidence from hook and OTLP capture; traces are the underlying store for guard decisions and diagnostics.                        |
-| Findings           | Presents supported diagnostic problems for review, confirmation, dismissal, and repair handoff.                                                        |
-| Playground         | Compares model selections, prompts, messages, and generation parameters using the models configured in Workbench Settings → Models.                    |
+| Capability         | Scope                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Guard API and SDKs | `POST /v1/guard` and the TypeScript/Python/Go SDKs return synchronous allow/deny/ask decisions for tool calls; the project is derived from the API key. |
+| Agent hooks        | Guards local tool calls before execution and uploads the surrounding session as trace evidence.                                                         |
+| Tracing            | Collects and displays evidence from hook and OTLP capture; traces are the underlying store for guard decisions and diagnostics.                         |
+| Findings           | Presents supported diagnostic problems for review, confirmation, dismissal, and repair handoff.                                                         |
+| Playground         | Compares model selections, prompts, messages, and generation parameters using the models configured in Workbench Settings → Models.                     |
 
 > Guardrails only apply at the boundary you connect. The guard API/SDK and hooks control tool
 > execution; model-backed checks run server-side with a model configured in Workbench

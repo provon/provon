@@ -23,7 +23,6 @@ export function buildGuardrailEvaluationRequest(
   input: EvaluateToolCallInput,
 ): GuardrailEvaluationRequest {
   const request: GuardrailEvaluationRequest = {
-    stage: 'tool_call_pre',
     conversationId: input.conversationId,
     toolCall: {
       kind: input.kind ?? 'native_tool',

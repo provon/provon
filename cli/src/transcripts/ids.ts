@@ -37,6 +37,36 @@ export function deriveTranscriptSpanId(parts: readonly string[]): string {
   return fnv1a64(parts.join(':'));
 }
 
+/**
+ * Canonical identity of one source record (one JSONL line). Host record ids
+ * (Claude `uuid`, Codex item ids) are preferred; records without one get a
+ * content-derived key so the same bytes map to the same id across processes
+ * and across the guard-delta and trace-span projections.
+ */
+export function canonicalRecordKey(
+  hostId: string | null | undefined,
+  rawLine?: string | null,
+): string {
+  const id = typeof hostId === 'string' ? hostId.trim() : '';
+  if (id) return id;
+  return `h${fnv1a64(rawLine ?? '')}`;
+}
+
+/**
+ * Canonical id of one projected item inside a source record. This is the exact
+ * string used both as the transcript event id and as the guard delta entry id,
+ * so the same record item is joinable across guard evaluation and Traces.
+ * Text/message items use the bare record key (a record projects to one
+ * collapsed message); multi-part items carry a stable kind + ordinal suffix.
+ */
+export function recordItemId(
+  recordKey: string,
+  part: 'reasoning' | 'tool-call' | 'tool-result',
+  index: number,
+): string {
+  return `${recordKey}:${part}:${index}`;
+}
+
 /** Render a fixed-width 16-character lowercase FNV-1a 64 hex digest. */
 function fnv1a64(input: string): string {
   let hash = FNV_OFFSET_BASIS;

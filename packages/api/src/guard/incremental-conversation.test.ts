@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ToolCallConversation } from '@provon/guardrails/types';
 import {
-  decodeEvalCursor,
-  encodeEvalCursor,
+  decodeGuardCursor,
+  encodeGuardCursor,
   mergeIncrementalConversation,
 } from './incremental-conversation.js';
 
@@ -115,8 +115,8 @@ describe('mergeIncrementalConversation', () => {
 
 describe('eval cursor codec', () => {
   it('round-trips conversation id and watermark', () => {
-    const cursor = encodeEvalCursor({ v: 1, conversationId: 'conv_1', watermark: 123 });
-    expect(decodeEvalCursor(cursor)).toEqual({
+    const cursor = encodeGuardCursor({ v: 1, conversationId: 'conv_1', watermark: 123 });
+    expect(decodeGuardCursor(cursor)).toEqual({
       v: 1,
       conversationId: 'conv_1',
       watermark: 123,
@@ -124,9 +124,9 @@ describe('eval cursor codec', () => {
   });
 
   it('rejects tampered or foreign cursors', () => {
-    expect(decodeEvalCursor(null)).toBeNull();
-    expect(decodeEvalCursor('not-base64-!!!')).toBeNull();
-    const foreign = encodeEvalCursor({ v: 1, conversationId: 'other' });
-    expect(decodeEvalCursor(foreign)?.conversationId).toBe('other');
+    expect(decodeGuardCursor(null)).toBeNull();
+    expect(decodeGuardCursor('not-base64-!!!')).toBeNull();
+    const foreign = encodeGuardCursor({ v: 1, conversationId: 'other' });
+    expect(decodeGuardCursor(foreign)?.conversationId).toBe('other');
   });
 });

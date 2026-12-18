@@ -1,15 +1,16 @@
 <script lang="ts">
-  import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
   import ModelSelect from '$lib/components/ui/model-select/ModelSelect.svelte';
   import * as Select from '$lib/components/ui/select';
   import { Switch } from '$lib/components/ui/switch';
-  import { Textarea } from '$lib/components/ui/textarea';
-  import { cn } from '$lib/utils';
   import type { DiagnosticRule } from '@provon/diagnostics/rules/definitions';
   import { FINDING_SEVERITIES, type FindingSeverity } from '@provon/diagnostics/types';
   import { findingTypeDescriptor } from '@provon/diagnostics/taxonomy/finding-types';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
+  import TagInput from '../controls/TagInput.svelte';
+  import ThresholdSlider from '../controls/ThresholdSlider.svelte';
+  import { formatPercent, roundUnitRatio } from '../controls/number-control';
+  import { joinLineTags } from '../controls/tag-input';
   import {
     draftKeywords,
     validateRuleConfigDraft,
@@ -36,7 +37,31 @@
   const errors = $derived(validateRuleConfigDraft(draft));
   const modelError = $derived(errors.reviewModel ?? null);
   const hasReadyModel = $derived(modelOptions.some((option) => option.status === 'ready'));
-  const keywordCount = $derived(draftKeywords(draft).length);
+  const keywordTags = $derived(draftKeywords(draft));
+
+  function unitThreshold(value: string | number | null, fallback: number): number {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return fallback;
+  }
+
+  function handleKeywordsChange(tags: string[]): void {
+    draft.keywordsText = joinLineTags(tags);
+    onDraftChange?.();
+  }
+
+  function handleConfidenceChange(value: number): void {
+    draft.minDiagnosticConfidence = String(roundUnitRatio(value));
+    onDraftChange?.();
+  }
+
+  function handleSignalScoreChange(value: number): void {
+    draft.minSignalScore = String(roundUnitRatio(value));
+    onDraftChange?.();
+  }
 
   function humanizeSignalKey(kind: string): string {
     return kind
@@ -82,41 +107,36 @@
     <Label for="rule-keywords-{rule.id}" class="text-caption font-medium text-foreground">
       Keywords
     </Label>
-    <Textarea
+    <TagInput
       id="rule-keywords-{rule.id}"
-      bind:value={draft.keywordsText}
-      rows={2}
+      ariaLabel="Keywords to scope this rule"
+      placeholder="timeout, payment failed — press Enter"
+      value={keywordTags}
       disabled={saving}
-      aria-describedby="rule-keywords-hint-{rule.id}"
-      class="min-h-16 resize-y text-label leading-relaxed"
-      placeholder={'timeout\npayment failed'}
-      oninput={() => onDraftChange?.()}
+      onChange={handleKeywordsChange}
     />
     <p id="rule-keywords-hint-{rule.id}" class="text-micro text-muted-foreground">
-      One keyword per line · empty matches every conversation. Changes save automatically.
+      Press Enter or comma to add a keyword · empty matches every conversation. Changes save automatically.
     </p>
   </div>
 
-  <div class="grid grid-cols-2 gap-3">
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3">
     <div class="space-y-1.5">
       <Label for="rule-confidence-{rule.id}" class="text-caption font-medium text-foreground">
         Publication confidence
       </Label>
-      <Input
+      <ThresholdSlider
         id="rule-confidence-{rule.id}"
-        bind:value={draft.minDiagnosticConfidence}
-        type="number"
-        min="0"
-        max="1"
-        step="0.05"
-        inputmode="decimal"
+        ariaLabel="Publication confidence threshold"
+        value={unitThreshold(draft.minDiagnosticConfidence, 0.5)}
+        min={0}
+        max={1}
+        step={0.05}
         disabled={saving}
-        aria-invalid={Boolean(errors.minDiagnosticConfidence)}
-        oninput={() => onDraftChange?.()}
-        class={cn(
-          'h-8 w-full text-label tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
-          errors.minDiagnosticConfidence && 'border-destructive focus-visible:ring-destructive/30',
-        )}
+        formatValue={formatPercent}
+        lowLabel="More findings"
+        highLabel="Higher confidence"
+        onLive={handleConfidenceChange}
       />
       {#if errors.minDiagnosticConfidence}
         <p class="text-micro leading-tight text-destructive">{errors.minDiagnosticConfidence}</p>
@@ -126,21 +146,18 @@
       <Label for="rule-score-{rule.id}" class="text-caption font-medium text-foreground">
         Minimum signal score
       </Label>
-      <Input
+      <ThresholdSlider
         id="rule-score-{rule.id}"
-        bind:value={draft.minSignalScore}
-        type="number"
-        min="0"
-        max="1"
-        step="0.05"
-        inputmode="decimal"
+        ariaLabel="Minimum signal score threshold"
+        value={unitThreshold(draft.minSignalScore, 0.25)}
+        min={0}
+        max={1}
+        step={0.05}
         disabled={saving}
-        aria-invalid={Boolean(errors.minSignalScore)}
-        oninput={() => onDraftChange?.()}
-        class={cn(
-          'h-8 w-full text-label tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
-          errors.minSignalScore && 'border-destructive focus-visible:ring-destructive/30',
-        )}
+        formatValue={formatPercent}
+        lowLabel="More signals"
+        highLabel="Fewer signals"
+        onLive={handleSignalScoreChange}
       />
       {#if errors.minSignalScore}
         <p class="text-micro leading-tight text-destructive">{errors.minSignalScore}</p>

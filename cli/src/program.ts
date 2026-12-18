@@ -8,12 +8,11 @@ import { registerConnectorCommands } from './commands/connector.js';
 import { registerDiagnoseCommands } from './commands/diagnose.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerFindingCommands } from './commands/finding.js';
-import { registerGuardCommands } from './guard/register-commands.js';
-import { registerIngestCommands } from './ingest/register-commands.js';
+import { registerHookCommands } from './commands/hook.js';
+import { registerPluginCommands } from './commands/plugin.js';
 import { registerProjectCommands } from './commands/project.js';
 import { registerTraceCommands } from './commands/trace.js';
 import { registerWorkspaceCommands } from './commands/workspace.js';
-import { registerSetupCommands } from './setup/register-commands.js';
 
 export interface CliProgramOptions {
   version: string;
@@ -56,10 +55,9 @@ export function createCliProgram(options: CliProgramOptions): Command {
   // AI Gateway and MCP product surfaces are hidden. Their implementations were
   // removed from the CLI build; restore the command modules and registration
   // from git when those surfaces are exposed.
-  registerGuardCommands(program, runtime);
-  registerIngestCommands(program, runtime);
+  registerHookCommands(program, runtime);
+  registerPluginCommands(program, runtime);
   registerProjectCommands(program, runtime);
-  registerSetupCommands(program, runtime);
   registerTraceCommands(program, runtime);
   registerWorkspaceCommands(program, runtime);
 

@@ -24,7 +24,7 @@ import { createWorkspaceDeploymentRoutes } from './routes/workspace-deployment-r
  * mount `gatewayProxy` and `mcpProxy`, which need a long-lived process.
  */
 const NODE_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
-  'eval',
+  'guard',
   'otlp',
   'traces',
   'modelPricing',

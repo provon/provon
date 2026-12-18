@@ -217,4 +217,120 @@ describe('Claude Code transcripts', () => {
     ]);
     expect(transcript.warnings).toEqual([]);
   });
+
+  it('exposes the canonical record/item ids on every projected span', () => {
+    const text = [
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'rec-uuid-9',
+        sessionId: 'session-id-1',
+        timestamp: '2026-07-25T00:00:01.000Z',
+        message: {
+          role: 'assistant',
+          model: 'claude',
+          content: [
+            { type: 'text', text: 'Running it.' },
+            { type: 'tool_use', id: 'toolu_9', name: 'Bash', input: { command: 'ls' } },
+          ],
+        },
+      }),
+    ].join('\n');
+
+    const transcript = parseClaudeCodeJsonlTranscript({ text });
+    const spans = projectAgentTranscriptToSpans(transcript);
+
+    const message = spans.find((span) => span.name === 'assistant message')!;
+    const tool = spans.find((span) => span.name === 'call Bash')!;
+
+    // Record-level id is the source JSONL record key on every part span.
+    expect(message.attributes['provon.record.id']).toBe('rec-uuid-9');
+    expect(tool.attributes['provon.record.id']).toBe('rec-uuid-9');
+    // Item-level id equals the guard delta entry id for the same projection.
+    expect(message.attributes['provon.record.item_id']).toBe('rec-uuid-9');
+    expect(tool.attributes['provon.record.item_id']).toBe('rec-uuid-9:tool-call:0');
+    // The W3C span id is a deterministic hash of the canonical item id tuple.
+    expect(tool.span_id).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('captures compaction summary, compact boundary, and compact metadata as lifecycle spans', () => {
+    const text = [
+      JSON.stringify({
+        type: 'summary',
+        uuid: 'summary-1',
+        leafUuid: 'user-before-compact',
+        sessionId: 'session-compact',
+        timestamp: '2026-03-06T15:00:00.000Z',
+        summary: 'Earlier work: inspected retry.py and fixed the loop.',
+      }),
+      JSON.stringify({
+        type: 'system',
+        subtype: 'compact_boundary',
+        uuid: 'boundary-1',
+        sessionId: 'session-compact',
+        timestamp: '2026-03-06T15:00:01.000Z',
+        compactMetadata: { trigger: 'auto', preTokens: 180000, postTokens: 12000 },
+      }),
+      JSON.stringify({
+        type: 'user',
+        uuid: 'compact-user-1',
+        parentUuid: 'boundary-1',
+        sessionId: 'session-compact',
+        isCompactSummary: true,
+        compactMetadata: { trigger: 'manual', preTokens: 200000, postTokens: 15000 },
+        timestamp: '2026-03-06T15:00:02.000Z',
+        message: {
+          role: 'user',
+          content: 'This session is being continued from a previous conversation.',
+        },
+      }),
+      JSON.stringify({
+        type: 'permission-mode',
+        uuid: 'perm-1',
+        sessionId: 'session-compact',
+        permissionMode: 'acceptEdits',
+        timestamp: '2026-03-06T15:00:03.000Z',
+      }),
+    ].join('\n');
+
+    const transcript = parseClaudeCodeJsonlTranscript({ text });
+    const lifecycle = transcript.events.filter((event) => event.kind === 'lifecycle');
+
+    expect(lifecycle.map((event) => event.lifecycleType)).toEqual([
+      'context_compaction',
+      'compaction_boundary',
+      'permission_mode',
+    ]);
+
+    const summary = lifecycle[0]!;
+    expect(summary.text).toBe('Earlier work: inspected retry.py and fixed the loop.');
+    expect(summary.attributes['provon.lifecycle.type']).toBe('context_compaction');
+    expect(summary.attributes['provon.transcript.record_type']).toBe('summary');
+    expect(
+      (summary.attributes['provon.transcript.record'] as { summary?: string }).summary,
+    ).toContain('retry.py');
+
+    const boundary = lifecycle[1]!;
+    expect(boundary.attributes['provon.compaction.trigger']).toBe('auto');
+    expect(boundary.attributes['provon.compaction.pre_tokens']).toBe(180000);
+    expect(boundary.attributes['provon.compaction.post_tokens']).toBe(12000);
+
+    const compactUser = transcript.events.find((event) => event.id === 'compact-user-1')!;
+    expect(compactUser.kind).toBe('message');
+    expect(compactUser.attributes['provon.compaction.summary']).toBe(true);
+    expect(compactUser.attributes['provon.compaction.trigger']).toBe('manual');
+    expect(compactUser.attributes['provon.compaction.pre_tokens']).toBe(200000);
+
+    const permission = lifecycle[2]!;
+    expect(permission.attributes['provon.permission.mode']).toBe('acceptEdits');
+
+    const spans = projectAgentTranscriptToSpans(transcript);
+    const compactionSpan = spans.find((span) => span.name === 'context compaction')!;
+    expect(compactionSpan).toBeDefined();
+    expect(compactionSpan.attributes['gen_ai.operation.name']).toBe('session_lifecycle');
+    expect(compactionSpan.attributes['provon.lifecycle.text']).toContain('retry.py');
+    expect(spans.find((span) => span.name === 'compaction boundary')!.parent_span_id).toBe(
+      spans[0]!.span_id,
+    );
+    expect(spans.find((span) => span.name === 'permission mode change')).toBeDefined();
+  });
 });

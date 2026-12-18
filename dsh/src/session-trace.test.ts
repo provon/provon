@@ -287,4 +287,83 @@ describe('SessionTrace', () => {
     const tool = batches[0]!.find((span) => span.name === 'execute_tool Bash');
     expect(tool?.attributes['error.type']).toBe('tool_result_missing');
   });
+
+  it('projects inbox splice/delete records and context window into the turn trace', async () => {
+    const { trace, batches } = recorder();
+    trace.handle(
+      event('agent/inbox/spliced', 3, 1000, {
+        target: 'next-turn',
+        start: 0,
+        inserted: [{ id: 'injected-1', role: 'user', content: [{ type: 'text', text: 'do x' }] }],
+      }),
+    );
+    trace.handle(event('turn/start', 4, 1001, { turn: 1 }));
+    trace.handle(
+      event('agent/inbox/spliced', 5, 1002, {
+        target: 'next-turn',
+        start: 0,
+        removedCount: 1,
+        inserted: [],
+      }),
+    );
+    trace.handle(
+      event('request/context', 6, 1003, {
+        provider: 'deepseek',
+        model: 'deepseek-chat',
+        contextWindow: 1048576,
+      }),
+    );
+    trace.handle(event('turn/end', 7, 1100, { turn: 1, reason: { kind: 'completed' } }));
+    await settle();
+
+    expect(batches).toHaveLength(1);
+    const spans = batches[0]!;
+    const root = spans[0]!;
+    expect(root.attributes['provon.context.window']).toBe(1048576);
+
+    const splices = spans.filter((span) => span.name === 'message splice');
+    expect(splices).toHaveLength(2);
+    const [insert, remove] = splices;
+    expect(insert?.attributes['provon.lifecycle.type']).toBe('message_splice');
+    expect(insert?.attributes['provon.lifecycle.inserted_count']).toBe(1);
+    expect(insert?.attributes['provon.lifecycle.removed_count']).toBeUndefined();
+    expect(String(insert?.attributes['provon.transcript.record'])).toContain('do x');
+    expect(remove?.attributes['provon.lifecycle.removed_count']).toBe(1);
+    expect(remove?.attributes['provon.lifecycle.inserted_count']).toBe(0);
+    expect(remove?.parent_span_id).toBe(root.span_id);
+  });
+
+  it('omits splice payload content in summary mode while keeping removal counts', async () => {
+    const { trace, batches } = recorder('summary');
+    trace.handle(event('turn/start', 1, 1000, { turn: 1 }));
+    trace.handle(
+      event('agent/inbox/spliced', 2, 1001, {
+        target: 'next-turn',
+        start: 0,
+        removedCount: 2,
+        inserted: [{ id: 'x', content: [{ type: 'text', text: 'secret prompt body' }] }],
+      }),
+    );
+    trace.handle(event('turn/end', 3, 1100, { turn: 1, reason: { kind: 'completed' } }));
+    await settle();
+
+    const splice = batches[0]!.find((span) => span.name === 'message splice')!;
+    expect(splice.attributes['provon.lifecycle.removed_count']).toBe(2);
+    expect(splice.attributes['provon.lifecycle.inserted_count']).toBe(1);
+    expect(splice.attributes['provon.transcript.record']).toBeUndefined();
+    expect(splice.attributes['provon.content.redacted']).toBe(true);
+  });
+
+  it('captures compaction-shaped events as lifecycle spans', async () => {
+    const { trace, batches } = recorder();
+    trace.handle(event('turn/start', 1, 1000, { turn: 1 }));
+    trace.handle(event('agent/inbox/compacted', 2, 1001, { trigger: 'auto', preTokens: 90000 }));
+    trace.handle(event('turn/end', 3, 1100, { turn: 1, reason: { kind: 'completed' } }));
+    await settle();
+
+    const compact = batches[0]!.find((span) => span.name === 'context compaction')!;
+    expect(compact).toBeDefined();
+    expect(compact.attributes['provon.lifecycle.type']).toBe('context_compaction');
+    expect(String(compact.attributes['provon.transcript.record'])).toContain('preTokens');
+  });
 });

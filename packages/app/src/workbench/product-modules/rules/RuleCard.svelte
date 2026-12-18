@@ -19,13 +19,13 @@
     expand: () => void;
   }
 
-  const TILE_TONE: Record<RuleStatusTone, string> = {
-    muted: 'bg-muted text-muted-foreground',
-    info: 'bg-info/10 text-info',
-    destructive: 'bg-destructive/10 text-destructive',
-    warning: 'bg-warning/10 text-warning',
-    primary: 'bg-primary/10 text-primary',
-  };
+  /**
+   * Leading family glyph. Kept neutral on purpose: the action/status pill next
+   * to the title is the single semantic-colour carrier (Log/Block/Redact), so a
+   * coloured tile here would double the colour noise on every row. This matches
+   * the shared icon-tile treatment used by Add Rule and detail views.
+   */
+  const TILE_CLASS = 'bg-muted text-muted-foreground';
 
   let {
     title,
@@ -96,6 +96,25 @@
     expanded = true;
   }
 
+  /**
+   * Clicking any non-interactive part of the header row (icon tile, title
+   * block, subtitle, gaps) toggles expansion. Controls that own their own
+   * click — the title/chevron buttons, action picker, enable switch, test and
+   * overflow menu — are ignored here so their handlers run exactly once.
+   * Keyboard access stays on the title button.
+   */
+  function handleHeaderClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (
+      target?.closest(
+        'button, a, input, select, textarea, [role="switch"], [role="combobox"], [role="menuitem"]',
+      )
+    ) {
+      return;
+    }
+    toggleExpanded();
+  }
+
   function handleEnabledChange(checked: boolean): void {
     if (checked) expand();
     onEnabledChange?.(checked);
@@ -108,11 +127,19 @@
     expanded && 'bg-card',
   )}
 >
-  <div class="flex items-center gap-2 p-2.5 pl-3">
+  <!-- Mouse-only enlargement of the toggle target. The title button below is
+       the keyboard/screen-reader toggle (aria-expanded/controls); this row also
+       contains the switch/menu/action controls, so role="button" here would
+       nest interactive elements. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div
+    class="flex cursor-pointer items-center gap-2 rounded-xl p-2.5 pl-3 transition-colors hover:bg-muted/50"
+    onclick={handleHeaderClick}
+  >
     <span
       class={cn(
         'flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors',
-        statusTone ? TILE_TONE[statusTone] : 'bg-muted text-muted-foreground',
+        TILE_CLASS,
       )}
     >
       <FamilyIcon class="size-4" aria-hidden="true" />

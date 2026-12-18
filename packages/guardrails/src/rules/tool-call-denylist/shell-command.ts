@@ -499,7 +499,7 @@ function isHomeTarget(token: string): boolean {
   if (home === '~' || home === '$HOME' || home === '${HOME}') return true;
   if (/^(?:~|\$HOME|\$\{HOME\})\/(?:\*|\.\*)$/.test(token)) return true;
   // A root slash directly before a home variable still resolves under home
-  // (e.g. `/$HOME` -> `//Users/you` -> `/Users/you`).
+  // (e.g. `/$HOME` concatenates with the home directory and stays anchored).
   return /^\/(?:\$HOME|\$\{HOME\})(?:\/|$)/.test(token);
 }
 

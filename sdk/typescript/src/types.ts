@@ -2,7 +2,7 @@
  * Public types for the Provon guardrail evaluation SDK.
  *
  * The `*Request` / `*ResponseBody` interfaces mirror the HTTP contract of
- * `POST /v1/eval` exactly. The friendly
+ * `POST /v1/guard` exactly. The friendly
  * `EvaluateToolCallInput` and `EvaluateResult` interfaces use camelCase and are
  * mapped by {@link buildGuardrailEvaluationRequest} and
  * {@link projectEvaluationResponse}.
@@ -110,15 +110,14 @@ export interface ProjectInstructionRequest {
 }
 
 /**
- * Raw evaluation envelope accepted by the API. `stage` is always
- * `"tool_call_pre"` for this endpoint. The request is incremental:
- * `conversationId` identifies the stable conversation and `delta` carries
- * only the new entries since the last `cursor`. Use {@link Provon.evaluate}
- * to send an envelope that was already assembled (for example by a host
- * adapter).
+ * Raw guard decision envelope accepted by `POST /v1/guard`. The endpoint is
+ * the synchronous pre-tool decision boundary, so there is no stage field.
+ * The request is incremental: `conversationId` identifies the stable
+ * conversation and `delta` carries only the new entries since the last
+ * `cursor`. Use {@link Provon.evaluate} to send an envelope that was already
+ * assembled (for example by a host adapter).
  */
 export interface GuardrailEvaluationRequest {
-  stage: 'tool_call_pre';
   /** Stable conversation identity (max 256 characters). */
   conversationId: string;
   /** Opaque cursor from the previous response; omitted on the first request. */
@@ -172,7 +171,7 @@ export interface GuardrailFailureResponseBody {
   message: string;
 }
 
-/** Success response of `POST /v1/eval`. */
+/** Success response of `POST /v1/guard`. */
 export interface GuardrailEvaluationResponseBody {
   evaluationId: string;
   status: EvaluationStatus;
@@ -327,7 +326,7 @@ export interface EvaluateResult {
 /* --------------------------------- client ---------------------------------- */
 
 export interface ProvonOptions {
-  /** Project API key with the `evaluations:invoke` capability. */
+  /** Project API key with the `guard:invoke` capability. */
   apiKey: string;
   /** Defaults to `https://api.provon.dev`. */
   baseUrl?: string;

@@ -92,7 +92,6 @@ export type ToolCallPreParseResult =
 
 export function parseToolCallPreRequest(body: unknown): ToolCallPreParseResult {
   if (!isRecord(body)) return invalid('request body must be a JSON object');
-  if (body.stage !== 'tool_call_pre') return invalid('stage is required and must be tool_call_pre');
 
   // Breaking incremental contract: reject the cumulative envelope instead of
   // silently dropping context. Callers must send conversationId + delta.

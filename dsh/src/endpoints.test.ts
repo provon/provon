@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  evaluationEndpoint,
+  guardEndpoint,
   normalizeApiOrigin,
   otelOrigin,
   resolveOtelOrigin,
@@ -31,8 +31,8 @@ describe('endpoints', () => {
     );
   });
 
-  it('builds the key-derived evaluation endpoint', () => {
-    expect(evaluationEndpoint('https://api.provon.dev')).toBe('https://api.provon.dev/v1/eval');
+  it('builds the key-derived guard endpoint', () => {
+    expect(guardEndpoint('https://api.provon.dev')).toBe('https://api.provon.dev/v1/guard');
   });
 
   it('encodes trace links', () => {

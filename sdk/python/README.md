@@ -105,7 +105,6 @@ If you already build the full evidence envelope (for example with
 ```python
 result = client.evaluate(
     {
-        "stage": "tool_call_pre",
         "conversationId": "conv_123",
         "cursor": "cur_previous",
         "source": "dsh",
@@ -127,7 +126,7 @@ result = client.evaluate(
 )
 ```
 
-The envelope is posted unchanged to `POST /v1/eval`.
+The envelope is posted unchanged to `POST /v1/guard`.
 
 ## Result
 

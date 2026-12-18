@@ -29,6 +29,7 @@ const CODEX_HOOK_EVENT_KEY: Record<string, string> = {
   PreCompact: 'pre_compact',
   PostCompact: 'post_compact',
   SessionStart: 'session_start',
+  SessionEnd: 'session_end',
   UserPromptSubmit: 'user_prompt_submit',
   Stop: 'stop',
   SubagentStop: 'subagent_stop',
@@ -240,41 +241,5 @@ export function syncCodexTrustState(
   }
 
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.writeFileSync(configPath, newContent, 'utf8');
-}
-
-/**
- * Remove all Provon-managed trust entries from config.toml (called on uninstall).
- * Foreign entries are preserved.
- */
-export function clearCodexTrustState(hooksJsonPath: string): void {
-  const configPath = codexConfigPath(hooksJsonPath);
-  const absHooksPath = path.resolve(hooksJsonPath);
-
-  let content = '';
-  try {
-    content = fs.readFileSync(configPath, 'utf8');
-  } catch {
-    return; // nothing to clear
-  }
-
-  const { before, entries: existing, after } = splitStateTable(content);
-  const merged = new Map<string, string>();
-  for (const [key, value] of existing) {
-    if (!key.startsWith(absHooksPath + ':')) {
-      merged.set(key, value);
-    }
-  }
-
-  const stateTable = serializeStateTable(merged);
-  let newContent: string;
-  if (stateTable) {
-    const beforeNorm = before && !before.endsWith('\n') ? before + '\n' : before;
-    const afterNorm = after && !after.startsWith('\n') ? '\n' + after : after;
-    newContent = beforeNorm + stateTable + afterNorm;
-  } else {
-    newContent = before.trimEnd() + '\n' + (after ? after.replace(/^\n+/, '') : '');
-  }
-
   fs.writeFileSync(configPath, newContent, 'utf8');
 }

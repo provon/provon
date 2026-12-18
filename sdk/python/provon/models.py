@@ -119,7 +119,7 @@ class Failure:
 
 @dataclass
 class EvaluateResult:
-    """Decision returned by ``POST /v1/eval``.
+    """Decision returned by ``POST /v1/guard``.
 
     Python attributes use snake_case while the HTTP wire fields use camelCase.
     :attr:`raw` keeps the complete original JSON payload.

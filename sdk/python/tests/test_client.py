@@ -26,7 +26,7 @@ from provon import (
 
 API_KEY = "pvk_test_secret_key"
 BASE_URL = "https://api.provon.dev"
-EVALUATE_URL = "https://api.provon.dev/v1/eval"
+GUARD_URL = "https://api.provon.dev/v1/guard"
 
 SAMPLE_RESPONSE: Dict[str, Any] = {
     "evaluationId": "rev_01J9Z8Y6R7Q3M2V5",
@@ -102,7 +102,7 @@ def test_version_and_public_exports() -> None:
     assert issubclass(ProvonNetworkError, ProvonError)
 
 
-def test_evaluate_tool_call_sends_url_bearer_and_stage() -> None:
+def test_evaluate_tool_call_sends_url_bearer_and_envelope() -> None:
     recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
     client = recorder.client()
 
@@ -115,13 +115,13 @@ def test_evaluate_tool_call_sends_url_bearer_and_stage() -> None:
 
     request = recorder.requests[0]
     assert request.method == "POST"
-    assert str(request.url) == EVALUATE_URL
+    assert str(request.url) == GUARD_URL
     assert request.headers["Authorization"] == f"Bearer {API_KEY}"
     assert request.headers["Content-Type"] == "application/json"
     assert request.headers["Accept"] == "application/json"
 
     body = recorder.last_body()
-    assert body["stage"] == "tool_call_pre"
+    assert "stage" not in body
     assert body["conversationId"] == "conv_1"
     assert body["toolCall"] == {
         "kind": "shell",
@@ -273,7 +273,7 @@ def test_base_url_trailing_slash_is_normalized() -> None:
 
     client.evaluate_tool_call(name="bash", conversation_id="conv_1")
 
-    assert str(recorder.requests[0].url) == "https://example.test/v1/eval"
+    assert str(recorder.requests[0].url) == "https://example.test/v1/guard"
 
 
 def test_evaluate_raw_envelope_is_sent_unchanged() -> None:
@@ -281,7 +281,6 @@ def test_evaluate_raw_envelope_is_sent_unchanged() -> None:
     client = recorder.client()
 
     envelope = {
-        "stage": "tool_call_pre",
         "conversationId": "conv_1",
         "cursor": "cur_prev",
         "source": "cursor",
@@ -369,7 +368,7 @@ def test_cursor_is_projected_including_null() -> None:
 def test_allow_decision_helpers() -> None:
     payload = dict(SAMPLE_RESPONSE, decision="allow", wouldBlock=False, wouldAsk=False)
     result = RecordingTransport(lambda request: json_response(payload)).client().evaluate(
-        {"stage": "tool_call_pre", "toolCall": {"kind": "shell", "name": "x"}}
+        {"toolCall": {"kind": "shell", "name": "x"}}
     )
     assert result.allowed is True
     assert result.denied is False
@@ -393,7 +392,7 @@ def test_failure_and_not_evaluated_are_parsed() -> None:
         "notEvaluatedReason": "missing_root_instruction",
     }
     result = RecordingTransport(lambda request: json_response(payload)).client().evaluate(
-        {"stage": "tool_call_pre", "toolCall": {"kind": "shell", "name": "x"}}
+        {"toolCall": {"kind": "shell", "name": "x"}}
     )
     assert result.status == "not_evaluated"
     assert result.not_evaluated_reason == "missing_root_instruction"
@@ -409,7 +408,7 @@ def test_failure_and_not_evaluated_are_parsed() -> None:
     failed = RecordingTransport(
         lambda request: json_response(failed_payload)
     ).client().evaluate(
-        {"stage": "tool_call_pre", "toolCall": {"kind": "shell", "name": "x"}}
+        {"toolCall": {"kind": "shell", "name": "x"}}
     )
     assert failed.failure is not None
     assert failed.failure.kind == "unavailable"

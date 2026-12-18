@@ -6,9 +6,9 @@
 //
 //   - provon-guard.ts: `tool_call` asks Provon for a synchronous decision and
 //     returns `{ block: true }` on deny.
-//   - provon-trace.ts: on `agent_settled` / `session_shutdown`, pipes the
-//     session's identity to `provon ingest trace pi <hook>` (fire-and-forget,
-//     detached) and the handler reads the session JSONL off disk.
+//   - provon-trace.ts: on tool result/end, turn end, settle, and shutdown,
+//     pipes session identity/file to `provon hook invoke pi <hook>`; the CLI
+//     reads the nested Pi session JSONL when no explicit file is provided.
 //
 // Guard and trace install independently, so each writes (and uninstalls) only its
 // own file. Idempotency: the generated file carries a component marker; install
@@ -175,7 +175,7 @@ function guardFailureDecision() {
 function runGuard(payload) {
   return new Promise((resolve) => {
     try {
-      const child = spawn(provonCommand(), provonArgs(["guard", "evaluate", "pi", "preToolUse"]), {
+      const child = spawn(provonCommand(), provonArgs(["hook", "invoke", "pi", "preToolUse"]), {
         env: childEnv(),
         stdio: ["pipe", "pipe", "ignore"],
       });
@@ -233,6 +233,16 @@ function sessionIdOf(ctx) {
   }
 }
 
+function sessionFileOf(ctx) {
+  try {
+    return ctx && ctx.sessionManager && typeof ctx.sessionManager.getSessionFile === "function"
+      ? ctx.sessionManager.getSessionFile()
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export default function (pi) {
   // Project copy claims ownership so the global copy stands down.
   if (PROJECT) {
@@ -247,6 +257,7 @@ export default function (pi) {
       tool_input: event && event.input ? event.input : {},
       session_id: sessionIdOf(ctx),
       cwd: (ctx && ctx.cwd) || process.cwd(),
+      transcript_path: sessionFileOf(ctx),
     });
     if (decision && decision.block) {
       return { block: true, reason: decision.reason || "Blocked by Provon guardrails." };
@@ -260,6 +271,26 @@ export default function (pi) {
 function traceExtensionSource(env: Record<string, string>, project: boolean): string {
   return `// ${PI_HOOK_MARKERS.trace} — reports session traces to Provon.
 ${extensionPrelude(env, project, 'trace')}
+function sessionIdOf(ctx) {
+  try {
+    return ctx && ctx.sessionManager && typeof ctx.sessionManager.getSessionId === "function"
+      ? ctx.sessionManager.getSessionId()
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sessionFileOf(ctx) {
+  try {
+    return ctx && ctx.sessionManager && typeof ctx.sessionManager.getSessionFile === "function"
+      ? ctx.sessionManager.getSessionFile()
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function report(input, hookName) {
   try {
     const payload = JSON.stringify({
@@ -268,7 +299,7 @@ function report(input, hookName) {
       cwd: input?.cwd || process.cwd(),
       sessionFile: input?.sessionFile,
     });
-    const child = spawn(provonCommand(), provonArgs(["ingest", "trace", "pi", hookName]), {
+    const child = spawn(provonCommand(), provonArgs(["hook", "invoke", "pi", hookName]), {
       env: childEnv(),
       stdio: ["pipe", "ignore", "ignore"],
       detached: true,
@@ -288,14 +319,54 @@ export default function (pi) {
     globalThis[OWNERSHIP] = true;
   }
 
-  pi.on("agent_settled", (input) => {
+  pi.on("tool_result", (event, ctx) => {
     if (claimedByProject()) return;
-    report(input, "agent_settled");
+    report({
+      ...(event && typeof event === "object" ? event : {}),
+      sessionId: sessionIdOf(ctx) || event?.sessionId,
+      cwd: (ctx && ctx.cwd) || process.cwd(),
+      sessionFile: sessionFileOf(ctx) || event?.sessionFile,
+    }, "tool_result");
   });
 
-  pi.on("session_shutdown", (input) => {
+  pi.on("tool_execution_end", (event, ctx) => {
     if (claimedByProject()) return;
-    report(input, "session_shutdown");
+    report({
+      ...(event && typeof event === "object" ? event : {}),
+      sessionId: sessionIdOf(ctx) || event?.sessionId,
+      cwd: (ctx && ctx.cwd) || process.cwd(),
+      sessionFile: sessionFileOf(ctx) || event?.sessionFile,
+    }, "tool_execution_end");
+  });
+
+  pi.on("turn_end", (input, ctx) => {
+    if (claimedByProject()) return;
+    report({
+      ...(input && typeof input === "object" ? input : {}),
+      sessionId: sessionIdOf(ctx) || input?.sessionId,
+      cwd: (ctx && ctx.cwd) || process.cwd(),
+      sessionFile: sessionFileOf(ctx) || input?.sessionFile,
+    }, "turn_end");
+  });
+
+  pi.on("agent_settled", (input, ctx) => {
+    if (claimedByProject()) return;
+    report({
+      ...(input && typeof input === "object" ? input : {}),
+      sessionId: sessionIdOf(ctx) || input?.sessionId,
+      cwd: (ctx && ctx.cwd) || process.cwd(),
+      sessionFile: sessionFileOf(ctx) || input?.sessionFile,
+    }, "agent_settled");
+  });
+
+  pi.on("session_shutdown", (input, ctx) => {
+    if (claimedByProject()) return;
+    report({
+      ...(input && typeof input === "object" ? input : {}),
+      sessionId: sessionIdOf(ctx) || input?.sessionId,
+      cwd: (ctx && ctx.cwd) || process.cwd(),
+      sessionFile: sessionFileOf(ctx) || input?.sessionFile,
+    }, "session_shutdown");
   });
 }
 `;

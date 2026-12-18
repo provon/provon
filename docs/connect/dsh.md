@@ -9,17 +9,17 @@ Each turn is one trace. A guard decision is recorded on the `execute_tool` span 
 a separate trace; only profiles with tracing disabled fall back to a standalone guard span.
 
 > [!TIP]
-> This bundle is the only supported dsh integration. `provon setup guard --agent
-deepseek-harness` now prints these install steps instead of generating CLI hooks. If you installed
-> the old generated plugins, remove them with `provon setup guard --agent deepseek-harness
---uninstall` before enabling the bundle so a call is not evaluated twice.
+> This bundle is the only supported dsh integration. Install it with one command:
+> `provon plugin install dsh` (it runs the official `dsh plugin add`, picks the profile, and writes
+> the API key). If you installed the old generated CLI plugins, `provon plugin uninstall dsh`
+> removes them together with the bundle so a call is not evaluated twice.
 
 ## Choose the dsh integration
 
-| Path                           | What runs                                                                                | Live traces             | Recommended                      |
-| ------------------------------ | ---------------------------------------------------------------------------------------- | ----------------------- | -------------------------------- |
-| `@provon/dsh` bundle (this)    | In-process cordis plugin: guard + session-event trace                                    | Yes, one trace per turn | Yes, the only supported dsh path |
-| `provon setup` generated hooks | Retired; the command now prints bundle guidance and removes old plugins on `--uninstall` | No                      | No                               |
+| Path                        | What runs                                                        | Live traces             | Recommended                      |
+| --------------------------- | ---------------------------------------------------------------- | ----------------------- | -------------------------------- |
+| `@provon/dsh` plugin (this) | In-process cordis plugin: decisions + session-event trace        | Yes, one trace per turn | Yes, the only supported dsh path |
+| Retired CLI-generated hooks | Removed; `provon plugin uninstall dsh` cleans leftover artifacts | No                      | No                               |
 
 Only the bundle can deny a tool call with full conversation context and record complete turn,
 model, and tool spans from dsh's own event log. Do not run retired generated hooks alongside the
@@ -27,7 +27,7 @@ bundle, or a call is evaluated twice.
 
 ## Prerequisites
 
-- A Provon project and a project API key with `telemetry:ingest` and `evaluations:invoke`. The
+- A Provon project and a project API key with `telemetry:ingest` and `guard:invoke`. The
   default project key includes both.
 - DeepSeek Harness `0.2.x`. The bundle declares `engines.dsh` and is rejected by incompatible hosts.
 - The plugin installed into the dsh profile you actually run (`web`, `desktop`, `headless`, …).
@@ -38,7 +38,18 @@ project key.
 
 ## Install
 
-Install the published bundle into a profile:
+The recommended path is the Provon CLI, which runs the official dsh plugin command, selects the
+profile, and writes the project API key into the profile patch:
+
+```bash
+provon plugin install dsh
+# Multiple dsh profiles exist? choose one explicitly:
+provon plugin install dsh --profile web --api-key <project-key>
+```
+
+Then restart dsh and verify with `/provon`. Check state any time with `provon plugin status dsh`.
+
+You can also install the published bundle into a profile manually:
 
 ```bash
 dsh plugin --profile web add @provon/dsh
@@ -185,23 +196,28 @@ Earlier releases generated `provon-guard-plugin.mjs` / `provon-trace-plugin.mjs`
 and patched each profile. That path is retired: it reviewed calls without dsh conversation context,
 used a different conversation identity than the bundle, and could not record session traces.
 
-Remove the retired components (one command clears both the guard and trace files and patch rows):
+Remove the retired components and the bundle with one command (it runs `dsh plugin remove` and
+clears both legacy generated files and patch rows):
 
 ```bash
-provon setup guard --agent deepseek-harness --uninstall
+provon plugin uninstall dsh
+# or for a specific profile
+provon plugin uninstall dsh --profile web
 ```
 
-Then install the bundle above and restart dsh. Do not keep the generated plugins alongside the
-bundle, or every tool call is evaluated and recorded twice.
+Then install the plugin above and restart dsh. Do not keep the generated plugins alongside the
+plugin, or every tool call is evaluated and recorded twice.
 
 ## Remove
 
 ```bash
+provon plugin uninstall dsh --profile web
+# or directly
 dsh plugin --profile web remove @provon/dsh
 ```
 
-This removes the dependency and its bundle layer from that profile. Other profile files and legacy
-CLI hooks are untouched.
+The CLI command removes the dependency and its bundle layer from the profile and cleans legacy
+CLI-generated artifacts. The manual `dsh plugin remove` leaves legacy files untouched.
 
 ## Troubleshooting
 
@@ -211,11 +227,11 @@ CLI hooks are untouched.
 | `/provon` says not connected         | No key in `apiKey`, and `apiKeyEnv` is empty                                   | Set the secret field, or export the env var before starting dsh                                                                         |
 | Probe shows `workspace:read` warning | Key lacks project discovery                                                    | Guard and trace still work; set `projectId` for a stable link, or use a default project key                                             |
 | No trace appears                     | `traceEnabled` is off, key lacks `telemetry:ingest`, or the turn is still open | Check `/provon`; a trace is written when the turn ends, so a long turn appears after it finishes; inspect `spoolDir` for queued batches |
-| No guard decision appears            | `guardEnabled` is off, key lacks `evaluations:invoke`, or policy is Audit      | Enable tracing and guard; use a default key; open the governed `execute_tool` span, not a separate guard trace                          |
+| No guard decision appears            | `guardEnabled` is off, key lacks `guard:invoke`, or policy is Audit            | Enable tracing and guard; use a default key; open the governed `execute_tool` span, not a separate guard trace                          |
 | Session link is missing or 404       | Project discovery failed, or the Workbench is on a different origin            | Set `projectId`; set `workbenchUrl` for split-domain deployments                                                                        |
 | Traces never leave the spool         | API and OTLP are split domains, or the API key was revoked                     | Set `otelOrigin`; check `/provon` for the invalid-key state                                                                             |
 | Every tool is denied                 | `protect` with a broad enforced rule, or `guardFailMode: closed`               | Review **Rules → Guardrails**; use `observe` or `open` while diagnosing                                                                 |
-| Duplicate decisions or spans         | Retired generated dsh hooks still installed                                    | Run `provon setup guard --agent deepseek-harness --uninstall`; keep only the bundle                                                     |
+| Duplicate decisions or spans         | Retired generated dsh hooks still installed                                    | Run `provon plugin uninstall dsh`; keep only the plugin                                                                                 |
 | Guard adds noticeable latency        | Decision round-trip exceeds the budget                                         | Move Provon closer to dsh, keep `guardTimeoutMs` within the network budget, or run `observe`; use at least 6000 for semantic rules      |
 
 Rotate a leaked project key in **API keys**, then update the plugin secret or environment variable.

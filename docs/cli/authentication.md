@@ -45,7 +45,7 @@ provon auth use <name>
 Creating a profile makes it active; commands without `--profile` / `PROVON_PROFILE` use the
 stored active profile. A browser-login credential can manage workspace-scoped resources
 (API keys, connectors, Gateway settings), but it cannot be baked into hooks — use a project
-API key for `provon setup guard` (which installs the guard and trace hooks).
+API key for `provon hook install` (which installs the guard and trace hooks).
 
 ## Credential Scope
 
@@ -77,16 +77,16 @@ provon auth token set \
 The key's capabilities determine which commands can run. A key created without an explicit
 capability list receives the default set:
 
-| Default capability   | Covers                                                                     |
-| -------------------- | -------------------------------------------------------------------------- |
-| `telemetry:ingest`   | OTLP uploads from agent hooks and SDKs                                     |
-| `telemetry:read`     | `traces list`, `get`, `overview`, `stats`, conversations, users            |
-| `diagnostics:read`   | `findings list/get`, `findings rules list/get`                             |
-| `rules:read`         | Read the unified Rules document (enforcement + diagnosis)                  |
-| `gateway:invoke`     | Proxied Gateway requests                                                   |
-| `evaluations:invoke` | Unified eval stages: tool-call decisions and settled conversation analysis |
-| `model-pricing:read` | Model pricing lookups used by Gateway responses                            |
-| `workspace:read`     | Organization and project read commands                                     |
+| Default capability   | Covers                                                          |
+| -------------------- | --------------------------------------------------------------- |
+| `telemetry:ingest`   | OTLP uploads from agent hooks and SDKs                          |
+| `telemetry:read`     | `traces list`, `get`, `overview`, `stats`, conversations, users |
+| `diagnostics:read`   | `findings list/get`, `findings rules list/get`                  |
+| `rules:read`         | Read the unified Rules document (enforcement + diagnosis)       |
+| `gateway:invoke`     | Proxied Gateway requests                                        |
+| `guard:invoke`       | Synchronous guard decisions for pending tool calls              |
+| `model-pricing:read` | Model pricing lookups used by Gateway responses                 |
+| `workspace:read`     | Organization and project read commands                          |
 
 Additional grantable capabilities: `diagnostics:write`, `rules:write`, `gateway:manage`,
 `model-pricing:write`, `workspace:write`, `models:manage`. For example, Finding
@@ -131,9 +131,10 @@ The profile file lives at `~/.config/provon/config.json` (override with `XDG_CON
 `provon auth login` again.
 
 > [!NOTE]
-> `provon setup` reads credentials from the `--project` / `--api-key` flags, `PROVON_PROJECT_ID` /
-> `PROVON_API_KEY`, or the active profile. Hook installation needs a project API key; a browser
-> login alone is rejected with `setup.hooks.missing_project_api_key`.
+> `provon hook install` reads credentials from the `--project` / `--api-key` flags,
+> `PROVON_PROJECT_ID` / `PROVON_API_KEY`, or the active profile. Hook installation needs a
+> project API key; a browser login alone is rejected with
+> `hook.install.missing_project_api_key`.
 
 ## Configure Origins
 

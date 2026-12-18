@@ -3,7 +3,7 @@
 // an allow, deny, or ask decision.
 //
 // The client is a thin, dependency-free wrapper over
-// POST /v1/eval. Use Client.EvaluateToolCall with the
+// POST /v1/guard. Use Client.EvaluateToolCall with the
 // friendly EvaluateToolCallInput shape, or Client.Evaluate with a fully
 // assembled EvaluationRequest envelope.
 package provon

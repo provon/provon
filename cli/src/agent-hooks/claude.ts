@@ -6,8 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  buildGuardCommand,
-  buildTraceCommand,
+  buildHookInvokeCommand,
   componentReplacePredicate,
   ensureGitignore,
   guardHookConfigEnv,
@@ -89,7 +88,7 @@ export function installClaudeHooks(
               hooks: [
                 {
                   type: 'command',
-                  command: buildGuardCommand(env, 'claude', 'preToolUse'),
+                  command: buildHookInvokeCommand(env, 'claude', 'preToolUse'),
                   timeout: 10,
                 },
               ],
@@ -103,7 +102,7 @@ export function installClaudeHooks(
               hooks: [
                 {
                   type: 'command',
-                  command: buildTraceCommand(env, 'claude', 'postToolUse'),
+                  command: buildHookInvokeCommand(env, 'claude', 'postToolUse'),
                   async: true,
                   timeout: 30,
                 },
@@ -116,8 +115,57 @@ export function installClaudeHooks(
               hooks: [
                 {
                   type: 'command',
-                  command: buildTraceCommand(env, 'claude', 'stop'),
+                  command: buildHookInvokeCommand(env, 'claude', 'stop'),
                   async: true,
+                  timeout: 30,
+                },
+              ],
+            },
+          ],
+          SubagentStop: [
+            {
+              matcher: '*',
+              hooks: [
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'claude', 'subagentStop'),
+                  async: true,
+                  timeout: 30,
+                },
+              ],
+            },
+          ],
+          PreCompact: [
+            {
+              matcher: '*',
+              hooks: [
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'claude', 'preCompact'),
+                  timeout: 15,
+                },
+              ],
+            },
+          ],
+          SessionStart: [
+            {
+              matcher: '*',
+              hooks: [
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'claude', 'sessionStart'),
+                  timeout: 10,
+                },
+              ],
+            },
+          ],
+          SessionEnd: [
+            {
+              matcher: '*',
+              hooks: [
+                {
+                  type: 'command',
+                  command: buildHookInvokeCommand(env, 'claude', 'sessionEnd'),
                   timeout: 30,
                 },
               ],

@@ -30,16 +30,16 @@ immediately — it is shown only once.
 ## Step 2: Connect
 
 Pick one integration. The three options speak the same Guard decision contract
-(`POST /v1/eval`, with the project derived from the API key):
+(`POST /v1/guard`, with the project derived from the API key):
 
-1. **Agent hooks** (recommended for coding agents) — run `provon setup guard` to install
-   PreToolUse guard hooks plus bundled PostToolUse/Stop trace capture for Claude Code, Codex,
-   Cursor, OpenCode, dsh, and Pi. Each tool call is evaluated before it runs.
+1. **Agent Hook** (recommended for coding agents) — run `provon hook install` to install the
+   unified decision + evidence hook for Claude Code, Codex, Cursor, OpenCode, and Pi. Each tool
+   call is evaluated before it runs.
 2. **HTTP API & SDK** — call the Guard decision API with cURL or the TypeScript/Python/Go SDK and
    enforce the returned `allow` / `deny` decision in your own runtime. The snippet calls the Guard
    decision endpoint directly.
-3. **DSH plugin** — install the native `@provon/dsh` cordis bundle for in-process guard decisions
-   and one trace per DeepSeek Harness turn.
+3. **DSH plugin** — run `provon plugin install dsh` for the native `@provon/dsh` cordis plugin,
+   which provides in-process decisions and one trace per DeepSeek Harness turn.
 
 If you use a coding agent, the **Copy prompt** action under the guides gives it a project-specific
 brief; the agent inspects the repository and installs the hooks using your conventions.

@@ -23,8 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_EVENTS_PATH,
-  buildGuardCommand,
-  buildTraceCommand,
+  buildHookInvokeCommand,
   componentReplacePredicate,
   ensureGitignore,
   guardHookConfigEnv,
@@ -105,23 +104,58 @@ export function installCursorHooks(
           // Flat handler entries — each entry IS its single hook (no matcher/hooks wrapper).
           preToolUse: [
             {
-              command: buildGuardCommand(env, 'cursor', 'preToolUse'),
+              command: buildHookInvokeCommand(env, 'cursor', 'preToolUse'),
               timeout: 10,
             } as unknown as HookEntry,
           ],
         }
       : {
+          postToolUse: [
+            {
+              type: 'command',
+              command: buildHookInvokeCommand(env, 'cursor', 'postToolUse'),
+              timeout: 30,
+            } as unknown as HookEntry,
+          ],
+          postToolUseFailure: [
+            {
+              type: 'command',
+              command: buildHookInvokeCommand(env, 'cursor', 'postToolUseFailure'),
+              timeout: 30,
+            } as unknown as HookEntry,
+          ],
           stop: [
             {
               type: 'command',
-              command: buildTraceCommand(env, 'cursor', 'stop'),
+              command: buildHookInvokeCommand(env, 'cursor', 'stop'),
               timeout: 30,
+            } as unknown as HookEntry,
+          ],
+          subagentStop: [
+            {
+              type: 'command',
+              command: buildHookInvokeCommand(env, 'cursor', 'subagentStop'),
+              timeout: 30,
+            } as unknown as HookEntry,
+          ],
+          preCompact: [
+            {
+              type: 'command',
+              command: buildHookInvokeCommand(env, 'cursor', 'preCompact'),
+              timeout: 15,
+            } as unknown as HookEntry,
+          ],
+          sessionStart: [
+            {
+              type: 'command',
+              command: buildHookInvokeCommand(env, 'cursor', 'sessionStart'),
+              timeout: 10,
             } as unknown as HookEntry,
           ],
           sessionEnd: [
             {
               type: 'command',
-              command: buildTraceCommand(env, 'cursor', 'sessionEnd'),
+              command: buildHookInvokeCommand(env, 'cursor', 'sessionEnd'),
               timeout: 30,
             } as unknown as HookEntry,
           ],

@@ -146,7 +146,6 @@ blocks), send it directly:
 
 ```go
 result, err := client.Evaluate(ctx, provon.EvaluationRequest{
-	Stage:          "tool_call_pre",
 	ConversationID: "conv_123",
 	Cursor:         "cur_previous",
 	Source:         provon.SourceDSH,
@@ -161,7 +160,7 @@ result, err := client.Evaluate(ctx, provon.EvaluationRequest{
 })
 ```
 
-The envelope is posted unchanged to `POST /v1/eval`.
+The envelope is posted unchanged to `POST /v1/guard`.
 
 ## Result
 
@@ -206,7 +205,7 @@ client, err := provon.NewClient(
 )
 ```
 
-The key needs the `evaluations:invoke` capability; the default project key
+The key needs the `guard:invoke` capability; the default project key
 includes it. A `Client` is safe for concurrent use and should be reused.
 
 Every call takes a `context.Context`; the configured timeout is applied on top

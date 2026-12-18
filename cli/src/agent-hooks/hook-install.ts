@@ -1,36 +1,38 @@
-// `provon setup guard` command body. It selects coding agents with the shared
-// `--agent <id>` vocabulary and installs the guard decision hooks together
-// with the trace capture component that supplies guard evidence. Uninstall
-// removes the whole integrated hook set.
+// `provon hook install|uninstall` orchestration. It selects coding agents with
+// the shared `--agent <id>` vocabulary and installs the ONE Agent Hook
+// integration: synchronous tool-call decisions plus the session evidence
+// capture that supplies diagnostics. Both event sets always move together;
+// uninstall removes the whole integrated hook set.
+//
+// DeepSeek Harness is not a hook target: it uses the in-process @provon/dsh
+// plugin managed by `provon plugin install dsh`.
 
 import { Command } from 'commander';
 import { CliCommandInputError } from '../cli-errors.js';
 import type { CliRuntime, GlobalOptions } from '../cli-runtime.js';
-import { configureCommandIo, runCommandAction } from '../command-action.js';
 import { writeSuccess } from '../output.js';
 import { collectString } from '../parsing.js';
 import {
-  ALL_TARGETS,
+  DSH_AGENT_ID,
   HOOK_AGENT_IDS,
   HOOK_AGENT_TARGETS,
+  HOOK_TARGETS,
   installHookTarget,
   targetDetected,
   targetUndetectedReason,
   uninstallHookTarget,
   type TargetName,
 } from './install-targets.js';
-import type { HookComponent, HookConfigOptions, UninstallResult } from './merge.js';
-import { dshBundleGuidance, type DshBundleGuidance } from './dsh.js';
+import type { HookConfigOptions, UninstallResult } from './merge.js';
 import { resolveReportingConfig } from './reporting-config.js';
 
-/** Supported hook agent ids (`claude-code`, `deepseek-harness`, `cursor`, …). */
+/** Supported hook agent ids (`claude-code`, `codex`, `cursor`, …). */
 export { HOOK_AGENT_IDS } from './install-targets.js';
 
-export interface HookSetupOptions {
+export interface HookInstallOptions {
   agent?: string[];
   all?: boolean;
   projectDir?: string;
-  uninstall?: boolean;
   failMode?: 'open' | 'closed';
   mode?: string;
   reportLevel?: string;
@@ -45,14 +47,6 @@ export interface HookSetupOptions {
   cli?: string[];
 }
 
-/**
- * The guard integration is one product path: the synchronous PreToolUse guard
- * hooks block or allow tool calls, and the trace capture component uploads the
- * session evidence the diagnostics and Findings read models consume. Install
- * and uninstall therefore always move both components together.
- */
-export const GUARD_SETUP_COMPONENTS: HookComponent[] = ['guard', 'trace'];
-
 function collectAgent(value: string, previous: string[] = []): string[] {
   const ids = value
     .split(',')
@@ -66,19 +60,26 @@ function stringArray(values?: string[]): string[] | undefined {
   return items.length ? items : undefined;
 }
 
-/** Map `--agent` ids to install targets; no explicit ids means every hook target. */
-function resolveHookTargets(options: HookSetupOptions): {
+/** Map `--agent` ids to hook targets; no explicit ids means every detected hook target. */
+function resolveHookTargets(options: HookInstallOptions): {
   targets: TargetName[];
   explicit: boolean;
 } {
   const ids = (options.agent ?? []).map((id) => id.trim()).filter(Boolean);
-  if (ids.length === 0) return { targets: [...ALL_TARGETS], explicit: false };
+  if (ids.length === 0) return { targets: [...HOOK_TARGETS], explicit: false };
   const targets: TargetName[] = [];
   for (const id of ids) {
+    if (id === DSH_AGENT_ID || id === 'dsh') {
+      throw new CliCommandInputError(
+        'hook.install.dsh_uses_plugin',
+        'DeepSeek Harness uses the in-process Provon plugin, not an Agent Hook. Run `provon plugin install dsh`.',
+        { details: { pluginCommand: 'provon plugin install dsh' } },
+      );
+    }
     const target = HOOK_AGENT_TARGETS[id];
     if (!target) {
       throw new CliCommandInputError(
-        'setup.hooks.unknown_agent',
+        'hook.install.unknown_agent',
         `Unknown hook agent '${id}'. Supported agents: ${HOOK_AGENT_IDS.join(', ')}.`,
         { details: { supportedAgents: HOOK_AGENT_IDS } },
       );
@@ -90,7 +91,7 @@ function resolveHookTargets(options: HookSetupOptions): {
 
 function buildHookConfigOptions(
   resolved: Awaited<ReturnType<typeof resolveReportingConfig>>,
-  options: HookSetupOptions,
+  options: HookInstallOptions,
 ): HookConfigOptions {
   return {
     projectId: resolved.projectId,
@@ -112,60 +113,45 @@ function buildHookConfigOptions(
   };
 }
 
-export async function runHookSetup(
+export async function installHooks(
   runtime: CliRuntime,
   command: Command,
-  options: HookSetupOptions,
-  components: HookComponent[],
-  uninstallComponents: HookComponent[] = components,
+  options: HookInstallOptions,
 ): Promise<void> {
-  if (options.uninstall === true) {
-    runHookUninstall(runtime, options, uninstallComponents);
-    return;
-  }
-
   const global = command.optsWithGlobals<GlobalOptions>();
   const { targets, explicit } = resolveHookTargets(options);
   const resolved = await resolveReportingConfig(runtime, global);
-  // dsh is converged on its in-process bundle, which carries its own key
-  // configuration, so a dsh-only setup must not require CLI credentials.
-  const requiresCliCredentials = targets.some((target) => target !== 'dsh');
-  if (requiresCliCredentials && !resolved.projectId) {
+  if (!resolved.projectId) {
     throw new CliCommandInputError(
       'MISSING_PROJECT_ID',
       'Missing project. Run `provon auth login` or pass global --project <id>.',
     );
   }
-  if (requiresCliCredentials && !resolved.apiKey) {
+  if (!resolved.apiKey) {
     throw new CliCommandInputError(
-      'setup.hooks.missing_project_api_key',
-      'Guard and trace hooks need a project API key. Run `provon auth token set --api-key <key> --project <id>` first; a browser login alone cannot be baked into hooks.',
+      'hook.install.missing_project_api_key',
+      'The Agent Hook needs a project API key. Run `provon auth token set --api-key <key> --project <id>` first; a browser login alone cannot be baked into hooks.',
       { details: { projectId: resolved.projectId } },
     );
   }
 
   const hookOpts = buildHookConfigOptions(resolved, options);
   const installed: Array<Record<string, unknown>> = [];
-  const skipped: Array<{ target: string; component?: string; reason: string }> = [];
-  const guidance: DshBundleGuidance[] = [];
+  const skipped: Array<{ target: string; reason: string }> = [];
   const warnings: string[] = [];
   const trackedSecretTargets = new Set<string>();
   const configBackups: string[] = [];
 
   for (const target of targets) {
-    // dsh is supported solely through the @provon/dsh cordis bundle. Emit
-    // onboarding/migration guidance instead of generating CLI spawner plugins.
-    if (target === 'dsh') {
-      guidance.push(dshBundleGuidance());
-      continue;
-    }
     // An explicitly named agent is always installed; a bare run only touches
     // targets detected on disk unless --all opts into the rest.
     if (!explicit && options.all !== true && !targetDetected(target)) {
       skipped.push({ target, reason: targetUndetectedReason(target) });
       continue;
     }
-    for (const component of components) {
+    // The one Agent Hook integration writes both event sets; install the
+    // decision set and the evidence set through the same target installer.
+    for (const component of ['guard', 'trace'] as const) {
       try {
         const result = installHookTarget({
           target,
@@ -186,41 +172,15 @@ export async function runHookSetup(
       } catch (err) {
         skipped.push({
           target,
-          component,
           reason: `install failed: ${(err as Error).message}`,
         });
       }
     }
   }
 
-  const nextActions: Array<{ label: string; command: string }> = [];
-  for (const item of guidance) {
-    warnings.push(`dsh: ${item.reason}`);
-    warnings.push(`dsh: install the bundle with \`${item.installCommand}\`. ${item.keyHint}`);
-    warnings.push(`dsh: ${item.restart}`);
-    warnings.push(
-      'dsh: the bundle defaults to mode "protect" (denies blocked calls). Set mode: "observe" in the plugin config to record decisions without blocking.',
-    );
-    nextActions.push({ label: 'Install the Provon dsh bundle', command: item.installCommand });
-    if (item.legacyInstalled) {
-      warnings.push(
-        'dsh: retired CLI-generated hooks are still present; remove them to avoid duplicate decisions.',
-      );
-      nextActions.push({
-        label: 'Remove retired CLI dsh hooks',
-        command: item.cleanupCommand,
-      });
-    }
-  }
-
   if (skipped.length) {
     warnings.push(
-      `Skipped: ${skipped
-        .map(
-          (entry) =>
-            `${entry.target}${entry.component ? `/${entry.component}` : ''} (${entry.reason})`,
-        )
-        .join('; ')}`,
+      `Skipped: ${skipped.map((entry) => `${entry.target} (${entry.reason})`).join('; ')}`,
     );
   }
   if (options.all === true) warnings.push('--all: tool detection skipped.');
@@ -231,58 +191,37 @@ export async function runHookSetup(
     );
   }
 
-  if (components.includes('guard') && (options.failMode ?? 'open') !== 'closed') {
+  if ((options.failMode ?? 'open') !== 'closed') {
     warnings.push(
-      'Guard failure policy is fail-OPEN: when Provon is unreachable, times out, or returns an unreadable decision, tool calls are allowed but the failure is recorded. Re-run with --fail-mode closed to block instead.',
+      'Failure policy is fail-OPEN: when Provon is unreachable, times out, or returns an unreadable decision, tool calls are allowed but the failure is recorded. Re-run `provon hook install --fail-mode closed` to block instead.',
     );
   }
-  if (components.includes('guard')) {
-    warnings.push(
-      'New projects enable the high-confidence default rules (secret leakage and catastrophic-command block). Existing projects keep their rule configuration; enable or tune rules in the Workbench (Rules).',
-    );
-  }
+  warnings.push(
+    'Configure what the hook enforces in the Provon Workbench → Rules; new projects enable the high-confidence default rules (secret leakage and catastrophic-command block).',
+  );
 
   writeSuccess(
     runtime,
     {
       installed,
       skipped,
-      guidance,
       projectId: resolved.projectId,
       apiKeyBaked: Boolean(resolved.apiKey),
-      components,
-      ...(components.includes('guard') ? { failMode: options.failMode ?? 'open' } : {}),
-      ...(components.includes('trace')
-        ? {
-            mode: hookOpts.mode ?? 'all',
-            reportLevel: hookOpts.reportLevel ?? 'full',
-            append: options.append === true,
-          }
-        : {}),
+      integration: 'agent-hook',
+      failMode: options.failMode ?? 'open',
+      mode: hookOpts.mode ?? 'all',
+      reportLevel: hookOpts.reportLevel ?? 'full',
+      append: options.append === true,
     },
-    { warnings, nextActions },
+    { warnings },
   );
 }
 
-function runHookUninstall(
-  runtime: CliRuntime,
-  options: HookSetupOptions,
-  components: HookComponent[],
-): void {
+export function uninstallHooks(runtime: CliRuntime, options: HookInstallOptions): void {
   const { targets } = resolveHookTargets(options);
   const results: UninstallResult[] = [];
   for (const target of targets) {
-    // dsh cleanup is global and removes both retired components in one pass;
-    // project-scoped flags do not apply to it.
-    if (target === 'dsh') {
-      try {
-        results.push(uninstallHookTarget(target, components[0] ?? 'guard', undefined));
-      } catch {
-        /* best-effort */
-      }
-      continue;
-    }
-    for (const component of components) {
+    for (const component of ['guard', 'trace'] as const) {
       try {
         results.push(uninstallHookTarget(target, component, options.projectDir));
       } catch {
@@ -296,22 +235,23 @@ function runHookUninstall(
   });
 }
 
-function addAgentOptions(command: Command): Command {
+/** Shared agent selection options for `hook install` / `hook uninstall`. */
+export function addAgentOptions(command: Command): Command {
   return command
     .option(
       '--agent <id>',
-      `agent to set up (repeatable or comma-separated): ${HOOK_AGENT_IDS.join(', ')}`,
+      `agent to install for (repeatable or comma-separated): ${HOOK_AGENT_IDS.join(', ')}`,
       collectAgent,
     )
     .option('--all', 'include agents that are not detected on disk')
     .option(
       '--project-dir <path>',
       'install to project-level directories (default: global user config)',
-    )
-    .option('--uninstall', 'remove the selected hooks instead of installing them');
+    );
 }
 
-function addTraceOptions(command: Command): Command {
+/** Trace filtering/reporting options carried by the evidence event set. */
+export function addTraceOptions(command: Command): Command {
   return command
     .option('--mode <coding|coding_write|in_repo|all>', 'report mode', 'all')
     .option('--report-level <full|summary>', 'report level', 'full')
@@ -349,25 +289,4 @@ function addTraceOptions(command: Command): Command {
       collectString,
       [],
     );
-}
-
-/** Create the single `setup guard` subcommand (guard decision + trace evidence). */
-export function createGuardSetupCommand(runtime: CliRuntime): Command {
-  const command = new Command('guard').description(
-    'Install PreToolUse guard hooks that block tool calls before they run, plus trace evidence capture.',
-  );
-  addAgentOptions(command)
-    .option(
-      '--fail-mode <open|closed>',
-      'PreToolUse decision when the guard API cannot answer',
-      'open',
-    )
-    .action((options: HookSetupOptions) =>
-      runCommandAction(runtime, () =>
-        runHookSetup(runtime, command, options, GUARD_SETUP_COMPONENTS, GUARD_SETUP_COMPONENTS),
-      ),
-    );
-  addTraceOptions(command);
-  configureCommandIo(command, runtime);
-  return command;
 }

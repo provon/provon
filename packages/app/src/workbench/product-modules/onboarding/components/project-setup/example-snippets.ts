@@ -60,13 +60,12 @@ decision = provon.evaluate_tool_call(
 if decision.decision == "deny":
     raise RuntimeError(decision.reason or "Tool call blocked by Provon")`;
   }
-  return `# Evaluate the pending tool call with the unified Evaluation API.
+  return `# Guard a pending tool call with the synchronous Guard API.
 # Blocks are returned as decision="deny" and recorded as trace spans.
-curl -X POST ${input.apiBaseUrl}/v1/eval \\
+curl -X POST ${input.apiBaseUrl}/v1/guard \\
   -H "Authorization: Bearer ${apiKey}" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "stage": "tool_call_pre",
     "source": "claude",
     "conversationId": "<CONVERSATION_ID>",
     "delta": [
@@ -88,27 +87,31 @@ export function hooksExample(): string {
   return `# Authenticate with the project that should guard these sessions
 provon auth login
 
-# Install guard hooks; the same setup captures the trace evidence behind Findings
-provon setup guard
+# Install the Agent Hook: tool-call decisions plus session evidence in one step
+provon hook install
 
 # Install for specific agents
-# provon setup guard --agent claude-code --agent codex
+# provon hook install --agent claude-code --agent codex
 
 # Keep the hooks scoped to this repository
-# provon setup guard --project-dir .`;
+# provon hook install --project-dir .
+
+# Then configure rules in the Provon Workbench → Rules`;
 }
 
 export function dshExample(apiKey?: string | null): string {
   const key = resolveApiKeyToken(apiKey);
-  return `# Install the Provon cordis bundle into the dsh profile you actually run
-# (web, desktop, or headless)
-dsh plugin --profile web add @provon/dsh
+  return `# One command installs the @provon/dsh bundle into the dsh profile
+provon plugin install dsh --api-key "${key}"
+
+# Or install manually into the profile you actually run (web, desktop, headless)
+# dsh plugin --profile web add @provon/dsh
 
 # Confirm the bundle layer is present, then restart dsh
 dsh --profile web --dump-config | grep -A 2 '@provon/dsh'
 
-# Provide a project API key (the default project key includes
-# evaluations:invoke and telemetry:ingest)
+# Alternatively provide a project API key via the environment (the default
+# project key includes guard:invoke and telemetry:ingest)
 export PROVON_API_KEY="${key}"
 
 # Verify inside dsh: the /provon command reports the connection and mode

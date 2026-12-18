@@ -44,7 +44,7 @@ client, err := provon.NewClient(
 )
 ```
 
-The project key needs the `evaluations:invoke` capability, which the default key includes.
+The project key needs the `guard:invoke` capability, which the default key includes.
 
 ## Evaluate a tool call
 
@@ -170,7 +170,6 @@ If your host already builds the wire payload, post it unchanged with `Evaluate`:
 
 ```go
 result, err := client.Evaluate(ctx, provon.EvaluationRequest{
-    Stage:          "tool_call_pre",
     Source:         provon.SourceDSH,
     ConversationID: "session_123",
     Cursor:         previousCursor,
@@ -185,7 +184,7 @@ result, err := client.Evaluate(ctx, provon.EvaluationRequest{
 })
 ```
 
-`Evaluate` accepts the exact `POST /v1/eval` envelope; see the
+`Evaluate` accepts the exact `POST /v1/guard` envelope; see the
 [Guardrail Evaluation API](../api/guardrail-evaluation.md) for limits and field rules.
 
 ## Context, timeouts, and errors
@@ -227,7 +226,7 @@ if err != nil {
 
 ## Relation to the HTTP API
 
-The SDK is a thin client: it posts to `{baseUrl}/v1/eval` with
+The SDK is a thin client: it posts to `{baseUrl}/v1/guard` with
 `Authorization: Bearer <apiKey>` and decodes the canonical camelCase response into typed Go structs. You
 can replicate every call with curl; see the [HTTP API overview](./guard-api.md). The SDK is a
 guard-decision client and does not proxy model traffic; model-backed checks run server-side from

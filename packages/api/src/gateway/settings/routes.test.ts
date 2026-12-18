@@ -515,7 +515,7 @@ describe('gateway guardrail profile', () => {
     });
   });
 
-  it('lets an API key with evaluations:invoke read the profile', async () => {
+  it('lets an API key with guard:invoke read the profile', async () => {
     const rules = rulesServiceStub({
       enforcement: {
         settings: { parallelChecks: true },
@@ -528,7 +528,7 @@ describe('gateway guardrail profile', () => {
         ],
       },
     });
-    const { app } = createApp({}, apiKeyContext(['evaluations:invoke']), rules);
+    const { app } = createApp({}, apiKeyContext(['guard:invoke']), rules);
 
     const response = await app.request(`${PROJECT_PATH}/guardrails`);
 
@@ -536,7 +536,7 @@ describe('gateway guardrail profile', () => {
     expect(await response.json()).toMatchObject({ parallelChecks: true });
   });
 
-  it('rejects an API key without rules:read or evaluations:invoke on profile reads', async () => {
+  it('rejects an API key without rules:read or guard:invoke on profile reads', async () => {
     const { app } = createApp({}, apiKeyContext(['telemetry:read']));
 
     const response = await app.request(`${PROJECT_PATH}/guardrails`);
@@ -545,7 +545,7 @@ describe('gateway guardrail profile', () => {
     expect(await response.json()).toMatchObject({
       error: {
         code: 'FORBIDDEN',
-        message: 'API key missing capability: rules:read or evaluations:invoke',
+        message: 'API key missing capability: rules:read or guard:invoke',
       },
     });
   });
@@ -584,9 +584,9 @@ describe('gateway guardrail profile', () => {
     expect(rules.replaceEnforcementProfile).not.toHaveBeenCalled();
   });
 
-  it('rejects an API key with only evaluations:invoke on profile writes', async () => {
+  it('rejects an API key with only guard:invoke on profile writes', async () => {
     const rules = rulesServiceStub();
-    const { app } = createApp({}, apiKeyContext(['evaluations:invoke']), rules);
+    const { app } = createApp({}, apiKeyContext(['guard:invoke']), rules);
 
     const response = await app.request(`${PROJECT_PATH}/guardrails`, {
       method: 'PUT',

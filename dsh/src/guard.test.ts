@@ -44,14 +44,14 @@ const denial: GuardEvaluation = {
 const sampleDelta: ConversationDelta = {
   entries: [
     {
-      id: 'dsh-entry-1',
+      id: 'dsh:session-1:1',
       kind: 'user',
       source: 'root_user',
       text: 'Show me the deploy script.',
     },
   ],
   cursor: 'cursor-0',
-  lastEntryId: 'dsh-entry-1',
+  lastEntryId: 'dsh:session-1:1',
   retainedUserInstructions: [],
   isCompacted: false,
 };

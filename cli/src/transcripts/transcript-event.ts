@@ -3,6 +3,7 @@ import { sanitizeTranscriptText, type TranscriptSanitizationOptions } from './sa
 import type {
   AgentTranscriptEvent,
   AgentTranscriptEventKind,
+  AgentTranscriptLifecycleType,
   AgentTranscriptRole,
   AgentTranscriptTokenUsage,
 } from './transcript.js';
@@ -14,8 +15,10 @@ export interface TranscriptEventContext {
 
 export interface TranscriptEventInput {
   id: string;
+  recordKey?: string | null;
   parentId: string | null;
   kind: AgentTranscriptEventKind;
+  lifecycleType?: AgentTranscriptLifecycleType | null;
   role: AgentTranscriptRole | null;
   timestampMs: number | null;
   text: string | null;
@@ -37,8 +40,10 @@ export interface TranscriptEventInput {
 export function buildTranscriptEvent(input: TranscriptEventInput): AgentTranscriptEvent {
   return {
     id: input.id,
+    recordKey: input.recordKey ?? null,
     parentId: input.parentId,
     kind: input.kind,
+    lifecycleType: input.lifecycleType ?? null,
     role: input.role,
     timestampMs: input.timestampMs,
     text: input.text ? sanitizeTranscriptText(input.text, input.context.sanitization) : null,
@@ -70,6 +75,9 @@ export function normalizeTranscriptEvents(
 } {
   const normalizedEvents = events.map((event) => ({
     ...event,
+    // Adapters that do not distinguish a line key from the item id use the
+    // stable event id as the record identity; Claude supplies the line key.
+    recordKey: event.recordKey ?? event.id,
     cwd: event.cwd ?? defaults.cwd ?? null,
     version: event.version ?? defaults.version ?? null,
   }));

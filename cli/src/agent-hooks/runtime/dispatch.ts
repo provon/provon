@@ -1,6 +1,7 @@
-// Hook-payload dispatch for the lightweight `ingest trace` entry. Reads the hook
-// payload from stdin, resolves source + hook, routes to a handler. Never throws
-// to the caller (a hook failure must not surface to the agent).
+// Hook-payload dispatch for the evidence half of the unified `hook invoke`
+// entry. Reads the hook payload from stdin, resolves source + hook, routes to a
+// handler. Never throws to the caller (a hook failure must not surface to the
+// agent).
 //
 // This module is intentionally dependency-light: it uses only node builtins +
 // the ingest root modules (transcript projection + OTLP upload), so the trace entry
@@ -9,11 +10,23 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
 import {
   projectTranscriptText,
   type OTelResourceAttributes,
+  type ProjectedTranscript,
 } from '../../ingest/transcript-projection.js';
+import {
+  createSessionCheckpointStore,
+  targetCheckpointKey,
+  type SessionCheckpointStore,
+} from './session-checkpoint-store.js';
+import { selectIncrementalTraceSpans, traceConversationId } from './incremental-trace.js';
+import { acquireTraceFlushLock } from './trace-flush-lock.js';
+import { tracePolicyForEvent } from '../hook-event-phase.js';
+import { normalizeOpencodeMessages } from './opencode-payload.js';
+import { findPiSessionFile } from './pi-session-files.js';
 import {
   debugLog,
   isTraceEnabled,
@@ -53,7 +66,7 @@ const TRACE_FLAG_ENV: Record<string, string> = {
   '--disable': 'PROVON_TRACE_DISABLE',
 };
 
-/** Structured trace flags as parsed by the Commander `ingest trace` command. */
+/** Structured trace flags as parsed by the Commander `hook invoke` command. */
 export interface TraceFlagValues {
   mode?: string;
   reportLevel?: string;
@@ -108,6 +121,27 @@ function detachWanted(): boolean {
 }
 
 /**
+ * PreCompact is a synchronous host barrier: Claude Code, Codex and Cursor kill
+ * the hook process at 15s. Reserve ~4s for node startup, transcript
+ * read/projection and the checkpoint write, so the WHOLE multi-target flush
+ * shares one network budget instead of `per-target timeout × target count`.
+ */
+export const BARRIER_TOTAL_BUDGET_MS = 11_000;
+/** Per-request cap preserved for the common single-target barrier. */
+const BARRIER_PER_TARGET_CAP_MS = 6_000;
+const DETACHED_UPLOAD_TIMEOUT_MS = 30_000;
+
+/**
+ * Budget for one barrier target's fetch: never above the per-target cap and
+ * never beyond the shared deadline. A deadline already passed yields 1ms so a
+ * request cannot outlive the host window; the dispatch loop skips scheduling a
+ * target once the deadline is reached.
+ */
+export function barrierTargetTimeoutMs(deadlineMs: number, nowMs: number): number {
+  return Math.max(1, Math.min(BARRIER_PER_TARGET_CAP_MS, deadlineMs - nowMs));
+}
+
+/**
  * Re-exec the trace entry as a DETACHED child, hand it the already-read payload
  * on stdin, and return as soon as the payload is delivered (milliseconds). Parsing
  * + ingest then finish in the orphan, outside the host's synchronous hook window
@@ -122,7 +156,7 @@ function forkDetached(raw: string): Promise<boolean> {
       resolve(ok);
     };
     try {
-      // Re-exec the complete entry argv (including the `ingest trace`/global
+      // Re-exec the complete entry argv (including `hook invoke`/global
       // option words) so the child goes through the same command path. Slicing
       // only the tail would drop the command words for the Commander bin.
       const child = spawn(process.execPath, [process.argv[1]!, ...process.argv.slice(2)], {
@@ -162,20 +196,91 @@ function buildResourceAttributes(
   return attrs;
 }
 
-async function uploadProjected(
-  target: ResolvedTraceTarget,
-  exportRequest: ReturnType<typeof projectTranscriptText>['exportRequest'],
-  label: string,
-): Promise<void> {
-  const headers: Record<string, string> = {};
-  if (target.apiKey) headers['Authorization'] = `Bearer ${target.apiKey}`;
-  if (target.projectId) headers['X-Provon-Project-Id'] = target.projectId;
-  await postOtlpTraces({
-    endpoint: target.otelUrl,
-    headers,
-    payload: exportRequest,
+export type ProjectedShipper = (projected: ProjectedTranscript, label: string) => Promise<void>;
+
+/**
+ * Ship only the spans this target has not acknowledged yet. Child spans are
+ * immutable and sent once; the root is sent when changed or forced by a
+ * terminal/barrier event. The trace watermark advances only after every OTLP
+ * chunk is accepted, so a failed upload replays the same stable spans.
+ */
+export async function shipProjectedIncremental(input: {
+  target: ResolvedTraceTarget;
+  projected: ProjectedTranscript;
+  label: string;
+  checkpointStore: SessionCheckpointStore;
+  targetKey?: string;
+  forceRoot?: boolean;
+  timeoutMs?: number;
+}): Promise<void> {
+  const { target, projected, label, checkpointStore, targetKey } = input;
+  const conversationId = traceConversationId(projected.spans) ?? 'unknown';
+
+  const flushLock = acquireTraceFlushLock({
+    checkpointFilePath: checkpointStore.filePath,
+    conversationId,
+    ...(targetKey ? { targetKey } : {}),
   });
-  debugLog(`${label}: upload attempted`);
+  if (!flushLock) {
+    debugLog(`${label}: another flush owns ${conversationId}`);
+    return;
+  }
+
+  try {
+    let ackedSpanIds = new Set<string>();
+    let previousRootHash: string | undefined;
+    try {
+      const prior = checkpointStore.loadTrace(conversationId, targetKey);
+      ackedSpanIds = new Set(prior?.ackedSpanIds ?? []);
+      previousRootHash = prior?.rootHash;
+    } catch (error) {
+      debugLog(`${label}: trace checkpoint load failed: ${(error as Error).message}`);
+    }
+
+    const selection = selectIncrementalTraceSpans(projected.spans, ackedSpanIds, {
+      previousRootHash,
+      forceRoot: input.forceRoot,
+    });
+    if (selection.spans.length === 0) {
+      debugLog(`${label}: no spans to upload`);
+      return;
+    }
+
+    const headers: Record<string, string> = {};
+    if (target.apiKey) headers['Authorization'] = `Bearer ${target.apiKey}`;
+    if (target.projectId) headers['X-Provon-Project-Id'] = target.projectId;
+
+    const accepted = await postOtlpTraces({
+      endpoint: target.otelUrl,
+      headers,
+      payload: encodeOtlpTraceExport(selection.spans),
+      ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
+    });
+    debugLog(
+      `${label}: incremental upload (${selection.freshSpanIds.length} new spans, root=${selection.rootIncluded}) accepted=${accepted}`,
+    );
+
+    // Advance only on acceptance. Persistence failure is non-fatal: the next hook
+    // replays the same stable ids and intake de-duplicates them.
+    if (accepted) {
+      try {
+        checkpointStore.recordTraceAcked(
+          conversationId,
+          {
+            spanIds: selection.freshSpanIds,
+            ...(selection.rootIncluded && selection.rootHash
+              ? { rootHash: selection.rootHash }
+              : {}),
+          },
+          targetKey,
+        );
+      } catch (error) {
+        debugLog(`${label}: trace checkpoint persist failed: ${(error as Error).message}`);
+      }
+    }
+  } finally {
+    flushLock.release();
+  }
 }
 
 // ---------- Per-source handlers ----------
@@ -190,6 +295,7 @@ async function handleTranscriptPayload(
   source: string,
   hookName: string,
   target: ResolvedTraceTarget,
+  ship: ProjectedShipper,
 ): Promise<void> {
   const transcriptPath = payload?.transcript_path || payload?.transcriptPath;
   if (!transcriptPath || typeof transcriptPath !== 'string') {
@@ -219,40 +325,44 @@ async function handleTranscriptPayload(
     debugLog(`${source} ${hookName}: transcript has no events`);
     return;
   }
-  await uploadProjected(
-    target,
-    projected.exportRequest,
+  await ship(
+    projected,
     `${source} ${hookName}: ${projected.spans.length} spans for ${transcriptPath}`,
   );
 }
 
-/** OpenCode handler: payload carries session + messages directly (no transcript file). */
+/** OpenCode handler: payload carries SDK message pairs or normalized messages. */
 async function handleOpencodePayload(
   payload: any,
   hookName: string,
   target: ResolvedTraceTarget,
+  ship: ProjectedShipper,
 ): Promise<void> {
-  const messages = payload?.messages;
-  if (!Array.isArray(messages) || !messages.length) {
-    debugLog(`opencode ${hookName}: no messages in payload`);
+  const sessionId = payload?.sessionID || payload?.sessionId || payload?.session?.id;
+  const messages = normalizeOpencodeMessages(payload?.messages).map((message) => ({
+    ...message,
+    ...(sessionId && !message.sessionId ? { sessionId } : {}),
+  }));
+  if (!messages.length) {
+    debugLog(`opencode ${hookName}: no recognizable messages in payload`);
     return;
   }
-  const text = messages.map((m: any) => JSON.stringify(m)).join('\n');
+  const text = messages.map((m) => JSON.stringify(m)).join('\n');
+  const safeSession = String(sessionId ?? 'unknown')
+    .replace(/[^A-Za-z0-9_.-]+/g, '_')
+    .slice(0, 120);
 
   const extra: Record<string, string> = {};
   if (payload?.directory) extra['provon.cwd'] = String(payload.directory);
-  if (payload?.sessionID) extra['provon.session_id'] = String(payload.sessionID);
+  if (sessionId) extra['provon.session_id'] = String(sessionId);
 
   const projected = projectTranscriptText(text, {
-    filePath: 'opencode-messages.jsonl',
+    filePath: `opencode-${safeSession}.jsonl`,
     resourceAttributes: buildResourceAttributes('opencode', hookName, target, extra),
+    sourceOverride: 'generic',
   });
   if (projected.eventCount === 0) return;
-  await uploadProjected(
-    target,
-    projected.exportRequest,
-    `opencode ${hookName}: ${projected.spans.length} spans`,
-  );
+  await ship(projected, `opencode ${hookName}: ${projected.spans.length} spans`);
 }
 
 /** Pi handler: payload carries session identity; transcript is read from Pi's session dir. */
@@ -260,6 +370,7 @@ async function handlePiPayload(
   payload: any,
   hookName: string,
   target: ResolvedTraceTarget,
+  ship: ProjectedShipper,
 ): Promise<void> {
   const sessionFile = payload?.sessionFile;
   const sessionId = payload?.sessionId;
@@ -267,14 +378,22 @@ async function handlePiPayload(
     debugLog(`pi ${hookName}: no sessionFile or sessionId in payload`);
     return;
   }
-  let transcriptPath = sessionFile;
-  if (!transcriptPath) {
-    const piDir =
-      process.env.PI_CODING_AGENT_DIR || path.join(process.env.HOME || '~', '.pi', 'agent');
-    transcriptPath = path.join(piDir, 'sessions', `${sessionId}.jsonl`);
+  const piDir =
+    process.env.PI_CODING_AGENT_DIR?.trim() || path.join(process.env.HOME || '~', '.pi', 'agent');
+  const sessionsRoot = path.join(piDir, 'sessions');
+  const sessionIdText = String(sessionId);
+  const safeSessionId = /^[A-Za-z0-9._-]+$/.test(sessionIdText) ? sessionIdText : null;
+  let transcriptPath: string | undefined =
+    typeof sessionFile === 'string' && fs.existsSync(sessionFile) ? sessionFile : undefined;
+
+  if (!transcriptPath && safeSessionId) {
+    const flatPath = path.join(sessionsRoot, `${safeSessionId}.jsonl`);
+    if (fs.existsSync(flatPath)) transcriptPath = flatPath;
+    else transcriptPath = findPiSessionFile(sessionsRoot, safeSessionId) ?? undefined;
   }
-  if (!fs.existsSync(transcriptPath)) {
-    debugLog(`pi ${hookName}: transcript not found at ${transcriptPath}`);
+
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) {
+    debugLog(`pi ${hookName}: transcript not found for ${sessionIdText ?? sessionFile}`);
     return;
   }
   const text = fs.readFileSync(transcriptPath, 'utf8');
@@ -289,17 +408,13 @@ async function handlePiPayload(
     resourceAttributes: buildResourceAttributes('pi', hookName, target, extra),
   });
   if (projected.eventCount === 0) return;
-  await uploadProjected(
-    target,
-    projected.exportRequest,
-    `pi ${hookName}: ${projected.spans.length} spans`,
-  );
+  await ship(projected, `pi ${hookName}: ${projected.spans.length} spans`);
 }
 
 // ---------- Main dispatch ----------
 
 /** argv = args AFTER the entry, i.e. `[source, hookName]` plus optional --mode/--report-level flags. */
-export async function dispatch(rawArgv: string[]): Promise<void> {
+export async function dispatch(rawArgv: string[], rawInput?: string): Promise<void> {
   const argv = applyTraceFlags(rawArgv);
 
   const targets = traceConfigElements();
@@ -312,7 +427,7 @@ export async function dispatch(rawArgv: string[]): Promise<void> {
     return;
   }
 
-  const raw = await readStdin();
+  const raw = rawInput ?? (await readStdin());
   if (!raw.trim()) {
     debugLog('empty stdin; skip');
     return;
@@ -327,35 +442,60 @@ export async function dispatch(rawArgv: string[]): Promise<void> {
   }
   if (!payload || typeof payload !== 'object') return;
 
-  // Hook processes must not sit on the ingest HTTP round-trip: hand the payload
-  // to a detached re-exec and return.
-  if (detachWanted() && (await forkDetached(raw))) {
+  const source = (argv[0] || inferSource(payload)).toLowerCase();
+  const hookName: string = payload.hook_event_name || payload.hookEventName || argv[1] || '';
+  const policy = tracePolicyForEvent(hookName);
+  debugLog(`source=${source} hook=${hookName} delivery=${policy.delivery} root=${policy.root}`);
+
+  // Ordinary evidence hooks must not sit on the ingest round-trip. A compaction
+  // barrier runs in-process because the transcript may be rewritten immediately.
+  if (policy.delivery !== 'barrier' && detachWanted() && (await forkDetached(raw))) {
     debugLog('payload handed to detached reporter; hook returns');
     return;
   }
 
-  const source = (argv[0] || inferSource(payload)).toLowerCase();
-  const hookName: string = payload.hook_event_name || argv[1] || '';
-  debugLog(`source=${source} hook=${hookName}`);
+  // One durable checkpoint file for this hook process; each target gets its own
+  // watermark namespace so multi-project reporting stays isolated.
+  const checkpointStore = createSessionCheckpointStore();
+  // A barrier shares one end-to-end deadline across every target; detached
+  // evidence events keep their own generous per-upload timeout.
+  const barrierDeadlineMs =
+    policy.delivery === 'barrier' ? Date.now() + BARRIER_TOTAL_BUDGET_MS : undefined;
 
   const runTarget = async (target: ResolvedTraceTarget): Promise<void> => {
     if (!isTraceEnabled(target)) {
       debugLog('trace disabled for this target; skip');
       return;
     }
+    const targetKey = targets.length === 1 ? undefined : targetCheckpointKey(target);
+    const ship: ProjectedShipper = (projected, label) =>
+      shipProjectedIncremental({
+        target,
+        projected,
+        label,
+        checkpointStore,
+        targetKey,
+        forceRoot: policy.root === 'force',
+        // Computed after the transcript read/projection so their time is part
+        // of the shared barrier budget rather than added on top of it.
+        timeoutMs:
+          barrierDeadlineMs === undefined
+            ? DETACHED_UPLOAD_TIMEOUT_MS
+            : barrierTargetTimeoutMs(barrierDeadlineMs, Date.now()),
+      });
     try {
       if (source === 'claude' || source === 'claude-code') {
-        await handleTranscriptPayload(payload, source, hookName, target);
+        await handleTranscriptPayload(payload, source, hookName, target, ship);
       } else if (source === 'codex') {
-        await handleTranscriptPayload(payload, source, hookName, target);
+        await handleTranscriptPayload(payload, source, hookName, target, ship);
       } else if (source === 'dsh' || source === 'deepseek-harness') {
-        await handleTranscriptPayload(payload, source, hookName, target);
+        await handleTranscriptPayload(payload, source, hookName, target, ship);
       } else if (source === 'cursor' || source === 'cursor-agent') {
-        await handleTranscriptPayload(payload, source, hookName, target);
+        await handleTranscriptPayload(payload, source, hookName, target, ship);
       } else if (source === 'opencode') {
-        await handleOpencodePayload(payload, hookName, target);
+        await handleOpencodePayload(payload, hookName, target, ship);
       } else if (source === 'pi') {
-        await handlePiPayload(payload, hookName, target);
+        await handlePiPayload(payload, hookName, target, ship);
       } else {
         debugLog(`unknown source: ${source}`);
       }
@@ -365,9 +505,15 @@ export async function dispatch(rawArgv: string[]): Promise<void> {
     }
   };
 
-  // Multi-target: report to each target serially.
+  // Multi-target: report to each target serially under the shared barrier
+  // deadline. Once the budget is spent, remaining targets skip this barrier;
+  // their forced root is still reconciled by later lifecycle events.
   if (targets.length > 1) {
     for (const target of targets) {
+      if (barrierDeadlineMs !== undefined && Date.now() >= barrierDeadlineMs) {
+        debugLog('barrier budget exhausted; skip remaining targets until the next event');
+        break;
+      }
       await withActiveTraceTarget(target, () => runTarget(target));
     }
   } else {

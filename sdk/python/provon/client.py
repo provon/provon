@@ -15,7 +15,7 @@ from .errors import (
 from .models import EvaluateResult
 
 DEFAULT_BASE_URL = "https://api.provon.dev"
-EVALUATE_PATH = "/v1/eval"
+GUARD_PATH = "/v1/guard"
 
 # Friendly delta roles accepted by :meth:`Provon.evaluate_tool_call`.
 _VALID_ROLES = ("user", "assistant")
@@ -72,7 +72,6 @@ def _build_envelope(
         tool_call["justification"] = justification
 
     envelope: Dict[str, Any] = {
-        "stage": "tool_call_pre",
         "conversationId": conversation_id,
         "toolCall": tool_call,
     }
@@ -101,7 +100,7 @@ class Provon:
     """Synchronous client for the Provon Guardrail Evaluation API.
 
     Args:
-        api_key: Project API key with the ``evaluations:invoke`` capability.
+        api_key: Project API key with the ``guard:invoke`` capability.
         base_url: API origin. Defaults to ``https://api.provon.dev``.
         timeout: Request timeout in seconds. Defaults to 8 seconds.
         transport: Optional custom ``httpx`` transport (used by tests and
@@ -191,7 +190,7 @@ class Provon:
         entries or conditional ``mcp``/``network`` blocks).
         """
         try:
-            response = self._client.post(EVALUATE_PATH, json=envelope)
+            response = self._client.post(GUARD_PATH, json=envelope)
         except httpx.TimeoutException as exc:
             raise ProvonTimeout(f"Provon request timed out after {self._timeout} seconds.") from exc
         except httpx.TransportError as exc:

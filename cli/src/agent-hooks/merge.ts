@@ -1,21 +1,19 @@
 // Hook-config merge helpers used by every agent-hook installer (Claude + Codex +
 // Cursor, plus the generated plugins). Idempotent by OWNERSHIP: a hook is ours
-// when its command invokes a provon hook entry — `provon ingest trace …`,
-// `provon guard evaluate …`, or the lightweight `provon-ingest-trace` bin — so a
-// re-install drops our previous entries of the same component and appends fresh
-// ones, leaving the other component and other tools' hooks untouched.
+// when its command invokes the unified Provon hook entry —
+// `provon hook invoke <source> <event>`. A re-install replaces our entries for
+// the same event and appends fresh ones, leaving other tools' hooks untouched.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { hookPhaseForEvent, type HookPhase } from './hook-event-phase.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /**
- * Legacy env flag (`PROVON_TRACE_HOOK=1`) baked into the env prefix by older
- * versions. No longer baked and no longer used to decide ownership; kept because
- * generated plugins may still carry it in their header so an OLD provon can
- * uninstall a new plugin file.
+ * Text marker embedded in generated plugin files so uninstall can identify
+ * Provon-owned files without relying only on the current config environment.
  */
 export const HOOK_MARKER = 'PROVON_TRACE_HOOK';
 
@@ -32,60 +30,59 @@ export const HOOK_MARKER = 'PROVON_TRACE_HOOK';
 export const CONFIG_ENV = 'PROVON_TRACE_CONFIG';
 
 /**
- * Legacy marker baked into `--append`-installed hooks by older versions. A plain
- * (replace) install preserves entries carrying it — only the non-append primary
- * is swapped; `uninstall-hooks` still removes both kinds. New appends don't
- * create marked hook entries anymore — they add an `append: "1"` element to the
- * primary hook's PROVON_TRACE_CONFIG array instead.
+ * The unified runtime entry every hook invokes —
+ * `provon hook invoke <source> <event>` (see {@link buildHookInvokeCommand}).
+ * Flags between the bin and the subcommand are tolerated; the bound keeps the
+ * scan linear.
  */
-export const APPEND_MARKER = 'PROVON_HOOK_APPEND';
-
-/**
- * How our trace hooks invoke the reporter — `provon ingest trace <source> <hook>`
- * (see {@link buildTraceCommand}); `provon-ingest-trace` is the lightweight bin
- * shipped beside it. Flags between the bin and the subcommand are tolerated; the
- * bound keeps the scan linear.
- */
-const TRACE_ENTRY_PATTERNS: RegExp[] = [
-  /\bprovon(?:\.cmd|\.exe)?\b[^\n]{0,200}?\bingest\s+trace\b/,
-  /\bprovon-ingest-trace\b/,
-  // Self-contained launcher form: "<node>" "<abs>/.../bin.js" ingest trace …
-  /[\\/]bin\.js['"]?[^\n]{0,160}?\bingest\s+trace\b/,
+const HOOK_INVOKE_PATTERNS: RegExp[] = [
+  /\bprovon(?:\.cmd|\.exe)?\b[^\n]{0,200}?\bhook\s+invoke\b/,
+  // Self-contained launcher form: "<node>" "<abs>/.../bin.js" hook invoke …
+  /[\\/]bin\.js['"]?[^\n]{0,160}?\bhook\s+invoke\b/,
 ];
 
-/**
- * How our guard hooks invoke the decision entry — `provon guard evaluate <source>
- * <hook>` (see {@link buildGuardCommand}). `provon ingest guard` is the legacy
- * shape installed before guard got its own namespace; it stays recognized so
- * `provon setup guard --uninstall` can clean those hooks up.
- */
-const GUARD_ENTRY_PATTERNS: RegExp[] = [
-  /\bprovon(?:\.cmd|\.exe)?\b[^\n]{0,200}?\bguard\s+evaluate\b/,
-  /\bprovon(?:\.cmd|\.exe)?\b[^\n]{0,200}?\bingest\s+guard\b/,
-  // Self-contained launcher form: "<node>" "<abs>/.../bin.js" guard evaluate …
-  /[\\/]bin\.js['"]?[^\n]{0,160}?\bguard\s+evaluate\b/,
-];
+function matchesAny(command: string, patterns: readonly RegExp[]): boolean {
+  return patterns.some((re) => re.test(command));
+}
+
+/** Extract the host event token from a `hook invoke <source> <event>` command. */
+function invokeEventToken(command: string): string | null {
+  const match = /\bhook\s+invoke\b([\s\S]{0,200}?)$/.exec(command);
+  if (!match) return null;
+  const tokens = (match[1] ?? '')
+    .trim()
+    .split(/\s+/)
+    .map((token) => token.replace(/^['"]|['"]$/g, ''))
+    .filter(Boolean);
+  // tokens = [source, event, ...optional flags]; the event is the second word.
+  return tokens[1] ?? null;
+}
 
 /**
- * Ownership is deliberately NOT "the command mentions PROVON_TRACE_CONFIG":
- * matching on the env made install-hooks prune other tools' entries. Matching
- * the invoked entry keeps us to our own hooks while still recognizing every hook
- * we have ever installed.
+ * Phase of a stored Provon command. Returns null for commands that are not
+ * current Provon hook entries.
  */
+export function provonCommandPhase(command: string): HookPhase | null {
+  if (!matchesAny(command, HOOK_INVOKE_PATTERNS)) return null;
+  return hookPhaseForEvent(invokeEventToken(command));
+}
+
+/** Whether a command is a trace/evidence hook. */
 export function isProvonTraceCommand(cmd: string): boolean {
-  return TRACE_ENTRY_PATTERNS.some((re) => re.test(cmd));
+  return provonCommandPhase(cmd) === 'evidence';
 }
 
+/** Whether a command is a guard/decision hook. */
 export function isProvonGuardCommand(cmd: string): boolean {
-  return GUARD_ENTRY_PATTERNS.some((re) => re.test(cmd));
+  return provonCommandPhase(cmd) === 'decision';
 }
 
-/** Whether a hook command is ours — trace or guard. */
+/** Whether a hook command is ours. */
 export function isProvonOwnedCommand(cmd: string): boolean {
-  return isProvonTraceCommand(cmd) || isProvonGuardCommand(cmd);
+  return provonCommandPhase(cmd) !== null;
 }
 
-/** Which component an installer owns; guard and trace install independently. */
+/** Which event set an installer owns; guard and trace stay distinct merge sets. */
 export type HookComponent = 'guard' | 'trace';
 
 const OWNED_BY_COMPONENT: Record<HookComponent, (cmd: string) => boolean> = {
@@ -96,11 +93,6 @@ const OWNED_BY_COMPONENT: Record<HookComponent, (cmd: string) => boolean> = {
 /** The ownership predicate for one component. */
 export function isComponentCommand(component: HookComponent): (cmd: string) => boolean {
   return OWNED_BY_COMPONENT[component];
-}
-
-/** Trace-owned AND not a legacy `--append` hook — what a plain re-install replaces. */
-function isOwnedPrimaryTraceCommand(cmd: string): boolean {
-  return isProvonTraceCommand(cmd) && !cmd.includes(APPEND_MARKER);
 }
 
 export interface HookCommand {
@@ -205,9 +197,8 @@ export function mergeHookEvents(
   return merged;
 }
 
-/** The replacement predicate for a plain (non-append) install of one component. */
 export function componentReplacePredicate(component: HookComponent): (cmd: string) => boolean {
-  return component === 'trace' ? isOwnedPrimaryTraceCommand : isProvonGuardCommand;
+  return component === 'trace' ? isProvonTraceCommand : isProvonGuardCommand;
 }
 
 /**
@@ -373,38 +364,24 @@ export function isGitTracked(projectRoot: string, file: string): boolean {
 }
 
 /**
- * `PATH="<nodeDir>:$PATH" KEY=val … provon ingest trace <source> <hook>`.
- * Invokes the published `provon` bin (resolved from PATH), so the host must have
- * it installed globally; the env prefix (nowadays the single PROVON_TRACE_CONFIG
- * var, which doubles as the ownership marker) is baked in front.
- *
- * The PATH prefix exists because nvm/volta/fnm only add node to PATH from
- * interactive shell init, while hooks run in a non-interactive subprocess
- * (GUI/IDE-launched agents inherit a minimal PATH) → `node: command not found`.
- * At install time `process.execPath` is the absolute path of the node running
- * the installer, so its directory holds both node AND the global `provon`;
- * prepending it (keeping `$PATH` as fallback) makes the hook self-sufficient
- * regardless of how the agent was launched.
+ * `PATH="<nodeDir>:$PATH" KEY=val … provon hook invoke <source> <hook>`.
+ * The single hidden runtime entry routes `preToolUse` to the synchronous
+ * decision path and every evidence event to the detached trace path. Hooks run
+ * with a minimal PATH, so the launcher is an absolute node + bin.js pair (see
+ * {@link hookLauncher}).
  */
-export function buildTraceCommand(
+export function buildHookInvokeCommand(
   env: Record<string, string>,
   source: string,
   hook: string,
 ): string {
-  return buildHookEntryCommand(env, 'ingest trace', source, hook);
-}
-
-/**
- * `PATH="<nodeDir>:$PATH" KEY=val … provon guard evaluate <source> <hook>`.
- * Guard hooks run synchronously: they must decide before the tool executes, so
- * unlike trace hooks they never detach.
- */
-export function buildGuardCommand(
-  env: Record<string, string>,
-  source: string,
-  hook: string,
-): string {
-  return buildHookEntryCommand(env, 'guard evaluate', source, hook);
+  const envStr = Object.entries(env)
+    .map(([k, v]) => `${k}=${shellQuote(v)}`)
+    .join(' ');
+  const nodeDir = path.dirname(stableNodeExecutable());
+  // The launcher is absolute, so the hook does not depend on the host PATH or a
+  // global `provon` shim. The node-dir prefix stays for child tag scripts.
+  return `PATH="${nodeDir}:$PATH" ${envStr} ${hookLauncher()} hook invoke ${source} ${hook}`;
 }
 
 /**
@@ -451,27 +428,6 @@ export function hookLauncher(): string {
   return entry ? `${node} ${shellQuote(entry)}` : 'provon';
 }
 
-function buildHookEntryCommand(
-  env: Record<string, string>,
-  entry: 'ingest trace' | 'guard evaluate',
-  source: string,
-  hook: string,
-): string {
-  const envStr = Object.entries(env)
-    .map(([k, v]) => `${k}=${shellQuote(v)}`)
-    .join(' ');
-  const nodeDir = path.dirname(stableNodeExecutable());
-  // The launcher is absolute, so the hook does not depend on the host PATH or a
-  // global `provon` shim. The node-dir prefix stays for child tag scripts.
-  return `PATH="${nodeDir}:$PATH" ${envStr} ${hookLauncher()} ${entry} ${source} ${hook}`;
-}
-
-/**
- * Single-quote a value for the POSIX shell so it survives as one token regardless
- * of spaces / globs / `$` — needed because the PROVON_TRACE_CONFIG JSON carries
- * arbitrary phrases. An embedded single quote is closed, escaped, and reopened
- * (`'\''`); parseBakedEnv reverses this exactly.
- */
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
@@ -633,19 +589,15 @@ function isAppendElement(el: TraceConfigElement): boolean {
 }
 
 /**
- * Every trace reporting target already baked into an existing hooks map. Config-style
- * commands contribute their PROVON_TRACE_CONFIG elements (object or array); legacy
- * env-style commands decode to one element each. Deduped (the same env block is
- * baked into multiple events — PostToolUse + Stop).
+ * Every trace reporting target already baked into an existing hooks map.
+ * Config-style commands contribute their PROVON_TRACE_CONFIG elements (object or
+ * array). Deduped because the same env block is baked into multiple events.
  *
  * Only our TRACE hooks are read — guard commands also bake PROVON_TRACE_CONFIG
  * (for the decision API) but do not report sessions, so they must never enter the
  * trace target list.
  */
-export function extractConfigElements(
-  events: Record<string, HookEntry[]>,
-  opts: { includeAppendHooks?: boolean } = {},
-): TraceConfigElement[] {
+export function extractConfigElements(events: Record<string, HookEntry[]>): TraceConfigElement[] {
   const elements: TraceConfigElement[] = [];
   const seen = new Set<string>();
   const push = (el: TraceConfigElement): void => {
@@ -662,7 +614,6 @@ export function extractConfigElements(
         const cmd = hook?.command;
         if (!cmd) continue;
         if (!isProvonTraceCommand(cmd)) continue;
-        if (!opts.includeAppendHooks && !isOwnedPrimaryTraceCommand(cmd)) continue;
         const baked = parseBakedEnv(cmd);
         const rawConfig = baked[CONFIG_ENV];
         if (rawConfig) {
@@ -761,30 +712,4 @@ export function elementMatchesSelector(
   sel: { projectId: string },
 ): boolean {
   return String(el.project_id ?? el.projectId ?? '') === sel.projectId;
-}
-
-/**
- * Rewrite the baked env block of one Provon hook command (the PATH prefix and
- * the `provon ingest trace` / `provon guard evaluate <source> <hook>` suffix stay
- * unchanged). `mutate`
- * returns the new env map; returns undefined when the command is not in a
- * baked form (an external or hand-edited hook), leaving it untouched.
- */
-export function rewriteOwnedCommand(
-  command: string,
-  mutate: (env: Record<string, string>) => Record<string, string>,
-): string | undefined {
-  const suffixMatch = / provon (?:guard evaluate|ingest (?:trace|guard)) /.exec(command);
-  if (!suffixMatch || suffixMatch.index < 0) return undefined;
-  const suffixIdx = suffixMatch.index;
-  const suffix = command.slice(suffixIdx + 1);
-  const head = command.slice(0, suffixIdx);
-  const prefixMatch = head.match(/^PATH="[^"]*"\s*/);
-  const pathPrefix = prefixMatch ? prefixMatch[0].trimEnd() : '';
-  const env = parseBakedEnv(head.slice(prefixMatch ? prefixMatch[0].length : 0));
-  const next = mutate(env);
-  const envStr = Object.entries(next)
-    .map(([k, v]) => `${k}=${shellQuote(v)}`)
-    .join(' ');
-  return [pathPrefix, envStr, suffix].filter(Boolean).join(' ');
 }

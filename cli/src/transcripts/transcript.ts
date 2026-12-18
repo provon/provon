@@ -7,9 +7,22 @@ export type AgentTranscriptEventKind =
   | 'reasoning'
   | 'tool_call'
   | 'tool_result'
+  | 'lifecycle'
   | 'unknown';
 
 export type AgentTranscriptRole = 'system' | 'user' | 'assistant' | 'tool';
+
+/**
+ * Semantic lifecycle records that change the conversation's shape rather than
+ * carrying a message: context compaction, message splice/delete, permission
+ * mode changes. The full sanitized record stays in `attributes`.
+ */
+export type AgentTranscriptLifecycleType =
+  | 'context_compaction'
+  | 'compaction_boundary'
+  | 'message_splice'
+  | 'permission_mode'
+  | 'lifecycle_record';
 
 export interface AgentTranscriptEventLocation {
   path?: string;
@@ -26,8 +39,11 @@ export interface AgentTranscriptTokenUsage {
 
 export interface AgentTranscriptEvent {
   id: string;
+  /** Canonical id of the source record (JSONL line) this item was projected from. */
+  recordKey?: string | null;
   parentId: string | null;
   kind: AgentTranscriptEventKind;
+  lifecycleType?: AgentTranscriptLifecycleType | null;
   role: AgentTranscriptRole | null;
   timestampMs: number | null;
   text: string | null;

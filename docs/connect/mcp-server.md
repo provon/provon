@@ -18,7 +18,7 @@ This is different from the Provon **MCP gateway** (the server-side surface that 
   - `telemetry:read` for traces, spans, conversations, users, and stats.
   - `diagnostics:read` for Findings and diagnostic Rules.
   - `rules:read` for the unified Rules document and guardrail profile/summary reads;
-    `evaluations:invoke` is also accepted for guardrail profile reads.
+    `guard:invoke` is also accepted for guardrail profile reads.
   - `workspace:read` for automatic project discovery.
 - For self-hosted Provon, the API origin of your deployment.
 

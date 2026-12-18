@@ -608,4 +608,45 @@ describe('multi-source agent transcripts', () => {
     expect(root?.name).toBe('Agent session');
     expect(root?.attributes?.['provon.conversation.completion_contract']).toBeUndefined();
   });
+
+  it('captures Codex compaction records as lifecycle events with the full payload', () => {
+    const text = [
+      JSON.stringify({
+        timestamp: '2026-03-30T05:38:34.432Z',
+        type: 'session_meta',
+        payload: { id: 'codex-session-compact', cwd: '/workspace/project' },
+      }),
+      JSON.stringify({
+        timestamp: '2026-03-30T05:40:00.000Z',
+        type: 'event_msg',
+        payload: {
+          type: 'compacted',
+          trigger: 'auto',
+          pre_tokens: 190000,
+          summary: 'Compacted prior work on the retry flow.',
+        },
+      }),
+    ].join('\n');
+
+    const transcript = parseAgentTranscript({
+      text,
+      filePath: '/Users/test-user/.codex/sessions/2026/03/30/rollout.jsonl',
+    });
+
+    const lifecycle = transcript.events.filter((event) => event.kind === 'lifecycle');
+    expect(lifecycle).toHaveLength(1);
+    expect(lifecycle[0]?.lifecycleType).toBe('context_compaction');
+    expect(lifecycle[0]?.text).toBe('Compacted prior work on the retry flow.');
+    expect(lifecycle[0]?.attributes['provon.transcript.record_type']).toBe('compacted');
+    const record = lifecycle[0]?.attributes['provon.transcript.record'] as {
+      trigger?: string;
+      pre_tokens?: number;
+    };
+    expect(record.trigger).toBe('auto');
+    expect(record.pre_tokens).toBe(190000);
+
+    const spans = projectAgentTranscriptToSpans(transcript);
+    const span = spans.find((item) => item.name === 'context compaction');
+    expect(span?.attributes['gen_ai.operation.name']).toBe('session_lifecycle');
+  });
 });

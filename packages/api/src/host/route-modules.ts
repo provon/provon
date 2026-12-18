@@ -6,7 +6,7 @@ import type { CreateApiHostAssemblyOptions } from './options.js';
 import type { ApiHostResources } from './resources.js';
 import { FindingsDashboardQueryService } from '../dashboards/findings-query-service.js';
 import { ViewRoutingDashboardQueryService } from '../dashboards/view-routing-query-service.js';
-import { TraceBackedToolCallHistoryReader } from '../eval/trace-tool-call-history.js';
+import { TraceBackedToolCallHistoryReader } from '../guard/trace-tool-call-history.js';
 import { commitGatewayTelemetryRecords } from '../gateway/telemetry-commit.js';
 import { RulesService } from '../rules/rules-service.js';
 import type { OTelSpan } from '@provon/telemetry-schema';
@@ -124,19 +124,15 @@ export function createApiHostRouteModules(
       }
     : undefined;
 
-  const evalRoutes =
-    toolCallPreOptions || diagnosticRuleService
-      ? {
-          authResolver: routeAuthResolver,
-          ...(toolCallPreOptions ? { toolCallPre: toolCallPreOptions } : {}),
-          ...(diagnosticRuleService
-            ? { conversationSettled: { ruleService: diagnosticRuleService } }
-            : {}),
-        }
-      : undefined;
+  const guardRoutes = toolCallPreOptions
+    ? {
+        authResolver: routeAuthResolver,
+        toolCallPre: toolCallPreOptions,
+      }
+    : undefined;
 
   return {
-    ...(evalRoutes ? { eval: evalRoutes } : {}),
+    ...(guardRoutes ? { guard: guardRoutes } : {}),
     traces: {
       authResolver: routeAuthResolver,
       traceStore: observability.traceStore,

@@ -6,6 +6,8 @@
   import Plus from '@lucide/svelte/icons/plus';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import GuardrailField from './GuardrailField.svelte';
+  import TagInput from '../../rules/controls/TagInput.svelte';
+  import { joinCommaTags, parseTagList } from '../../rules/controls/tag-input';
   import {
     TOOL_CALL_DENYLIST_OPERATOR_LABELS,
     TOOL_CALL_DENYLIST_OPERATORS,
@@ -44,6 +46,7 @@
 
   {#each drafts as draft, index (draft.key)}
     {@const needsValue = toolCallDenylistOperatorRequiresValue(draft.op)}
+    {@const isListValue = draft.op === 'any_of' || draft.op === 'none_of'}
     {@const fieldId = `${ruleId}-${draft.key}`}
     <div class="rounded-lg border border-border/60 bg-card p-3">
       <div class="flex items-center justify-between gap-3">
@@ -116,11 +119,22 @@
             ? 'Separate multiple values with commas.'
             : undefined}
         >
-          {#if needsValue}
+          {#if needsValue && isListValue}
+            <TagInput
+              id={`${fieldId}-value`}
+              ariaLabel={`Value list for condition ${index + 1}`}
+              placeholder="admin, finance — press Enter"
+              value={parseTagList(draft.value)}
+              onChange={(tags) => {
+                draft.value = joinCommaTags(tags);
+                onSave();
+              }}
+            />
+          {:else if needsValue}
             <Input
               id={`${fieldId}-value`}
               bind:value={draft.value}
-              placeholder={draft.op === 'any_of' || draft.op === 'none_of' ? 'admin, finance' : '50'}
+              placeholder="50"
               onchange={() => onSave()}
               class="h-8 text-label shadow-none"
             />

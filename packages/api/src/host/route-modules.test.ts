@@ -58,10 +58,10 @@ describe('MCP route exposure gate', () => {
         observability: { conversationEvidenceQueryService } as never,
       }),
     );
-    expect(modules.eval?.toolCallPre?.historyReader).toBeDefined();
+    expect(modules.guard?.toolCallPre?.historyReader).toBeDefined();
   });
 
-  it('keeps eval delta-only when no conversation evidence service exists', () => {
+  it('keeps guard delta-only when no conversation evidence service exists', () => {
     const modules = createApiHostRouteModules(
       options(),
       resources({
@@ -71,6 +71,6 @@ describe('MCP route exposure gate', () => {
         observability: {},
       }),
     );
-    expect(modules.eval?.toolCallPre?.historyReader).toBeUndefined();
+    expect(modules.guard?.toolCallPre?.historyReader).toBeUndefined();
   });
 });

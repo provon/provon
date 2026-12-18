@@ -4,7 +4,7 @@ Provon separates guard decisions, telemetry ingest, and project-scoped control/r
 here to choose the correct route group, credential capability, and domain reference.
 
 For the integration-oriented overview of the decision surfaces —
-`POST /v1/eval` for tool-call decisions — see the
+`POST /v1/guard` for tool-call decisions — see the
 [Guard API guide](../connect/guard-api.md). Typed clients are
 documented under the [TypeScript](../connect/typescript-sdk.md), [Python](../connect/python-sdk.md), and [Go](../connect/go-sdk.md) SDKs.
 Model and provider configuration for model-backed checks is managed in Workbench
@@ -111,21 +111,21 @@ self-hosted identity settings.
 
 Grant only the capabilities required by the client:
 
-| Capability            | Used for                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------- |
-| `telemetry:ingest`    | OTLP trace, log, and metric writes                                                    |
-| `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads                             |
-| `rules:read`          | Read the unified Rules document (enforcement and diagnosis)                           |
-| `rules:write`         | Configure, reset, and revise Rules                                                    |
-| `evaluations:invoke`  | Unified eval stages, synchronous guard decisions, and guardrail profile/dry-run reads |
-| `gateway:manage`      | Provider Key and model-binding writes (Workbench Settings → Models)                   |
-| `model-pricing:read`  | Resolved model price reads and match checks                                           |
-| `model-pricing:write` | Project model price overrides                                                         |
-| `diagnostics:read`    | Finding and Rule reads                                                                |
-| `diagnostics:write`   | Runs, backfills, Finding review, and repair handoff                                   |
-| `workspace:read`      | Project discovery, model settings reads, and dashboard definitions                    |
-| `workspace:write`     | Project-level configuration writes where supported                                    |
-| `models:manage`       | Playground canvas, Agent column, and Execution writes                                 |
+| Capability            | Used for                                                                    |
+| --------------------- | --------------------------------------------------------------------------- |
+| `telemetry:ingest`    | OTLP trace, log, and metric writes                                          |
+| `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads                   |
+| `rules:read`          | Read the unified Rules document (enforcement and diagnosis)                 |
+| `rules:write`         | Configure, reset, and revise Rules                                          |
+| `guard:invoke`        | Synchronous tool-call guard decisions, plus guardrail profile/dry-run reads |
+| `gateway:manage`      | Provider Key and model-binding writes (Workbench Settings → Models)         |
+| `model-pricing:read`  | Resolved model price reads and match checks                                 |
+| `model-pricing:write` | Project model price overrides                                               |
+| `diagnostics:read`    | Finding and Rule reads                                                      |
+| `diagnostics:write`   | Runs, backfills, Finding review, and repair handoff                         |
+| `workspace:read`      | Project discovery, model settings reads, and dashboard definitions          |
+| `workspace:write`     | Project-level configuration writes where supported                          |
+| `models:manage`       | Playground canvas, Agent column, and Execution writes                       |
 
 The default project key contains the common ingest and read capabilities (including
 `rules:read`). Mutation capabilities such as `rules:write` and `diagnostics:write` must be granted

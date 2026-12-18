@@ -59,3 +59,24 @@ describe('rule family tile contract', () => {
     expect(addSheet).not.toContain('entry.icon');
   });
 });
+
+describe('RuleCard whole-header expand target', () => {
+  it('toggles from the header surface, not only the title and chevron', () => {
+    // The header row owns a click handler so icon/subtitle/gap clicks expand.
+    expect(ruleCard).toContain('onclick={handleHeaderClick}');
+    expect(ruleCard).toContain('function handleHeaderClick(event: MouseEvent)');
+  });
+
+  it('does not toggle when the click originates on an interactive control', () => {
+    // Switch, action picker, test and overflow buttons keep their own behaviour
+    // instead of also collapsing/expanding the card.
+    expect(ruleCard).toContain('target?.closest(');
+    expect(ruleCard).toContain('[role="switch"]');
+    expect(ruleCard).toContain('[role="combobox"]');
+  });
+
+  it('keeps the title button as the keyboard-accessible toggle', () => {
+    expect(ruleCard).toContain('aria-expanded={expanded}');
+    expect(ruleCard).toContain('onclick={toggleExpanded}');
+  });
+});

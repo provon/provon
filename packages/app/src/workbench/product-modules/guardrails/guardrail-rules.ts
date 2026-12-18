@@ -35,6 +35,37 @@ export interface ParamFieldChoice {
   description?: string;
 }
 
+/** A discrete numeric tier rendered as a segmented switch. */
+export interface NumberTierChoice {
+  value: number;
+  label: string;
+  description?: string;
+}
+
+/** A curated numeric quota tier rendered as a preset chip. */
+export interface NumberPresetChoice {
+  value: number;
+  label: string;
+  description?: string;
+}
+
+/** A calibrated numeric range rendered as a stepped slider. */
+export interface NumberSliderSpec {
+  min: number;
+  max: number;
+  step: number;
+  lowLabel?: string;
+  highLabel?: string;
+  /** Render the readout as a percentage (wire value stays 0..100). */
+  percent?: boolean;
+}
+
+export interface NumberStepperSpec {
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
 export interface ParamField {
   kind: ParamFieldKind;
   key: string;
@@ -46,6 +77,14 @@ export interface ParamField {
   helper?: string;
   /** Closed value set for `choice` and `choiceList` fields. */
   choices?: readonly ParamFieldChoice[];
+  /** Closed integer set rendered as a segmented switch (number fields). */
+  tiers?: readonly NumberTierChoice[];
+  /** Common quota values rendered as preset chips plus a custom field. */
+  presets?: readonly NumberPresetChoice[];
+  /** Calibrated range rendered as a stepped slider. */
+  slider?: NumberSliderSpec;
+  /** Small bounded count rendered as a −/value/+ stepper. */
+  stepper?: NumberStepperSpec;
 }
 
 export interface GuardrailRuleDef {
@@ -300,6 +339,23 @@ export const guardrailRules: GuardrailRuleDef[] = [
         suffix: 'edits',
         helper:
           '0 requires exact word-boundary matches; 1 (default) or 2 catches typos and spacer bypasses.',
+        tiers: [
+          {
+            value: 0,
+            label: 'Exact',
+            description: 'Exact word-boundary matches only. No typo tolerance.',
+          },
+          {
+            value: 1,
+            label: 'Typos',
+            description: 'Catches one-character typos and spacer bypasses (default).',
+          },
+          {
+            value: 2,
+            label: 'Fuzzy',
+            description: 'Catches two-character variants and heavier obfuscation.',
+          },
+        ],
       },
     ],
   },
@@ -322,6 +378,14 @@ export const guardrailRules: GuardrailRuleDef[] = [
         suffix: '/100',
         helper:
           'Sentences scoring above this similarity to the system prompt are flagged. Defaults to 70.',
+        slider: {
+          min: 0,
+          max: 100,
+          step: 1,
+          percent: true,
+          lowLabel: 'More sensitive',
+          highLabel: 'More precise',
+        },
       },
     ],
   },
@@ -467,6 +531,13 @@ export const guardrailRules: GuardrailRuleDef[] = [
         default: 64000,
         min: 1,
         suffix: 'tokens',
+        presets: [
+          { value: 32000, label: '32K' },
+          { value: 64000, label: '64K' },
+          { value: 128000, label: '128K' },
+          { value: 200000, label: '200K' },
+          { value: 256000, label: '256K' },
+        ],
       },
     ],
   },
@@ -479,7 +550,14 @@ export const guardrailRules: GuardrailRuleDef[] = [
     actions: ['audit', 'block'],
     defaultAction: 'block',
     params: [
-      { key: 'maxRepeats', label: 'Max repeats', default: 3, kind: 'number', min: 1 },
+      {
+        key: 'maxRepeats',
+        label: 'Max repeats',
+        default: 3,
+        kind: 'number',
+        min: 1,
+        stepper: { min: 1, max: 20 },
+      },
       {
         key: 'windowMessages',
         label: 'Window',
@@ -487,6 +565,7 @@ export const guardrailRules: GuardrailRuleDef[] = [
         kind: 'number',
         min: 1,
         suffix: 'msgs',
+        stepper: { min: 1, max: 200 },
       },
     ],
   },
@@ -517,7 +596,14 @@ export const guardrailRules: GuardrailRuleDef[] = [
     actions: ['audit', 'block'],
     defaultAction: 'block',
     params: [
-      { key: 'maxRepeats', label: 'Max repeats', default: 3, kind: 'number', min: 1 },
+      {
+        key: 'maxRepeats',
+        label: 'Max repeats',
+        default: 3,
+        kind: 'number',
+        min: 1,
+        stepper: { min: 1, max: 20 },
+      },
       {
         key: 'windowMessages',
         label: 'Window',
@@ -525,6 +611,7 @@ export const guardrailRules: GuardrailRuleDef[] = [
         kind: 'number',
         min: 1,
         suffix: 'msgs',
+        stepper: { min: 1, max: 200 },
       },
     ],
   },
@@ -537,7 +624,14 @@ export const guardrailRules: GuardrailRuleDef[] = [
     actions: ['audit', 'block'],
     defaultAction: 'block',
     params: [
-      { key: 'maxRepeats', label: 'Max repeats', default: 3, kind: 'number', min: 1 },
+      {
+        key: 'maxRepeats',
+        label: 'Max repeats',
+        default: 3,
+        kind: 'number',
+        min: 1,
+        stepper: { min: 1, max: 20 },
+      },
       {
         key: 'windowMessages',
         label: 'Window',
@@ -545,6 +639,7 @@ export const guardrailRules: GuardrailRuleDef[] = [
         kind: 'number',
         min: 1,
         suffix: 'msgs',
+        stepper: { min: 1, max: 200 },
       },
     ],
   },
@@ -557,22 +652,50 @@ export const guardrailRules: GuardrailRuleDef[] = [
     actions: ['audit', 'block'],
     defaultAction: 'block',
     params: [
-      { key: 'maxMessages', label: 'Max messages', default: 200, kind: 'number', min: 1 },
+      {
+        key: 'maxMessages',
+        label: 'Max messages',
+        default: 200,
+        kind: 'number',
+        min: 1,
+        stepper: { min: 1, max: 2000 },
+      },
       {
         key: 'maxAssistantTurns',
         label: 'Max assistant turns',
         default: 100,
         kind: 'number',
         min: 1,
+        stepper: { min: 1, max: 1000 },
       },
-      { key: 'maxToolCalls', label: 'Max tool calls', default: 100, kind: 'number', min: 1 },
-      { key: 'maxToolTurns', label: 'Max tool turns', default: 100, kind: 'number', min: 1 },
+      {
+        key: 'maxToolCalls',
+        label: 'Max tool calls',
+        default: 100,
+        kind: 'number',
+        min: 1,
+        stepper: { min: 1, max: 1000 },
+      },
+      {
+        key: 'maxToolTurns',
+        label: 'Max tool turns',
+        default: 100,
+        kind: 'number',
+        min: 1,
+        stepper: { min: 1, max: 1000 },
+      },
       {
         key: 'maxSystemInstructionChars',
         label: 'Max system chars',
         default: 64000,
         kind: 'number',
         min: 1,
+        presets: [
+          { value: 16000, label: '16K' },
+          { value: 32000, label: '32K' },
+          { value: 64000, label: '64K' },
+          { value: 128000, label: '128K' },
+        ],
       },
       {
         key: 'maxToolDefinitionChars',
@@ -580,6 +703,12 @@ export const guardrailRules: GuardrailRuleDef[] = [
         default: 64000,
         kind: 'number',
         min: 1,
+        presets: [
+          { value: 16000, label: '16K' },
+          { value: 32000, label: '32K' },
+          { value: 64000, label: '64K' },
+          { value: 128000, label: '128K' },
+        ],
       },
     ],
   },
@@ -599,6 +728,14 @@ export const guardrailRules: GuardrailRuleDef[] = [
         min: 1,
         suffix: 'tokens',
         kind: 'number',
+        presets: [
+          { value: 1024, label: '1K' },
+          { value: 2048, label: '2K' },
+          { value: 4096, label: '4K' },
+          { value: 8192, label: '8K' },
+          { value: 16384, label: '16K' },
+          { value: 32768, label: '32K' },
+        ],
       },
     ],
   },

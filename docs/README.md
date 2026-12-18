@@ -20,7 +20,7 @@ recurring issues into **Findings** you can hand off and verify.
 | Path                                                   | Guide                                                                                                                                         |
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agent hooks (Claude Code, Codex, Cursor, OpenCode, Pi) | [Agent hooks](./connect/agent-hooks.md)                                                                                                       |
-| Guard HTTP API (`POST /v1/eval`)                       | [Guard API](./connect/guard-api.md)                                                                                                           |
+| Guard HTTP API (`POST /v1/guard`)                      | [Guard API](./connect/guard-api.md)                                                                                                           |
 | TypeScript / Python / Go SDKs                          | [SDK overview](./connect/sdks.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
 | DeepSeek Harness plugin                                | [DSH plugin](./connect/dsh.md)                                                                                                                |
 | OTLP ingestion (observe)                               | [OpenTelemetry](./tracing/opentelemetry.md)                                                                                                   |
@@ -61,14 +61,14 @@ flowchart LR
   verify --> rule
 ```
 
-| Boundary        | What to expect                                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Agent hooks     | `PreToolUse` decisions guard local tool execution before a tool runs; trace hooks capture the session.                      |
-| Guard API / SDK | `POST /v1/eval` returns synchronous allow/deny/ask decisions for your own runtime; the project is derived from the API key. |
-| DSH plugin      | In-process guard decisions plus one trace per DeepSeek Harness turn.                                                        |
-| Advanced ingest | OTLP capture adds evidence; it does not intercept calls or tool execution.                                                  |
-| Findings        | Recurring same-kind issues cluster into one Finding with occurrences. A healthy conversation may produce no Finding.        |
-| Repair          | Create linked work in your issue tracker. Provon does not edit your repository or apply patches.                            |
+| Boundary        | What to expect                                                                                                               |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Agent hooks     | `PreToolUse` decisions guard local tool execution before a tool runs; trace hooks capture the session.                       |
+| Guard API / SDK | `POST /v1/guard` returns synchronous allow/deny/ask decisions for your own runtime; the project is derived from the API key. |
+| DSH plugin      | In-process guard decisions plus one trace per DeepSeek Harness turn.                                                         |
+| Advanced ingest | OTLP capture adds evidence; it does not intercept calls or tool execution.                                                   |
+| Findings        | Recurring same-kind issues cluster into one Finding with occurrences. A healthy conversation may produce no Finding.         |
+| Repair          | Create linked work in your issue tracker. Provon does not edit your repository or apply patches.                             |
 
 ## Resolve setup issues
 

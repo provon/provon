@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildToolCallEvidence, parseEvalRequest } from './eval-request.js';
+import { buildToolCallEvidence, parseGuardRequest } from './guard-request.js';
 import { mergeIncrementalConversation } from './incremental-conversation.js';
 
-function incrementalBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function guardBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    stage: 'tool_call_pre',
     source: 'claude',
     conversationId: 'conv_1',
     delta: [
@@ -31,14 +30,13 @@ function incrementalBody(overrides: Record<string, unknown> = {}): Record<string
   };
 }
 
-describe('parseEvalRequest incremental tool-call', () => {
+describe('parseGuardRequest incremental tool-call', () => {
   it('parses conversationId and delta entries', () => {
-    const result = parseEvalRequest(incrementalBody());
+    const result = parseGuardRequest(guardBody());
 
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) throw new Error(result.error.message);
     expect(result.value).toMatchObject({
-      stage: 'tool_call_pre',
       conversationId: 'conv_1',
       delta: [
         { kind: 'user', source: 'root_user', text: 'Run the tests.' },
@@ -47,10 +45,11 @@ describe('parseEvalRequest incremental tool-call', () => {
       pendingToolCall: { callId: 'call_1', kind: 'shell', name: 'Bash' },
       retainedUserInstructions: ['Run the tests.'],
     });
+    expect(result.value).not.toHaveProperty('stage');
   });
 
   it('requires conversationId', () => {
-    const result = parseEvalRequest(incrementalBody({ conversationId: '  ' }));
+    const result = parseGuardRequest(guardBody({ conversationId: '  ' }));
     expect(result).toEqual({
       ok: false,
       error: expect.objectContaining({ field: 'conversationId' }),
@@ -58,8 +57,8 @@ describe('parseEvalRequest incremental tool-call', () => {
   });
 
   it('rejects the legacy cumulative conversation envelope', () => {
-    const result = parseEvalRequest(
-      incrementalBody({ delta: undefined, conversation: { transcript: [] } }),
+    const result = parseGuardRequest(
+      guardBody({ delta: undefined, conversation: { transcript: [] } }),
     );
     expect(result).toEqual({
       ok: false,
@@ -68,7 +67,7 @@ describe('parseEvalRequest incremental tool-call', () => {
   });
 
   it('rejects the legacy top-level sessionId', () => {
-    const result = parseEvalRequest(incrementalBody({ sessionId: 'session_1' }));
+    const result = parseGuardRequest(guardBody({ sessionId: 'session_1' }));
     expect(result).toEqual({
       ok: false,
       error: expect.objectContaining({ field: 'sessionId' }),
@@ -76,8 +75,7 @@ describe('parseEvalRequest incremental tool-call', () => {
   });
 
   it('returns canonical parser field errors', () => {
-    const result = parseEvalRequest({
-      stage: 'tool_call_pre',
+    const result = parseGuardRequest({
       conversationId: 'conv_1',
       toolCall: { kind: 'unsupported', name: 'Bash' },
     });
@@ -88,10 +86,17 @@ describe('parseEvalRequest incremental tool-call', () => {
     });
   });
 
+  it('rejects the removed stage discriminator', () => {
+    const result = parseGuardRequest(guardBody({ stage: 'tool_call_pre' }));
+    expect(result).toMatchObject({
+      ok: false,
+      error: { field: 'stage' },
+    });
+  });
+
   it('rejects tenant and capability selectors so the server owns scope and rules', () => {
     for (const field of ['projectId', 'targets', 'owners', 'ruleIds', 'rule_ids']) {
-      const result = parseEvalRequest({
-        stage: 'conversation_settled',
+      const result = parseGuardRequest({
         conversationId: 'conv_1',
         [field]: field === 'projectId' ? 'project_other' : ['diagnosis'],
       });
@@ -102,34 +107,9 @@ describe('parseEvalRequest incremental tool-call', () => {
     }
   });
 
-  it('parses conversation settlement and normalized trace ids', () => {
-    const result = parseEvalRequest({
-      stage: 'conversation_settled',
-      conversationId: ' conv_1 ',
-      traceIds: ['trace_2', 'trace_1', 'trace_2'],
-    });
-
-    expect(result).toEqual({
-      ok: true,
-      value: {
-        stage: 'conversation_settled',
-        conversationId: 'conv_1',
-        traceIds: ['trace_2', 'trace_1'],
-      },
-    });
-  });
-
-  it('rejects an unknown stage', () => {
-    expect(parseEvalRequest({ stage: 'turn_end' })).toEqual({
-      ok: false,
-      error: { field: 'stage', message: 'stage must be tool_call_pre or conversation_settled' },
-    });
-  });
-
   it('builds closed AgentToolEvidence from envelope + merged conversation', () => {
-    const parsed = parseEvalRequest(incrementalBody());
+    const parsed = parseGuardRequest(guardBody());
     if (!parsed.ok) throw new Error(parsed.error.message);
-    if (parsed.value.stage !== 'tool_call_pre') throw new Error('expected tool_call_pre');
 
     const conversation = mergeIncrementalConversation({
       stored: null,

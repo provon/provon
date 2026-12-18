@@ -59,7 +59,7 @@ describe('Provon.evaluateToolCall', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('https://api.provon.dev/v1/eval');
+    expect(url).toBe('https://api.provon.dev/v1/guard');
     expect(init?.method).toBe('POST');
     expect(init?.headers).toMatchObject({
       Authorization: 'Bearer sk_test_123',
@@ -68,7 +68,7 @@ describe('Provon.evaluateToolCall', () => {
     });
 
     const envelope = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    expect(envelope.stage).toBe('tool_call_pre');
+    expect(envelope).not.toHaveProperty('stage');
     expect(envelope.conversationId).toBe('conv_default');
     expect(envelope.toolCall).toEqual({ kind: 'native_tool', name: 'bash' });
   });
@@ -112,7 +112,6 @@ describe('Provon.evaluateToolCall', () => {
 
     const [, init] = fetchMock.mock.calls[0]!;
     expect(JSON.parse(String(init?.body))).toEqual({
-      stage: 'tool_call_pre',
       conversationId: 'conv_123',
       cursor: 'cur_prev',
       source: 'dsh',
@@ -247,7 +246,6 @@ describe('Provon.evaluate raw envelope', () => {
     const client = new Provon({ apiKey: 'key', fetch: fetchMock });
 
     const envelope = {
-      stage: 'tool_call_pre' as const,
       conversationId: 'conv_raw',
       source: 'claude' as const,
       toolCall: { kind: 'mcp' as const, name: 'mcp__srv__tool' },
@@ -442,6 +440,6 @@ describe('Provon error handling', () => {
     });
 
     await client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' });
-    expect(fetchMock.mock.calls[0]![0]).toBe('https://staging.provon.dev/v1/eval');
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://staging.provon.dev/v1/guard');
   });
 });

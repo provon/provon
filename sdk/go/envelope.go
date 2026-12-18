@@ -14,7 +14,6 @@ func BuildEvaluationRequest(input EvaluateToolCallInput) EvaluationRequest {
 	}
 
 	request := EvaluationRequest{
-		Stage:                    "tool_call_pre",
 		ConversationID:           input.ConversationID,
 		Cursor:                   input.Cursor,
 		Source:                   input.Source,

@@ -267,9 +267,10 @@
         ariaLabel="Agent hooks example"
       />
       <p class="mt-2 text-caption leading-4 text-muted-foreground">
-        Runs <code>provon setup guard</code> to install PreToolUse guard hooks plus PostToolUse/Stop
-        trace capture for detected agents. Each tool call is evaluated against this project's rules
-        before it runs; decisions and matches are recorded as trace evidence for Findings.
+        Runs <code>provon hook install</code> to install the unified Agent Hook for detected
+        agents: PreToolUse decisions plus PostToolUse/Stop trace capture. Each tool call is
+        evaluated against this project's Rules before it runs; decisions and matches are recorded as
+        trace evidence for Findings.
       </p>
     </div>
   {:else if activeGuide === 'api-sdk'}
@@ -288,7 +289,7 @@
         ariaLabel="Guard API & SDK example language"
       />
       <p class="text-caption leading-4 text-muted-foreground">
-        Send the pending tool call to <code>POST /v1/eval</code> and enforce the
+        Send the pending tool call to <code>POST /v1/guard</code> and enforce the
         returned decision. Deterministic rules work without a provider key; model checks need one in
         Settings → Models.
       </p>

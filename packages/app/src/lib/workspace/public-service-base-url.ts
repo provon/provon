@@ -27,7 +27,7 @@ export function resolveGatewayBaseUrl(
 }
 
 /**
- * Base for the key-derived unified Evaluation API (`POST /v1/eval`). On a
+ * Base for the key-derived Guard API (`POST /v1/guard`). On a
  * single-origin self-hosted deployment the Workbench origin serves `/v1`; the
  * managed product exposes the dedicated API origin.
  */

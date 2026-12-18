@@ -31,7 +31,7 @@ import { createWorkspaceDeploymentRoutes } from './routes/workspace-deployment-r
  *       plane over a service binding.
  */
 const WORKER_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
-  'eval',
+  'guard',
   'traces',
   'modelPricing',
   'dashboards',

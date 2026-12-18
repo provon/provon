@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { installClaudeHooks, uninstallClaudeHooks } from './claude.js';
 import { installCodexHooks, uninstallCodexHooks } from './codex.js';
 import { installCursorHooks, uninstallCursorHooks } from './cursor.js';
-import { dshBundleGuidance, uninstallDshHooks } from './dsh.js';
+import { uninstallDshHooks } from './dsh.js';
 import { installOpencodeHooks, uninstallOpencodeHooks } from './opencode.js';
 import { installPiHooks, uninstallPiHooks } from './pi.js';
 import { stableNodeExecutable } from './merge.js';
@@ -65,7 +65,7 @@ describe('hook installers', () => {
 
     const guard = firstHook(settings.hooks!, 'PreToolUse');
     // The launcher is an absolute node + entry pair (no PATH-dependent bare `provon`).
-    expect(guard.command).toMatch(/'[^']+' guard evaluate claude preToolUse$/);
+    expect(guard.command).toMatch(/'[^']+' hook invoke claude preToolUse$/);
     expect(guard.command).toContain(stableNodeExecutable());
     expect(guard.async).toBeUndefined();
     expect(guard.timeout).toBe(10);
@@ -73,9 +73,13 @@ describe('hook installers', () => {
 
     installClaudeHooks({ ...options, projectDir }, 'trace');
     settings = readJson(guardResult.settingsPath);
-    expect(firstHook(settings.hooks!, 'PreToolUse').command).toContain('guard evaluate');
-    expect(firstHook(settings.hooks!, 'PostToolUse').command).toContain('ingest trace');
-    expect(firstHook(settings.hooks!, 'Stop').command).toContain('ingest trace');
+    expect(firstHook(settings.hooks!, 'PreToolUse').command).toContain(
+      'hook invoke claude preToolUse',
+    );
+    expect(firstHook(settings.hooks!, 'PostToolUse').command).toContain(
+      'hook invoke claude postToolUse',
+    );
+    expect(firstHook(settings.hooks!, 'Stop').command).toContain('hook invoke claude stop');
 
     uninstallClaudeHooks({ projectDir }, 'guard');
     settings = readJson(guardResult.settingsPath);
@@ -92,14 +96,18 @@ describe('hook installers', () => {
     let config = readJson(guardResult.hooksPath);
 
     expect(firstHook(config.hooks!, 'PreToolUse').command).toMatch(
-      /'[^']+' guard evaluate codex preToolUse$/,
+      /'[^']+' hook invoke codex preToolUse$/,
     );
     expect(config.hooks?.PostToolUse).toBeUndefined();
 
     installCodexHooks({ ...options, projectDir }, 'trace');
     config = readJson(guardResult.hooksPath);
-    expect(firstHook(config.hooks!, 'PreToolUse').command).toContain('guard evaluate');
-    expect(firstHook(config.hooks!, 'PostToolUse').command).toContain('ingest trace');
+    expect(firstHook(config.hooks!, 'PreToolUse').command).toContain(
+      'hook invoke codex preToolUse',
+    );
+    expect(firstHook(config.hooks!, 'PostToolUse').command).toContain(
+      'hook invoke codex postToolUse',
+    );
 
     uninstallCodexHooks({ projectDir }, 'guard');
     config = readJson(guardResult.hooksPath);
@@ -116,14 +124,16 @@ describe('hook installers', () => {
     let config = readJson(guardResult.hooksPath);
 
     const guard = firstHook(config.hooks!, 'preToolUse');
-    expect(guard.command).toMatch(/'[^']+' guard evaluate cursor preToolUse$/);
+    expect(guard.command).toMatch(/'[^']+' hook invoke cursor preToolUse$/);
     expect(guard.timeout).toBe(10);
     expect(config.hooks?.stop).toBeUndefined();
 
     installCursorHooks({ ...options, projectDir }, 'trace');
     config = readJson(guardResult.hooksPath);
-    expect(firstHook(config.hooks!, 'preToolUse').command).toContain('guard evaluate');
-    expect(firstHook(config.hooks!, 'stop').command).toContain('ingest trace');
+    expect(firstHook(config.hooks!, 'preToolUse').command).toContain(
+      'hook invoke cursor preToolUse',
+    );
+    expect(firstHook(config.hooks!, 'stop').command).toContain('hook invoke cursor stop');
 
     uninstallCursorHooks({ projectDir }, 'guard');
     config = readJson(guardResult.hooksPath);
@@ -134,34 +144,56 @@ describe('hook installers', () => {
     expect(readJson(guardResult.hooksPath).hooks).toBeUndefined();
   });
 
-  it('removes legacy ingest-guard hooks without touching trace hooks', () => {
-    const projectDir = tempDir();
-    const settingsPath = path.join(projectDir, '.claude', 'settings.json');
-    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-    fs.writeFileSync(
-      settingsPath,
-      JSON.stringify({
-        hooks: {
-          PreToolUse: [
-            {
-              matcher: '*',
-              hooks: [{ type: 'command', command: 'provon ingest guard claude preToolUse' }],
-            },
-          ],
-          Stop: [
-            {
-              matcher: '*',
-              hooks: [{ type: 'command', command: 'provon ingest trace claude stop' }],
-            },
-          ],
-        },
-      }),
+  it('registers the complete high-value lifecycle event set', () => {
+    const claudeDir = tempDir();
+    const claudeResult = installClaudeHooks({ ...options, projectDir: claudeDir }, 'guard');
+    installClaudeHooks({ ...options, projectDir: claudeDir }, 'trace');
+    const claudeEvents = Object.keys(readJson(claudeResult.settingsPath).hooks ?? {}).sort();
+    expect(claudeEvents).toEqual(
+      [
+        'PreToolUse',
+        'PostToolUse',
+        'Stop',
+        'SubagentStop',
+        'PreCompact',
+        'SessionStart',
+        'SessionEnd',
+      ].sort(),
     );
 
-    uninstallClaudeHooks({ projectDir }, 'guard');
-    const settings = readJson(settingsPath);
-    expect(settings.hooks?.PreToolUse).toBeUndefined();
-    expect(settings.hooks?.Stop).toBeDefined();
+    const codexDir = tempDir();
+    const codexResult = installCodexHooks({ ...options, projectDir: codexDir }, 'guard');
+    installCodexHooks({ ...options, projectDir: codexDir }, 'trace');
+    const codexEvents = Object.keys(readJson(codexResult.hooksPath).hooks ?? {}).sort();
+    expect(codexEvents).toEqual(
+      [
+        'PreToolUse',
+        'PostToolUse',
+        'Stop',
+        'SubagentStop',
+        'PreCompact',
+        'PostCompact',
+        'SessionStart',
+        'SessionEnd',
+      ].sort(),
+    );
+
+    const cursorDir = tempDir();
+    const cursorResult = installCursorHooks({ ...options, projectDir: cursorDir }, 'guard');
+    installCursorHooks({ ...options, projectDir: cursorDir }, 'trace');
+    const cursorEvents = Object.keys(readJson(cursorResult.hooksPath).hooks ?? {}).sort();
+    expect(cursorEvents).toEqual(
+      [
+        'preToolUse',
+        'postToolUse',
+        'postToolUseFailure',
+        'stop',
+        'subagentStop',
+        'preCompact',
+        'sessionStart',
+        'sessionEnd',
+      ].sort(),
+    );
   });
 
   it('generates separate OpenCode guard and trace plugin files', () => {
@@ -170,13 +202,17 @@ describe('hook installers', () => {
     const guardSource = fs.readFileSync(guard.pluginPath, 'utf8');
     expect(guard.pluginPath.endsWith('provon-guard.js')).toBe(true);
     expect(guardSource).toContain('"tool.execute.before"');
-    expect(guardSource).toContain('"guard", "evaluate", "opencode", "preToolUse"');
+    expect(guardSource).toContain('"hook", "invoke", "opencode", "preToolUse"');
 
     const trace = installOpencodeHooks({ ...options, projectDir }, 'trace');
     const traceSource = fs.readFileSync(trace.pluginPath, 'utf8');
     expect(trace.pluginPath.endsWith('provon-trace.js')).toBe(true);
     expect(traceSource).not.toContain('tool.execute.before');
-    expect(traceSource).toContain('"ingest", "trace", "opencode"');
+    expect(traceSource).toContain('"tool.execute.after"');
+    expect(traceSource).toContain('tool_execute_after');
+    expect(traceSource).toContain('"experimental.session.compacting"');
+    expect(traceSource).toContain('preCompact');
+    expect(traceSource).toContain('"hook", "invoke", "opencode"');
     expect(fs.existsSync(guard.pluginPath)).toBe(true);
 
     uninstallOpencodeHooks({ projectDir }, 'guard');
@@ -184,7 +220,7 @@ describe('hook installers', () => {
     expect(fs.existsSync(trace.pluginPath)).toBe(true);
   });
 
-  it('points dsh at the bundle and removes both retired plugins on uninstall', () => {
+  it('removes both retired dsh plugin artifacts in one cleanup pass', () => {
     const home = tempDir();
     const previous = process.env.DSH_HOME;
     process.env.DSH_HOME = home;
@@ -207,11 +243,6 @@ describe('hook installers', () => {
         ].join('\n'),
       );
 
-      const guidance = dshBundleGuidance();
-      expect(guidance.integration).toBe('@provon/dsh');
-      expect(guidance.installCommand).toContain('dsh plugin');
-      expect(guidance.legacyInstalled).toBe(true);
-
       // One cleanup pass removes both retired components regardless of which
       // component the uninstall command named.
       const result = uninstallDshHooks();
@@ -233,13 +264,16 @@ describe('hook installers', () => {
     const guardSource = fs.readFileSync(guard.extensionPath, 'utf8');
     expect(guard.extensionPath.endsWith('provon-guard.ts')).toBe(true);
     expect(guardSource).toContain('pi.on("tool_call"');
-    expect(guardSource).toContain('"guard", "evaluate", "pi", "preToolUse"');
+    expect(guardSource).toContain('"hook", "invoke", "pi", "preToolUse"');
 
     const trace = installPiHooks({ ...options, projectDir }, 'trace');
     const traceSource = fs.readFileSync(trace.extensionPath, 'utf8');
     expect(trace.extensionPath.endsWith('provon-trace.ts')).toBe(true);
     expect(traceSource).not.toContain('pi.on("tool_call"');
-    expect(traceSource).toContain('"ingest", "trace", "pi"');
+    expect(traceSource).toContain('pi.on("tool_result"');
+    expect(traceSource).toContain('pi.on("tool_execution_end"');
+    expect(traceSource).toContain('pi.on("turn_end"');
+    expect(traceSource).toContain('"hook", "invoke", "pi"');
     expect(fs.existsSync(guard.extensionPath)).toBe(true);
 
     uninstallPiHooks({ projectDir }, 'guard');

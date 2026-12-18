@@ -1,8 +1,8 @@
 # Guardrail Evaluation API
 
-`POST /v1/eval` returns the synchronous decision for a tool call an agent hook is
+`POST /v1/guard` returns the synchronous decision for a tool call an agent hook is
 about to execute. The project is derived from the project API key; the
-project-scoped `POST /v1/projects/:projectId/eval` route also remains available
+project-scoped `POST /v1/projects/:projectId/guard` route also remains available
 for Workbench sessions and explicit project-scoped callers. Installed
 [agent hooks](../connect/agent-hooks.md) call the key-derived route before a tool runs.
 
@@ -12,7 +12,7 @@ evidence envelope and returns one decision: `allow`, `deny`, or `ask`.
 
 ## Authentication
 
-Use a project API key with the `evaluations:invoke` capability. The default project key includes it.
+Use a project API key with the `guard:invoke` capability. The default project key includes it.
 
 ## Trace context
 
@@ -28,7 +28,6 @@ The request is a JSON object, limited to 512 KiB.
 
 ```json
 {
-  "stage": "tool_call_pre",
   "source": "dsh",
   "conversationId": "session_123",
   "cursor": "eyJ2IjoxLCJjb252ZXJzYXRpb25JZCI6InNlc3Npb25fMTIzIn0",
@@ -106,7 +105,6 @@ The request is a JSON object, limited to 512 KiB.
 
 | Field                      | Required | Notes                                                                                                          |
 | -------------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
-| `stage`                    | yes      | `tool_call_pre` or `conversation_settled`.                                                                     |
 | `conversationId`           | yes      | Stable conversation identity, must equal the OTel `gen_ai.conversation.id`. At most 256 chars.                 |
 | `cursor`                   | no       | Opaque watermark from the previous response; echo it on the next call.                                         |
 | `source`                   | no       | Hook source: `claude`, `codex`, `cursor`, `opencode`, `dsh`, or `pi`.                                          |
@@ -121,7 +119,7 @@ The request is a JSON object, limited to 512 KiB.
 
 Trace ingestion is the single durable conversation store and is required: the
 server reads prior entries from retained traces and merges the request `delta`
-for the synchronous decision. Eval requests never persist conversation content,
+for the synchronous decision. Guard requests never persist conversation content,
 so worker isolation recycling cannot lose state. The legacy cumulative
 `conversation.transcript` envelope and top-level `sessionId` are rejected with
 `400`; integrate incrementally instead.
@@ -208,7 +206,6 @@ they do not authorize an action.
 ```json
 {
   "evaluationId": "rev_01J9Z8Y6R7Q3M2V5",
-  "stage": "tool_call_pre",
   "cursor": "eyJ2IjoxLCJjb252ZXJzYXRpb25JZCI6ImNvbnZfMTQifQ",
   "status": "completed",
   "decision": "ask",
@@ -403,13 +400,13 @@ with `decision`.
 
 ## Errors
 
-| Status | Code                   | Meaning                                                                                                               |
-| ------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `400`  | `INVALID_REQUEST`      | Missing or unsupported `stage`, invalid `kind`, mismatched conditional fields, malformed JSON, or an oversized field. |
-| `401`  | `UNAUTHORIZED`         | Missing or invalid project API key.                                                                                   |
-| `403`  | `FORBIDDEN`            | Key lacks `evaluations:invoke`.                                                                                       |
-| `413`  | `PAYLOAD_TOO_LARGE`    | Request exceeds 512 KiB.                                                                                              |
-| `503`  | `SETTINGS_UNAVAILABLE` | Project guardrail settings could not be loaded; the hook applies its fail mode.                                       |
+| Status | Code                    | Meaning                                                                                                                                               |
+| ------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `INVALID_GUARD_REQUEST` | Missing `conversationId`/`toolCall`, the removed `stage` field, invalid `kind`, mismatched conditional fields, malformed JSON, or an oversized field. |
+| `401`  | `UNAUTHORIZED`          | Missing or invalid project API key.                                                                                                                   |
+| `403`  | `FORBIDDEN`             | Key lacks `guard:invoke`.                                                                                                                             |
+| `413`  | `PAYLOAD_TOO_LARGE`     | Request exceeds 512 KiB.                                                                                                                              |
+| `503`  | `SETTINGS_UNAVAILABLE`  | Project guardrail settings could not be loaded; the hook applies its fail mode.                                                                       |
 
 A known policy with a failed evaluation returns `200` with `status=failed`, `decision` from the
 project failure policy, and a populated `failure` object.

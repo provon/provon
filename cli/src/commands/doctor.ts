@@ -89,17 +89,17 @@ export function registerDoctorCommand(program: Command, runtime: CliRuntime): vo
 
       const brokenHooks = hookHealth.filter((entry) => !entry.ok);
       for (const broken of brokenHooks) {
-        // The setup --agent vocabulary uses stable agent ids (`claude-code`),
+        // The install --agent vocabulary uses stable agent ids (`claude-code`),
         // not the internal target name (`claude`).
         const agentId = hookAgentId(broken.target);
         warnings.push(
-          `Provon ${broken.component} hook for ${agentId} could not start under a minimal PATH (exit ${broken.status ?? 'spawn error'}${broken.error ? `: ${broken.error}` : ''}). Reinstall with \`provon setup guard --agent ${agentId}\` so the command uses an absolute launcher.`,
+          `Provon ${broken.component} hook for ${agentId} could not start under a minimal PATH (exit ${broken.status ?? 'spawn error'}${broken.error ? `: ${broken.error}` : ''}). Reinstall with \`provon hook install --agent ${agentId}\` so the command uses an absolute launcher.`,
         );
       }
       const guardCommands = hookHealth.filter((entry) => entry.component === 'guard');
       if (guardCommands.length > 0 && guardCommands.every((entry) => !entry.failClosed)) {
         warnings.push(
-          'Installed guard hooks use the fail-open policy: an unreachable Provon API allows tool calls. Use `provon setup guard --fail-mode closed` for fail-closed enforcement.',
+          'Installed decision hooks use the fail-open policy: an unreachable Provon API allows tool calls. Use `provon hook install --fail-mode closed` for fail-closed enforcement.',
         );
       }
 

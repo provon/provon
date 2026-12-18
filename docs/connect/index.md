@@ -12,10 +12,10 @@ add more surfaces later — they are not mutually exclusive.
 | Path                 | Best for                                                                       | How a decision reaches the action                                                                 | Guide                                           |
 | -------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | **Agent Hooks**      | Coding agents that run tools locally: Claude Code, Codex, Cursor, OpenCode, Pi | A synchronous `PreToolUse` hook asks Provon before the tool runs; trace hooks capture the session | [Agent hooks](./agent-hooks.md)                 |
-| **Guard API & SDK**  | Your own app or runtime; curl, TypeScript, Python, or Go                       | `POST /v1/eval` for one pending tool call (project from the API key)                              | [Guard API](./guard-api.md) · [SDKs](./sdks.md) |
+| **Guard API & SDK**  | Your own app or runtime; curl, TypeScript, Python, or Go                       | `POST /v1/guard` for one pending tool call (project from the API key)                             | [Guard API](./guard-api.md) · [SDKs](./sdks.md) |
 | **DeepSeek Harness** | DeepSeek Harness (`dsh`) profiles                                              | The `@provon/dsh` bundle decides in-process and records each turn                                 | [DSH plugin](./dsh.md)                          |
 
-All three need a project and a project API key with `evaluations:invoke` (the default project key
+All three need a project and a project API key with `guard:invoke` (the default project key
 includes it). The built-in **Workbench onboarding** generates that key and walks through the same
 choice — see [Workbench onboarding](../get-started/workbench-onboarding.md).
 
@@ -32,12 +32,13 @@ choice — see [Workbench onboarding](../get-started/workbench-onboarding.md).
 
 ### 1. Agent Hooks
 
-`provon setup guard` installs the synchronous `PreToolUse` hook together with the
-asynchronous `PostToolUse`/`Stop` trace capture, so one command gives blocking plus trace evidence:
+`provon hook install` installs the synchronous pre-tool hook together with result,
+settle, compaction, subagent, and session lifecycle triggers that feed one
+idempotent trace reconciler, so one command gives blocking plus complete trace evidence:
 
 ```bash
 provon auth login
-provon setup guard
+provon hook install
 ```
 
 A deny returns a reason to the agent and the tool never runs. In **Audit** mode the hook records the
@@ -47,9 +48,9 @@ configured fail mode (`open` by default, `closed` on request). See
 
 ### 2. Guard API & SDK
 
-Send the pending tool call as an evidence envelope to `POST /v1/eval` and enforce the returned
+Send the pending tool call as an evidence envelope to `POST /v1/guard` and enforce the returned
 decision in your runtime. The project is derived from the API key, so no project id is required;
-the nested `POST /v1/projects/<PROJECT_ID>/eval` route remains for Workbench sessions and explicit
+the nested `POST /v1/projects/<PROJECT_ID>/guard` route remains for Workbench sessions and explicit
 project-scoped callers. The TypeScript, Python, and Go SDKs are typed clients over
 the same endpoint. See the [Guard API](./guard-api.md) for a curl example,
 [SDK overview](./sdks.md), and the full
@@ -57,11 +58,11 @@ the same endpoint. See the [Guard API](./guard-api.md) for a curl example,
 
 ### 3. DeepSeek Harness plugin
 
-Install `@provon/dsh` into the dsh profile you run. The cordis bundle is the only supported dsh
-integration: it guards tool calls in-process with full conversation context and records one trace
-per turn, with `observe`/`protect` modes. See the [DSH plugin](./dsh.md) for install and
-configuration. The CLI no longer generates dsh hooks; if you have the retired generated plugins,
-remove them with `provon setup guard --agent deepseek-harness --uninstall`.
+Install `@provon/dsh` with `provon plugin install dsh` (or manually into the dsh profile you run).
+The cordis plugin is the only supported dsh integration: it evaluates tool calls in-process with
+full conversation context and records one trace per turn, with `observe`/`protect` modes. See the
+[DSH plugin](./dsh.md) for install and configuration. The CLI no longer generates dsh hooks; if
+you have the retired generated plugins, remove them with `provon plugin uninstall dsh`.
 
 ### 4. MCP server for investigation
 
@@ -90,7 +91,7 @@ or the Guard API with model-backed checks when agents run tools locally.
 
 | Symptom                 | Likely cause                                                      | Fix                                                                        |
 | ----------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Hook or SDK returns 403 | Key lacks `evaluations:invoke`, or the hook is not trusted        | Use a default-capability key; re-run `provon setup guard`; trust the hook  |
+| Hook or SDK returns 403 | Key lacks `guard:invoke`, or the hook is not trusted              | Use a default-capability key; re-run `provon hook install`; trust the hook |
 | Hook denies everything  | Broad rule with a Block action, or fail `closed` during an outage | Review the rule in **Rules → Guardrails**; set it to Log; check the origin |
 | SDK timeouts            | Unreachable `baseUrl` or a timeout below the review deadline      | Check origin/network; raise the timeout; set an explicit fail mode         |
-| No trace after a run    | Trace companion missing or wrong project key                      | Re-run `provon setup guard`; verify the key matches the project            |
+| No trace after a run    | Trace companion missing or wrong project key                      | Re-run `provon hook install`; verify the key matches the project           |

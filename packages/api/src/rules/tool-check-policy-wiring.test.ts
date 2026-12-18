@@ -3,7 +3,7 @@ import { createMcpGuardrail } from '@provon/mcp/guardrail';
 import type { AuthResolver } from '@provon/auth/resolver';
 import type { RequestContext } from '@provon/auth/request-context';
 import type { Rule, RuleFamilySettings, RuleStore, StoredRule } from '@provon/rules';
-import { createEvalRoutes } from '../eval/eval-routes.js';
+import { createGuardRoutes } from '../guard/guard-routes.js';
 import { createProjectToolChecks } from '../mcp/project-tool-checks.js';
 import { createRuleBackedToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import { provisionProjectRules } from './builtin-rules.js';
@@ -109,7 +109,7 @@ function hookAuthResolver(): AuthResolver {
         actor: {
           type: 'api_key',
           apiKeyId: 'key_1',
-          apiKeyCapabilities: ['evaluations:invoke'],
+          apiKeyCapabilities: ['guard:invoke'],
           apiKeyScope: { type: 'project', orgId: 'org_1', projectId: PROJECT },
           accessState: 'active',
         },
@@ -120,7 +120,6 @@ function hookAuthResolver(): AuthResolver {
 
 function hookEnvelope(): Record<string, unknown> {
   return {
-    stage: 'tool_call_pre',
     source: 'claude',
     conversationId: 'conversation_1',
     delta: [{ id: 'msg_1', kind: 'user', source: 'root_user', text: 'Run the shell command.' }],
@@ -171,7 +170,7 @@ describe('rule-backed enforcement policy reaches the synchronous execution plane
     expect(policy.posture).toBe('enforce');
     expect(policy.rules.find((rule) => rule.id === DENYLIST_ID)?.enabled).toBe(true);
 
-    const route = createEvalRoutes({
+    const route = createGuardRoutes({
       authResolver: hookAuthResolver(),
       toolCallPre: {
         settings: source,
@@ -179,7 +178,7 @@ describe('rule-backed enforcement policy reaches the synchronous execution plane
         now: () => 1_000,
       },
     });
-    const response = await route.request(`/v1/projects/${PROJECT}/eval`, {
+    const response = await route.request(`/v1/projects/${PROJECT}/guard`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(hookEnvelope()),

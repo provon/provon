@@ -79,7 +79,7 @@ as mutating (`readOnlyHint: false`); `handoff_finding` and `sync_finding_work_it
   - `telemetry:read` for traces, spans, conversations, observed users, trace stats, and
     guardrail stats.
   - `diagnostics:read` for Findings, Finding counts/stats, and diagnostic rules.
-  - `evaluations:invoke` (or `gateway:manage`) for `get_guardrails`.
+  - `guard:invoke` (or `gateway:manage`) for `get_guardrails`.
   - `workspace:read` for automatic project discovery and `get_project`.
     Default project API keys include all of these.
   - `diagnostics:write` only when the optional write tools are enabled.

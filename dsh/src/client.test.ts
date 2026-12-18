@@ -106,9 +106,8 @@ describe('ProvonClient', () => {
       cursor: 'cursor-1',
     });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://api.provon.dev/v1/eval');
+    expect(url).toBe('https://api.provon.dev/v1/guard');
     const body = JSON.parse(String(init.body)) as {
-      stage: string;
       source: string;
       conversationId: string;
       cursor: string;
@@ -120,7 +119,7 @@ describe('ProvonClient', () => {
       sessionId?: string;
       conversation?: unknown;
     };
-    expect(body.stage).toBe('tool_call_pre');
+    expect(body).not.toHaveProperty('stage');
     expect(body.source).toBe('dsh');
     expect(body.conversationId).toBe('session-1');
     expect(body.cursor).toBe('cursor-0');
@@ -258,7 +257,7 @@ describe('ProvonClient', () => {
     });
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://api.provon.dev/v1/eval');
+    expect(url).toBe('https://api.provon.dev/v1/guard');
     expect((init.headers as Record<string, string>)['x-provon-project-id']).toBeUndefined();
   });
 

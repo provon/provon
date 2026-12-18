@@ -5,7 +5,7 @@
 // child after the decision has been written to stdout.
 
 import { spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { actionHash } from '@provon/guardrails/agent-tool-evidence';
 import type { PendingToolAction, PendingToolCallKind } from '@provon/guardrails/types';
 import {
@@ -22,7 +22,11 @@ import {
   pendingToolCallPayload,
   type PreparedGuardConversation,
 } from './guard-evidence.js';
-import { createGuardCursorStore, type GuardCursorStore } from './guard-cursor-store.js';
+import {
+  createSessionCheckpointStore,
+  targetCheckpointKey,
+  type SessionCheckpointStore,
+} from './session-checkpoint-store.js';
 import { debugLog, isTraceEnabled, loadTraceConfig, type ResolvedTraceTarget } from './identity.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -33,6 +37,12 @@ const REPORT_ENV = 'PROVON_GUARD_REPORT';
  * timeout with room for process start, transcript read and evidence spawn.
  */
 const REQUEST_TIMEOUT_MS = 8_000;
+/**
+ * Best-effort decision-span upload runs in a detached reporter. Bound it so a
+ * dead OTLP endpoint cannot keep orphaned reporter processes alive for minutes
+ * (the decision itself has already been written to stdout).
+ */
+const REPORT_UPLOAD_TIMEOUT_MS = 10_000;
 /**
  * Set by the installed-command health probe so an empty stdin is a launcher
  * check rather than a malformed tool call (no decision or evidence).
@@ -81,6 +91,9 @@ interface GuardDecision {
 
 interface GuardReport {
   projectId: string;
+  /** Stable target selector (same hash as the checkpoint namespace); routes the
+   *  detached reporter to exactly the endpoint that produced the decision. */
+  targetKey: string;
   source: string;
   hook: string;
   toolName: string;
@@ -206,8 +219,8 @@ interface GuardEvaluationContext {
 async function evaluateTarget(
   target: ResolvedTraceTarget,
   context: GuardEvaluationContext,
-  cursorStore: GuardCursorStore,
-  cursorTargetKey?: string,
+  checkpointStore: SessionCheckpointStore,
+  checkpointTargetKey?: string,
 ): Promise<GuardDecision> {
   // Reuse the transcript projection's deterministic trace id so the guard span
   // and the session's transcript spans share one trace; only the span id is
@@ -225,34 +238,60 @@ async function evaluateTarget(
       spanId,
     };
   }
-  const requestBody = buildGuardEvaluationRequest({
-    source: context.source,
-    toolName: context.toolName,
-    arguments: context.arguments,
-    ...(context.cwd ? { cwd: context.cwd } : {}),
-    ...(context.transcriptPath ? { transcriptPath: context.transcriptPath } : {}),
-    prepared: context.conversation,
-    ...(context.cursor ? { cursor: context.cursor } : {}),
-    deliveredIds: context.deliveredIds,
-  });
-  try {
-    const response = await fetch(`${apiBase(target.apiUrl)}/v1/eval`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${target.apiKey}`,
-        'content-type': 'application/json',
-        'x-otel-trace-id': traceId,
-        'x-otel-parent-span-id': spanId,
-      },
-      body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  const buildRequestBody = (cursor?: string) =>
+    buildGuardEvaluationRequest({
+      source: context.source,
+      toolName: context.toolName,
+      arguments: context.arguments,
+      ...(context.cwd ? { cwd: context.cwd } : {}),
+      ...(context.transcriptPath ? { transcriptPath: context.transcriptPath } : {}),
+      prepared: context.conversation,
+      ...(cursor ? { cursor } : {}),
+      deliveredIds: context.deliveredIds,
     });
+  try {
+    const send = async (cursor?: string) => {
+      const requestBody = buildRequestBody(cursor);
+      const response = await fetch(`${apiBase(target.apiUrl)}/v1/guard`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${target.apiKey}`,
+          'content-type': 'application/json',
+          'x-otel-trace-id': traceId,
+          'x-otel-parent-span-id': spanId,
+        },
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      return { response, requestBody };
+    };
+
+    let attempt = await send(context.cursor);
+    // A stale/foreign cursor is rejected before the review runs (a fast 400).
+    // Clear it and retry once without it so a corrupted/version-skewed checkpoint
+    // cannot replay the same invalid token into a permanent fail-open loop. The
+    // server still merges the durable trace-backed window with this delta.
+    if (
+      context.cursor &&
+      attempt.response.status === 400 &&
+      (await isCursorRejection(attempt.response))
+    ) {
+      debugLog('guard: server rejected the cursor; clearing it and retrying without a cursor');
+      try {
+        checkpointStore.clearGuardCursor(context.conversation.conversationId, checkpointTargetKey);
+      } catch (error) {
+        debugLog(`guard cursor clear: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      attempt = await send(undefined);
+    }
+    const response = attempt.response;
+    const requestBody = attempt.requestBody;
     if (response.status === 401 || response.status === 403) {
       debugLog(`guard: ${response.status} from ${target.apiUrl}`);
       return {
         decision: 'deny',
         reason:
-          'Provon guard rejected the project API key. Create a key with evaluations:invoke and reinstall the hooks.',
+          'Provon guard rejected the project API key. Create a key with guard:invoke and reinstall the hooks.',
         response: null,
         failed: true,
         traceId,
@@ -285,16 +324,18 @@ async function evaluateTarget(
     // persistence failure is non-fatal: the next hook re-sends the bounded
     // window and the server de-duplicates by stable entry id.
     try {
-      cursorStore.recordDelivered(
+      checkpointStore.recordGuardDelivered(
         context.conversation.conversationId,
         {
           cursor: body.cursor ?? null,
           ids: requestBody.delta.map((entry) => entry.id),
         },
-        cursorTargetKey,
+        checkpointTargetKey,
       );
     } catch (error) {
-      debugLog(`guard cursor persist: ${error instanceof Error ? error.message : String(error)}`);
+      debugLog(
+        `guard checkpoint persist: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
     // The action hash is the server's echo of what it reviewed. A mismatch
     // means the decision was not made for this action, so it must not run.
@@ -359,11 +400,16 @@ function parseGuardDecision(value: unknown): GuardAction | null {
   return value === 'allow' || value === 'deny' || value === 'ask' ? value : null;
 }
 
-function targetCursorKey(target: ResolvedTraceTarget): string {
-  return createHash('sha256')
-    .update([target.apiUrl, target.projectId, target.apiKey ?? ''].join('\n'))
-    .digest('hex')
-    .slice(0, 16);
+/** Whether a 400 is specifically the server rejecting the opaque cursor. */
+async function isCursorRejection(response: Response): Promise<boolean> {
+  try {
+    const data = (await response.json()) as {
+      error?: { code?: unknown; details?: { field?: unknown } };
+    };
+    return data?.error?.details?.field === 'cursor';
+  } catch {
+    return false;
+  }
 }
 
 function failDecision(
@@ -450,7 +496,7 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
       // The OTLP encoder serializes attributes only; the first-class
       // conversation_id field is dropped on the wire, so mirror it onto the
       // GenAI attribute the ingest normalizer projects onto the trace summary.
-      // This is the same prefixed conversationId sent to /v1/eval and derived
+      // This is the same prefixed conversationId sent to /v1/guard and derived
       // by the transcript parsers, so the guard span joins the trace session.
       ...(report.conversationId ? { 'gen_ai.conversation.id': report.conversationId } : {}),
       'provon.source': report.source,
@@ -518,6 +564,7 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
     endpoint: target.otelUrl,
     headers,
     payload: encodeOtlpTraceExport([span]),
+    timeoutMs: REPORT_UPLOAD_TIMEOUT_MS,
   });
 }
 
@@ -537,11 +584,11 @@ function spawnReporter(report: GuardReport): void {
   }
 }
 
-/** argv after `provon guard evaluate`: `[source, hook]`. */
+/** argv after `provon hook invoke <source> preToolUse`: `[source, hook]`. */
 export async function dispatchGuard(
   rawArgv: string[],
   rawInput?: string,
-  deps: { cursorStore?: GuardCursorStore } = {},
+  deps: { checkpointStore?: SessionCheckpointStore } = {},
 ): Promise<void> {
   // The doctor/setup health probe runs the stored command with empty stdin
   // purely to verify the launcher starts. Short-circuit before config, parsing
@@ -586,7 +633,13 @@ export async function dispatchGuard(
   if (process.env[REPORT_ENV] === '1') {
     if (!payload || typeof payload !== 'object') return;
     const report = payload as GuardReport;
-    for (const target of targets.filter((item) => item.projectId === report.projectId)) {
+    // Address exactly the target that produced this decision. Matching only by
+    // projectId would fan one report out to every same-project target and, with
+    // one reporter per target, duplicate each span N×N.
+    const reportTargets = report.targetKey
+      ? targets.filter((item) => targetCheckpointKey(item) === report.targetKey)
+      : targets.filter((item) => item.projectId === report.projectId);
+    for (const target of reportTargets) {
       try {
         await uploadReport(target, report);
       } catch (error) {
@@ -639,20 +692,23 @@ export async function dispatchGuard(
     });
     conversationId = conversation.conversationId;
 
-    // Persisted delta watermark. A missing/unreadable state file degrades to an
-    // empty delivered set: the request then carries the bounded recent window,
-    // and stable entry ids make any overlap idempotent. Multiple targets have
-    // independent server cursors, so their watermarks are namespaced by target.
-    const cursorStore = deps.cursorStore ?? createGuardCursorStore();
+    // Durable session watermarks shared with the trace shipper. A
+    // missing/unreadable state file degrades to an empty delivered set: the
+    // request then carries the bounded recent window, and stable entry ids
+    // make any overlap idempotent. Multiple targets have independent server
+    // cursors, so their positions are namespaced by target.
+    const checkpointStore = deps.checkpointStore ?? createSessionCheckpointStore();
 
     evaluated = await Promise.all(
       targets.map(async (target) => {
-        const cursorTargetKey = targets.length === 1 ? undefined : targetCursorKey(target);
-        let persisted: ReturnType<GuardCursorStore['load']> = null;
+        const checkpointTargetKey = targets.length === 1 ? undefined : targetCheckpointKey(target);
+        let persisted: ReturnType<SessionCheckpointStore['loadGuard']> = null;
         try {
-          persisted = cursorStore.load(conversation.conversationId, cursorTargetKey);
+          persisted = checkpointStore.loadGuard(conversation.conversationId, checkpointTargetKey);
         } catch (error) {
-          debugLog(`guard cursor load: ${error instanceof Error ? error.message : String(error)}`);
+          debugLog(
+            `guard checkpoint load: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
         const cursor = persisted?.cursor;
         const deliveredIds = persisted?.sentIds ?? [];
@@ -670,8 +726,8 @@ export async function dispatchGuard(
               ...(input.cwd ? { cwd: input.cwd } : {}),
               ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
             },
-            cursorStore,
-            cursorTargetKey,
+            checkpointStore,
+            checkpointTargetKey,
           ),
         };
       }),
@@ -691,6 +747,7 @@ export async function dispatchGuard(
   for (const item of evaluated) {
     const report: GuardReport = {
       projectId: item.target.projectId,
+      targetKey: targetCheckpointKey(item.target),
       source,
       hook: hookName,
       toolName: reportToolName,

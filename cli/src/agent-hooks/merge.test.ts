@@ -19,22 +19,35 @@ afterEach(() => {
 });
 
 describe('hook command ownership', () => {
-  it('recognizes legacy bare provon commands', () => {
-    expect(isProvonGuardCommand('provon guard evaluate claude preToolUse')).toBe(true);
-    expect(isProvonTraceCommand('provon ingest trace claude postToolUse')).toBe(true);
-    expect(isProvonGuardCommand('provon ingest guard claude preToolUse')).toBe(true);
+  it('does not claim retired command shapes as current hooks', () => {
+    expect(isProvonGuardCommand('provon guard evaluate claude preToolUse')).toBe(false);
+    expect(isProvonTraceCommand('provon ingest trace claude postToolUse')).toBe(false);
+    expect(isProvonOwnedCommand('provon ingest guard claude preToolUse')).toBe(false);
   });
 
   it('recognizes the self-contained absolute node + bin.js launcher', () => {
     const guard =
       'PATH="/opt/node/bin:$PATH" PROVON_TRACE_CONFIG=\'{"project_id":"p"}\' ' +
-      "'/opt/node/bin/node' '/opt/provon/cli/dist/bin.js' guard evaluate dsh preToolUse";
+      "'/opt/node/bin/node' '/opt/provon/cli/dist/bin.js' hook invoke dsh preToolUse";
     const trace =
-      "PATH=\"/opt/node/bin:$PATH\" '/opt/node/bin/node' '/opt/provon/cli/dist/bin.js' ingest trace pi stop";
+      "PATH=\"/opt/node/bin:$PATH\" '/opt/node/bin/node' '/opt/provon/cli/dist/bin.js' hook invoke pi stop";
     expect(isProvonGuardCommand(guard)).toBe(true);
     expect(isProvonTraceCommand(trace)).toBe(true);
     expect(isProvonOwnedCommand(guard)).toBe(true);
     expect(isProvonOwnedCommand(trace)).toBe(true);
+  });
+
+  it('recognizes the current unified hook invoke entry and its phase', () => {
+    const decision =
+      "PATH=\"/opt/node/bin:$PATH\" '/opt/node/bin/node' '/opt/provon/cli/dist/bin.js' hook invoke claude preToolUse";
+    const evidence =
+      "PATH=\"/opt/node/bin:$PATH\" '/opt/node/bin/node' '/opt/provon/cli/dist/bin.js' hook invoke claude postToolUse";
+    expect(isProvonGuardCommand(decision)).toBe(true);
+    expect(isProvonTraceCommand(decision)).toBe(false);
+    expect(isProvonTraceCommand(evidence)).toBe(true);
+    expect(isProvonGuardCommand(evidence)).toBe(false);
+    expect(isProvonOwnedCommand(decision)).toBe(true);
+    expect(isProvonOwnedCommand(evidence)).toBe(true);
   });
 
   it('does not claim unrelated commands', () => {

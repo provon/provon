@@ -23,8 +23,8 @@ export function resolveOtelOrigin(explicit: string | undefined, apiOrigin: strin
   return /\/v1$/.test(value) ? value : `${value}/v1`;
 }
 
-export function evaluationEndpoint(apiOrigin: string): string {
-  return `${apiOrigin}/v1/eval`;
+export function guardEndpoint(apiOrigin: string): string {
+  return `${apiOrigin}/v1/guard`;
 }
 
 export function projectsEndpoint(apiOrigin: string): string {

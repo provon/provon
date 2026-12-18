@@ -34,7 +34,7 @@ describe('provon CLI', () => {
     expect(chunks.join('')).not.toContain('dev');
   });
 
-  it('advertises the Agent trace commands and API flags', async () => {
+  it('advertises the hook/plugin install surface and API flags', async () => {
     const chunks: string[] = [];
     const code = await runCli(['--help'], {
       stdout: (s) => chunks.push(s),
@@ -50,13 +50,13 @@ describe('provon CLI', () => {
     expect(help).toContain('config');
     expect(help).toContain('diagnose');
     expect(help).toContain('findings');
-    expect(help).toContain('guard');
+    expect(help).toMatch(/^\s+hook\b/m);
+    expect(help).toMatch(/^\s+plugin\b/m);
     expect(help).toContain('project');
-    expect(help).toContain('setup');
     expect(help).toContain('traces');
-    // The standalone ingest/backfill product surface is retired; the internal
-    // `ingest trace` hook entry stays registered but hidden from help.
-    expect(help).not.toContain('ingest');
+    // The old guard/setup/ingest product surface is gone; the unified runtime
+    // entry stays hidden under `hook invoke`.
+    expect(help).not.toMatch(/^\s+(setup|guard|ingest)\b/m);
     expect(help).not.toContain('sync');
     expect(help).not.toContain('transcripts');
     expect(help).not.toContain('telemetry');
@@ -119,7 +119,7 @@ describe('provon CLI', () => {
     });
   });
 
-  it('offers one integrated guard setup with agent, fail-mode and trace options', async () => {
+  it('offers one integrated hook install with agent, fail-mode and trace options', async () => {
     async function helpFor(args: string[]): Promise<string> {
       const chunks: string[] = [];
       const code = await runCli([...args, '--help'], {
@@ -130,33 +130,29 @@ describe('provon CLI', () => {
       return chunks.join('');
     }
 
-    const setupHelp = await helpFor(['setup']);
-    expect(setupHelp).toContain('guard');
-    expect(setupHelp).toContain('status');
-    expect(setupHelp).not.toContain('ingest');
-    expect(setupHelp).not.toContain('gateway');
-    expect(setupHelp).not.toContain('hooks [options]');
+    const hookHelp = await helpFor(['hook']);
+    expect(hookHelp).toContain('install');
+    expect(hookHelp).toContain('uninstall');
+    expect(hookHelp).toContain('status');
+    // The runtime invoke entry is hidden from the group help.
+    expect(hookHelp).not.toContain('invoke');
 
-    const guardHelp = await helpFor(['setup', 'guard']);
-    expect(guardHelp).toContain('--agent');
-    expect(guardHelp).toContain('--fail-mode');
-    expect(guardHelp).toContain('--uninstall');
-    // Trace capture is bundled into guard, so its filtering options live here.
-    expect(guardHelp).toContain('--mode');
-    expect(guardHelp).toContain('--report-level');
+    const installHelp = await helpFor(['hook', 'install']);
+    expect(installHelp).toContain('--agent');
+    expect(installHelp).toContain('--fail-mode');
+    // Trace capture is bundled into the hook, so its filtering options live here.
+    expect(installHelp).toContain('--mode');
+    expect(installHelp).toContain('--report-level');
 
-    // The standalone trace-only setup path was removed.
-    const ingestStderr: string[] = [];
-    const ingestCode = await runCli(['setup', 'ingest'], {
-      stdout: () => undefined,
-      stderr: (s) => ingestStderr.push(s),
-    });
-    expect(ingestCode).toBe(2);
+    const pluginHelp = await helpFor(['plugin']);
+    expect(pluginHelp).toContain('install');
+    expect(pluginHelp).toContain('uninstall');
+    expect(pluginHelp).toContain('status');
   });
 
-  it('runs the guard path for bare setup and reports missing credentials', async () => {
+  it('runs hook install and reports missing credentials', async () => {
     const stderr: string[] = [];
-    const code = await runCli(['setup'], {
+    const code = await runCli(['hook', 'install'], {
       env: { HOME: '/nonexistent-provon-home', PATH: '/usr/bin:/bin' },
       authStore: {
         configPath: () => '/tmp/provon-empty-test-config.json',
@@ -171,10 +167,10 @@ describe('provon CLI', () => {
     expect(stderr.join('')).toContain('MISSING_PROJECT_ID');
   });
 
-  it('rejects removed or unknown setup subcommands', async () => {
-    for (const selection of ['hooks', 'ingest']) {
+  it('rejects the removed setup command and unknown hook subcommands', async () => {
+    for (const args of [['setup'], ['hook', 'frobnicate'], ['plugin', 'install', 'hermes']]) {
       const chunks: string[] = [];
-      const code = await runCli(['setup', selection], {
+      const code = await runCli(args, {
         stdout: () => undefined,
         stderr: (s) => chunks.push(s),
       });

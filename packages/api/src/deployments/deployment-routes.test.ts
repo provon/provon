@@ -62,8 +62,8 @@ describe('API deployment routes', () => {
     expect(inventory).toContain('POST /v1/projects/:projectId/gateway/observability');
     expect(inventory).toContain('POST /v1/projects/:projectId/gateway/pause');
     expect(inventory).toContain('POST /v1/projects/:projectId/gateway/resume');
-    expect(inventory).toContain('POST /v1/eval');
-    expect(inventory).toContain('POST /v1/projects/:projectId/eval');
+    expect(inventory).toContain('POST /v1/guard');
+    expect(inventory).toContain('POST /v1/projects/:projectId/guard');
     expect(inventory.some((route) => /\/:id(?:\/|$)/.test(route))).toBe(false);
     expect(new Set(inventory).size).toBe(inventory.length);
   });
@@ -195,7 +195,7 @@ function otlpOptions() {
  */
 function workerRoutes(): ApiRouteModules {
   return {
-    eval: { authResolver },
+    guard: { authResolver },
     traces: {
       authResolver,
       traceStore: {} as never,

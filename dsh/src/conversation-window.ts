@@ -6,6 +6,7 @@ import {
   stringField,
   textFromContent,
 } from './content.js';
+import { dshItemId } from './record-identity.js';
 
 /**
  * Bounded conversation window for pre-execution reviews.
@@ -68,7 +69,6 @@ const MAX_RETAINED_INSTRUCTION_CHARS = 2_000;
 
 export class ConversationWindow {
   private readonly bySession = new Map<string, SessionState>();
-  private entrySequence = 0;
 
   handle(session: Session, event: SessionEvent): void {
     const state = this.stateFor(session);
@@ -78,7 +78,7 @@ export class ConversationWindow {
         const draft = userEntry(session, event);
         // An empty message carries no authority and must not become a
         // placeholder root instruction that masks the missing-instruction gap.
-        if (draft) this.append(entries, { ...draft, id: this.nextEntryId() });
+        if (draft) this.append(entries, { ...draft, id: dshItemId(session.id, event, 'message') });
         break;
       }
       case 'assistant/message': {
@@ -86,7 +86,7 @@ export class ConversationWindow {
         const text = textFromContent(message?.content);
         if (text)
           this.append(entries, {
-            id: this.nextEntryId(),
+            id: dshItemId(session.id, event, 'message'),
             kind: 'assistant',
             text: bound(text, MAX_MESSAGE_CHARS),
           });
@@ -97,7 +97,7 @@ export class ConversationWindow {
         if (!name) break;
         const callId = stringField(event.data, 'callId');
         this.append(entries, {
-          id: this.nextEntryId(),
+          id: dshItemId(session.id, event, 'tool-call'),
           kind: 'tool_call',
           ...(callId ? { callId } : {}),
           name,
@@ -122,7 +122,7 @@ export class ConversationWindow {
           isError = exitCode !== undefined && exitCode !== 0;
         }
         this.append(entries, {
-          id: this.nextEntryId(),
+          id: dshItemId(session.id, event, 'tool-result'),
           kind: 'tool_output',
           callId,
           text: bound(text, MAX_TOOL_OUTPUT_CHARS),
@@ -214,11 +214,6 @@ export class ConversationWindow {
       const removed = entries.shift()!;
       total -= entrySize(removed);
     }
-  }
-
-  private nextEntryId(): string {
-    this.entrySequence += 1;
-    return `dsh-entry-${this.entrySequence}`;
   }
 }
 

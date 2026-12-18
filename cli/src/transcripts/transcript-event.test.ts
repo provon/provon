@@ -74,8 +74,10 @@ describe('transcript event cross-adapter conformance', () => {
     expect(transcriptEvents[1]).toEqual(transcriptEvents[2]);
     expect(transcriptEvents[0]).toEqual({
       id: 'response-1',
+      recordKey: 'response-1',
       parentId: null,
       kind: 'message',
+      lifecycleType: null,
       role: 'assistant',
       timestampMs: 1_784_937_602_000,
       text: 'token [REDACTED]',

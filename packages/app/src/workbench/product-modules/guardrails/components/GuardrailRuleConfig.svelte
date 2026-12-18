@@ -8,7 +8,12 @@
   import GuardrailChoiceChips from './GuardrailChoiceChips.svelte';
   import ToolCallDenylistEditor from './ToolCallDenylistEditor.svelte';
   import SemanticPolicyEditor from './SemanticPolicyEditor.svelte';
-  import type { GuardrailAction, GuardrailRuleDef } from '../guardrail-rules';
+  import TagInput from '../../rules/controls/TagInput.svelte';
+  import NumberStepper from '../../rules/controls/NumberStepper.svelte';
+  import QuotaPresetInput from '../../rules/controls/QuotaPresetInput.svelte';
+  import ThresholdSlider from '../../rules/controls/ThresholdSlider.svelte';
+  import { joinCommaTags, parseTagList } from '../../rules/controls/tag-input';
+  import type { GuardrailAction, GuardrailRuleDef, ParamField } from '../guardrail-rules';
   import {
     ruleActionChoices,
     type RuleState,
@@ -66,6 +71,23 @@
       .split(',')
       .map((entry) => entry.trim())
       .filter(Boolean);
+  }
+
+  function numericValue(field: ParamField): number {
+    const value = state.params[field.key];
+    return typeof value === 'number' && Number.isFinite(value) ? value : Number(field.default);
+  }
+
+  /** Continuous numeric edit (slider drag / typing): mark dirty + debounce. */
+  function liveNumber(key: string, value: number): void {
+    state.params[key] = value;
+    onDraftInput?.();
+  }
+
+  /** Discrete numeric commit (tier/preset/stepper/blur): persist now. */
+  function commitNumber(key: string, value: number): void {
+    state.params[key] = value;
+    onSave();
   }
 </script>
 
@@ -132,22 +154,82 @@
         />
       </GuardrailField>
     {:else if field.kind === 'number'}
-      <GuardrailField label={field.label} for={`${rule.rule}-${field.key}`} helper={field.helper}>
-        <div class="flex items-center gap-1.5">
-          <Input
-            id={`${rule.rule}-${field.key}`}
-            type="number"
-            min={field.min}
-            bind:value={state.params[field.key]}
-            oninput={() => onDraftInput?.()}
-            onchange={() => onSave()}
-            class="h-8 w-24 text-label shadow-none"
+      {#if field.tiers}
+        <GuardrailField label={field.label} helper={field.helper}>
+          <Segmented
+            value={String(numericValue(field))}
+            options={(field.tiers ?? []).map((tier) => ({
+              value: String(tier.value),
+              label: tier.label,
+              description: tier.description,
+            }))}
+            ariaLabel={field.label}
+            onValueChange={(value) => commitNumber(field.key, Number(value))}
           />
-          {#if field.suffix}
-            <span class="text-caption text-muted-foreground">{field.suffix}</span>
-          {/if}
-        </div>
-      </GuardrailField>
+        </GuardrailField>
+      {:else if field.slider}
+        <GuardrailField label={field.label} helper={field.helper}>
+          <ThresholdSlider
+            value={numericValue(field)}
+            min={field.slider.min}
+            max={field.slider.max}
+            step={field.slider.step}
+            lowLabel={field.slider.lowLabel}
+            highLabel={field.slider.highLabel}
+            formatValue={field.slider.percent ? (value) => `${Math.round(value)}%` : undefined}
+            ariaLabel={field.label}
+            onLive={(value) => liveNumber(field.key, value)}
+          />
+        </GuardrailField>
+      {:else if field.presets}
+        <GuardrailField label={field.label} for={`${rule.rule}-${field.key}`} helper={field.helper}>
+          <QuotaPresetInput
+            id={`${rule.rule}-${field.key}`}
+            value={numericValue(field)}
+            presets={field.presets}
+            suffix={field.suffix}
+            min={field.min ?? 1}
+            ariaLabel={field.label}
+            onLive={(value) => liveNumber(field.key, value)}
+            onCommit={(value) => commitNumber(field.key, value)}
+          />
+        </GuardrailField>
+      {:else if field.stepper}
+        <GuardrailField label={field.label} for={`${rule.rule}-${field.key}`} helper={field.helper}>
+          <div class="flex items-center gap-1.5">
+            <NumberStepper
+              id={`${rule.rule}-${field.key}`}
+              value={numericValue(field)}
+              min={field.stepper.min ?? field.min ?? 1}
+              max={field.stepper.max ?? Number.MAX_SAFE_INTEGER}
+              step={field.stepper.step ?? 1}
+              ariaLabel={field.label}
+              onLive={(value) => liveNumber(field.key, value)}
+              onCommit={(value) => commitNumber(field.key, value)}
+            />
+            {#if field.suffix}
+              <span class="text-caption text-muted-foreground">{field.suffix}</span>
+            {/if}
+          </div>
+        </GuardrailField>
+      {:else}
+        <GuardrailField label={field.label} for={`${rule.rule}-${field.key}`} helper={field.helper}>
+          <div class="flex items-center gap-1.5">
+            <Input
+              id={`${rule.rule}-${field.key}`}
+              type="number"
+              min={field.min}
+              bind:value={state.params[field.key]}
+              oninput={() => onDraftInput?.()}
+              onchange={() => onSave()}
+              class="h-8 w-24 text-label shadow-none"
+            />
+            {#if field.suffix}
+              <span class="text-caption text-muted-foreground">{field.suffix}</span>
+            {/if}
+          </div>
+        </GuardrailField>
+      {/if}
     {:else if field.kind === 'stringList'}
       <GuardrailField
         label={field.label}
@@ -155,16 +237,15 @@
         helper={field.helper}
         class={FULL_WIDTH}
       >
-        <Input
+        <TagInput
           id={`${rule.rule}-${field.key}`}
-          value={String(state.params[field.key] ?? field.default)}
-          placeholder={field.placeholder}
-          oninput={(event) => {
-            state.params[field.key] = event.currentTarget.value;
-            onDraftInput?.();
+          ariaLabel={field.label}
+          placeholder={field.placeholder ?? 'Type a term and press Enter'}
+          value={parseTagList(String(state.params[field.key] ?? field.default))}
+          onChange={(tags) => {
+            state.params[field.key] = joinCommaTags(tags);
+            onSave();
           }}
-          onchange={() => onSave()}
-          class="h-8 text-label shadow-none"
         />
       </GuardrailField>
     {:else if field.kind === 'toolCallDenylistRules'}

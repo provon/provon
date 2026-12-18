@@ -108,38 +108,6 @@ export function legacyDshHooksPresent(): boolean {
   return false;
 }
 
-export interface DshBundleGuidance {
-  target: 'dsh';
-  integration: '@provon/dsh';
-  /** Why the CLI no longer installs generated hooks for dsh. */
-  reason: string;
-  installCommand: string;
-  keyHint: string;
-  restart: string;
-  profiles: string[];
-  legacyInstalled: boolean;
-  cleanupCommand: string;
-}
-
-/** User-facing migration/onboarding guidance for the supported dsh bundle. */
-export function dshBundleGuidance(): DshBundleGuidance {
-  const profiles = listDshProfiles();
-  const profileFlag = profiles[0] ? ` --profile ${profiles[0]}` : '';
-  return {
-    target: 'dsh',
-    integration: '@provon/dsh',
-    reason:
-      'The in-process @provon/dsh plugin guards tool calls with full conversation context and records complete turn traces; the retired CLI-generated hooks were guard-only and could not feed session diagnosis.',
-    installCommand: `dsh plugin${profileFlag} add @provon/dsh`,
-    keyHint:
-      'Set the project API key in Settings → Plugins → Provon (apiKey), or export PROVON_API_KEY before starting dsh. The key needs evaluations:invoke and telemetry:ingest.',
-    restart: 'Restart dsh after installing the plugin, then verify with /provon.',
-    profiles,
-    legacyInstalled: legacyDshHooksPresent(),
-    cleanupCommand: 'provon setup guard --agent deepseek-harness --uninstall',
-  };
-}
-
 /** Remove one component's retired marker-fenced patch block from all profiles. */
 function unpatchProfileYml(profile: string, component: HookComponent): boolean {
   const patchPath = profilePatchPath(profile);

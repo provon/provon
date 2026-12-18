@@ -148,8 +148,8 @@ func TestEvaluateToolCallSendsURLBearerAndDefaultEnvelope(t *testing.T) {
 	if req.method != http.MethodPost {
 		t.Fatalf("method = %s, want POST", req.method)
 	}
-	if req.path != "/v1/eval" {
-		t.Fatalf("path = %s, want /v1/eval", req.path)
+	if req.path != "/v1/guard" {
+		t.Fatalf("path = %s, want /v1/guard", req.path)
 	}
 	if got := req.headers.Get("Authorization"); got != "Bearer "+testAPIKey {
 		t.Fatalf("Authorization = %q", got)
@@ -165,13 +165,15 @@ func TestEvaluateToolCallSendsURLBearerAndDefaultEnvelope(t *testing.T) {
 	}
 
 	assertJSONEqual(t, req.body, map[string]any{
-		"stage":          "tool_call_pre",
 		"conversationId": "conv_1",
 		"toolCall": map[string]any{
 			"kind": "native_tool",
 			"name": "bash",
 		},
 	})
+	if strings.Contains(string(req.body), `"stage"`) {
+		t.Fatalf("request body must not contain stage: %s", req.body)
+	}
 }
 
 func TestKindDefaultsToNativeTool(t *testing.T) {
@@ -237,7 +239,6 @@ func TestFriendlyInputMapsToFullSnakeCaseEnvelope(t *testing.T) {
 	}
 
 	assertJSONEqual(t, (*requests)[0].body, map[string]any{
-		"stage":          "tool_call_pre",
 		"conversationId": "conv_123",
 		"cursor":         "cur_prev",
 		"source":         "dsh",
@@ -498,7 +499,6 @@ func TestEvaluateRawEnvelopeIsSentUnchanged(t *testing.T) {
 	client := newTestClient(t, server.URL)
 
 	envelope := EvaluationRequest{
-		Stage:          "tool_call_pre",
 		ConversationID: "conv_raw",
 		Source:         SourceClaude,
 		ToolCall: PendingToolCall{
@@ -510,7 +510,6 @@ func TestEvaluateRawEnvelopeIsSentUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertJSONEqual(t, (*requests)[0].body, map[string]any{
-		"stage":          "tool_call_pre",
 		"conversationId": "conv_raw",
 		"source":         "claude",
 		"toolCall": map[string]any{
@@ -737,7 +736,7 @@ func TestBaseURLTrailingSlashNormalized(t *testing.T) {
 	if _, err := client.EvaluateToolCall(context.Background(), EvaluateToolCallInput{Name: "bash"}); err != nil {
 		t.Fatal(err)
 	}
-	if (*requests)[0].path != "/v1/eval" {
+	if (*requests)[0].path != "/v1/guard" {
 		t.Fatalf("path = %s", (*requests)[0].path)
 	}
 }

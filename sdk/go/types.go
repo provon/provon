@@ -1,6 +1,6 @@
 package provon
 
-// This file defines the typed contract for POST /v1/eval.
+// This file defines the typed contract for POST /v1/guard.
 //
 // The *Request types mirror the snake_case HTTP envelope exactly and are used
 // by Client.Evaluate as the raw escape hatch. EvaluateToolCallInput is the
@@ -244,14 +244,14 @@ type ProjectInstruction struct {
 }
 
 // EvaluationRequest is the raw incremental envelope accepted by
-// POST /v1/eval. Stage is always "tool_call_pre". Send it with
-// Client.Evaluate when your adapter already builds the wire contract.
+// POST /v1/guard. The guard endpoint is the synchronous pre-tool decision
+// boundary, so there is no stage field. Send it with Client.Evaluate when
+// your adapter already builds the wire contract.
 //
 // The request is incremental: ConversationID identifies the stable
 // conversation and Delta carries only the new entries since Cursor. The
 // client does not persist cursors; the caller owns them.
 type EvaluationRequest struct {
-	Stage                    string               `json:"stage"`
 	ConversationID           string               `json:"conversationId"`
 	Cursor                   string               `json:"cursor,omitempty"`
 	Source                   AgentHookSource      `json:"source,omitempty"`
@@ -304,7 +304,7 @@ type EvaluationFailure struct {
 	Message   string      `json:"message"`
 }
 
-// EvaluateResult is the decoded response of POST /v1/eval.
+// EvaluateResult is the decoded response of POST /v1/guard.
 //
 // Fields use the server's snake_case JSON names while remaining idiomatic Go
 // identifiers. Raw retains the complete original payload for forward

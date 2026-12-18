@@ -6,7 +6,7 @@ updated: 2026-12-12
 # SDKs
 
 The Provon SDKs are typed clients for the guard decision endpoint
-`POST /v1/eval`. They authenticate with a project API key, and the project is derived from that
+`POST /v1/guard`. They authenticate with a project API key, and the project is derived from that
 key's scope, so constructors take only the API key (and optional base URL). They let your own
 application or agent runtime ask Provon for an
 `allow`, `deny`, or `ask` decision before a tool call executes, without hand-building the wire

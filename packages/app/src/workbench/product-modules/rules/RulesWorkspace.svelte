@@ -385,10 +385,7 @@
                         </span>
                       {/if}
                     {/snippet}
-                    {#snippet menu({ expand })}
-                      <DropdownMenu.Item class="cursor-pointer text-label" onclick={expand}>
-                        Configure
-                      </DropdownMenu.Item>
+                    {#snippet menu()}
                       <DropdownMenu.Item
                         class="cursor-pointer text-label"
                         disabled={!ec.hitStats || ehits === 0}
@@ -484,9 +481,6 @@
                       {/if}
                     {/snippet}
                     {#snippet menu({ expand })}
-                      <DropdownMenu.Item class="cursor-pointer text-label" onclick={expand}>
-                        Configure
-                      </DropdownMenu.Item>
                       <DropdownMenu.Item
                         class="cursor-pointer gap-2 text-label"
                         onclick={() => {

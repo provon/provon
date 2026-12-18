@@ -22,6 +22,7 @@ import {
 } from './guard-record.js';
 import { spanIdFor, traceIdFor } from './ids.js';
 import { makeSpan } from './otel.js';
+import { dshItemId, dshRecordBase } from './record-identity.js';
 
 type TraceContent = 'full' | 'summary';
 
@@ -61,6 +62,8 @@ interface PendingTool {
   startMs: number;
   step: number;
   cwd?: string;
+  /** Canonical guard delta id for the tool/call event. */
+  callItemId: string;
 }
 
 interface GuardTask {
@@ -98,11 +101,14 @@ class TurnTrace {
   readonly traceId: string;
   readonly rootSpanId: string;
   readonly userMessages: string[] = [];
+  /** Canonical ids of the direct user message records in this turn. */
+  readonly userRecordIds: string[] = [];
   cwd?: string;
   posture: TurnPosture = {};
   model?: string;
   provider?: string;
   maxTokens?: number;
+  contextWindow?: number;
   gatewayUsagePending = false;
   finishing = false;
 
@@ -142,6 +148,8 @@ export class SessionTrace {
   private readonly pendingEmits = new Set<Promise<void>>();
   private readonly callByApprovalId = new Map<string, string>();
   private readonly callByJobId = new Map<string, string>();
+  /** Shape-changing events (splice/compaction) that arrive before turn/start. */
+  private readonly pendingLifecycle: SessionEvent[] = [];
   private currentTurn: number | undefined;
   private posture: TurnPosture = {};
   private systemInstruction: string | undefined;
@@ -212,7 +220,17 @@ export class SessionTrace {
       case 'subagent/catalog':
         this.subagentCatalog(event);
         break;
+      case 'agent/inbox/spliced':
+        // Message insertion/removal (including deletions) in the model inbox.
+        this.recordLifecycle(event);
+        break;
+      case 'request/context':
+        this.requestContext(event);
+        break;
       default:
+        // Compaction events vary by host version (`agent/inbox/compacted`,
+        // `session/compact`, ...); keep every compaction-shaped record.
+        if (/compact/i.test(event.type)) this.recordLifecycle(event);
         break;
     }
   }
@@ -264,8 +282,95 @@ export class SessionTrace {
     const created = new TurnTrace(number, time, this.options.sessionId);
     created.cwd = this.options.cwd?.();
     created.posture = { ...this.posture };
+    // Lifecycle events (e.g. inbox splice) can be committed before turn/start;
+    // attach them to the turn they precede so nothing is dropped.
+    for (const event of this.pendingLifecycle) {
+      created.spans.push(this.lifecycleSpan(event, created));
+    }
+    this.pendingLifecycle.length = 0;
     this.turns.set(number, created);
     return created;
+  }
+
+  private requestContext(event: SessionEvent): void {
+    const contextWindow = numberField(event.data, 'contextWindow');
+    if (contextWindow === undefined || this.currentTurn === undefined) return;
+    const turn = this.turns.get(this.currentTurn);
+    if (turn) turn.contextWindow = contextWindow;
+  }
+
+  /** Attach a shape-changing event to the active turn, buffering pre-turn ones. */
+  private recordLifecycle(event: SessionEvent): void {
+    if (this.disposed) return;
+    const turn = this.currentTurn !== undefined ? this.turns.get(this.currentTurn) : undefined;
+    if (turn) turn.spans.push(this.lifecycleSpan(event, turn));
+    else this.pendingLifecycle.push(event);
+  }
+
+  private lifecycleSpan(event: SessionEvent, turn: TurnTrace): OTelSpan {
+    const data = asRecord(event.data) ?? {};
+    const isSplice = event.type === 'agent/inbox/spliced';
+    const lifecycleType = isSplice
+      ? 'message_splice'
+      : /compact/i.test(event.type)
+        ? 'context_compaction'
+        : 'lifecycle_record';
+    const attributes: Record<string, AttributeValue> = {
+      ...this.baseAttributes(),
+      'gen_ai.operation.name': 'session_lifecycle',
+      'provon.lifecycle.type': lifecycleType,
+      'provon.lifecycle.event': event.type,
+      'provon.dsh.turn': turn.number,
+      'provon.dsh.seq': event.seq,
+      'provon.record.id': dshRecordBase(this.options.sessionId, event),
+      'provon.record.item_id': dshItemId(this.options.sessionId, event, 'lifecycle'),
+    };
+
+    if (isSplice) {
+      const target = stringField(data, 'target');
+      if (target) attributes['provon.lifecycle.target'] = target;
+      const start = numberField(data, 'start');
+      if (start !== undefined) attributes['provon.lifecycle.start'] = start;
+      const removedCount = numberField(data, 'removedCount');
+      if (removedCount !== undefined) attributes['provon.lifecycle.removed_count'] = removedCount;
+      const inserted = Array.isArray(data.inserted) ? data.inserted : [];
+      attributes['provon.lifecycle.inserted_count'] = inserted.length;
+    }
+
+    // Summary mode keeps structural facts but omits message content.
+    if (this.options.content === 'full') {
+      attributes['provon.transcript.record'] = truncateJson(JSON.stringify(data));
+    } else {
+      attributes['provon.content.redacted'] = true;
+    }
+
+    const name =
+      lifecycleType === 'message_splice'
+        ? 'message splice'
+        : lifecycleType === 'context_compaction'
+          ? 'context compaction'
+          : 'lifecycle event';
+
+    return makeSpan({
+      traceId: turn.traceId,
+      spanId: spanIdFor([
+        'dsh',
+        this.options.sessionId,
+        String(turn.number),
+        'lifecycle',
+        String(event.seq),
+        event.type,
+      ]),
+      parentSpanId: turn.rootSpanId,
+      name,
+      kind: 'INTERNAL',
+      startMs: event.time,
+      endMs: event.time,
+      status: 'OK',
+      attributes,
+      conversationId: this.conversationId(),
+      resourceAttributes: this.options.resourceAttributes(),
+    });
   }
 
   private turnNumber(event: SessionEvent): number {
@@ -307,6 +412,7 @@ export class SessionTrace {
     const turn = this.turns.get(this.currentTurn);
     if (!turn) return;
     turn.rememberUserText(textFromContent(data.content));
+    turn.userRecordIds.push(dshItemId(this.options.sessionId, event, 'message'));
   }
 
   private assistantMessage(event: SessionEvent): void {
@@ -330,6 +436,9 @@ export class SessionTrace {
       'gen_ai.operation.name': 'chat',
       'provon.dsh.turn': turn.number,
       'provon.dsh.step': stepNumber,
+      // Same canonical id the guard ConversationWindow assigns this entry.
+      'provon.record.id': dshRecordBase(this.options.sessionId, event),
+      'provon.record.item_id': dshItemId(this.options.sessionId, event, 'message'),
       ...(gatewayUsage ? { 'provon.usage.external': 'gateway' } : usageAttributes(data?.usage)),
     };
     if (turn.provider) attributes['gen_ai.provider.name'] = turn.provider;
@@ -418,6 +527,7 @@ export class SessionTrace {
       startMs: event.time,
       step: numberField(event.data, 'step') ?? 0,
       cwd: turn.cwd,
+      callItemId: dshItemId(this.options.sessionId, event, 'tool-call'),
     });
   }
 
@@ -447,6 +557,11 @@ export class SessionTrace {
       'gen_ai.tool.call.id': callId,
       'provon.dsh.turn': turn.number,
       'provon.dsh.step': stepNumber,
+      // The result event id matches the guard tool_output entry; the paired
+      // call event id is retained so the tool_call entry is also reachable.
+      'provon.record.id': dshRecordBase(this.options.sessionId, event),
+      'provon.record.item_id': dshItemId(this.options.sessionId, event, 'tool-result'),
+      ...(pending?.callItemId ? { 'provon.record.call_item_id': pending.callItemId } : {}),
     };
     if (pending?.cwd ?? turn.cwd) attributes['provon.cwd'] = (pending?.cwd ?? turn.cwd)!;
     if (this.options.content === 'full') {
@@ -648,6 +763,11 @@ export class SessionTrace {
       'provon.dsh.turn': turn.number,
       'provon.dsh.turn.end_reason': reason.kind,
     };
+    // User messages have no dedicated span; their canonical guard entry ids are
+    // carried on the turn root so they remain joinable to the eval delta.
+    if (turn.userRecordIds.length > 0) {
+      attributes['provon.record.item_ids'] = turn.userRecordIds;
+    }
     if (this.options.completionContract !== false) {
       attributes['provon.conversation.completion_contract'] = 'either';
     }
@@ -657,6 +777,9 @@ export class SessionTrace {
       attributes['gen_ai.response.model'] = turn.model;
     }
     if (turn.maxTokens !== undefined) attributes['gen_ai.request.max_tokens'] = turn.maxTokens;
+    if (turn.contextWindow !== undefined) {
+      attributes['provon.context.window'] = turn.contextWindow;
+    }
     if (turn.cwd) attributes['provon.cwd'] = turn.cwd;
     if (turn.posture.permission) attributes['provon.permission.preset'] = turn.posture.permission;
     if (turn.posture.sandbox) attributes['provon.sandbox.mode'] = turn.posture.sandbox;

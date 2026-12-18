@@ -5,7 +5,7 @@ import type { PendingToolAction } from '@provon/guardrails/types';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import type { ReviewTranscriptEntry } from './conversation-window.js';
 import { asRecord, stringField } from './content.js';
-import { evaluationEndpoint, projectsEndpoint } from './endpoints.js';
+import { guardEndpoint, projectsEndpoint } from './endpoints.js';
 
 export type GuardAction = 'allow' | 'deny' | 'ask';
 
@@ -109,7 +109,7 @@ export class ProvonClient {
 
   async evaluate(input: GuardRequest): Promise<GuardEvaluation> {
     const pending = pendingToolCall(input);
-    const response = await fetch(evaluationEndpoint(this.options.apiOrigin), {
+    const response = await fetch(guardEndpoint(this.options.apiOrigin), {
       method: 'POST',
       headers: {
         ...this.headers(),
@@ -122,7 +122,6 @@ export class ProvonClient {
           : {}),
       },
       body: JSON.stringify({
-        stage: 'tool_call_pre',
         source: 'dsh',
         conversationId: input.conversationId,
         ...(input.cursor ? { cursor: input.cursor } : {}),

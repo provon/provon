@@ -11,7 +11,7 @@ import type {
 export const DEFAULT_BASE_URL = 'https://api.provon.dev';
 export const DEFAULT_TIMEOUT_MS = 8_000;
 
-const EVALUATE_PATH = '/v1/eval';
+const GUARD_PATH = '/v1/guard';
 
 interface ErrorBodyInfo {
   code?: string;
@@ -58,7 +58,7 @@ export class Provon {
    * when a host adapter already builds the wire contract.
    */
   async evaluate(envelope: GuardrailEvaluationRequest): Promise<EvaluateResult> {
-    const url = `${this.baseUrl}${EVALUATE_PATH}`;
+    const url = `${this.baseUrl}${GUARD_PATH}`;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The racing promise guarantees the call rejects on timeout even when an

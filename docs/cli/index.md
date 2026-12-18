@@ -1,8 +1,8 @@
 # Provon CLI
 
 The Provon CLI provides command-line access to project context, traces, local diagnosis,
-Findings, and guard hook setup. Use it for repeatable investigation and automation; use the
-Workbench for interactive review and project administration.
+Findings, and Agent Hook / plugin installation. Use it for repeatable investigation and automation;
+use the Workbench for interactive review, Rules configuration, and project administration.
 
 ## First Successful Workflow
 
@@ -41,18 +41,19 @@ provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"
 
 ## Commands By Task
 
-| Task                                              | Command group    | Guide                                 |
-| ------------------------------------------------- | ---------------- | ------------------------------------- |
-| Configure authentication and origins              | `auth`, `config` | [Authentication](./authentication.md) |
-| Browse organizations and projects                 | `workspace`      | [Workspace](./workspace.md)           |
-| Select the active project                         | `project`        | [Authentication](./authentication.md) |
-| Manage project API keys and usage policies        | `api-keys`       | [API keys](./api-keys.md)             |
-| Query, summarize, and export traces               | `traces`         | [Traces](./traces.md)                 |
-| Set up guard hooks (with bundled trace evidence)  | `setup`          | [Setup CLI](./install-hooks.md)       |
-| Diagnose local evidence against diagnostic Rules  | `diagnose`       | [Diagnose](./diagnose.md)             |
-| Review Findings and create work items             | `findings`       | [Findings](./findings.md)             |
-| Manage connector integrations                     | `connectors`     | [Connectors](./connectors.md)         |
-| Check authentication, API reachability, and hooks | `doctor`         | [Troubleshooting](#troubleshooting)   |
+| Task                                                 | Command group    | Guide                                 |
+| ---------------------------------------------------- | ---------------- | ------------------------------------- |
+| Configure authentication and origins                 | `auth`, `config` | [Authentication](./authentication.md) |
+| Browse organizations and projects                    | `workspace`      | [Workspace](./workspace.md)           |
+| Select the active project                            | `project`        | [Authentication](./authentication.md) |
+| Manage project API keys and usage policies           | `api-keys`       | [API keys](./api-keys.md)             |
+| Query, summarize, and export traces                  | `traces`         | [Traces](./traces.md)                 |
+| Install/manage the Agent Hook (decisions + evidence) | `hook`           | [Hook CLI](./install-hooks.md)        |
+| Install/manage the DeepSeek Harness plugin           | `plugin`         | [DSH plugin](../connect/dsh.md)       |
+| Diagnose local evidence against diagnostic Rules     | `diagnose`       | [Diagnose](./diagnose.md)             |
+| Review Findings and create work items                | `findings`       | [Findings](./findings.md)             |
+| Manage connector integrations                        | `connectors`     | [Connectors](./connectors.md)         |
+| Check authentication, API reachability, and hooks    | `doctor`         | [Troubleshooting](#troubleshooting)   |
 
 ## Global Options
 
@@ -75,7 +76,7 @@ do not parse human-readable messages as a stable API.
 ## Environment Check
 
 `provon doctor` checks API reachability, the resolved credential type, whether the selected project
-is visible, and which guard/trace hooks are installed. It exits non-zero with
+is visible, and which Agent Hook events are installed. It exits non-zero with
 `doctor.api_unreachable` when the API origin cannot be reached.
 
 ## Build From The Repository

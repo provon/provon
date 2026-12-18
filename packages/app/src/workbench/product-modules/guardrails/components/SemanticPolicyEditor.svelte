@@ -12,6 +12,8 @@
   import Plus from '@lucide/svelte/icons/plus';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import GuardrailField from './GuardrailField.svelte';
+  import TagInput from '../../rules/controls/TagInput.svelte';
+  import { joinCommaTags, parseTagList } from '../../rules/controls/tag-input';
   import {
     togglePolicyDirection,
     type SemanticPolicyDraft,
@@ -114,12 +116,15 @@
           for={`${idPrefix}-tool-patterns`}
           helper="Leave blank to check every tool call."
         >
-          <Input
+          <TagInput
             id={`${idPrefix}-tool-patterns`}
-            bind:value={policyDraft.toolPatternsText}
+            ariaLabel="Tool patterns"
             placeholder="Bash, Write, mcp__* — blank checks all"
-            onchange={() => onSave()}
-            class="h-8 text-label shadow-none"
+            value={parseTagList(policyDraft.toolPatternsText)}
+            onChange={(tags) => {
+              policyDraft.toolPatternsText = joinCommaTags(tags);
+              onSave();
+            }}
           />
         </GuardrailField>
       </div>
@@ -196,12 +201,15 @@
           Reported categories (optional)
         </summary>
         <div class="mt-2">
-          <Input
+          <TagInput
             id={`${idPrefix}-categories`}
-            bind:value={policyDraft.categoriesText}
+            ariaLabel="Reported categories"
             placeholder="pii, pricing — blank accepts any category"
-            onchange={() => onSave()}
-            class="h-8 text-label shadow-none"
+            value={parseTagList(policyDraft.categoriesText)}
+            onChange={(tags) => {
+              policyDraft.categoriesText = joinCommaTags(tags);
+              onSave();
+            }}
           />
         </div>
       </details>

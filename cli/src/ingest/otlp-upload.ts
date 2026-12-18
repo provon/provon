@@ -100,34 +100,42 @@ export interface DirectOtlpUploadInput {
   headers?: Record<string, string>;
   payload: OtlpTraceExportRequest;
   maxPayloadBytes?: number;
+  timeoutMs?: number;
 }
 
 /**
  * POST an OTLP trace export directly to an OTLP/HTTP endpoint via fetch.
  * Used by the hooks runtime where a full CliApiClient would be too heavy.
- * Chunks large payloads automatically. Returns silently on failure
- * (callers should log but never throw into the agent hook).
+ * Chunks large payloads automatically. Returns true only when every chunk was
+ * accepted (2xx); false on any transport/HTTP failure so callers can keep
+ * their watermark un-advanced and replay the same stable spans. Never throws
+ * into the agent hook.
  */
-export async function postOtlpTraces(input: DirectOtlpUploadInput): Promise<void> {
+export async function postOtlpTraces(input: DirectOtlpUploadInput): Promise<boolean> {
   const url = input.endpoint.endsWith('/traces')
     ? input.endpoint
     : `${input.endpoint.replace(/\/+$/, '')}/traces`;
   const chunks = chunkOtlpExport(input.payload, input.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES);
+  const signal =
+    input.timeoutMs && input.timeoutMs > 0 ? AbortSignal.timeout(input.timeoutMs) : undefined;
   for (const chunk of chunks) {
     try {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(input.headers ?? {}) },
         body: JSON.stringify(chunk),
+        ...(signal ? { signal } : {}),
       });
       if (!res.ok) {
-        // Best-effort: hooks must not surface errors to the agent.
-        break;
+        // Best-effort: hooks must not surface errors to the agent. The caller
+        // treats this as "not acknowledged" and replays on the next event.
+        return false;
       }
     } catch {
-      break;
+      return false;
     }
   }
+  return true;
 }
 
 // ---------- CliApiClient upload (sync backfill) ----------

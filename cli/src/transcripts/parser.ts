@@ -8,6 +8,7 @@ export interface ParseAgentTranscriptInput {
   text: string;
   filePath?: string;
   sanitization?: TranscriptSanitizationOptions;
+  sourceOverride?: AgentTranscriptSource;
 }
 
 export interface AgentTranscriptDetection {
@@ -23,10 +24,11 @@ export interface AgentTranscriptDetection {
 
 export function parseAgentTranscript(input: ParseAgentTranscriptInput): AgentTranscript {
   const detection = detectAgentTranscriptFormat({ text: input.text, filePath: input.filePath });
+  const source = input.sourceOverride ?? detection.source;
 
-  if (detection.source === 'codex') return parseCodexJsonlTranscript(input);
-  if (detection.source === 'pi') return parsePiTranscript(input);
-  if (detection.source === 'generic') {
+  if (source === 'codex') return parseCodexJsonlTranscript(input);
+  if (source === 'pi') return parsePiTranscript(input);
+  if (source === 'generic') {
     return parsePiTranscript({ ...input, source: 'generic' });
   }
   return parseClaudeCodeJsonlTranscript(input);

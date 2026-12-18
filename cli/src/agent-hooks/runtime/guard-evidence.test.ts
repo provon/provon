@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -83,7 +83,6 @@ describe('guard evidence action mapping', () => {
       cwd: '/repo',
     });
     expect(request).toMatchObject({
-      stage: 'tool_call_pre',
       source: 'claude',
       conversationId: 'claude-code:session_1',
       delta: [],
@@ -243,7 +242,67 @@ describe('guard transcript projection and stable ids', () => {
     const first = readGuardTranscript(file)?.entries.map((entry) => entry.id);
     const second = readGuardTranscript(file)?.entries.map((entry) => entry.id);
     expect(second).toEqual(first);
-    expect(first).toEqual(['record-uuid-1#e0', 'record-uuid-1#e1']);
+    expect(first).toEqual(['record-uuid-1', 'record-uuid-1:tool-call:0']);
+  });
+
+  it('uses the same canonical ids as the Claude trace projection', () => {
+    const file = transcript([
+      {
+        uuid: 'shared-uuid',
+        sessionId: 's1',
+        type: 'assistant',
+        message: assistantToolUse.message,
+      },
+    ]);
+
+    const guardIds = readGuardTranscript(file)?.entries.map((entry) => entry.id) ?? [];
+    const trace = parseClaudeCodeJsonlTranscript({
+      text: readFileSync(file, 'utf8'),
+      filePath: file,
+    });
+    const traceIds = trace.events.map((event) => event.id);
+
+    // The guard text entry and tool-call entry ids must equal the matching
+    // trace message/tool-call event ids.
+    for (const guardId of guardIds) {
+      expect(traceIds).toContain(guardId);
+    }
+    expect(trace.events.every((event) => event.recordKey === 'shared-uuid')).toBe(true);
+  });
+
+  it('numbers guard tool-result ids against the full parser block sequence', () => {
+    // An id-less result occupies canonical ordinal 0; the real result is ordinal 1.
+    const file = transcript([
+      {
+        uuid: 'ordinal-uuid',
+        sessionId: 's1',
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'tool_result', content: [{ type: 'text', text: 'orphan result' }] },
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_real',
+              content: [{ type: 'text', text: 'real result' }],
+            },
+          ],
+        },
+      },
+    ]);
+
+    const guardEntries = readGuardTranscript(file)?.entries ?? [];
+    const guardId = guardEntries.find((entry) => entry.kind === 'tool_output')?.id;
+    expect(guardId).toBe('ordinal-uuid:tool-result:1');
+
+    const trace = parseClaudeCodeJsonlTranscript({
+      text: readFileSync(file, 'utf8'),
+      filePath: file,
+    });
+    const traceEvent = trace.events.find(
+      (event) => event.kind === 'tool_result' && event.toolCallId === 'toolu_real',
+    );
+    expect(traceEvent?.id).toBe(guardId);
   });
 
   it('returns null for a missing or unreadable transcript', () => {

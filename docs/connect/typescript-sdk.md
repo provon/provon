@@ -37,7 +37,7 @@ const provon = new Provon({
 });
 ```
 
-The key needs the `evaluations:invoke` capability; the default project key includes it.
+The key needs the `guard:invoke` capability; the default project key includes it.
 
 ## Evaluate a tool call
 
@@ -145,7 +145,6 @@ If your host already builds the wire payload, post it unchanged:
 
 ```ts
 const result = await provon.evaluate({
-  stage: 'tool_call_pre',
   source: 'dsh',
   conversationId: 'session_123',
   cursor: previousCursor,
@@ -156,7 +155,7 @@ const result = await provon.evaluate({
 });
 ```
 
-`evaluate` accepts the exact `POST /v1/eval` envelope; see the
+`evaluate` accepts the exact `POST /v1/guard` envelope; see the
 [API reference](../api/guardrail-evaluation.md) for limits and field rules.
 
 ## Error handling and timeouts
@@ -192,7 +191,7 @@ try {
 
 ## Relation to the HTTP API
 
-The SDK is a thin client: it posts to `{baseUrl}/v1/eval` with
+The SDK is a thin client: it posts to `{baseUrl}/v1/guard` with
 `Authorization: Bearer <apiKey>` and projects the canonical camelCase response. The project is
 derived from the API key scope. You can replicate
 every call with curl; see the [HTTP API overview](./guard-api.md). The SDK is a guard-decision
