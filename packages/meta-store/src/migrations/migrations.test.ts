@@ -34,6 +34,7 @@ const expectedTables = [
   'mcp_server_credentials',
   'mcp_servers',
   'mcp_tools',
+  'memories',
   'model_pricing_definitions',
   'model_pricing_prices',
   'model_pricing_tiers',

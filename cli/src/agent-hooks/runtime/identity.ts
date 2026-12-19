@@ -4,6 +4,7 @@
 // context used by dispatch and the per-source handlers.
 
 import { CONFIG_ENV, type TraceConfigElement } from '../merge.js';
+import { normalizeMemoryMode } from '../memory-mode.js';
 
 export interface ResolvedTraceTarget {
   projectId: string;
@@ -25,6 +26,8 @@ export interface ResolvedTraceTarget {
   reportLevel?: string;
   /** PreToolUse decision when the guard API cannot answer. */
   guardFailMode: 'open' | 'closed';
+  /** Memory integration mode baked at install time. */
+  memoryMode?: 'off' | 'mcp' | 'inject' | 'both';
   /** Disable switch. */
   disable?: boolean;
   /** Custom tags. */
@@ -74,6 +77,13 @@ function resolveElement(el: TraceConfigElement): ResolvedTraceTarget {
         .toLowerCase() === 'closed'
         ? 'closed'
         : 'open',
+    memoryMode: normalizeMemoryMode(
+      typeof el.memory_mode === 'string'
+        ? el.memory_mode
+        : typeof el.memoryMode === 'string'
+          ? el.memoryMode
+          : undefined,
+    ),
     disable: el.disable === '1' || el.disable === 1 || el.disable === true,
     customTags:
       el.custom_tags && typeof el.custom_tags === 'object'

@@ -116,8 +116,8 @@ export function normalizeGatewayGuardrailsFromJson(value: unknown): NormalizedGa
   };
 }
 
-/** Projects the unified enforcement family into the transferable Profile document. */
-export function enforcementGuardrailProfile(
+/** Projects the unified guardrails family into the transferable Profile document. */
+export function toGuardrailProfile(
   settings: GuardrailConfig,
   rules: readonly GuardrailRule[],
 ): GuardrailProfile {

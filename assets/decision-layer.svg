@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="452" viewBox="0 0 1120 452" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">Provon decision layer</title>
+  <desc id="desc">Coding agents and harnesses send calls and traces to the Provon decision layer, which evaluates rules, calibrated decision models, and any LLM check, then fans outcomes out in parallel to Guardrails before the action, Findings after the run, and Memory for the next session.</desc>
+  <defs>
+    <path id="provon-mark" d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z"/>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1.5 1.5 6.5 4 1.5 6.5" fill="none" stroke="#b6b6bf" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1120" height="452" rx="24" fill="#fafafa"/>
+  <rect x="0.5" y="0.5" width="1119" height="451" rx="23.5" stroke="#e6e6e9"/>
+
+  <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+    <!-- Input: coding agents -->
+    <rect x="36" y="44" width="328" height="92" rx="18" fill="#ffffff" stroke="#e4e4e7"/>
+    <image x="69" y="74" width="32" height="32" href="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==" aria-label="Claude Code"/>
+    <image x="115" y="74" width="32" height="32" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgZmlsbD0ibm9uZSIgdmlld0JveD0iMCAwIDE2IDE2Ij48cGF0aCBmaWxsPSJ1cmwoI2xvZ28tY29kZXhfX2EpIiBkPSJNNS4zOS4zYTQuMSA0LjEgMCAwIDEgNC40NC44OGguMDRjLjktLjIzIDEuODYtLjE1IDIuNy4yNWwuMDUuMDEuMS4wNmE0LjEgNC4xIDAgMCAxIDIuMSA0LjY5bC4wMy4wNGE0LjA1IDQuMDUgMCAwIDEgLjI2IDUuMzVsLS4xMS4xNkE0IDQgMCAwIDEgMTMgMTNsLS4wMy4wNEE0LjA0IDQuMDQgMCAwIDEgOSAxNmE0IDQgMCAwIDEtMi44NS0xLjE4aC0uMDVxLS41MS4xNS0xLjA3LjEyYTQgNCAwIDAgMS0zLjE2LTEuNnEtLjItLjI2LS4zNy0uNTVhNC4wNyA0LjA3IDAgMCAxLS4zNC0yLjk1bC0uMDItLjAzQTQgNCAwIDAgMSAuMDEgNy4yOHEtLjA1LS43Mi4xMy0xLjQyQTQuMiA0LjIgMCAwIDEgMyAzbC4wMi0uMDNBNC4wMyA0LjAzIDAgMCAxIDUuMzkuM20zLjEgOS40YS41Ny41NyAwIDAgMCAwIDEuMTNoMy4yM2EuNTcuNTcgMCAxIDAgMC0xLjEzek00Ljg0IDUuNTRhLjU3LjU3IDAgMCAwLS45OC41Nkw1IDguMDhsLTEuMTIgMS45YS41Ny41NyAwIDAgMCAuOTcuNTdsMS4zLTIuMThhLjYuNiAwIDAgMCAwLS41N3oiLz48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImxvZ28tY29kZXhfX2EiIHgxPSI4IiB4Mj0iOCIgeTE9IjAiIHkyPSIxNiIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIHN0b3AtY29sb3I9IiNCMUE3RkYiLz48c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjN0E5REZGIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMzk0MUZGIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PC9zdmc+" aria-label="Codex"/>
+    <image x="161" y="74" width="32" height="32" href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5QaTwvdGl0bGU+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMi40IDIuNCkgc2NhbGUoMC44KSI+PHBhdGggY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMSAxaDE2LjV2MTFIMTJ2NS41SDYuNVYyM0gxVjF6bTUuNSA1LjVWMTJIMTJWNi41SDYuNXoiPjwvcGF0aD48cGF0aCBkPSJNMTcuNSAxMkgyM3YxMWgtNS41VjEyeiI+PC9wYXRoPjwvZz48L3N2Zz4K" aria-label="Pi"/>
+    <image x="207" y="74" width="32" height="32" href="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyBpZD0iTGF5ZXJfMiIgZGF0YS1uYW1lPSJMYXllciAyIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgLTQ5LjYyIDM3Ny4xIDM3Ny4xIj4KICA8ZGVmcz4KICAgIDxzdHlsZT4KICAgICAgLmNscy0xIHsKICAgICAgICBmaWxsOiAjNGQ2YmZlOwogICAgICAgIHN0cm9rZS13aWR0aDogMHB4OwogICAgICB9CiAgICA8L3N0eWxlPgogIDwvZGVmcz4KICA8ZyBpZD0iTGF5ZXJfMS0yIiBkYXRhLW5hbWU9IkxheWVyIDEiPgogICAgPHBhdGggaWQ9InBhdGgiIGNsYXNzPSJjbHMtMSIgZD0iTTM3My4xNSwyMy4zMmMtNC0xLjk1LTUuNzIsMS43Ny04LjA2LDMuNjYtLjc5LjYyLTEuNDcsMS40My0yLjE0LDIuMTQtNS44NSw2LjI2LTEyLjY3LDEwLjM2LTIxLjU3LDkuODYtMTMuMDQtLjcxLTI0LjE2LDMuMzgtMzMuOTksMTMuMzctMi4wOS0xMi4zMS05LjA0LTE5LjY2LTE5LjYtMjQuMzgtNS41NC0yLjQ1LTExLjEzLTQuOS0xNC45OS0xMC4yMy0yLjcxLTMuNzgtMy40NC04LTQuODEtMTIuMTYtLjg1LTIuNTEtMS43Mi01LjA5LTQuNi01LjUyLTMuMTMtLjUtNC4zNiwyLjE0LTUuNTgsNC4zNC00LjkzLDguOTktNi44MiwxOC45Mi02LjY1LDI4Ljk3LjQzLDIyLjU4LDkuOTcsNDAuNTYsMjguODksNTMuMzcsMi4xNiwxLjQ2LDIuNzEsMi45NSwyLjAzLDUuMDktMS4yOSw0LjQtMi44Miw4LjY4LTQuMTksMTMuMDktLjg1LDIuODItMi4xNCwzLjQ0LTUuMTUsMi4yLTEwLjM5LTQuMzQtMTkuMzctMTAuNzYtMjcuMjktMTguNTUtMTMuNDYtMTMuMDItMjUuNjMtMjcuNDEtNDAuODEtMzguNjctMy41Ny0yLjY0LTcuMTItNS4wOS0xMC44MS03LjQxLTE1LjQ5LTE1LjA3LDIuMDMtMjcuNDUsNi4wOC0yOC45LDQuMjUtMS41MiwxLjQ3LTYuNzktMTIuMjMtNi43My0xMy42OS4wNi0yNi4yNCw0LjY1LTQyLjIxLDEwLjc2LTIuMzQuOTMtNC43OSwxLjYxLTcuMzIsMi4xNC0xNC41LTIuNzMtMjkuNTUtMy4zNS00NS4yOS0xLjU4LTI5LjYyLDMuMzItNTMuMjgsMTcuMzQtNzAuNjgsNDEuMjhDMS4yOSw4OC4yLTMuNjMsMTIwLjg4LDIuMzksMTU1YzYuMzMsMzUuOTEsMjQuNjQsNjUuNjgsNTIuOCw4OC45NCwyOS4xOCwyNC4xLDYyLjgsMzUuOTEsMTAxLjE1LDMzLjY1LDIzLjI5LTEuMzMsNDkuMjMtNC40Niw3OC40OC0yOS4yNCw3LjM4LDMuNjYsMTUuMTIsNS4xMiwyNy45Nyw2LjIzLDkuODkuOTMsMTkuNDEtLjUsMjYuNzktMi4wMiwxMS41NS0yLjQ1LDEwLjc1LTEzLjE1LDYuNTgtMTUuMTMtMzMuODctMTUuNzgtMjYuNDQtOS4zNi0zMy4yLTE0LjU0LDE3LjIxLTIwLjQxLDQzLjE1LTQxLjU5LDUzLjMtMTEwLjE5Ljc5LTUuNDYuMTEtOC44NywwLTEzLjMtLjA2LTIuNjcuNTQtMy43MiwzLjYxLTQuMDMsOC40OC0uOTYsMTYuNzItMy4yOSwyNC4yOC03LjQ3LDIxLjk0LTEyLDMwLjc4LTMxLjY5LDMyLjg3LTU1LjMzLjMxLTMuNi0uMDYtNy4zNS0zLjg2LTkuMjRaTTE4MS45NiwyMzUuOTdjLTMyLjgzLTI1LjgzLTQ4Ljc0LTM0LjMzLTU1LjMxLTMzLjk2LTYuMTQuMzQtNS4wNCw3LjM4LTMuNjksMTEuOTcsMS40MSw0LjUzLDMuMjYsNy42Niw1Ljg1LDExLjYzLDEuNzgsMi42NCwzLjAxLDYuNTctMS43OCw5LjQ5LTEwLjU3LDYuNTgtMjguOTUtMi4yLTI5LjgyLTIuNjQtMjEuMzgtMTIuNTktMzkuMjYtMjkuMjQtNTEuODctNTIuMDEtMTIuMTYtMjEuOTItMTkuMjMtNDUuNDMtMjAuMzktNzAuNTItLjMxLTYuMDgsMS40Ny04LjIyLDcuNDktOS4zLDcuOTItMS40NiwxNi4xMS0xLjc3LDI0LjAzLS42MiwzMy40OSw0LjksNjIuMDEsMTkuOTEsODUuOSw0My42MywxMy42NSwxMy41NSwyMy45NywyOS43MSwzNC42MSw0NS40OSwxMS4zLDE2Ljc4LDIzLjQ4LDMyLjc1LDM4Ljk3LDQ1Ljg0LDUuNDYsNC41OSw5LjgzLDguMDksMTQsMTAuNjctMTIuNTksMS40LTMzLjYyLDEuNzEtNDcuOTktOS42OFpNMTk3LjY5LDEzNC42NWMwLTIuNywyLjE1LTQuODQsNC44Ny00Ljg0LjYsMCwxLjE2LjEyLDEuNjYuMzEuNjcuMjUsMS4yOS42MiwxLjc3LDEuMTguODcuODQsMS4zNiwyLjA4LDEuMzYsMy4zNSwwLDIuNy0yLjE1LDQuODQtNC44NSw0Ljg0cy00LjgxLTIuMTQtNC44MS00Ljg0Wk0yNDYuNTUsMTU5Ljc3Yy0zLjEzLDEuMjctNi4yNiwyLjM5LTkuMjcsMi41MS00LjY3LjIyLTkuNzctMS42OC0xMi41NS00LTQuMy0zLjYtNy4zNi01LjYxLTguNjctMTEuOTQtLjU0LTIuNy0uMjMtNi44NS4yNS05LjI0LDEuMTItNS4xNS0uMTItOC40NC0zLjc0LTExLjQ0LTIuOTYtMi40NS02LjctMy4xLTEwLjgyLTMuMS0xLjU0LDAtMi45NS0uNjgtNC0xLjI0LTEuNzItLjg3LTMuMTMtMy4wMS0xLjc4LTUuNjQuNDMtLjg0LDIuNTMtMi45MiwzLjAyLTMuMjksNS41OC0zLjE5LDEyLjAzLTIuMTQsMTgsLjI1LDUuNTQsMi4yNiw5LjcxLDYuNDIsMTUuNzIsMTIuMjgsNi4xNiw3LjEsNy4yNiw5LjA5LDEwLjc2LDE0LjM5LDIuNzYsNC4xOSw1LjI5LDguNDcsNy4wMSwxMy4zNywxLjA0LDMuMDQtLjMxLDUuNTUtMy45NCw3LjFaIi8+CiAgPC9nPgo8L3N2Zz4=" aria-label="DeepSeek"/>
+    <image x="253" y="74" width="32" height="32" href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5DdXJzb3I8L3RpdGxlPjxwYXRoIGQ9Ik0yMi4xMDYgNS42OEwxMi41LjEzNWEuOTk4Ljk5OCAwIDAwLS45OTggMEwxLjg5MyA1LjY4YS44NC44NCAwIDAwLS40MTkuNzI2djExLjE4NmMwIC4zLjE2LjU3Ny40Mi43MjdsOS42MDcgNS41NDdhLjk5OS45OTkgMCAwMC45OTggMGw5LjYwOC01LjU0N2EuODQuODQgMCAwMC40Mi0uNzI3VjYuNDA3YS44NC44NCAwIDAwLS40Mi0uNzI2em0tLjYwMyAxLjE3NkwxMi4yMjggMjIuOTJjLS4wNjMuMTA4LS4yMjguMDY0LS4yMjgtLjA2MVYxMi4zNGEuNTkuNTkgMCAwMC0uMjk1LS41MWwtOS4xMS01LjI2Yy0uMTA3LS4wNjItLjA2My0uMjI4LjA2Mi0uMjI4aDE4LjU1Yy4yNjQgMCAuNDI4LjI4Ni4yOTYuNTE0eiI+PC9wYXRoPjwvc3ZnPg==" aria-label="Cursor"/>
+    <image x="299" y="74" width="32" height="32" href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJub25lIiBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPm9wZW5jb2RlPC90aXRsZT48cGF0aCBkPSJNMTUuMiAxNi44SDguOHYtNi40aDYuNHY2LjRaIiBmaWxsPSIjQ0ZDRUNEIj48L3BhdGg+PHBhdGggZD0iTTE1LjIgNy4ySDguOHY5LjZoNi40VjcuMlpNMTguNCAyMEg1LjZWNGgxMi44djE2WiIgZmlsbD0iIzIxMUUxRSI+PC9wYXRoPjwvc3ZnPgo=" aria-label="OpenCode"/>
+
+    <!-- Agent to trace connector -->
+    <path d="M372 90H438" stroke="#b6b6bf" stroke-width="1.7" stroke-linecap="round" marker-end="url(#arrow)"/>
+    <text x="405" y="80" text-anchor="middle" font-size="10.5" font-weight="600" letter-spacing=".4" fill="#71717a">hooks / API</text>
+
+    <!-- Agent trace -->
+    <rect x="448" y="44" width="224" height="92" rx="18" fill="#ffffff" stroke="#e4e4e7"/>
+    <rect x="470" y="70" width="40" height="40" rx="12" fill="#f4f4f5"/>
+    <g transform="translate(480 80)" stroke="#52525b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3 2 8l10 5 10-5z"/>
+      <path d="m2 13 10 5 10-5"/>
+    </g>
+    <text x="522" y="97" font-size="17.5" font-weight="700" letter-spacing="-.2" fill="#18181b">Agent trace</text>
+
+    <!-- Trace to decision layer -->
+    <path d="M560 136V166" stroke="#b6b6bf" stroke-width="1.7" stroke-linecap="round" marker-end="url(#arrow)"/>
+
+    <!-- Decision layer (hero) -->
+    <rect x="372" y="172" width="376" height="84" rx="22" fill="#18181b"/>
+    <rect x="394" y="192" width="44" height="44" rx="13" fill="#ffffff" fill-opacity=".06" stroke="#ffffff" stroke-opacity=".10"/>
+    <g transform="translate(397.6 195.6) scale(0.072)">
+      <use href="#provon-mark" fill="#10b981"/>
+    </g>
+    <text x="456" y="207" font-size="19.5" font-weight="700" letter-spacing="-.3" fill="#ffffff">Provon decision layer</text>
+    <text x="456" y="229" font-size="12.5" fill="#a1a1aa">Rules · decision models · any LLM</text>
+
+    <!-- Parallel fan-out -->
+    <path d="M560 256V278M200 278H920" stroke="#b6b6bf" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M200 278V290" stroke="#b6b6bf" stroke-width="1.7" stroke-linecap="round" marker-end="url(#arrow)"/>
+    <path d="M560 278V290" stroke="#b6b6bf" stroke-width="1.7" stroke-linecap="round" marker-end="url(#arrow)"/>
+    <path d="M920 278V290" stroke="#b6b6bf" stroke-width="1.7" stroke-linecap="round" marker-end="url(#arrow)"/>
+
+    <!-- Guardrails -->
+    <rect x="36" y="296" width="328" height="120" rx="18" fill="#ffffff" stroke="#e4e4e7"/>
+    <rect x="58" y="316" width="146" height="22" rx="11" fill="#f4f4f5"/>
+    <text x="131" y="331" text-anchor="middle" font-size="10" font-weight="700" letter-spacing=".8" fill="#52525b">BEFORE THE ACTION</text>
+    <rect x="58" y="348" width="46" height="46" rx="14" fill="#f4f4f5"/>
+    <g transform="translate(69 359)" stroke="#52525b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11 2.5 19 5.5v6c0 4.8-3.2 8-8 9.5-4.8-1.5-8-4.7-8-9.5v-6z"/>
+      <path d="m7.5 11.5 2.3 2.3 4.7-4.8"/>
+    </g>
+    <text x="122" y="377" font-size="19" font-weight="700" letter-spacing="-.2" fill="#18181b">Guardrails</text>
+
+    <!-- Findings -->
+    <rect x="396" y="296" width="328" height="120" rx="18" fill="#ffffff" stroke="#e4e4e7"/>
+    <rect x="418" y="316" width="122" height="22" rx="11" fill="#f4f4f5"/>
+    <text x="479" y="331" text-anchor="middle" font-size="10" font-weight="700" letter-spacing=".8" fill="#52525b">AFTER THE RUN</text>
+    <rect x="418" y="348" width="46" height="46" rx="14" fill="#f4f4f5"/>
+    <g transform="translate(429 359)" stroke="#52525b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="10" cy="10" r="6.2"/>
+      <path d="m14.7 14.7 4.8 4.8"/>
+      <path d="M7.2 10h5.6M10 7.2v5.6"/>
+    </g>
+    <text x="482" y="377" font-size="19" font-weight="700" letter-spacing="-.2" fill="#18181b">Findings</text>
+
+    <!-- Memory -->
+    <rect x="756" y="296" width="328" height="120" rx="18" fill="#ffffff" stroke="#e4e4e7"/>
+    <rect x="778" y="316" width="140" height="22" rx="11" fill="#f4f4f5"/>
+    <text x="848" y="331" text-anchor="middle" font-size="10" font-weight="700" letter-spacing=".8" fill="#52525b">FOR THE NEXT RUN</text>
+    <rect x="778" y="348" width="46" height="46" rx="14" fill="#f4f4f5"/>
+    <g transform="translate(789 358)" stroke="#52525b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="11" cy="4.8" rx="7.5" ry="3.3"/>
+      <path d="M3.5 4.8v5.8c0 1.8 3.4 3.3 7.5 3.3s7.5-1.5 7.5-3.3V4.8"/>
+      <path d="M3.5 10.6v5.6c0 1.8 3.4 3.3 7.5 3.3s7.5-1.5 7.5-3.3v-5.6"/>
+    </g>
+    <text x="842" y="377" font-size="19" font-weight="700" letter-spacing="-.2" fill="#18181b">Memory</text>
+  </g>
+</svg>

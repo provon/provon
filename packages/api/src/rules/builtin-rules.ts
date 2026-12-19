@@ -1,8 +1,8 @@
 import type { RuleFamilySettings, RuleStore, StoredRule } from '@provon/rules';
 import { GUARDRAIL_CATALOG } from '@provon/guardrails/catalog';
 import {
-  ENFORCEMENT_BINDING_ID,
-  ENFORCEMENT_OWNER,
+  GUARDRAILS_BINDING_ID,
+  GUARDRAILS_OWNER,
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
 import {
@@ -14,7 +14,9 @@ import {
   DIAGNOSIS_OWNER,
   diagnosticRuleToCanonical,
 } from '@provon/diagnostics/rules/projection';
-import { enforcementSeedFor } from './default-enforcement.js';
+import { BUILTIN_MEMORY_RULES, hashMemoryRuleId } from '@provon/memory';
+import { MEMORY_BINDING_ID, MEMORY_OWNER, memoryRuleToCanonical } from '@provon/memory/projection';
+import { guardrailSeedFor } from './default-guardrails.js';
 
 export interface BuiltinRuleSet {
   rules: StoredRule[];
@@ -33,7 +35,7 @@ function envelope(
 /**
  * Builds the canonical built-in rule set for one project.
  *
- * Most enforcement plugins are seeded disabled with their catalog default
+ * Most guardrail plugins are seeded disabled with their catalog default
  * action: model-backed or noisy controls stay opt-in. A curated high-precision
  * subset (secret leakage and a catastrophic-command floor) is enabled at block
  * action so an installed guard intercepts irreversible high-impact calls out
@@ -41,11 +43,11 @@ function envelope(
  * matching the existing `diagnostic_rules` seeding.
  */
 export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRuleSet {
-  const enforcementRules: StoredRule[] = GUARDRAIL_CATALOG.map((descriptor) => {
-    const seed = enforcementSeedFor(descriptor.id);
+  const guardrailRules: StoredRule[] = GUARDRAIL_CATALOG.map((descriptor) => {
+    const seed = guardrailSeedFor(descriptor.id);
     return envelope(
-      ENFORCEMENT_OWNER,
-      ENFORCEMENT_BINDING_ID,
+      GUARDRAILS_OWNER,
+      GUARDRAILS_BINDING_ID,
       guardrailRuleToCanonical({
         id: descriptor.id,
         enabled: seed.enabled,
@@ -69,14 +71,31 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
     ),
   );
 
+  // Memory extraction incurs model calls, so the built-in families ship
+  // disabled; a project opts in per family and tunes focus/TTL.
+  const memoryRules: StoredRule[] = BUILTIN_MEMORY_RULES.map((definition) =>
+    envelope(
+      MEMORY_OWNER,
+      MEMORY_BINDING_ID,
+      memoryRuleToCanonical({
+        id: hashMemoryRuleId(projectId, definition.key),
+        key: definition.key,
+        status: 'disabled',
+        configuration: definition.defaultConfiguration,
+      }),
+      now,
+    ),
+  );
+
   return {
-    rules: [...enforcementRules, ...diagnosisRules],
+    rules: [...guardrailRules, ...diagnosisRules, ...memoryRules],
     familySettings: {
-      // Project-wide guardrail mode was removed; enforcement is owned by each
+      // Project-wide guardrail mode was removed; the posture is owned by each
       // rule's enabled flag and action. The family record stays as an empty
       // settings slot for future family-level fields.
-      [ENFORCEMENT_OWNER]: {},
+      [GUARDRAILS_OWNER]: {},
       [DIAGNOSIS_OWNER]: {},
+      [MEMORY_OWNER]: {},
     },
   };
 }

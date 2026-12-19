@@ -45,7 +45,7 @@ export function createDiagnosisController(
   const savedFlashTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let backfillRule = $state<DiagnosticRule | null>(null);
 
-  // Session roster membership mirrors enforcement's configured set. It is
+  // Session roster membership mirrors guardrails' configured set. It is
   // initialized from server presence and mutated by explicit Add/Remove;
   // toggling a switch off never removes a row for the current session.
   let addedIds = $state<Set<string>>(

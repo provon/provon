@@ -1,79 +1,77 @@
 # Provon documentation
 
-Provon is the **decision layer for agents**: guard every model call and tool action with rules,
-decision models, or any LLM. Connect through **Agent Hooks**, the **Guard API & SDK**, or the
-**DeepSeek Harness plugin**; add one rule; blocks land in **Traces**, and diagnosis clusters
-recurring issues into **Findings** you can hand off and verify.
-
-## Start here
-
-| I want to…                                   | Start here                                                                    |
-| -------------------------------------------- | ----------------------------------------------------------------------------- |
-| Get a working guard loop in ~10 minutes      | [Quickstart](./get-started/quickstart.md)                                     |
-| Understand what Provon is and the guard loop | [What Provon does](./get-started/index.md)                                    |
-| Follow the in-product setup                  | [Workbench onboarding](./get-started/workbench-onboarding.md)                 |
-| Install or self-host                         | [Install](./get-started/install.md) · [Self-hosting](./self-hosting/index.md) |
-| Pick an integration                          | [Connect your agent](./connect/index.md)                                      |
-
-## Connect an agent
-
-| Path                                                   | Guide                                                                                                                                         |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent hooks (Claude Code, Codex, Cursor, OpenCode, Pi) | [Agent hooks](./connect/agent-hooks.md)                                                                                                       |
-| Guard HTTP API (`POST /v1/guard`)                      | [Guard API](./connect/guard-api.md)                                                                                                           |
-| TypeScript / Python / Go SDKs                          | [SDK overview](./connect/sdks.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
-| DeepSeek Harness plugin                                | [DSH plugin](./connect/dsh.md)                                                                                                                |
-| OTLP ingestion (observe)                               | [OpenTelemetry](./tracing/opentelemetry.md)                                                                                                   |
-
-## Configure and operate
-
-- **Rules** — the unified configuration surface (`/rules`) with two partitions:
-  **Enforcement** (per-rule actions and status, plugins, templates, Test, and per-rule Record
-  destination) and **Diagnosis** (five failure families, thresholds, review, historical scan).
-- **Guardrails enforcement** — [overview](./guardrails/index.md) · [rule catalog](./guardrails/rules.md) ·
-  [sensitive data](./guardrails/sensitive-data.md) · [prompt safety](./guardrails/prompt-safety.md) ·
-  [tool governance](./guardrails/tool-governance.md) ·
-  [semantic & output](./guardrails/semantic-and-output.md) ·
-  [testing & observability](./guardrails/testing-and-observability.md)
-- **Diagnosis rules** — [Findings overview](./findings/index.md) ·
-  [diagnostic rules](./findings/rules.md) ·
-  [repair handoff](./findings/repair-handoff.md) · [troubleshooting](./findings/troubleshooting.md)
-- **Traces** — [overview](./tracing/index.md) · [trace model](./tracing/trace-model.md) ·
-  [explore](./tracing/explore.md) · [best practices](./tracing/best-practices.md) ·
-  [multi-agent](./tracing/multi-agent.md) · [production](./tracing/production.md) ·
-  [architecture](./tracing/telemetry-architecture.md)
-- **CLI** — [overview](./cli/index.md) · [setup hooks](./cli/install-hooks.md) ·
-  [commands](./cli/index.md#commands-by-task)
-- **API reference** — [API overview](./api/index.md) ·
-  [Guardrail Evaluation API](./api/guardrail-evaluation.md) ·
-  [authentication](./api/authentication.md)
-
-## The guard loop
+Provon is the **decision layer for agents**. Put rules in front of every model call and tool
+action, get a synchronous `allow` / `deny` / `ask`, and turn what happens next into evidence,
+findings, and durable memory.
 
 ```mermaid
 flowchart LR
-  agent["Your agent"] --> rule["Rule / decision model"]
-  rule -->|allow / deny / ask| action["Tool or model action"]
-  action --> trace["Trace evidence"]
-  trace --> finding["Finding cluster"]
-  finding --> repair["Repair in your workflow"]
-  repair --> verify["Verify with new traces"]
-  verify --> rule
+  A["Your agent"] -->|"tool or model call"| B{"Provon decision"}
+  B -->|"allow"| C["Action runs"]
+  B -->|"deny / ask"| D["Stopped or confirmed"]
+  C --> E["Trace evidence"]
+  D --> E
+  E --> F["Findings + memories"]
+  F --> G["Fix rules and workflow"]
+  G --> B
+  F -->|"context next session"| A
 ```
 
-| Boundary        | What to expect                                                                                                               |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Agent hooks     | `PreToolUse` decisions guard local tool execution before a tool runs; trace hooks capture the session.                       |
-| Guard API / SDK | `POST /v1/guard` returns synchronous allow/deny/ask decisions for your own runtime; the project is derived from the API key. |
-| DSH plugin      | In-process guard decisions plus one trace per DeepSeek Harness turn.                                                         |
-| Advanced ingest | OTLP capture adds evidence; it does not intercept calls or tool execution.                                                   |
-| Findings        | Recurring same-kind issues cluster into one Finding with occurrences. A healthy conversation may produce no Finding.         |
-| Repair          | Create linked work in your issue tracker. Provon does not edit your repository or apply patches.                             |
+## Start by goal
 
-## Resolve setup issues
+| I want to…                                          | Go here                                                                                                                                         |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Get a working guard loop in ~10 minutes             | [Quickstart](./get-started/quickstart.md)                                                                                                       |
+| Understand the model before installing              | [What Provon does](./get-started/index.md) · [Core concepts](./get-started/core-concepts.md)                                                    |
+| Follow the in-product setup                         | [Workbench onboarding](./get-started/workbench-onboarding.md)                                                                                   |
+| Connect Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](./connect/agent-hooks.md)                                                                                                         |
+| Guard my own runtime from code                      | [Guard API](./connect/guard-api.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
+| Use DeepSeek Harness                                | [DSH plugin](./connect/dsh.md)                                                                                                                  |
+| Let an agent query traces and memories              | [MCP server](./connect/mcp-server.md)                                                                                                           |
+| Self-host on Node or Cloudflare                     | [Self-hosting](./self-hosting/index.md) · [Install](./get-started/install.md)                                                                   |
 
-Start with [Troubleshooting](./get-started/troubleshooting.md), the
+## Choose an integration
+
+All blocking paths evaluate the **same project rules** and return the same decision contract.
+They differ only in where the decision is enforced.
+
+| Path                                         | Blocks actions?              | Best for                                                 |
+| -------------------------------------------- | ---------------------------- | -------------------------------------------------------- |
+| [Agent hooks](./connect/agent-hooks.md)      | Yes — before local tools run | Coding agents (Claude Code, Codex, Cursor, OpenCode, Pi) |
+| [Guard API / SDK](./connect/guard-api.md)    | Yes — in your runtime        | Your own app, service, or script                         |
+| [DSH plugin](./connect/dsh.md)               | Yes — in process             | DeepSeek Harness profiles                                |
+| [OTLP ingestion](./tracing/opentelemetry.md) | No — observe only            | Existing instrumentation, evidence-only                  |
+| [MCP server](./connect/mcp-server.md)        | No — read/investigate        | Agents that inspect traces, findings, memories           |
+
+## Configure and operate
+
+- **Rules** — one unified surface at **Rules** (`/rules`) with three families:
+  [Guardrails](./guardrails/index.md) (synchronous actions),
+  [Diagnosis](./findings/rules.md) (failure clustering), and
+  [Memory](./memory/index.md) (what the project remembers).
+- **Guardrails** — [overview](./guardrails/index.md) · [rule catalog](./guardrails/rules.md) ·
+  [sensitive data](./guardrails/sensitive-data.md) · [prompt safety](./guardrails/prompt-safety.md) ·
+  [tool governance](./guardrails/tool-governance.md) ·
+  [semantic & output](./guardrails/semantic-and-output.md) ·
+  [testing](./guardrails/testing-and-observability.md)
+- **Traces** — [overview](./tracing/index.md) · [trace model](./tracing/trace-model.md) ·
+  [explore](./tracing/explore.md) · [OpenTelemetry](./tracing/opentelemetry.md)
+- **Findings** — [overview](./findings/index.md) · [diagnostic rules](./findings/rules.md) ·
+  [repair handoff](./findings/repair-handoff.md)
+- **Memory** — [overview](./memory/index.md) · [memory rules](./memory/rules.md) ·
+  [agent injection](./memory/injection.md) · [Memory API](./api/memories.md)
+- **CLI** — [overview](./cli/index.md) · [hook setup](./cli/install-hooks.md) ·
+  [commands by task](./cli/index.md#commands-by-task)
+- **API reference** — [overview](./api/index.md) · [authentication](./api/authentication.md) ·
+  [Guardrail Evaluation](./api/guardrail-evaluation.md) · [Memory](./api/memories.md)
+- **Self-hosting** — [architecture](./self-hosting/architecture.md) ·
+  [Node.js](./self-hosting/node.md) · [Cloudflare](./self-hosting/cloudflare.md) ·
+  [configuration](./self-hosting/configuration.md) · [operations](./self-hosting/operations.md)
+
+## When something goes wrong
+
+Start with the [setup troubleshooting](./get-started/troubleshooting.md), the
 [Findings troubleshooting](./findings/troubleshooting.md), or the
-[Guardrails testing guide](./guardrails/testing-and-observability.md).
+[guardrail testing guide](./guardrails/testing-and-observability.md).
 
-For a machine-readable page index, see [`llms.txt`](./llms.txt).
+For a machine-readable index of every page, see [`llms.txt`](./llms.txt).

@@ -6,11 +6,11 @@ import type { RuleFamily } from './rule-roster';
  * The family badge answers "which family does this rule belong to"; a status
  * answers "what does this rule actually do right now". The global project
  * posture was removed, so the card itself is the single source of truth for
- * enforcement behaviour: an enabled enforcement rule acts according to its
+ * guardrail behaviour: an enabled guardrail rule acts according to its
  * own action, and a disabled rule (or any diagnosis family switched off) is
  * idle.
  */
-export type RuleStatusKey = 'off' | 'log' | 'block' | 'transform' | 'diagnosing';
+export type RuleStatusKey = 'off' | 'log' | 'block' | 'transform' | 'diagnosing' | 'learning';
 
 /** Semantic colour token family; never raw palette values. */
 export type RuleStatusTone = 'muted' | 'info' | 'destructive' | 'warning' | 'primary';
@@ -27,7 +27,7 @@ export interface RuleStatus {
 export interface DeriveRuleStatusInput {
   family: RuleFamily;
   enabled: boolean;
-  /** Enforcement rule action; ignored for diagnosis and when disabled. */
+  /** Guardrail rule action; ignored for diagnosis and when disabled. */
   action?: string;
   /**
    * Label for a `transform` action. Data-protection rules redact content;
@@ -56,6 +56,15 @@ export function deriveRuleStatus(input: DeriveRuleStatusInput): RuleStatus {
       label: 'Diagnosing',
       tone: 'primary',
       hint: 'Runs after conversations settle and records findings without blocking traffic.',
+    };
+  }
+
+  if (input.family === 'memory') {
+    return {
+      key: 'learning',
+      label: 'Learning',
+      tone: 'primary',
+      hint: 'Extracts durable memories from settled conversations and injects them as context.',
     };
   }
 

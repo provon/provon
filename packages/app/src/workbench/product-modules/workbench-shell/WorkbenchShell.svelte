@@ -47,7 +47,7 @@
     activatedAt: number | null;
     apiBaseUrl: string;
     maskedApiKey?: string;
-    initialEnforcement?: RulesDocument['enforcement'] | null;
+    initialGuardrails?: RulesDocument['guardrails'] | null;
     rulesLoadError?: string | null;
   }
 
@@ -296,7 +296,7 @@
           projectActivatedAt={data.projectQuickstart.activatedAt}
           apiBaseUrl={data.projectQuickstart.apiBaseUrl}
           maskedApiKey={data.projectQuickstart.maskedApiKey}
-          initialEnforcement={data.projectQuickstart.initialEnforcement ?? null}
+          initialGuardrails={data.projectQuickstart.initialGuardrails ?? null}
           initialLoadError={data.projectQuickstart.rulesLoadError ?? null}
         />
       {/key}

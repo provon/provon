@@ -1,4 +1,5 @@
 import Activity from '@lucide/svelte/icons/activity';
+import Brain from '@lucide/svelte/icons/brain';
 import KeyRound from '@lucide/svelte/icons/key-round';
 import Layers from '@lucide/svelte/icons/layers';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
@@ -60,6 +61,14 @@ export function createWorkspaceNavigation({
       icon: Sparkles,
       match: (pathname: string) => pathname.startsWith('/findings'),
     },
+    {
+      id: 'memories',
+      label: 'Memories',
+      href: projectHref('/memories'),
+      icon: Brain,
+      description: 'Durable project facts and preferences extracted from settled conversations.',
+      match: (pathname: string) => pathname.startsWith('/memories'),
+    },
     ...(workbenchHostCapabilities.mcp
       ? [
           {
@@ -104,6 +113,7 @@ export function createWorkspaceNavigation({
       match: (pathname: string) => pathname.startsWith('/playground'),
     },
     { label: 'Rules', href: projectHref('/rules'), icon: ScrollText },
+    { label: 'Memories', href: projectHref('/memories'), icon: Brain },
     { label: 'API keys', href: projectHref('/api-keys'), icon: KeyRound },
     ...(workbenchHostCapabilities.mcp
       ? [

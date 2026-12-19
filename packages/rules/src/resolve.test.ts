@@ -10,7 +10,7 @@ import type { Rule } from './rule.js';
  */
 const capabilities: readonly RuleCapability[] = [
   {
-    bindingId: 'guard-enforcement',
+    bindingId: 'guardrail-gate',
     owner: 'guardrails',
     synchronous: true,
     triggers: ['tool_call_pre', 'model_request_pre', 'model_response_post'],

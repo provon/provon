@@ -1,108 +1,80 @@
 ---
-description: 'Call the Guard decision API directly over HTTP: POST /v1/guard returns allow, deny, or ask for a pending tool call.'
-updated: 2026-12-12
+description: Call the Guard decision API directly over HTTP — POST /v1/guard returns allow, deny, or ask for a pending tool call.
+updated: 2026-12-19
 ---
 
 # Guard API
 
-The Guard API is the direct-HTTP integration for the decision layer. You send the **pending tool
-call as an evidence envelope** and apply the returned `allow`, `deny`, or `ask` decision before the
-tool executes. The installed [Agent Hooks](./agent-hooks.md) and the official
-[SDKs](./sdks.md) call this same endpoint; the full wire contract lives in the
-[Guardrail Evaluation API](../api/guardrail-evaluation.md) reference.
+Send the **pending tool call as an evidence envelope** to `POST /v1/guard`, then enforce the returned `allow`, `deny`, or `ask` before the tool runs. [Agent Hooks](./agent-hooks.md) and the [SDKs](./sdks.md) call this same endpoint; the full wire contract is the [Guardrail Evaluation API](../api/guardrail-evaluation.md). Model-backed checks run server-side from **Settings → Models**; this API returns decisions and never proxies provider traffic.
 
-Model-backed checks used by guardrails run server-side with a model configured in Workbench
-**Settings → Models**; this API itself returns the decision and does not proxy provider traffic.
+```mermaid
+flowchart LR
+  A["Your runtime"] -->|"POST /v1/guard"| G["Provon"]
+  G --> D{"Decision"}
+  D -->|"allow"| R["Run tool"]
+  D -->|"deny"| S["Stop"]
+  D -->|"ask"| C["Confirm or deny"]
+```
 
 ## Base URL and authentication
 
-| Route group          | Managed base URL                      | Local Node base URL        |
-| -------------------- | ------------------------------------- | -------------------------- |
-| Guard decisions      | `https://api.provon.dev`              | `http://127.0.0.1:3000`    |
-| Control and read API | `https://<your-provon-api-origin>/v1` | `http://127.0.0.1:3000/v1` |
+| Route              | Managed                    | Local Node                 |
+| ------------------ | -------------------------- | -------------------------- |
+| Guard decisions    | `https://api.provon.dev`   | `http://127.0.0.1:3000`    |
+| Control / read API | `https://<your-origin>/v1` | `http://127.0.0.1:3000/v1` |
 
-The guard decision path is `POST {base}/v1/guard`. The project is derived from the project API key's
-scope, so callers must not send a project id in the path or body. Authenticate every request with
-the key:
-
-```http
-Authorization: Bearer <PROVON_API_KEY>
-```
-
-Signed-in Workbench users and explicit project-scoped callers can instead use
-`POST {base}/v1/projects/<PROJECT_ID>/guard`; API keys may call that route too, but the path must
-match the key's project scope. API-key integrations (curl, SDKs, CLI, hooks) should use `/v1/guard`.
-
-See [Authentication](../api/authentication.md) for key capabilities and session credentials. The
-default project key contains `guard:invoke`.
+- `POST {base}/v1/guard` derives the project from the key scope — send no project id. Authenticate with `Authorization: Bearer <PROVON_API_KEY>`; the default key includes `guard:invoke`.
+- Workbench sessions and project callers may use `POST {base}/v1/projects/<PROJECT_ID>/guard` (path must match the key scope). See [Authentication](../api/authentication.md).
 
 ## Evaluate a tool call
 
-Send the pending tool call with only the new transcript entries (`delta`) for a stable
-`conversationId`; the server merges them with the retained trace window (trace ingestion is
-required and is the durable store). Echo the returned `cursor` on the next call:
+<Steps>
+  <Step title="Post the pending call">
+    Send the tool call plus only the new transcript entries (`delta`) for a stable `conversationId`:
 
-```bash
-curl -sS "$PROVON_API_URL/v1/guard" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "conversationId": "session_123",
-    "delta": [
-      { "id": "msg_1", "kind": "user", "source": "root_user", "text": "Clean up the build directory." }
-    ],
-    "toolCall": {
-      "callId": "call_1",
-      "kind": "shell",
-      "name": "Bash",
-      "arguments": { "command": "rm -rf build" },
-      "cwd": "/repo",
-      "justification": "The user asked to clean the build directory."
-    }
-  }'
-```
+    ```bash
+    curl -sS "$PROVON_API_URL/v1/guard" \
+      -H "Authorization: Bearer $PROVON_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "conversationId": "session_123",
+        "delta": [{ "id": "msg_1", "kind": "user", "source": "root_user", "text": "Clean up the build directory." }],
+        "toolCall": {
+          "callId": "call_1", "kind": "shell", "name": "Bash",
+          "arguments": { "command": "rm -rf build" },
+          "cwd": "/repo",
+          "justification": "The user asked to clean the build directory."
+        }
+      }'
+    ```
 
-The response carries `cursor`, `evaluationId`, `decision` (`allow`, `deny`, `ask`), `reason`,
-`decisionSource` (`rule`, `model`, `fallback`, or `none`), `status`, `durationMs`, and an optional
-`assessment` and `rule`. In `audit` mode the decision is `allow` while `wouldBlock` and
-`wouldAsk` report the enforcement-equivalent result.
+  </Step>
+  <Step title="Echo the cursor and enforce">
+    Echo the response `cursor` on the next call for the same `conversationId`; the server merges `delta` with the retained trace window (trace ingestion is required). Then apply `decision`: `deny` never runs, `ask` opens confirmation (a host without one denies), `allow` proceeds, and `status=not_evaluated` is unchecked — never an allow.
+  </Step>
+</Steps>
 
-## Enforce the decision
+The response carries `cursor`, `evaluationId`, `decision`, `reason`, `decisionSource` (`rule`, `model`, `fallback`, `none`), `status`, `durationMs`, and optional `assessment` / `rule`. In `audit` mode it returns `allow` with `wouldBlock` / `wouldAsk` reporting the enforcement-equivalent result. A deny is traced automatically through [Agent Hooks](./agent-hooks.md) and the [DSH plugin](./dsh.md); raw HTTP callers can upload the matching OTLP span via [OpenTelemetry](../tracing/opentelemetry.md).
 
-Your client must act on the decision:
+## Errors and fail mode
 
-- `deny` — never execute the call.
-- `ask` — open a confirmation flow; a host without one must deny.
-- `allow` — proceed.
-- Treat `status=not_evaluated` as unchecked rather than as an allow.
+The guard is synchronous with a 7s server review deadline; set your client timeout slightly longer (the Python SDK defaults to 8s). On transport failure or `401`/`403`, apply an explicit fail mode — hooks default to `open` and support `closed`; fail closed for high-risk SDK actions. An in-service policy failure returns HTTP `200` with `status=failed` and a project decision, not an allow.
 
-A deny is recorded as a guard trace when the call comes through [Agent Hooks](./agent-hooks.md) or
-the [DSH plugin](./dsh.md). A raw HTTP/SDK integration receives the decision directly and can
-ingest the matching OTLP span itself; see [OpenTelemetry](../tracing/opentelemetry.md).
+| Symptom                            | Cause                              | Fix                                               |
+| ---------------------------------- | ---------------------------------- | ------------------------------------------------- |
+| `401` / `403`                      | Bad key or missing `guard:invoke`  | Use a default-capability project key.             |
+| `400 INVALID_GUARD_REQUEST`        | Malformed envelope                 | Check fields against the API reference.           |
+| `400 cursor … conversationId`      | Cursor reused across conversations | Echo a cursor only with its own `conversationId`. |
+| `413 GUARD_PAYLOAD_TOO_LARGE`      | Body over 512 KiB                  | Send incremental `delta`; trim arguments.         |
+| `503 SETTINGS_UNAVAILABLE`         | Settings could not load            | Retry; hooks apply their fail mode.               |
+| `status: failed` / `not_evaluated` | Review error or no evaluation      | Inspect `failure`; apply your fail mode.          |
 
-## Fail mode and timeouts
+Envelope fields and limits: [Guardrail Evaluation API](../api/guardrail-evaluation.md).
 
-- The guard API is synchronous with a server-side review deadline. Set a client timeout slightly
-  longer than the server budget (the Python SDK defaults to 8 seconds).
-- On transport failure or a `401`/`403`, enforce an explicit fail mode. Hooks default to `open`
-  and support `closed`; SDK callers should decide per risk posture and fail closed for high-risk
-  actions.
-- A policy evaluation that fails inside the service still returns HTTP `200` with
-  `status=failed` and a project-configured decision; do not treat that as an unconditional allow.
+## Next
 
-The complete envelope, limits, error codes, and trust rules are in the
-[Guardrail Evaluation API](../api/guardrail-evaluation.md).
-
-## Choose a client
-
-| Situation                           | Use                                   |
-| ----------------------------------- | ------------------------------------- |
-| curl, shell, or a non-SDK language  | This page                             |
-| TypeScript/Node application         | [TypeScript SDK](./typescript-sdk.md) |
-| Python application or agent runtime | [Python SDK](./python-sdk.md)         |
-| Go application or agent runtime     | [Go SDK](./go-sdk.md)                 |
-| Coding-agent local tool calls       | [Agent Hooks](./agent-hooks.md)       |
-| DeepSeek Harness                    | [DSH plugin](./dsh.md)                |
-
-For the complete route catalog, capabilities, and conventions, continue to the
-[API reference](../api/index.md).
+<CardGrid columns="3">
+  <Card title="TypeScript SDK" icon="plug" href="./typescript-sdk.md" desc="Typed evaluateToolCall and raw evaluate."/>
+  <Card title="Python SDK" icon="terminal" href="./python-sdk.md" desc="Sync httpx client with snake_case models."/>
+  <Card title="Go SDK" icon="cpu" href="./go-sdk.md" desc="Dependency-free, context-aware client."/>
+</CardGrid>

@@ -1,128 +1,101 @@
 ---
-description: 'Trace, conversation, and span boundaries for agent traces: how to structure execution evidence so Provon can diagnose a run.'
-updated: 2026-12-03
+description: Trace, conversation, and span boundaries — identity sources, GenAI attributes, tool evidence, and the three evidence-quality levels.
+updated: 2026-12-19
 ---
 
-# Trace Model And Instrumentation
+# Trace model
 
-Trace structure determines whether Provon can only display telemetry or can reconstruct evidence for
-diagnosis. This page defines execution, conversation, and span boundaries for agent traces, and explains where
-each trace identity comes from.
+Structure decides whether Provon only **displays** telemetry or can **reconstruct** a run for
+diagnosis. Field-level contract: [attribute reference](../api/tracing-attributes.md); workflow and
+anti-patterns: [Best practices](./best-practices.md).
 
-Use the [Tracing attribute reference](../api/tracing-attributes.md) for exact fields and
-[Diagnosis-ready tracing](./best-practices.md) for the practical review workflow and common anti-patterns.
+## Causality model
+
+```mermaid
+flowchart TB
+  G["User goal"] --> C["Conversation · stable id"]
+  C --> T1["Trace 1 · turn 1"]
+  C --> T2["Trace 2 · turn 2"]
+  T1 --> R1["Root span · invoke_agent"]
+  R1 --> A1["Model · chat"]
+  R1 --> A2["Tool · execute_tool"] --> E1["Events/attributes: args, result, error"]
+```
+
+Three identifiers answer three questions — keep them separate:
+
+| Identifier                | Answers                            | Scope            |
+| ------------------------- | ---------------------------------- | ---------------- |
+| Trace id + parent span id | What executed causally in one run? | One trace tree   |
+| `gen_ai.conversation.id`  | Which runs serve one goal?         | Across traces    |
+| `gen_ai.agent.id`         | Who owned this span?               | Every agent span |
 
 ## Boundaries
 
-### One Trace
+- **One trace = one bounded unit of work**: an agent run, one user-to-answer request, one turn, or a
+  defined workflow. Never keep a trace open for an unbounded chat — new turn, new trace, same
+  conversation id.
+- **One conversation groups traces in time order.** Preferred `gen_ai.conversation.id`; also
+  recognized: `conversation.id`, `conversation_id`, `provon.conversation_id`, `thread.id`,
+  `thread_id`. Without it the trace stays visible but falls back to its trace id as trajectory
+  boundary; cross-trace evidence is unavailable.
+- **One span = one operation, owner, outcome.**
 
-Use one trace for one bounded unit of work:
+| `gen_ai.operation.name`                             | Span type                   |
+| --------------------------------------------------- | --------------------------- |
+| `invoke_agent` / `invoke_workflow` / `create_agent` | Agent / workflow / creation |
+| `execute_tool`                                      | Tool execution              |
+| `retrieval` / `embeddings`                          | Retrieval / embedding       |
+| Other (e.g. `chat`)                                 | Inference                   |
 
-- one agent run against a task;
-- one request from user input to terminal answer;
-- one conversation turn;
-- one workflow execution with a defined start and end.
+Use children for causally nested work; separate traces with one conversation id for independent runs
+and later turns.
 
-Do not keep one trace open for an unbounded multi-turn conversation. Use a new trace for each turn
-or run and keep `gen_ai.conversation.id` stable across them.
-
-### One Conversation
-
-A conversation groups related traces in time order. Provon prefers:
-
-```text
-gen_ai.conversation.id
-```
-
-The normalizer also recognizes `conversation.id`, `conversation_id`,
-`provon.conversation_id`, `thread.id`, and `thread_id`.
-
-A trace without a conversation ID remains visible. For diagnosis, Provon falls back to the trace ID
-as the trajectory boundary, so cross-trace conversation evidence is unavailable.
-
-### One Span
-
-A span represents one operation with one owner and one outcome. Common GenAI operation names are:
-
-| `gen_ai.operation.name`     | Provon span type    |
-| --------------------------- | ------------------- |
-| `invoke_agent`              | Agent execution     |
-| `invoke_workflow`           | Workflow execution  |
-| `create_agent`              | Agent creation      |
-| `execute_tool`              | Tool execution      |
-| `retrieval`                 | Retrieval           |
-| `embeddings`                | Embedding operation |
-| Other values such as `chat` | Inference           |
-
-Use child spans for work that is causally inside the parent operation. Use separate traces with the
-same conversation ID for independent agent runs or later conversation turns.
-
-## Recommended Trace Tree
+## Recommended trace tree
 
 ```mermaid
 flowchart TD
-  root["invoke-agent"]
-  root --> classify["classify-intent<br/>gen_ai.operation.name=chat"]
-  root --> retrieve["retrieve-context<br/>gen_ai.operation.name=retrieval"]
-  root --> search["search-knowledge-base<br/>gen_ai.operation.name=execute_tool"]
-  root --> answer["generate-answer<br/>gen_ai.operation.name=chat"]
-  root --> verify["verify-answer<br/>application validation span"]
+  root["invoke-agent"] --> classify["classify-intent · chat"]
+  root --> retrieve["retrieve-context · retrieval"]
+  root --> search["search-kb · execute_tool"]
+  root --> answer["generate-answer · chat"]
+  root --> verify["verify-answer · validation"]
 ```
 
-The root span should cover the complete unit of work. Model, retrieval, tool, and verification spans
-should appear in execution order beneath the orchestrating span.
+The root covers the whole unit; spans appear in execution order beneath it. Set `gen_ai.agent.id` on
+every agent-owned span — never identify participants by name.
 
-For multi-agent systems, set `gen_ai.agent.id` on every agent-owned span. Do not rely on the span
-name to identify the participant.
+## Stable names
 
-Keep independently scheduled, resumed, or retried agent runs in separate traces and group them with
-`gen_ai.conversation.id`. Use one distributed trace only when all participants are part of the same
-bounded execution and trace context is propagated across the boundary.
-
-See [Multi-agent and distributed tracing](./multi-agent.md) for participant, handoff, tool
-ownership, and queue-boundary patterns.
-
-## Stable Names
-
-Treat span names as a query contract:
-
-- use action names such as `retrieve-context` and `verify-answer`;
-- keep request IDs, user IDs, model names, and retry numbers out of names;
-- place dynamic values in attributes;
-- keep names stable across releases so searches and dashboards continue to match.
-
-Use attributes such as `retry.number=2`, not a span name such as `generate-answer-retry-2`.
+Names are a query contract: verb-first (`retrieve-context`, `verify-answer`), stable across releases.
+Keep request/user/model ids and retry numbers out of names; use attributes (`retry.number=2`).
 
 ## Identity provenance
 
-| Capture path            | Trace ID source                                                                       | Conversation grouping                                          |
-| ----------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Model request           | The W3C trace context on the call, or one derived for the request                     | `x-otel-gen-ai-conversation-id` header (or a recognized alias) |
-| OTLP exporter           | The trace ID the SDK/Collector sends                                                  | `gen_ai.conversation.id` attribute or a recognized alias       |
-| Transcript sync / hooks | Stable digest of transcript source plus session id; span IDs digest their event parts | The transcript session id projected as the conversation id     |
+| Capture path            | Trace id                                                          | Conversation grouping                        |
+| ----------------------- | ----------------------------------------------------------------- | -------------------------------------------- |
+| Model request           | W3C context on the call, or derived                               | `x-otel-gen-ai-conversation-id` header/alias |
+| OTLP exporter           | SDK/Collector trace id                                            | `gen_ai.conversation.id` attribute/alias     |
+| Transcript sync / hooks | Stable digest of source + session id; span ids digest event parts | Transcript session id                        |
 
-Transcript-derived IDs stay stable across re-runs and retries, so re-uploading a changed file updates the same
-trace instead of creating a duplicate. Model-path and exporter traces use the caller's W3C context;
-propagate `traceparent` across processes when a distributed trace must be one tree.
+Transcript ids survive re-runs: an updated file updates the same trace. Propagate `traceparent`
+across processes for one distributed tree.
 
-## Identity Attributes
+## Identity attributes
 
-| Purpose           | Preferred field          | Notes                                    |
-| ----------------- | ------------------------ | ---------------------------------------- |
-| Workload          | Resource `service.name`  | Stable application or agent service name |
-| Conversation      | `gen_ai.conversation.id` | Same value on every related trace        |
-| Observed user     | `user.id`                | Use an internal opaque ID when possible  |
-| Agent participant | `gen_ai.agent.id`        | Stable participant identity              |
-| Agent display     | `gen_ai.agent.name`      | Human-readable name                      |
-| Agent release     | `gen_ai.agent.version`   | Version of agent behavior                |
-| Workflow          | `gen_ai.workflow.name`   | Stable workflow name                     |
+| Purpose       | Field                                    | Notes                                |
+| ------------- | ---------------------------------------- | ------------------------------------ |
+| Workload      | Resource `service.name`                  | Stable service name                  |
+| Conversation  | `gen_ai.conversation.id`                 | Same on every related trace          |
+| Observed user | `user.id`                                | Opaque internal id preferred         |
+| Agent         | `gen_ai.agent.id` / `.name` / `.version` | Stable id, display, behavior release |
+| Workflow      | `gen_ai.workflow.name`                   | Stable workflow name                 |
 
-Provon also normalizes `user.email`, `user.full_name`, `user.hash`, `user.name`, and `user.roles`.
-Only send personal data that the deployment is allowed to retain.
+Also normalized: `user.email`, `user.full_name`, `user.hash`, `user.name`, `user.roles`. Send only
+personal data the deployment may retain.
 
-## GenAI Evidence Attributes
+## GenAI evidence attributes
 
-Provon preserves unknown OTel attributes and projects recognized fields into GenAI read models:
+Unknown attributes are preserved; recognized fields project into read models.
 
 | Evidence  | Attributes                                                                                    |
 | --------- | --------------------------------------------------------------------------------------------- |
@@ -130,18 +103,14 @@ Provon preserves unknown OTel attributes and projects recognized fields into Gen
 | Model     | `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.response.id`                         |
 | Messages  | `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`               |
 | Request   | stream, choice count, seed, token limit, temperature, top-k, top-p, penalties, stop sequences |
-| Usage     | input, output, reasoning, cache creation, and cache read token fields                         |
-| Tool      | `gen_ai.tool.name`, call ID, type, description, arguments, and result                         |
-| Retrieval | data source ID, query text, and retrieved documents                                           |
-| Agent     | ID, name, version, and description                                                            |
-| Result    | finish reasons, output type, span status, and `error.type`                                    |
+| Usage     | input, output, reasoning, cache creation, cache read tokens                                   |
+| Tool      | name, call id, type, description, arguments, result                                           |
+| Retrieval | data source id, query text, retrieved documents                                               |
+| Agent     | id, name, version, description                                                                |
+| Result    | finish reasons, output type, span status, `error.type`                                        |
 
-Follow the current OpenTelemetry GenAI semantic conventions where possible. If a language SDK
-cannot set structured attribute values directly, JSON-encode them. Provon parses valid JSON-looking
-strings for messages, tool data, definitions, and retrieved documents.
-
-See the [Tracing attribute reference](../api/tracing-attributes.md) for exact field names, accepted
-conversation aliases, operation mapping, structured-value handling, and cost compatibility fields.
+Follow current GenAI semantic conventions. If an SDK can't set structured values, JSON-encode them —
+Provon parses valid JSON-looking strings for messages, tool data, definitions, documents.
 
 ```ts
 span.setAttribute(
@@ -154,61 +123,36 @@ span.setAttribute(
 );
 ```
 
-## Tool Evidence
+## Tool, root I/O, and errors
 
-Use one `execute_tool` span per attempt. Record:
+- **Tools:** one `execute_tool` span per attempt with stable `gen_ai.tool.call.id`, name, actual
+  arguments, returned result/structured error, `ERROR` + `error.type` on failure. Retries stay
+  separate; never overwrite a failed result.
+- **Root I/O:** user goal in `gen_ai.input.messages`; terminal answer in `gen_ai.output.messages`.
+  Raw transport envelopes go in separate attributes only when allowed.
+- **Errors:** `ERROR` status, stable `error.type`, exception event when supported. Recovery is a later
+  span. A success-claiming final message after failure is valuable evidence — don't erase the error.
 
-- a stable `gen_ai.tool.call.id`;
-- `gen_ai.tool.name`;
-- the arguments actually used;
-- the returned result or structured error;
-- span status `ERROR` and `error.type` for failures.
+## Diagnosis readiness
 
-Keep retries as separate spans. Do not overwrite a failed result with the later successful result;
-diagnostics need both attempts and their order.
+| Level       | Minimum evidence                                                   | Provon result             |
+| ----------- | ------------------------------------------------------------------ | ------------------------- |
+| Visible     | Trace/span ids, timestamps, names                                  | Tree and timing           |
+| Searchable  | Service, operation, conversation, user, model, status              | Lists, filters, summaries |
+| Diagnosable | Goal, ordered messages, tool I/O, errors, retries, terminal answer | Trajectory and Rules      |
 
-## Root Input And Output
-
-The evidence should let a reviewer answer two questions without reconstructing raw provider
-payloads:
-
-1. What goal or constraint did the user provide?
-2. What terminal answer or action did the agent produce?
-
-Put user and assistant content in `gen_ai.input.messages` and `gen_ai.output.messages`. Keep raw
-transport envelopes in separate attributes only when they are needed and allowed by the retention
-policy.
-
-## Errors And Completion
-
-For a failed operation:
-
-- set the OTel span status to `ERROR`;
-- set `error.type` to a stable category;
-- record the exception event when the SDK supports it;
-- keep the failed tool or provider result;
-- represent recovery as later spans rather than changing the original fact.
-
-For an incomplete run, end the root span with an error or explicit non-completion result. A final
-assistant message that claims success after a failed operation is valuable diagnostic evidence and
-must not erase the underlying error.
-
-## Diagnosis Readiness
-
-| Level       | Minimum evidence                                                              | Provon result                                |
-| ----------- | ----------------------------------------------------------------------------- | -------------------------------------------- |
-| Visible     | Trace ID, span ID, timestamps, names                                          | Trace tree and timing                        |
-| Searchable  | Service, operation, conversation, user, model, status                         | Lists, filters, conversations, and summaries |
-| Diagnosable | Goal, ordered messages, tool inputs/results, errors, retries, terminal answer | Conversation trajectory and diagnostic Rules |
-
-Start by making the trace diagnosable. Sampling, redaction, and projected-only retention can intentionally
-reduce this level; document that trade-off before production rollout.
+Aim for diagnosable traces on Finding-fed workflows. Sampling, redaction, projected-only retention
+lower the level — document the trade-off first.
 
 ## Limitations
 
-- A trace without a conversation ID remains visible but cannot join a cross-trace trajectory; diagnosis falls
-  back to the single trace.
-- Unknown attributes are preserved for inspection but are not projected into Rule evidence unless they match a
-  recognized GenAI field.
-- One distributed trace across independent agent runs is not the default; prefer separate traces grouped by
-  conversation ID.
+No conversation id → visible but no cross-trace trajectory. Unknown attributes are preserved but not
+projected into Rule evidence. One distributed trace across independent runs is not the default.
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Best practices" icon="flask-conical" href="./best-practices.md" desc="Checklist and anti-patterns."/>
+  <Card title="Multi-agent" icon="route" href="./multi-agent.md" desc="Topologies and propagation."/>
+  <Card title="Attribute reference" icon="book-marked" href="../api/tracing-attributes.md" desc="Exact fields and aliases."/>
+</CardGrid>

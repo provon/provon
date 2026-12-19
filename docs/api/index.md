@@ -1,170 +1,130 @@
+---
+description: Map of the Provon API — guard decisions, OTLP telemetry ingest, trace/observation reads, Findings, Memories, Workspace and Rules routes, capabilities, and conventions.
+updated: 2026-12-19
+---
+
 # API Reference
 
-Provon separates guard decisions, telemetry ingest, and project-scoped control/read APIs. Start
-here to choose the correct route group, credential capability, and domain reference.
+Provon exposes three route families: **synchronous guard decisions**, **OTLP telemetry ingest**, and
+**project-scoped control/read APIs**. Start here to pick the route group, credential capability, and
+domain reference. For the integration-oriented guard walkthrough see the
+[Guard API guide](../connect/guard-api.md); typed clients are documented for
+[TypeScript](../connect/typescript-sdk.md), [Python](../connect/python-sdk.md), and
+[Go](../connect/go-sdk.md). Model/provider configuration lives in Workbench **Settings → Models** and
+the [Workspace API](./workspace.md).
 
-For the integration-oriented overview of the decision surfaces —
-`POST /v1/guard` for tool-call decisions — see the
-[Guard API guide](../connect/guard-api.md). Typed clients are
-documented under the [TypeScript](../connect/typescript-sdk.md), [Python](../connect/python-sdk.md), and [Go](../connect/go-sdk.md) SDKs.
-Model and provider configuration for model-backed checks is managed in Workbench
-**Settings → Models**; the corresponding control routes are documented in the
-[Workspace API](./workspace.md).
+```mermaid
+flowchart LR
+  C["Agent / exporter / app"] -->|"decide before action"| G["POST /v1/guard"]
+  C -->|"observe after action"| O["OTLP /v1/traces · logs · metrics"]
+  C -->|"read and manage"| R["/v1/projects/:id/*"]
+  G --> P["Project"]
+  O --> P
+  R --> P
+  P --> D["Rules · Findings · Memories · Dashboards"]
+```
 
-## Choose An API
+## Choose an API
 
-### Guard decisions
-
-<CardGrid columns="2">
-  <Card title="Guardrail Evaluation API" icon="shield-check" href="./guardrail-evaluation.md">
-    Synchronous allow/deny/ask decisions for a pending tool call; used by hooks and SDKs.
-  </Card>
-  <Card title="Guard API guide" icon="radar" href="../connect/guard-api.md">
-    curl example, base URLs, fail modes, and client choice.
-  </Card>
-</CardGrid>
-
-### Telemetry ingest
-
-<CardGrid columns="2">
-  <Card title="OTLP/HTTP API" icon="plug" href="./otlp.md">
-    Export OpenTelemetry signals.
-  </Card>
-</CardGrid>
-
-### Read and observe
-
-<CardGrid columns="2">
-  <Card title="Trace Read API" icon="route" href="./traces.md">
-    Search traces or inspect complete spans.
-  </Card>
-  <Card title="Telemetry Read API" icon="database" href="./telemetry.md">
-    Query normalized logs and metrics.
-  </Card>
-  <Card title="Dashboards API" icon="radar" href="./dashboards.md">
-    Build and query project dashboards.
-  </Card>
-  <Card title="Attribute reference" icon="book-marked" href="./tracing-attributes.md">
-    Look up normalized evidence fields.
-  </Card>
-</CardGrid>
-
-### Diagnose and improve
-
-<CardGrid columns="3">
-  <Card title="Findings API" icon="stethoscope" href="./findings.md">
-    Review Findings or schedule diagnostic Runs.
-  </Card>
-  <Card title="Model Pricing API" icon="wrench" href="./model-pricing.md">
-    Resolve or override model token prices.
-  </Card>
-</CardGrid>
-
-### Control and tools
-
-<CardGrid columns="3">
-  <Card title="Workspace API" icon="server" href="./workspace.md">
-    Manage organizations, projects, and keys.
-  </Card>
-  <Card title="Playground API" icon="flask-conical" href="./playground.md">
-    Run model comparison Playgrounds.
-  </Card>
-  <Card title="Health endpoint" icon="shield-check" href="#health-check">
-    Check service health.
-  </Card>
-</CardGrid>
+| Need                                                | Reference                                                                                  | Auth capability                          |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------- |
+| Synchronous allow/deny/ask for a pending tool call  | [Guardrail Evaluation](./guardrail-evaluation.md) · [Guard guide](../connect/guard-api.md) | `guard:invoke`                           |
+| Export traces, logs, metrics via OTLP/HTTP          | [OTLP/HTTP](./otlp.md)                                                                     | `telemetry:ingest`                       |
+| Search traces and inspect spans                     | [Traces](./traces.md)                                                                      | `telemetry:read`                         |
+| Query normalized logs and metrics                   | [Telemetry](./telemetry.md)                                                                | `telemetry:read`                         |
+| Build/query dashboards                              | [Dashboards](./dashboards.md)                                                              | `workspace:read`                         |
+| Look up normalized evidence fields                  | [Attribute reference](./tracing-attributes.md)                                             | —                                        |
+| Review Findings or schedule diagnostic Runs         | [Findings](./findings.md)                                                                  | `diagnostics:read` / `diagnostics:write` |
+| Read/revise project memories                        | [Memory](./memories.md)                                                                    | `memory:read` / `memory:write`           |
+| Orgs, projects, keys, model settings, unified Rules | [Workspace](./workspace.md)                                                                | see page                                 |
+| Resolve/override model token prices                 | [Model Pricing](./model-pricing.md)                                                        | `model-pricing:read/write`               |
+| Run model-comparison Playgrounds                    | [Playground](./playground.md)                                                              | `models:manage`                          |
+| Service health                                      | [`GET /healthz`](#health-check)                                                            | none                                     |
 
 ## Base URLs
 
-| Route group          | Managed base URL                       | Local Node base URL        |
-| -------------------- | -------------------------------------- | -------------------------- |
-| Control and read API | `https://<your-provon-api-origin>/v1`  | `http://127.0.0.1:3000/v1` |
-| OTLP ingest          | `https://<your-provon-otel-origin>/v1` | `http://127.0.0.1:3000/v1` |
+| Route group        | Managed origin                         | Local Node origin          |
+| ------------------ | -------------------------------------- | -------------------------- |
+| Guard decisions    | `https://api.provon.dev`               | `http://127.0.0.1:3000`    |
+| Control / read API | `https://<your-provon-api-origin>/v1`  | `http://127.0.0.1:3000/v1` |
+| OTLP ingest        | `https://<your-provon-otel-origin>/v1` | `http://127.0.0.1:3000/v1` |
 
-Set each origin independently. Do not derive the OTLP origin by rewriting the API host;
-self-hosted and split Cloudflare deployments can place them on different services.
-
-The `api` and `otel` placeholders stand for the per-service origins of your own deployment — for
-example `https://<your-provon-api-origin>/v1` for the control API and
-`https://<your-provon-workbench-origin>` for the Workbench UI. On a managed deployment the
+Set the API and OTLP origins independently; do not derive the OTLP origin by rewriting the API
+host — split/self-hosted deployments may serve them on different services. On managed deployments the
 per-service origins are listed in the Workbench **Connect** step; on a single-origin self-hosted
-deployment, use the path forms shown in the Local Node column.
+deployment use the path forms above. The Workbench UI origin is separate again.
 
 ## Authentication
 
-Project API keys authenticate service clients:
+Project API keys authenticate machine traffic:
 
 ```http
 Authorization: Bearer <PROVON_API_KEY>
 ```
 
-Each key belongs to exactly one project. Public `/v1/*` routes infer the organization and project
-from the key; they do not accept a caller-selected project ID.
-
-Signed-in Workbench sessions can call project-qualified application routes according to project
-permissions. Public service clients should prefer project API keys.
-
-See [Authentication](./authentication.md) for key capabilities, browser-session boundaries, and
-self-hosted identity settings.
+Each key belongs to exactly one project. Public `/v1/*` routes infer org and project from the key
+and never accept a caller-selected project id. Signed-in Workbench sessions call
+`/v1/projects/:projectId/*` routes under project permissions; prefer keys for service clients. See
+[Authentication](./authentication.md) for key lifecycle, sessions, and self-hosted secrets.
 
 ## Capabilities
 
-Grant only the capabilities required by the client:
+The complete key capability vocabulary (single source of truth in `@provon/auth`):
 
-| Capability            | Used for                                                                    |
-| --------------------- | --------------------------------------------------------------------------- |
-| `telemetry:ingest`    | OTLP trace, log, and metric writes                                          |
-| `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads                   |
-| `rules:read`          | Read the unified Rules document (enforcement and diagnosis)                 |
-| `rules:write`         | Configure, reset, and revise Rules                                          |
-| `guard:invoke`        | Synchronous tool-call guard decisions, plus guardrail profile/dry-run reads |
-| `gateway:manage`      | Provider Key and model-binding writes (Workbench Settings → Models)         |
-| `model-pricing:read`  | Resolved model price reads and match checks                                 |
-| `model-pricing:write` | Project model price overrides                                               |
-| `diagnostics:read`    | Finding and Rule reads                                                      |
-| `diagnostics:write`   | Runs, backfills, Finding review, and repair handoff                         |
-| `workspace:read`      | Project discovery, model settings reads, and dashboard definitions          |
-| `workspace:write`     | Project-level configuration writes where supported                          |
-| `models:manage`       | Playground canvas, Agent column, and Execution writes                       |
+| Capability            | Used for                                                        | Default key |
+| --------------------- | --------------------------------------------------------------- | ----------- |
+| `telemetry:ingest`    | OTLP trace/log/metric writes                                    | Yes         |
+| `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads       | Yes         |
+| `guard:invoke`        | Synchronous guard decisions and guardrail profile/dry-run reads | Yes         |
+| `rules:read`          | Read the unified Rules document (guardrails, diagnosis, memory) | Yes         |
+| `memory:read`         | Memory list, context, and record reads                          | Yes         |
+| `gateway:invoke`      | LLM Gateway proxy and real-time model invocations               | Yes         |
+| `model-pricing:read`  | Resolved model prices and match checks                          | Yes         |
+| `diagnostics:read`    | Finding, diagnostic Rule, and settings reads                    | Yes         |
+| `workspace:read`      | Organization/project discovery and model-settings reads         | Yes         |
+| `rules:write`         | Configure, reset, and revise Rules                              | No          |
+| `memory:write`        | Revise and delete memories                                      | No          |
+| `gateway:manage`      | Provider key and model-binding writes (Settings → Models)       | No          |
+| `model-pricing:write` | Project model price overrides                                   | No          |
+| `diagnostics:write`   | Runs, backfills, Finding review, repair handoff                 | No          |
+| `workspace:write`     | Supported project configuration writes                          | No          |
+| `models:manage`       | Playground canvas, Agent column, and Execution writes           | No          |
+| `mcp:invoke`          | MCP proxy tool invocation                                       | No          |
+| `mcp:manage`          | MCP server/tool catalog and policy management                   | No          |
 
-The default project key contains the common ingest and read capabilities (including
-`rules:read`). Mutation capabilities such as `rules:write` and `diagnostics:write` must be granted
-explicitly.
+Keys created without an explicit `capabilities` list receive the nine default capabilities marked
+**Yes**. Grant only what the workload needs; mutation capabilities must be requested explicitly.
 
-## Public And Workbench Routes
-
-Several domains expose paired paths:
+## Public and project-qualified paths
 
 ```text
-Public service client:  GET /v1/traces
-Signed-in Workbench:    GET /v1/projects/:projectId/traces
+Project key:   GET /v1/traces                 # scope derived from the key
+Workbench:     GET /v1/projects/:projectId/traces
 ```
 
-The public form requires a project API key and derives scope from it. The project-qualified form
-also verifies that the credential or session can access the requested project.
+The public form requires a project API key and derives scope from it. The project-qualified form also
+verifies that the credential or session can access the requested project. Not every mounted
+Workbench route is a public integration contract: account setup, organization membership, and
+connector OAuth callbacks are documented in user guides and [Workspace](./workspace.md).
 
-Not every mounted Workbench route is a public integration contract. Account setup, organization
-membership, and connector OAuth callbacks are documented in their user guides rather than as
-service APIs.
+## Request and response conventions
 
-The [Workspace API](./workspace.md) documents the project-qualified management routes that are
-stable for both browser sessions and API-key callers where noted. The [Playground API](./playground.md)
-documents the project-scoped comparison canvas routes.
+| Convention     | Rule                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| Content type   | JSON requests send `Content-Type: application/json`                                                |
+| Timestamps     | Unix milliseconds unless a page states otherwise                                                   |
+| Pagination     | List APIs return `pagination.nextCursor`; pass cursors through unchanged                           |
+| Unknown fields | Not an extension mechanism; strict endpoints reject removed/unknown selectors                      |
+| OTLP writes    | `200` means asynchronous acceptance, not query visibility                                          |
+| Retries        | Domain-specific; see each endpoint page                                                            |
+| Body limit     | Every `POST`/`PUT`/`PATCH`/`DELETE` under `/v1/` is capped at **1 MiB** by the platform middleware |
 
-## Request And Response Conventions
+Body-limit exceptions: `/v1/guard` (both guard routes) uses **512 KiB**, and the OTLP signal routes
+`/v1/traces`, `/v1/logs`, `/v1/metrics` set their own decoded limit (10 MiB default). Oversized
+bodies receive `413 PAYLOAD_TOO_LARGE` (the guard route itself may return
+`413 GUARD_PAYLOAD_TOO_LARGE`).
 
-- JSON request bodies use `Content-Type: application/json`.
-- Timestamps in control and read APIs are Unix milliseconds unless a page says otherwise.
-- List APIs use `pagination.nextCursor`; pass cursors through unchanged.
-- Unknown JSON fields should not be used as an extension mechanism.
-- A successful OTLP response means asynchronous acceptance, not immediate query visibility.
-- Mutation retry behavior is domain-specific.
-- **Global request-body limit.** Every `POST`/`PUT`/`PATCH`/`DELETE` under `/v1/` is capped at 1 MiB
-  by the platform-wide body middleware (no runtime override), except the OTLP ingest signals
-  (`/v1/traces`, `/v1/logs`, `/v1/metrics`) which set their own limits. Larger bodies receive `413
-PAYLOAD_TOO_LARGE`.
-
-Authentication and common adapter errors use:
+Common error envelope:
 
 ```json
 {
@@ -176,11 +136,10 @@ Authentication and common adapter errors use:
 }
 ```
 
-Some domain endpoints predate the common error envelope and return a shorter
-`{ "error": "...", "message": "..." }` body. Use the HTTP status as the primary control signal and
-the domain page for its exact error shape.
+Some domain endpoints predate the common envelope and return a shorter `{ "error": "...", "message": "..." }`
+body. Use the HTTP status as the primary control signal and the domain page for its exact shape.
 
-## First Read Request
+## First read request
 
 ```bash
 export PROVON_API_URL="https://<your-provon-api-origin>/v1"
@@ -190,18 +149,12 @@ curl "$PROVON_API_URL/traces?limit=10" \
   -H "Authorization: Bearer $PROVON_API_KEY"
 ```
 
-A `401` means the credential is missing or invalid. A `403` means the key is valid but lacks the
+`401` means the credential is missing or invalid; `403` means the key is valid but lacks the
 required capability.
 
-## Health Check
+## Health check
 
-All deployments expose a health endpoint:
-
-```http
-GET /healthz
-```
-
-Response:
+All deployments expose `GET /healthz` (no authentication):
 
 ```json
 {
@@ -211,3 +164,11 @@ Response:
   "accessContext": "..."
 }
 ```
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Quickstart" icon="rocket" href="../get-started/quickstart.md" desc="A working guard loop in about 10 minutes."/>
+  <Card title="Authentication" icon="key" href="./authentication.md" desc="Keys, capabilities, sessions, and self-hosted secrets."/>
+  <Card title="Workspace API" icon="server" href="./workspace.md" desc="Organizations, projects, keys, settings, and Rules."/>
+</CardGrid>

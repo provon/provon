@@ -1,95 +1,97 @@
-# Connectors CLI
+---
+description: Configure project connectors for GitHub, GitLab, Linear, Jira, and Hugging Face with provon connectors — config files, secrets, enablement, and deletion.
+updated: 2026-12-19
+---
 
-Use `provon connectors` to persist connector configuration state and enabled flags for a
-project. The CLI stores non-secret config and the connector secret; interactive OAuth, issue
-search, and issue creation run through the Workbench or `provon findings handoff`.
+# Connectors
 
-## Prerequisites
+`provon connectors` stores project connector configuration, secrets, and enabled state.
+Interactive OAuth and issue search stay in the Workbench; the CLI persists the non-secret config
+and token so [`provon findings handoff`](./findings.md) can create work items. Connector routes
+are session-scoped — use `provon auth login`; a project key may return `auth.session_required`.
 
-- Selected project and a **browser session** (`provon auth login`). Connector routes are
-  workspace-session scoped; project API keys are rejected with `auth.session_required`.
-- For tracker connectors: a token supplied as `--secret` or `--secret-stdin`, and the
-  account/default-target config.
+```mermaid
+flowchart LR
+  K["Kind<br/>github · gitlab · linear · jira · huggingface"] --> U["connectors update"]
+  C["--config-file JSON"] --> U
+  S["--secret / --secret-stdin"] --> U
+  U --> E["--enabled"]
+  E --> H["findings handoff"]
+  U --> D["connectors delete"]
+```
 
-## Supported Kinds
+## Supported kinds and config fields
 
-| Kind          | Role                  | Config fields                                                                                     |
-| ------------- | --------------------- | ------------------------------------------------------------------------------------------------- |
-| `github`      | Issue tracker         | `accountName`, `defaultOwner`, `defaultRepo`                                                      |
-| `gitlab`      | Issue tracker         | `instanceUrl` (default `https://gitlab.com`), `accountName`, `defaultNamespace`, `defaultProject` |
-| `linear`      | Issue tracker         | `workspaceName`, `defaultTeamId`, `defaultProjectId`                                              |
-| `jira`        | Issue tracker         | `siteUrl`, `defaultProjectKey`, `defaultIssueType`                                                |
-| `huggingface` | Model/artifact source | `accountName`, `defaultRepo`                                                                      |
+| Kind          | Role                    | Config object fields                                               |
+| ------------- | ----------------------- | ------------------------------------------------------------------ |
+| `github`      | Issue tracker           | `accountName`, `defaultOwner`, `defaultRepo`                       |
+| `gitlab`      | Issue tracker           | `instanceUrl`, `accountName`, `defaultNamespace`, `defaultProject` |
+| `linear`      | Issue tracker           | `workspaceName`, `defaultTeamId`, `defaultProjectId`               |
+| `jira`        | Issue tracker           | `siteUrl`, `defaultProjectKey`, `defaultIssueType`                 |
+| `huggingface` | Model / artifact source | `accountName`, `defaultRepo`                                       |
 
-## List Connectors
+## List
 
 ```bash
 provon connectors list
 ```
 
-## Configure A Connector
+Returns `{ connectors: [...] }` with each kind's configuration and status; secrets are never
+printed.
+
+## Configure or enable
 
 ```bash
-provon connectors update github \
-  --enabled \
-  --config-file ./github-config.json \
-  --secret "$GITHUB_TOKEN"
+provon connectors update github --enabled \
+  --config-file ./github-config.json --secret "$GITHUB_TOKEN"
+# github-config.json:
+# {"accountName":"provon","defaultOwner":"provon","defaultRepo":"provon"}
 ```
 
-Example `./github-config.json`:
-
-```json
-{
-  "accountName": "provon",
-  "defaultOwner": "provon",
-  "defaultRepo": "provon"
-}
-```
-
-Update options:
-
-| Flag                   | Meaning                                                   |
-| ---------------------- | --------------------------------------------------------- |
-| `--config-file <path>` | JSON object of non-secret config fields for the kind      |
-| `--secret <value>`     | Connector token; omitted fields keep their previous value |
-| `--secret-stdin`       | Read the connector token from stdin instead of argv       |
-| `--enabled`            | Mark connector enabled                                    |
-| `--disabled`           | Mark connector disabled                                   |
+Pipe the secret instead of passing it on argv:
 
 ```bash
-printf '%s' "$GITHUB_TOKEN" | provon connectors update github \
-  --enabled --config-file ./github-config.json --secret-stdin
+printf '%s' "$GITHUB_TOKEN" | provon connectors update github --enabled \
+  --config-file ./github-config.json --secret-stdin
 ```
 
-Rules:
+| Flag                       | Meaning                                            |
+| -------------------------- | -------------------------------------------------- |
+| `--config-file <path>`     | JSON **object** of kind-specific non-secret fields |
+| `--secret <value>`         | Token/secret; omitted fields keep prior values     |
+| `--secret-stdin`           | Read the secret from stdin (avoids shell history)  |
+| `--enabled` / `--disabled` | Set enabled state                                  |
 
-- Provide at least one change: config, secret, or enabled state (`connectors.missing_update`
-  otherwise).
-- `--enabled` and `--disabled` together are rejected (`connectors.conflicting_state`).
+Rules enforced by the CLI:
+
+- At least one change is required — config, secret, or state — else `connectors.missing_update`.
+- `--enabled` and `--disabled` together fail with `connectors.conflicting_state`.
 - The config file must be a JSON object (`connectors.invalid_config`).
-- To rotate only the secret, omit `--config-file`; to flip only state, omit config and secret.
+- State-only updates need no config or secret and call the enable endpoint directly.
 
-## Delete A Connector
+## Delete
 
 ```bash
 provon connectors delete github
 ```
 
-## Success Check
-
-```bash
-provon connectors list
-```
-
-The connector appears with `enabled: true` after configuration. Follow a tracker handoff
-with `provon findings handoff <finding-id> --provider github --destination owner=<owner> --destination repo=<repo>`; see [Findings CLI](./findings.md).
+Removes the connector configuration for the kind; the CLI returns `{ kind, deleted: true }`.
 
 ## Troubleshooting
 
-| Symptom                                 | Likely cause                            | Fix                                                                        |
-| --------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------- |
-| `connectors.missing_update`             | No config, secret, or state supplied    | Add at least one of `--config-file`, `--secret`, `--enabled`, `--disabled` |
-| `connectors.conflicting_state`          | Both state flags passed                 | Use a single state flag                                                    |
-| `connectors.invalid_config`             | Config file not a JSON object           | Validate the file parses with `jq . file.json`                             |
-| Handoff fails despite connector enabled | Secret missing or default target absent | Re-run `update` with `--secret` and complete the config fields             |
-| Unsupported kind rejected               | Misspelled kind                         | Use one of the five kinds listed above                                     |
+| Symptom / code                 | Cause                            | Fix                                                        |
+| ------------------------------ | -------------------------------- | ---------------------------------------------------------- |
+| `auth.session_required`        | Project key on connector routes  | `provon auth login`                                        |
+| `connectors.missing_update`    | No config, secret, or state      | Pass at least one update flag                              |
+| `connectors.conflicting_state` | Both state flags                 | Use one of `--enabled` / `--disabled`                      |
+| `connectors.invalid_config`    | File is not a JSON object        | Validate with `jq . file.json`                             |
+| Unsupported kind               | Typo                             | Use one of the five kinds above                            |
+| Handoff fails while enabled    | Missing secret or default target | Re-run `update` with `--secret` and complete config fields |
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Findings handoff" icon="stethoscope" href="./findings.md" desc="Create and sync tracker work items from Findings."/>
+  <Card title="API keys" icon="key" href="./api-keys.md" desc="Manage the credential used by automation."/>
+  <Card title="Workspace" icon="route" href="./workspace.md" desc="Projects and membership roles."/>
+</CardGrid>

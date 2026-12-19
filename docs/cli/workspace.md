@@ -1,135 +1,103 @@
-# Workspace CLI
+---
+description: Manage Provon organizations, projects, membership roles, and invitations from the CLI with provon workspace organizations and projects.
+updated: 2026-12-19
+---
 
-Use `provon workspace` to inspect organizations and projects, invite members, and manage
-membership roles. These commands operate on the Workspace API and require an authenticated
-credential.
+# Workspace and projects
 
-## Prerequisites
+`provon workspace` administers the tenancy hierarchy: organizations contain projects, and
+membership roles apply at either level. Reads accept a project key with `workspace:read`;
+administration routes typically need a browser session (`provon auth login`).
 
-- Authenticated CLI (see [Authentication](./authentication.md)).
-- Reads work with a project API key or a browser session. Writes require a **browser session**
-  (`provon auth login`); project API keys receive `auth.session_required`.
-- Sufficient permission for the operation: reads generally require `workspace:read`; writes
-  require the matching organization or project permission held by the current session.
+```mermaid
+flowchart TD
+  O["Organization"] --> P1["Project A"]
+  O --> P2["Project B"]
+  O --> M1["Org members · invites · roles"]
+  P1 --> M2["Project role overrides"]
+  P1 --> D1["Traces · Findings · Keys"]
+```
+
+## Pick the active project
+
+Listing inventories projects without changing context. Select the default for the active profile
+with the separate `project` command:
+
+```bash
+provon workspace projects list
+provon project use <project-id>     # validates visibility, then stores it
+provon project current
+```
+
+`project use` fails with `project.not_available` (exit 5) if the credential cannot see the id.
 
 ## Organizations
 
-List organizations available to the current credential:
-
 ```bash
-provon workspace organizations list
-provon workspace orgs list
-```
-
-Create an organization (name only; the slug is derived server-side):
-
-```bash
+provon workspace organizations list                       # alias: orgs
 provon workspace organizations create "My Org"
+provon workspace organizations update <id> --name "New Name" --slug new-slug
+provon workspace organizations invite <org-id> <email> --role MEMBER
+provon workspace organizations set-member-role <org-id> <member-id> --role ADMIN
 ```
 
-Inspect and update an organization:
+| Command             | Required arguments / flags                               |
+| ------------------- | -------------------------------------------------------- |
+| `list`              | —                                                        |
+| `create`            | `<name>`                                                 |
+| `get`               | `<organization-id>`                                      |
+| `update`            | `<organization-id>`; `--name` and/or `--slug`            |
+| `invite`            | `<organization-id> <email>`; `--role` (default `MEMBER`) |
+| `revoke-invitation` | `<organization-id> <invitation-id>`                      |
+| `set-member-role`   | `<organization-id> <member-id> --role`                   |
+| `remove-member`     | `<organization-id> <member-id>`                          |
+
+## Projects
 
 ```bash
-provon workspace organizations get <organization-id>
-provon workspace organizations update <organization-id> --name "New Name"
-provon workspace organizations update <organization-id> --slug new-slug
+provon workspace projects create "My Project" --organization-id <org-id> --description "…"
+provon workspace projects update <project-id> --name "New Name" --slug new-slug
+provon workspace projects set-member-role <project-id> <user-id> --role ADMIN
 ```
 
-### Organization Membership
+| Command              | Required arguments / flags                                 |
+| -------------------- | ---------------------------------------------------------- |
+| `list`               | —                                                          |
+| `create`             | `<name> --organization-id <id>`; optional `--description`  |
+| `get`                | `<project-id>`                                             |
+| `update`             | `<project-id>`; `--name`, `--slug`, and/or `--description` |
+| `delete`             | `<project-id>`                                             |
+| `set-member-role`    | `<project-id> <user-id> --role`                            |
+| `remove-member-role` | `<project-id> <user-id>`                                   |
 
-Invite a user:
+## Roles
 
-```bash
-provon workspace organizations invite <organization-id> <email> --role MEMBER
-```
-
-Roles (uppercase):
+Role values are uppercase and validated by the parser:
 
 | Role     | Scope                             |
 | -------- | --------------------------------- |
 | `OWNER`  | Full organization control         |
 | `ADMIN`  | Member and project administration |
-| `MEMBER` | Default access                    |
+| `MEMBER` | Default access for invites        |
 | `VIEWER` | Read-only access                  |
 
-Revoke a pending invitation:
-
-```bash
-provon workspace organizations revoke-invitation <organization-id> <invitation-id>
-```
-
-Update or remove a member:
-
-```bash
-provon workspace organizations set-member-role <organization-id> <member-id> --role ADMIN
-provon workspace organizations remove-member <organization-id> <member-id>
-```
-
-## Projects
-
-List projects available to the current credential:
-
-```bash
-provon workspace projects list
-```
-
-Create a project in an organization:
-
-```bash
-provon workspace projects create "My Project" \
-  --organization-id <organization-id> \
-  --description "Project description"
-```
-
-Inspect and update a project:
-
-```bash
-provon workspace projects get <project-id>
-provon workspace projects update <project-id> --name "New Name"
-provon workspace projects update <project-id> --slug new-slug
-provon workspace projects update <project-id> --description "Updated description"
-```
-
-Delete a project:
-
-```bash
-provon workspace projects delete <project-id>
-```
-
-### Project Membership
-
-Set or remove a project member role override:
-
-```bash
-provon workspace projects set-member-role <project-id> <user-id> --role ADMIN
-provon workspace projects remove-member-role <project-id> <user-id>
-```
-
-## Selecting The Active Project
-
-`workspace projects list` inventories projects; it does not change the active profile. Switch
-the active project with the dedicated `project` command:
-
-```bash
-provon project use <project-id>
-provon project current
-```
-
-## Success Check
-
-```bash
-provon workspace projects list
-```
-
-A healthy result returns `ok: true` with project records; the id from this list feeds
-`provon project use <project-id>`.
+Lowercase or unknown roles are rejected as invalid arguments.
 
 ## Troubleshooting
 
-| Symptom                         | Likely cause                                                | Fix                                                |
-| ------------------------------- | ----------------------------------------------------------- | -------------------------------------------------- |
-| `HTTP_403` on create/update     | Session lacks the write permission                          | Use an `OWNER`/`ADMIN` session                     |
-| `projects.missing_organization` | `--organization-id` omitted                                 | Pass the organization id from `organizations list` |
-| Role rejected                   | Lowercase or unknown role value                             | Use `OWNER`, `ADMIN`, `MEMBER`, or `VIEWER`        |
-| New project not selected        | `workspace projects create` does not set the active project | Run `provon project use <project-id>` afterward    |
-| Invitation not visible          | Invitation pending or revoked                               | Refresh with `organizations get <organization-id>` |
+| Symptom / code                                         | Cause                                | Fix                                           |
+| ------------------------------------------------------ | ------------------------------------ | --------------------------------------------- |
+| `auth.session_required` on writes                      | Project key on an admin route        | `provon auth login`                           |
+| `projects.missing_organization`                        | `create` without `--organization-id` | Pass the id from `organizations list`         |
+| `organizations.empty_update` / `projects.empty_update` | Update with no fields                | Supply `--name`, `--slug`, or `--description` |
+| `project.not_available`                                | Id not visible to this credential    | List projects or switch profile               |
+| New project not active                                 | `create` does not set the default    | Run `provon project use <project-id>`         |
+| Role rejected                                          | Lowercase or typo                    | Use `OWNER`, `ADMIN`, `MEMBER`, or `VIEWER`   |
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Authentication" icon="key" href="./authentication.md" desc="Profiles, sessions, and API keys."/>
+  <Card title="API keys" icon="key" href="./api-keys.md" desc="Create scoped keys for the new project."/>
+  <Card title="Connectors" icon="plug" href="./connectors.md" desc="Connect trackers to project settings."/>
+</CardGrid>

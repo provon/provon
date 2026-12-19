@@ -1,97 +1,124 @@
+---
+description: Choose and operate a self-hosted Provon runtime — the Node single-host stack or split Cloudflare Workers — with topology, shared responsibilities, and the production gate.
+updated: 2026-12-19
+---
+
 # Self-host Provon
 
 Run Provon on infrastructure you control: the Workbench, API, OTLP ingest, diagnostics, and
-background jobs ship as one deployment. Metadata, trace evidence, and stored credentials stay in
-your own stores; no hosted Provon management service is required to operate the instance.
+background jobs ship as one product. Metadata, trace evidence, and stored credentials stay in
+your own stores — no hosted Provon management service is required to run the instance.
+
+```mermaid
+flowchart TD
+  Q{"Where should Provon run?"}
+  Q -->|"One VM or container · fastest path"| N["Node runtime<br/>one process, local stores"]
+  Q -->|"Independently scaled edge"| C["Cloudflare runtime<br/>Workers + managed services"]
+  N --> D["Set secrets and public origins"]
+  C --> D
+  D --> G["Apply the security boundary"]
+  G --> O["Back up, monitor, upgrade"]
+```
 
 <CardGrid columns="3">
-  <Card title="Choose a runtime" icon="server" href="./node.md">
-    One Node process, or a split Cloudflare deployment.
-  </Card>
-  <Card title="Architecture and data flows" icon="route" href="./architecture.md">
-    Planes, storage boundaries, request paths, and failure modes.
-  </Card>
-  <Card title="Runtime configuration" icon="wrench" href="./configuration.md">
-    Secrets, origins, storage URLs, and background-loop settings.
-  </Card>
-  <Card title="Security boundary" icon="shield-check" href="./security.md">
-    TLS, credentials, identity policy, and evidence privacy.
-  </Card>
-  <Card title="Operations" icon="database" href="./operations.md">
-    Health signals, backups, upgrades, capacity, and incidents.
-  </Card>
-  <Card title="Upgrade a deployment" icon="square-terminal" href="./upgrading.md">
-    Release policy, rollout steps, and rollback limits.
-  </Card>
+  <Card title="Choose a runtime" icon="server" href="./node.md" desc="One Node process, or a split Cloudflare deployment."/>
+  <Card title="Architecture and data flows" icon="route" href="./architecture.md" desc="Planes, storage boundaries, request paths, and failure modes."/>
+  <Card title="Runtime configuration" icon="wrench" href="./configuration.md" desc="Secrets, origins, storage URLs, bindings, and background loops."/>
+  <Card title="Security boundary" icon="shield-check" href="./security.md" desc="TLS, credentials, identity policy, egress, and evidence privacy."/>
+  <Card title="Operations" icon="radar" href="./operations.md" desc="Health signals, backups, capacity, incidents, and retention."/>
+  <Card title="Upgrade a deployment" icon="square-terminal" href="./upgrading.md" desc="Release policy, rollout steps, and rollback limits."/>
 </CardGrid>
 
-## Choose A Runtime
+## Two runtimes, one product model
 
 Both runtimes share the same project, API-key, trace, Rule, Run, and Finding semantics. The
-choice changes deployment topology and storage responsibilities, not the product model.
+choice changes topology and storage responsibility, not the product model.
 
-| Runtime                       | Choose it when                                                                                   | Operational shape                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| [Node](./node.md)             | You want the shortest path to a private VM, container, or single server                          | One process serves the Workbench, API, OTLP ingest, and local background loops                                  |
-| [Cloudflare](./cloudflare.md) | You want independently scalable Workers and managed queues/stores in your own Cloudflare account | Pages, Workers, Queues, D1, KV, R2, Basin SQL, Basin Catalog, Durable Objects, and a Container-backed warehouse |
+| Runtime                       | Choose it when                                           | Operational shape                                                                           |
+| ----------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Node](./node.md)             | Shortest path to a private VM, host, or single container | One process serves Workbench, API, OTLP ingest, and local loops                             |
+| [Cloudflare](./cloudflare.md) | Ingest and model workloads must scale independently      | Pages, Workers, Queues, D1, KV, R2, Basin Catalog/SQL, Durable Objects, Container warehouse |
 
 ```mermaid
 flowchart LR
-  decide["Choose runtime"] --> configure["Configure secrets and origins"]
-  configure --> deploy["Deploy and initialize stores"]
-  deploy --> secure["Apply the security boundary"]
-  secure --> operate["Monitor, back up, and upgrade"]
+  subgraph Node["Node · single host"]
+    direction TB
+    NH["Hono app: Workbench + API + OTLP"] --> NL["libSQL ×4 · DuckDB · blobs"]
+    NH --> NQ["SQLite queues and in-process loops"]
+  end
+  subgraph CF["Cloudflare · split"]
+    direction TB
+    CW["Pages + API/OTLP/Gateway/MCP Workers"] --> CS["D1 · R2 · KV · Queues"]
+    CQ["Pipeline · Diagnostics · Maintenance"] --> CB["Basin Iceberg + warehouse Container"]
+  end
+  Owner["You own TLS, secrets, backups, upgrades"] --> Node
+  Owner --> CF
 ```
 
-### Node: single-process deployment
+> [!WARNING]
+> Default Node queues and runtime state live in one local data directory. Run **one active Node
+> instance** unless you replace the local adapters with shared infrastructure: multiple replicas
+> against one metadata database still run independent local queues and schedulers.
 
-Use [Node self-hosting](./node.md) for a VM, bare-metal host, Docker host, private cloud,
-or a single-instance container platform. The default queues and runtime state live in one
-local data directory: run one active Node instance unless you replace those adapters with
-shared infrastructure. Multiple replicas against the same metadata database do not make the
-local jobs or queues highly available.
-
-### Cloudflare: split managed deployment
-
-Use [Cloudflare self-hosting](./cloudflare.md) when ingest and model workloads must scale
-independently from the Workbench, asynchronous ingest and diagnostics should run on managed
-queues and cron triggers, or telemetry should land in Basin Catalog with Basin SQL reads.
-Every resource belongs to your own Cloudflare account; the demo deployment uses isolated
-`provon-demo-*` coordinates.
-
-## What You Operate
+## What you operate
 
 Self-hosting transfers these responsibilities to your team:
 
-| Area         | Responsibility                                                                        |
-| ------------ | ------------------------------------------------------------------------------------- |
-| Availability | Runtime health, restart policy, capacity, queue lag, and dependency recovery          |
-| Data         | Storage location, backups, restore tests, retention, and deletion policy              |
-| Security     | TLS, network policy, identity providers, secret custody, and API-key rotation         |
-| Upgrades     | Release selection, store initialization baseline, rollout, verification, and recovery |
-| Integrations | Provider credentials, OAuth applications, callback URLs, and outbound allowlists      |
-| Cost         | Compute, storage, telemetry growth, model-provider usage, and platform services       |
+| Area         | Responsibility                                                              |
+| ------------ | --------------------------------------------------------------------------- |
+| Availability | Runtime health, restart policy, capacity, queue lag, dependency recovery    |
+| Data         | Storage location, backups, restore tests, retention, deletion policy        |
+| Security     | TLS, network policy, identity providers, secret custody, API-key rotation   |
+| Upgrades     | Release selection, schema baseline, rollout, verification, recovery         |
+| Integrations | Provider credentials, OAuth apps, callback URLs, outbound allowlists        |
+| Cost         | Compute, storage, telemetry growth, model-provider usage, platform services |
 
-Provon applies project isolation and encrypts stored provider and connector credentials, but
-it cannot choose your infrastructure controls, backup policy, or legal data boundary.
+Provon applies project isolation and encrypts stored provider and connector credentials, but it
+cannot choose your infrastructure controls, backup policy, or legal data boundary.
 
-## Recommended Order
+## Recommended order
 
-1. Read [Architecture](./architecture.md) for storage, network, and failure boundaries.
-2. Deploy either [Node](./node.md) or [Cloudflare](./cloudflare.md).
-3. Set secrets, public origins, storage, and connector values in [Configuration](./configuration.md).
-4. Apply the [Security](./security.md) boundary before production traffic.
-5. Define backup, monitoring, upgrade, and recovery procedures in [Operations](./operations.md);
-   review the [Upgrade guide](./upgrading.md) before applying a new release.
+<Steps>
+  <Step title="Read the architecture">
+    Map storage, network, and failure boundaries in [Architecture](./architecture.md).
+  </Step>
+  <Step title="Deploy a runtime">
+    Follow [Node](./node.md) for one host or [Cloudflare](./cloudflare.md) for the split topology.
+  </Step>
+  <Step title="Configure secrets and origins">
+    Set `PROVON_AUTH_SECRET`, public origins, storage, and connector values in
+    [Configuration](./configuration.md).
+  </Step>
+  <Step title="Apply the security boundary">
+    Complete the [Security](./security.md) checklist before any production traffic.
+  </Step>
+  <Step title="Prepare operations">
+    Define backup, monitoring, and recovery in [Operations](./operations.md); review
+    [Upgrading](./upgrading.md) before the first new release.
+  </Step>
+</Steps>
 
-For a product walkthrough before self-hosting, use the [Quickstart](../get-started/quickstart.md).
+For a product walkthrough first, use the [Quickstart](../get-started/quickstart.md) and the
+[install guide](../get-started/install.md).
 
-## Production Gate
+## Production gate
 
 > [!IMPORTANT]
-> Do not send production evidence until: every public endpoint uses HTTPS; `PROVON_AUTH_SECRET` is
-> explicit, stable, backed up, and loaded from a secret manager; metadata, telemetry, blobs,
-> and runtime state are on durable storage; backup and restore have been exercised; payload
-> capture and retention match the data classification; sign-in, project API keys, OTLP,
-> diagnostics, and repair handoff are verified separately; queue and background-job failures are
-> monitored; and the previous application version plus a rollback procedure are available.
+> Do not send production evidence until every item below is true:
+
+- Every public endpoint uses HTTPS behind a verified ingress.
+- `PROVON_AUTH_SECRET` is explicit, stable, backed up separately, and loaded from a secret manager.
+- Metadata, usage aggregates, telemetry, blobs, and runtime state are on durable storage.
+- A backup and restore have been exercised end to end.
+- Payload capture and retention match the data classification.
+- Sign-in, project API keys, OTLP, diagnostics, and repair handoff are verified separately.
+- Queue and background-job failures are monitored and alerted.
+- The previous application version and a rollback procedure are available.
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Install paths" icon="rocket" href="../get-started/install.md" desc="Managed, installer, Docker Compose, or source."/>
+  <Card title="Connect an agent" icon="plug" href="../connect/agent-hooks.md" desc="Hooks, Guard API, SDKs, and MCP."/>
+  <Card title="Troubleshooting" icon="stethoscope" href="../get-started/troubleshooting.md" desc="Common install and runtime fixes."/>
+</CardGrid>

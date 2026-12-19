@@ -11,6 +11,15 @@ import {
 import { createDiagnosticsEnqueuers } from '@provon/api/diagnostics/enqueuers';
 import type { DiagnosticRuleEnqueuer } from '@provon/api/diagnostics/diagnostic-rule-service';
 import { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
+import { MemoryService } from '@provon/api/memory/memory-service';
+import { MemoryExtractionExecutor } from '@provon/api/memory/memory-extraction';
+import {
+  MemoryExtractionRecorderImpl,
+  TraceConversationEvidenceReader,
+} from '@provon/api/memory/memory-extraction-recorder';
+import { GatewayMemoryModel } from '@provon/api/memory/gateway-memory-model';
+import { DrizzleMemoryStore } from '@provon/meta-store/memory/memory-store';
+import { CloudflareGatewayRuntimeClient } from '../platform/gateway-client.js';
 import type { IngestQueue } from '@provon/observability/ingest/queue';
 import type { LogStore } from '@provon/observability/log-store';
 import type { MetricStore } from '@provon/observability/metric-store';
@@ -80,6 +89,9 @@ export interface TelemetryPipelineRuntime {
   traceSummaryMaterialization?: TraceSummaryMaterialization;
   diagnosticRuleEnqueuer?: DiagnosticRuleEnqueuer;
   guardrailFindingRecorder?: Pick<GuardrailFindingRecorder, 'recordTraces'>;
+  memoryExtractionRecorder?: {
+    recordTraces(projectId: string, traceIds: readonly string[]): Promise<void>;
+  };
   conversationDiagnosticTasks: CloudflareConversationDiagnosticTasks;
 }
 
@@ -190,6 +202,22 @@ export async function getTelemetryPipelineRuntime(
           spanReader: observability.traceStore,
         })
       : undefined;
+  const memoryEvidence = observability.conversationEvidenceQueryService;
+  const memoryExtractionRecorder =
+    analysisStores.ruleStore && memoryEvidence && env.PROVON_GATEWAY_RUNTIME
+      ? new MemoryExtractionRecorderImpl(
+          memoryEvidence,
+          new MemoryExtractionExecutor({
+            ruleStore: analysisStores.ruleStore,
+            memoryService: new MemoryService(new DrizzleMemoryStore(metaDb)),
+            evidence: new TraceConversationEvidenceReader(memoryEvidence),
+            model: new GatewayMemoryModel({
+              modelClient: new CloudflareGatewayRuntimeClient(env.PROVON_GATEWAY_RUNTIME),
+              projectOrganizations,
+            }),
+          }),
+        )
+      : undefined;
 
   const runtime: TelemetryPipelineRuntime = {
     telemetryMetering: resolveIngestMetering(env),
@@ -208,6 +236,7 @@ export async function getTelemetryPipelineRuntime(
       ? { diagnosticRuleEnqueuer: enqueuers.diagnosticRuleEnqueuer }
       : {}),
     ...(guardrailFindingRecorder ? { guardrailFindingRecorder } : {}),
+    ...(memoryExtractionRecorder ? { memoryExtractionRecorder } : {}),
     conversationDiagnosticTasks,
   };
   runtimeByEnv.set(env, runtime);

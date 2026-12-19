@@ -95,6 +95,7 @@ export interface DshPluginConfigOverrides {
   apiOrigin?: string;
   mode?: 'protect' | 'observe';
   guardFailMode?: 'open' | 'closed';
+  memoryMode?: 'off' | 'mcp' | 'inject' | 'both';
 }
 
 export interface DshConfigWrite {
@@ -136,6 +137,7 @@ export function writeDshPluginConfig(
   if (overrides.apiOrigin) config.apiOrigin = overrides.apiOrigin;
   if (overrides.mode) config.mode = overrides.mode;
   if (overrides.guardFailMode) config.guardFailMode = overrides.guardFailMode;
+  if (overrides.memoryMode) config.memoryMode = overrides.memoryMode;
   entry.config = config;
 
   let backup: string | null = null;

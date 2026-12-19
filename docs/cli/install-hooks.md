@@ -1,172 +1,148 @@
 ---
-description: 'Install the integrated guard and trace-evidence hooks for a coding agent through provon hook install.'
-updated: 2026-12-17
+description: Reference for provon hook install, status, and uninstall — agents, fail mode, memory mode, trace selectors, the hidden invoke runtime, and troubleshooting.
+updated: 2026-12-19
 ---
 
 # Hook CLI
 
-`provon hook` is the single entry point for connecting a coding agent to Provon. The Agent Hook is
-one product path: the synchronous `PreToolUse` event evaluates each tool call against your Rules and
-can block it, while the companion evidence capture uploads the session that decisions, Findings, and
-the Traces view read. There is no standalone trace-only command or transcript backfill command.
+`provon hook` installs the Agent Hook product: one integration that evaluates a synchronous
+pre-tool decision **and** captures session evidence. It is the command reference; the
+end-to-end walkthrough, host event matrix, and decision semantics live in
+[Agent hooks](../connect/agent-hooks.md).
 
-```bash
-provon hook install
+```mermaid
+sequenceDiagram
+  participant U as You
+  participant CLI as provon hook install
+  participant H as Host config
+  participant A as Agent
+  participant R as hook invoke
+  participant API as Provon API
+  U->>CLI: install --agent claude-code --fail-mode closed
+  CLI->>H: write guard + trace entries (baked key)
+  A->>R: PreToolUse(tool call)
+  R->>API: POST /v1/guard
+  API-->>R: allow / deny / ask
+  A->>R: PostToolUse / Stop / Compact
+  R->>API: idempotent evidence batches
 ```
 
-> This page is the command reference. For the end-to-end walkthrough, supported agents, event
-> mappings, and fail modes, see [Agent hooks](../connect/agent-hooks.md) and
-> [Connect your agent](../connect/index.md).
+## Install in three steps
 
-## Agents
+<Steps>
+  <Step title="Have a project API key">
+    `provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"`. Hook files
+    bake a key, so a browser-only login is rejected with `hook.install.missing_project_api_key`.
+  </Step>
+  <Step title="Install for your agents">
+    `provon hook install` for every detected agent, `--agent claude-code` for one, or
+    `--agent opencode,pi` (repeatable / comma-separated).
+  </Step>
+  <Step title="Verify and approve">
+    Approve the hook when the host prompts, then run `provon hook status`.
+  </Step>
+</Steps>
 
-`--agent` is repeatable and accepts comma-separated values:
+Re-running is idempotent: Provon-owned entries are replaced; other tools' hooks are preserved.
 
-```bash
-provon hook install --agent claude-code --agent codex
-provon hook install --agent opencode,pi
-```
+## Targets and selection
 
-Hook agent ids are `claude-code`, `codex`, `cursor`, `opencode`, and `pi`.
+| Agent id      | Host        |
+| ------------- | ----------- |
+| `claude-code` | Claude Code |
+| `codex`       | Codex       |
+| `cursor`      | Cursor      |
+| `opencode`    | OpenCode    |
+| `pi`          | Pi          |
 
-DeepSeek Harness (`deepseek-harness`) is not a hook target: it is integrated through the native
-[@provon/dsh plugin](../connect/dsh.md), managed by `provon plugin install dsh`, which evaluates
-calls in-process with full conversation context and records complete turn traces. Passing
-`--agent deepseek-harness` to `provon hook install` fails with a pointer to the plugin command.
+| Flag                   | Effect                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `--agent <id>`         | Target agent; repeatable and comma-separated. An explicit id is installed even if undetected. |
+| `--all`                | Include every supported agent, skipping on-disk detection.                                    |
+| `--project-dir <path>` | Write project-level config instead of the global user config.                                 |
 
-Omitting `--agent` auto-detects installed agents. An explicitly named agent is always configured,
-even when detection misses it; `--all` opts every supported agent into a bare run.
+Omitting `--agent` installs only **detected** agents; skipped targets and reasons appear in the
+`skipped` array and warnings. `deepseek-harness` / `dsh` is rejected with
+`hook.install.dsh_uses_plugin` — use `provon plugin install dsh` (see [DSH](../connect/dsh.md)).
 
-## Installation
+## Decision and memory flags
 
-`provon hook install` installs one integrated hook set for each selected agent:
-
-- One synchronous pre-tool decision hook that blocks or allows a tool call before it runs.
-- Result, turn-settle, subagent, compaction, session-start, and session-end triggers that feed one
-  idempotent trace reconciler with lock, ACK watermarks, and stable record IDs.
-
-Hooks auto-detect installed agents from config directories or commands on `PATH`; skipped tools are
-listed with a reason. Use `--all` to write every supported hook target, or name agents explicitly
-with `--agent`.
-
-Guard installation accepts the decision fail mode:
-
-```bash
-provon hook install --fail-mode closed
-```
-
-- `open` (default) allows the tool call when the decision API cannot be reached.
-- `closed` denies the tool call with a "Provon guard could not be reached" reason.
-
-A missing API key or a `401`/`403` from the decision API always denies, regardless of the fail mode.
-See [Agent hooks](../connect/agent-hooks.md) for decision semantics and supported events.
-
-### Project-Level Install
-
-By default hooks are written to the user's global config. Scope them to one repository:
+| Flag            | Values                         | Default | Meaning                                                                                                                       |
+| --------------- | ------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `--fail-mode`   | `open`, `closed`               | `open`  | `open` allows on API outage and records the failure; `closed` denies. Missing key and `401`/`403` always deny.                |
+| `--memory-mode` | `off`, `mcp`, `inject`, `both` | `mcp`   | `inject`/`both` bake session-start context; `mcp` relies on on-demand MCP `search_memories`; `off` configures no memory path. |
 
 ```bash
-provon hook install --project-dir /path/to/project
+provon hook install --fail-mode closed --memory-mode inject
 ```
 
-dsh has no project-level hook; its plugin is installed into a dsh profile globally via
-`provon plugin install dsh`.
+Memory injection is best-effort with a 4-second timeout and never affects guarding. Host matrix
+and behavior: [Memory injection](../memory/injection.md).
 
-### Uninstall
+## Evidence selectors
 
-Remove the integrated decision and evidence hook entries together:
+The evidence event set accepts these recording options (all repeatable where noted):
+
+| Flag                                          | Default | Meaning                                              |
+| --------------------------------------------- | ------- | ---------------------------------------------------- |
+| `--mode <coding\|coding_write\|in_repo\|all>` | `all`   | Reporting mode.                                      |
+| `--report-level <full\|summary>`              | `full`  | Detail level.                                        |
+| `--disable <0\|1>`                            | `0`     | Install trace entries switched off.                  |
+| `--append`                                    | off     | Add another reporting target instead of replacing.   |
+| `--repo <slug>`                               | —       | Limit to this git repo (repeatable).                 |
+| `--path <dir>`                                | —       | Limit to sessions under this directory (repeatable). |
+| `--skill <name>` / `--skill-keyword <kw>`     | —       | Skill selectors (repeatable).                        |
+| `--mcp <name>`                                | —       | MCP selector (repeatable).                           |
+| `--keyword <kw>` / `--cli <name>`             | —       | Content / CLI-command selectors (repeatable).        |
+
+## Status
+
+`provon hook status` (add `--project-dir .` for project scope) returns `scope` (`global` or
+`project`), `credential` (`projectId`, `apiUrl`, `projectApiKeyConfigured`), and `agents[]` with
+`agent`, `detected`, and per-component `guard` / `trace` installation state. Read-only and
+offline-safe.
+
+## Runtime entry (hidden)
+
+Every installed command invokes `provon hook invoke <source> <event>`; it is not a manual
+product surface. It accepts `--mode`, `--report-level`, `--disable <0|1>`, and `--path <dir>`.
+Decision events route to the guard; all other events feed the idempotent trace reconciler.
+
+For a manual guard sanity check:
 
 ```bash
-provon hook uninstall
+echo '{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}' \
+  | PROVON_TRACE_DEBUG=1 PROVON_TRACE_SYNC=1 \
+    provon hook invoke claude preToolUse
 ```
 
-`hook uninstall` accepts the same `--agent` and `--project-dir` filters. Only Provon-owned entries
-are removed; other tools' hooks and unrelated config keys are preserved. For Codex, trust-state
-entries are re-synced to the remaining hooks.
+`PROVON_TRACE_SYNC=1` runs shipping in-process; `PROVON_TRACE_DEBUG=1` writes debug logs to
+stderr.
 
-## Trace Options
+## Uninstall
 
-The bundled trace capture accepts the recording options:
-
-| Option                                        | Purpose                                                                  |
-| --------------------------------------------- | ------------------------------------------------------------------------ |
-| `--project-dir <path>`                        | Install into project-level directories instead of global config          |
-| `--agent <id>`                                | Limit setup to these agents (repeatable or comma-separated)              |
-| `--all`                                       | Include agents that are not detected on disk                             |
-| `--mode <coding\|coding_write\|in_repo\|all>` | Recording mode; default `all`                                            |
-| `--report-level <full\|summary>`              | `full` (default) or `summary`                                            |
-| `--disable <0\|1>`                            | Install trace entries switched off; default `0`                          |
-| `--append`                                    | Add an additional reporting target instead of replacing the existing one |
-| `--repo <slug>`                               | Record a repository selector (repeatable)                                |
-| `--path <dir>`                                | Record a directory selector (repeatable)                                 |
-| `--skill <name>` / `--skill-keyword <kw>`     | Record skill selectors (repeatable)                                      |
-| `--mcp <name>`                                | Record an MCP selector (repeatable)                                      |
-| `--keyword <kw>` / `--cli <name>`             | Record content/command selectors (repeatable)                            |
-
-The selectors are stored inside the baked `PROVON_TRACE_CONFIG` target record; treat them as recorded
-metadata rather than a guaranteed runtime filter in the current build.
-
-The `hook invoke` argv entry remains as the hidden runtime target invoked by installed
-hooks; it is not a manual command and has no standalone setup path.
-
-## Prerequisites
-
-1. Resolve a project API key before install. Install reads the `--project` / `--api-key` flags,
-   `PROVON_PROJECT_ID` / `PROVON_API_KEY`, or the active profile:
-
-   ```bash
-   provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"
-   ```
-
-   A browser-login credential (`provon auth login`) authenticates API commands but cannot be
-   baked into hooks; hook commands write files with no key and refuse installation instead.
-
-2. Hook credentials need:
-   - `guard:invoke` for the PreToolUse decision;
-   - `telemetry:ingest` for decision and session evidence.
-
-   The default project API key includes both. Re-create older keys that predate
-   `guard:invoke`.
-
-3. The `provon` binary must be resolvable by the agent shell; the installer records the command
-   path at install time.
-
-4. Inspect the resulting installation at any time (read-only, no network):
-
-   ```bash
-   provon hook status
-   provon hook status --project-dir .
-   ```
-
-   The response lists each supported agent, whether it was detected, and whether its `guard` /
-   `trace` event sets are installed, plus the credential context used by install.
-
-## Success Check
-
-1. Install output lists `installed` targets and an empty `skipped` list for the tools you expect.
-2. Run one agent turn in a supported tool; a new conversation appears in **Traces**.
-3. Trigger a tool call that matches an enforced rule; the agent blocks it and a
-   `provon.guard.tool_call` span records the decision.
-4. Manual guard sanity check:
-
-   ```bash
-   echo '{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}' \
-     | PROVON_TRACE_DEBUG=1 PROVON_TRACE_SYNC=1 \
-       provon hook invoke claude preToolUse
-   ```
+`provon hook uninstall` removes Provon-owned `guard` and `trace` entries together; add
+`--agent codex`, `--all`, or `--project-dir .` with the same filters as install. For dsh use
+`provon plugin uninstall dsh`.
 
 ## Troubleshooting
 
-| Symptom                                | Likely cause                                                                      | Fix                                                                                                                               |
-| -------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `hook.install.unknown_agent`           | Agent id has no hook support                                                      | Use `claude-code`, `codex`, `cursor`, `opencode`, or `pi`; use `provon plugin install dsh` for DeepSeek Harness                   |
-| `hook.install.dsh_uses_plugin`         | `deepseek-harness` was passed to `hook install`                                   | Run `provon plugin install dsh`                                                                                                   |
-| `hook.install.missing_project_api_key` | Only a browser-login credential was available                                     | `provon auth token set --api-key <key> --project <id>`, then reinstall                                                            |
-| `MISSING_PROJECT_ID`                   | No project in flags or profile                                                    | `provon project use <id>`, `provon auth token set`, or pass `--project <id>`                                                      |
-| `TARGET_CONFLICT`                      | Hooks already report another project                                              | Re-run with `--append`, or uninstall the existing target                                                                          |
-| Target listed under `skipped`          | Tool not detected                                                                 | Verify the tool exists, or use `--all` (or an explicit `--agent`)                                                                 |
-| Hook installs but never denies         | No enabled Block rule matches, every rule is Off/Log, or key lacks `guard:invoke` | Check rule status/action on **Rules → Guardrails**; create a key with the default capabilities; re-run `provon hook install`      |
-| Hook denies everything                 | A broad rule with a Block action, or fail mode `closed` during an outage          | Review the rule; set it to Log; check the API origin from the agent shell                                                         |
-| dsh decision/trace not active          | `deepseek-harness` uses the plugin, not a CLI hook                                | Run `provon plugin install dsh --profile <name>` and restart dsh; remove any retired CLI hooks with `provon plugin uninstall dsh` |
-| Codex hooks parked as pending trust    | Codex was running during setup                                                    | Re-run `provon hook install --agent codex`                                                                                        |
-| Duplicate traces for one session       | Two targets report the same project                                               | Uninstall hooks and reinstall a single target; remove stale plugin files                                                          |
+| Symptom / code                         | Cause                                             | Fix                                                                  |
+| -------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
+| `hook.install.unknown_agent`           | Unsupported id                                    | Use one of the five ids above; dsh uses the plugin.                  |
+| `hook.install.dsh_uses_plugin`         | Passed `deepseek-harness` to hooks                | `provon plugin install dsh`.                                         |
+| `hook.install.missing_project_api_key` | Only a browser credential resolved                | `auth token set --api-key <key> --project <id>`, then reinstall.     |
+| `MISSING_PROJECT_ID`                   | No project in flags, env, or profile              | `provon project use <id>` or `--project <id>`.                       |
+| Target in `skipped`                    | Agent not detected on disk                        | Verify the host or pass `--agent` / `--all`.                         |
+| Installed but never denies             | No enabled Block rule or key lacks `guard:invoke` | Check **Rules → Guardrails**; use a default-capability key.          |
+| Denies everything                      | Broad Block rule or `closed` during outage        | Set the rule to Log; check origin reachability from the agent shell. |
+| Codex hooks stay pending trust         | Codex was running during install                  | Re-run `provon hook install --agent codex`.                          |
+| Duplicate sessions                     | Two targets report the same project               | Uninstall one target; avoid stale plugin files.                      |
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Agent hooks guide" icon="plug" href="../connect/agent-hooks.md" desc="Events, decision semantics, fail modes, and host support."/>
+  <Card title="Authenticate" icon="key" href="./authentication.md" desc="Profiles, keys, and resolution order."/>
+  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Choose off, mcp, inject, or both."/>
+</CardGrid>

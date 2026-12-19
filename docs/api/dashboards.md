@@ -1,44 +1,49 @@
+---
+description: REST reference for project dashboards — definitions, query/search/system widgets, CRUD and defaults, SSE widget execution, stream events, limits, and errors.
+updated: 2026-12-19
+---
+
 # Dashboards API
 
-Project dashboards let you build persistent, shareable views over normalized telemetry. Each
-
-dashboard is a collection of query widgets and interactive search widgets. Query widgets query
-
-the `spans` or `findings` view; results are streamed as Server-Sent Events. Search widgets are
-
-client-side navigation controls and do not execute aggregation queries.
-
-## When To Use It
-
-Use the Dashboards API when you want to:
-
-- create or update dashboards programmatically;
-
-- embed dashboard definitions in project configuration;
-
-- run ad-hoc widget queries outside the Workbench.
-
-For interactive exploration, use the Workbench **Dashboards** view.
-
-## Authentication
+Project dashboards are persistent, shareable views over normalized telemetry. A dashboard is a
+collection of widgets: **query** widgets run aggregation queries against the `spans` or `findings`
+view and stream results over Server-Sent Events; **search** widgets are client-side navigation
+controls; **system-topology** widgets render the system map. Search and topology widgets do not
+execute aggregation queries.
 
 All routes are project-qualified under `/v1/projects/:projectId`.
 
-| Action                                                | API key capability | Workbench permission |
-| ----------------------------------------------------- | ------------------ | -------------------- |
-| List, overview, get a dashboard                       | `workspace:read`   | `project:read`       |
-| Create, update, delete, set default                   | `workspace:write`  | `project:update`     |
-| Execute widget queries (`POST .../dashboard-queries`) | `telemetry:read`   | `project:data:read`  |
+| Action                                             | API key capability | Workbench permission |
+| -------------------------------------------------- | ------------------ | -------------------- |
+| List, overview, get a dashboard                    | `workspace:read`   | `project:read`       |
+| Create, update, delete, set default                | `workspace:write`  | `project:update`     |
+| Execute widget queries (`POST /dashboard-queries`) | `telemetry:read`   | `project:data:read`  |
 
-## Dashboard Definition
+## Route map
 
-Widget-specific options live only in `config`, selected and validated by `kind`. Persistence stores
+| Method   | Path                       | Purpose                                            |
+| -------- | -------------------------- | -------------------------------------------------- |
+| `GET`    | `/dashboards`              | List dashboard summaries                           |
+| `GET`    | `/dashboard-overview`      | List + default dashboard, optionally one dashboard |
+| `POST`   | `/dashboards`              | Create a dashboard                                 |
+| `GET`    | `/dashboards/:dashboardId` | Read one dashboard                                 |
+| `PATCH`  | `/dashboards/:dashboardId` | Update name, description, or definition            |
+| `DELETE` | `/dashboards/:dashboardId` | Delete a dashboard; returns the updated list       |
+| `PUT`    | `/default-dashboard`       | Set the default dashboard                          |
+| `POST`   | `/dashboard-queries`       | Execute widgets; SSE stream                        |
 
-common fields plus `kind` and `config`; adding a widget type does not add database columns.
+The Workbench project entry is `/projects/:slug/dashboard`.
 
-A dashboard body is `{ "widgets": WidgetDefinition[] }`. A query widget follows this shape:
+## Widget definition
 
-```
+Widget-specific options live only in `config`, selected and validated by `kind`; persistence stores
+common fields plus `kind` and `config`, so adding a widget type adds no database columns. A
+dashboard body is `{ "widgets": WidgetDefinition[] }`, at most **24** widgets
+(`maxDashboardWidgets`). Time range is never a per-widget field.
+
+### Query widget
+
+```json
 {
   "kind": "query",
   "id": "requests",
@@ -59,35 +64,32 @@ A dashboard body is `{ "widgets": WidgetDefinition[] }`. A query widget follows 
 }
 ```
 
-- `config.query.view` is one of `spans` or `findings`.
+| Field                     | Rules                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| `config.query.view`       | `spans` · `findings`                                                                   |
+| `config.query.shape`      | `single` · `timeseries` · `breakdown`                                                  |
+| `config.query.metric`     | Metric key valid for the view (see [query vocabulary](#query-vocabulary))              |
+| `config.query.dimensions` | 0–2 dimension keys; required for `breakdown`, forbidden for `single`                   |
+| `config.query.timeBucket` | `hour` · `day` · `week` · `month`; timeseries defaults to `day`                        |
+| `config.query.filters`    | 0–20 `{ column, operator, value }` filters                                             |
+| `config.query.limit`      | Positive integer, capped at `1000`                                                     |
+| `config.query.sort`       | Optional `{ field: "metric_value" · "dimension" · "time", direction: "asc" · "desc" }` |
+| `config.presentation`     | Only `display`, `icon`, `seriesLayout`, `goal` are accepted                            |
 
-- `config.query.shape` is one of `single`, `timeseries`, or `breakdown`.
+Presentation rules:
 
-- `config.presentation.display` is one of `metric`, `line`, `area`, `bar`, `horizontal_bar`, `donut`, `radial`,
+- `display`: `metric` · `line` · `area` · `bar` · `horizontal_bar` · `donut` · `radial` · `table` ·
+  `summary` · `list`. Each display must match the query `shape`.
+- `icon`: optional header icon `{ "url": "..." }`; HTTP(S) or root-relative only, max 2048 chars.
+- `seriesLayout` (only `area`/`bar`): `overlap` · `stacked` · `normalized`. Grouped series default
+  to `stacked`; ungrouped to `overlap`. Stacked/normalized series and `area`, `summary`, `donut`
+  displays require additive metrics.
+- `goal`: required for `radial` and rejected elsewhere: `{ "target": <positive number>, "label"?: string }`.
+- Retired `config.visual` and `presentation.kind` are rejected; no compatibility conversion.
 
-  `table`, `summary`, or `list`.
+### Search and topology widgets
 
-- `config.query` defines the data to execute; `config.presentation` defines how to display the result.
-  Presentation accepts only `display`, `icon`, `seriesLayout`, and `goal`.
-
-- `config.presentation.icon` optionally sets the query widget header icon as `{ "url": "..." }`.
-  The URL must be HTTP(S) or root-relative.
-
-- `config.presentation.seriesLayout` applies only to `area` and `bar`: `overlap`, `stacked`, or
-  `normalized`. When omitted, grouped series default to `stacked`; ungrouped series use `overlap`.
-  Stacked/normalized series and `area`, `summary`, or `donut` displays require additive metrics.
-
-- `config.presentation.goal` is required only for `radial` and rejected for other displays.
-  It contains a positive `target` and an optional `label`.
-
-- Each display must match the query's `shape`. Retired `config.visual` and `presentation.kind`
-  fields are rejected; no compatibility conversion is performed.
-
-- `layout.columnSpan` is one of `2, 3, 4, 5, 6, 8, 12`; `layout.rowSpan` is one of `1, 2, 3`.
-
-A search widget config has no `query` or `presentation`:
-
-```
+```json
 {
   "kind": "search",
   "id": "search",
@@ -97,158 +99,106 @@ A search widget config has no `query` or `presentation`:
 }
 ```
 
-Search modes are `auto`, `trace-id`, `span-id`, `user-id`, `conversation-id`, `span-name`,
+Search modes: `auto` · `trace-id` · `span-id` · `user-id` · `conversation-id` · `span-name` ·
+`operation-name` · `input` · `output` · `all`. Search terms are transient and cannot be stored;
+only `defaultMode` is accepted. Search ignores dashboard filters and query ranges. A
+`system-topology` widget has `config: {}` and renders the system map.
 
-`operation-name`, `input`, `output`, and `all`. Search terms are transient and cannot be stored
+> [!NOTE]
+> Search widgets are optional. The seeded Overview starts with the system map, four summary cards,
+> an agent failure ranking, a tool-call breakdown, and two trend charts; add a search widget when the
+> dashboard needs a jump-to-trace control.
 
-in search `config`; only `defaultMode` is accepted. Search ignores dashboard filters and query ranges.
+### Query vocabulary
 
-Search widgets are optional. The seeded Overview starts with the system map, four summary cards, an agent failure ranking, a tool-call breakdown, and two trend charts; add a search widget when the dashboard needs a jump-to-trace control.
+<Accordion>
+  <AccordionItem label="spans view — metrics (18)">
+    `total_traces`, `total_spans`, `error_count`, `error_rate`, `avg_latency`, `p50_latency`,
+    `p95_latency`, `p99_latency`, `unique_users`, `unique_agents`, `total_conversations`,
+    `failed_conversations`, `total_tokens`, `input_tokens`, `output_tokens`, `total_cost`,
+    `llm_span_count`, `tool_span_count`.
+  </AccordionItem>
+  <AccordionItem label="spans view — dashboard dimensions (10)">
+    `model`, `environment`, `user`, `agent`, `status`, `trace_name`, `provider`, `workflow`,
+    `tool`, `conversation`. Additional filter columns (service, span type, request/response model,
+    error type, pricing source, timestamps, and more) are available in the view metadata.
+  </AccordionItem>
+  <AccordionItem label="findings view">
+    Metric: `open_findings`. Dimensions: `severity`, `category`, `queue`.
+  </AccordionItem>
+</Accordion>
 
-The Workbench project entry is `/projects/:slug/dashboard`; Home no longer exists.
+## CRUD
 
-A dashboard may contain at most 24 widgets (`maxDashboardWidgets`). Time range is not a per-widget
-
-field; it is supplied per request (see below).
-
-## List Dashboards
-
-```
-curl "$PROVON_API_URL/projects/$PROJECT_ID/dashboards" \
-  -H "Authorization: Bearer $PROVON_API_KEY"
-```
-
-## Dashboard Overview
-
-```
-curl "$PROVON_API_URL/projects/$PROJECT_ID/dashboard-overview" \
-  -H "Authorization: Bearer $PROVON_API_KEY"
-```
-
-Returns the project's dashboard list together with the default dashboard. Pass an optional
-
-`?dashboardId=<id>` query parameter to narrow the overview to one dashboard.
-
-## Create A Dashboard
-
-```
-curl -X POST "$PROVON_API_URL/projects/$PROJECT_ID/dashboards" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
+```bash
+BASE="$PROVON_API_URL/projects/$PROJECT_ID"
+# List / overview (?dashboardId=<id> narrows overview)
+curl "$BASE/dashboards" -H "Authorization: Bearer $PROVON_API_KEY"
+curl "$BASE/dashboard-overview" -H "Authorization: Bearer $PROVON_API_KEY"
+# Create (201)
+curl -X POST "$BASE/dashboards" -H "Authorization: Bearer $PROVON_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{
-    "name": "Gateway health",
-    "description": "Request volume, errors, and latency",
-    "definition": { "widgets": [
-      {
-        "kind": "query",
-        "id": "requests",
-        "title": "Gateway requests",
-        "layout": { "columnSpan": 6, "rowSpan": 2 },
-        "config": {
-          "query": { "view": "spans", "shape": "timeseries", "metric": "total_traces" },
-          "presentation": { "display": "line" }
-        }
-      }
-    ] }
-  }'
+  -d '{ "name": "Gateway health", "description": "Request volume, errors, and latency",
+        "definition": { "widgets": [ ... ] } }'
+# Get / update / delete
+curl "$BASE/dashboards/$DASHBOARD_ID" -H "Authorization: Bearer $PROVON_API_KEY"
+curl -X PATCH "$BASE/dashboards/$DASHBOARD_ID" -H "Authorization: Bearer $PROVON_API_KEY" \
+  -H "Content-Type: application/json" -d '{"name": "Updated name", "definition": {"widgets": [ ... ]}}'
+curl -X DELETE "$BASE/dashboards/$DASHBOARD_ID" -H "Authorization: Bearer $PROVON_API_KEY"
+# Set default
+curl -X PUT "$BASE/default-dashboard" -H "Authorization: Bearer $PROVON_API_KEY" \
+  -H "Content-Type: application/json" -d '{"dashboardId": "<dashboard-id>"}'
 ```
 
-Validation failures return `400 INVALID_DASHBOARD` (or `INVALID_DASHBOARD_DEFINITION` on the
+Create accepts optional `sourceDashboardId` (copy from an existing dashboard) and `setDefault`.
+`dashboardId` must be a non-empty string (`400 INVALID_DASHBOARD_ID`). Missing dashboards return
+`404 DASHBOARD_NOT_FOUND`; definition validation failures return `400 INVALID_DASHBOARD` (or
+`INVALID_DASHBOARD_DEFINITION` on the streaming route). The default dashboard is shown first; the
+default route responds with the updated dashboard list.
 
-streaming route).
+## Execute widget queries
 
-## Get, Update, And Delete
-
-```
-# Get
-curl "$PROVON_API_URL/projects/$PROJECT_ID/dashboards/$DASHBOARD_ID" \
-  -H "Authorization: Bearer $PROVON_API_KEY"
-
-# Update
-curl -X PATCH "$PROVON_API_URL/projects/$PROJECT_ID/dashboards/$DASHBOARD_ID" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Updated name", "definition": {"widgets": [ ... ]}}'
-
-# Delete
-curl -X DELETE "$PROVON_API_URL/projects/$PROJECT_ID/dashboards/$DASHBOARD_ID" \
-  -H "Authorization: Bearer $PROVON_API_KEY"
-```
-
-A missing dashboard returns `404 DASHBOARD_NOT_FOUND`.
-
-## Set The Default Dashboard
-
-```
-curl -X PUT "$PROVON_API_URL/projects/$PROJECT_ID/default-dashboard" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"dashboardId": "<dashboard-id>"}'
-```
-
-`dashboardId` must be a non-empty string (`400 INVALID_DASHBOARD_ID` otherwise). The default
-
-dashboard is shown first when a project opens the Dashboards view. The response is the updated
-
-dashboard list.
-
-## Execute A Widget Query
-
-Run a set of widget queries and stream results. The body is
-
-`{ "range": "<time-range>", "widgets": WidgetDefinition[] }`; `range` uses the same relative,
-
-preset, or `<startMs>-<endMs>` forms documented in [Trace Read API](./traces.md#time-ranges).
-
-```
-curl -X POST "$PROVON_API_URL/projects/$PROJECT_ID/dashboard-queries" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  -H "Content-Type: application/json" \
+```bash
+curl -N -X POST "$PROVON_API_URL/projects/$PROJECT_ID/dashboard-queries" \
+  -H "Authorization: Bearer $PROVON_API_KEY" -H "Content-Type: application/json" \
   -H "Accept: text/event-stream" \
-  -d '{
-    "range": "24h",
-    "widgets": [
-      {
-        "kind": "query",
-        "id": "requests",
-        "title": "Gateway requests",
-        "layout": { "columnSpan": 6, "rowSpan": 2 },
-        "config": {
-          "query": { "view": "spans", "shape": "timeseries", "metric": "total_traces" },
-          "presentation": { "display": "line" }
-        }
-      }
-    ]
-  }'
+  -d '{ "range": "24h", "widgets": [ ... ] }'
 ```
 
-The response is a Server-Sent Events stream (`text/event-stream`, `Cache-Control: no-cache`,
+Body: `{ "range": "<range>", "widgets": WidgetDefinition[] }`; `range` uses the relative, preset,
+or `<startMs>-<endMs>` forms in [Trace Read API · Time ranges](./traces.md#time-ranges). The
+response is `text/event-stream` with `Cache-Control: no-cache` and `Connection: keep-alive`.
 
-`Connection: keep-alive`). At most 24 widgets can be requested; the query service executes them
-
-with bounded concurrency (default `maxConcurrency` = 3 when the service does not declare its own
-
-capacity). More than 24 widgets returns `400 DASHBOARD_WIDGET_LIMIT_EXCEEDED`.
-
-Only `kind: "query"` widgets enter the query service and its progress counts. Valid search
-
-widgets in a mixed request are not executed; a search-only request completes immediately.
-
-The Workbench sends only query widgets and makes no request for a search-only dashboard.
-
-### Stream Events
-
-| Event         | Data fields                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `init`        | `totalWidgets`, `maxConcurrency`                                                                                                            |
-| `progress`    | `completedWidgets`, `totalWidgets`, `index`, `widgetId`, `percent`, `durationMs`                                                            |
-| `widget_data` | `widgetId`, `status` (`success` or `error`), `rows` (or `[]` on error), optional `trend` (success only), `error` (error only), `durationMs` |
-| `complete`    | `success`, `durationMs`, `completedWidgets`                                                                                                 |
-| `error`       | `message`                                                                                                                                   |
-
-Example stream:
-
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant Q as Query service
+  C->>Q: POST /dashboard-queries (widgets)
+  Q-->>C: event: init (totalWidgets, maxConcurrency)
+  loop Each widget (bounded concurrency)
+    Q-->>C: event: progress
+    Q-->>C: event: widget_data (rows or error)
+  end
+  Q-->>C: event: complete
 ```
+
+At most 24 widgets per request (`400 DASHBOARD_WIDGET_LIMIT_EXCEEDED`); the service runs them with
+bounded concurrency (default `maxConcurrency = 3` unless the service declares capacity). Only
+`kind: "query"` widgets enter the service and progress counts; valid search/topology widgets in a
+mixed request are skipped and a non-query-only request completes immediately. The Workbench sends
+only query widgets. Cancelling the HTTP request aborts in-flight queries.
+
+### Stream events
+
+| Event         | Data fields                                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `init`        | `totalWidgets`, `maxConcurrency`                                                                                                      |
+| `progress`    | `completedWidgets`, `totalWidgets`, `index`, `widgetId`, `percent`, `durationMs`                                                      |
+| `widget_data` | `widgetId`, `status` (`success`/`error`), `rows` (`[]` on error), optional `trend` (success only), `error` (error only), `durationMs` |
+| `complete`    | `success`, `durationMs`, `completedWidgets`                                                                                           |
+| `error`       | `message`                                                                                                                             |
+
+```text
 event: init
 data: {"totalWidgets":2,"maxConcurrency":3}
 
@@ -258,28 +208,32 @@ data: {"completedWidgets":1,"totalWidgets":2,"index":0,"widgetId":"requests","pe
 event: widget_data
 data: {"widgetId":"requests","status":"success","rows":[...],"trend":null,"durationMs":120}
 
-event: progress
-data: {"completedWidgets":2,"totalWidgets":2,"index":1,"widgetId":"errors","percent":100,"durationMs":165}
-
-event: widget_data
-data: {"widgetId":"errors","status":"error","error":"...","rows":[],"durationMs":45}
-
 event: complete
 data: {"success":true,"durationMs":165,"completedWidgets":2}
 ```
 
-The client should read events until the stream closes and handle `error` events as failures.
+Read events until the stream closes and treat `error` events as failures. `trend` carries
+`currentValue`, `priorValue`, `absoluteDelta`, `percentDelta`, `direction` (`up`/`down`/`flat`),
+and `isGood`.
 
-Cancelling the HTTP request aborts in-flight widget queries.
+## Errors and limitations
 
-## Limitations
+| Status        | Code                              | When                                                |
+| ------------- | --------------------------------- | --------------------------------------------------- |
+| `400`         | `INVALID_JSON`                    | Request body is not valid JSON / not an object      |
+| `400`         | `INVALID_DASHBOARD`               | Create/update/delete validation failure             |
+| `400`         | `INVALID_DASHBOARD_DEFINITION`    | Widgets missing or invalid on the stream route      |
+| `400`         | `INVALID_DASHBOARD_ID`            | Empty default dashboard id                          |
+| `400`         | `DASHBOARD_WIDGET_LIMIT_EXCEEDED` | More than 24 widgets                                |
+| `401` / `403` | common envelope                   | Missing credential or lacking capability/permission |
+| `404`         | `DASHBOARD_NOT_FOUND`             | Dashboard does not exist                            |
 
-- Dashboard definitions are project-scoped; sharing across projects requires copying the definition.
-
+- Definitions are project-scoped; sharing across projects requires copying the definition.
 - Widget query syntax is validated by the telemetry backend and may differ slightly between DuckDB
-
   and Cloudflare Basin SQL deployments.
+- The API does not render charts; it returns `rows` and `trend` for the Workbench to visualize.
 
-- The API does not render charts; it returns the query result `rows` and `trend` that the Workbench
+## Related
 
-  visualizes.
+- [Trace Read API](./traces.md) · [Telemetry Read API](./telemetry.md) · [API overview](./index.md)
+- [Explore traces](../tracing/explore.md) · [Findings API](./findings.md)

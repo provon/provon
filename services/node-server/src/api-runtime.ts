@@ -4,6 +4,15 @@ import { createDiagnosticsServices } from '@provon/api/diagnostics/services';
 import { createGatewayDiagnosticModelReadinessResolver } from '@provon/api/diagnostics/model-readiness';
 import { cacheDiagnosticModelReadinessResolver } from '@provon/api/diagnostics/model-readiness-cache';
 import type { DiagnosticRuleService } from '@provon/api/diagnostics/diagnostic-rule-service';
+import { MemoryService } from '@provon/api/memory/memory-service';
+import { MemoryExtractionExecutor } from '@provon/api/memory/memory-extraction';
+import {
+  MemoryExtractionRecorderImpl,
+  TraceConversationEvidenceReader,
+  type MemoryExtractionRecorder,
+} from '@provon/api/memory/memory-extraction-recorder';
+import { GatewayMemoryModel } from '@provon/api/memory/gateway-memory-model';
+import { DrizzleMemoryStore } from '@provon/meta-store/memory/memory-store';
 import {
   createApiHostAssembly,
   type ApiAssemblyAdapters,
@@ -43,6 +52,8 @@ export interface CreateApiRuntimeOptions {
 export interface ApiRuntime {
   readonly runtime: ApiHostAssembly & {
     diagnosticRuleProcessor?: DiagnosticRuleService;
+    /** Trace-driven memory extraction recorder used by the materialization loop. */
+    memoryExtractionRecorder?: MemoryExtractionRecorder;
     /** On-demand aggregate rebuild from the raw DuckDB warehouse (manual only). */
     usageAggregateRebuilder: ReturnType<typeof createUsageAggregateRebuilder>;
   };
@@ -171,6 +182,23 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
     }),
   );
 
+  const memoryEvidence = runtime.observability.conversationEvidenceQueryService;
+  const memoryExtractionRecorder =
+    analysisStores.ruleStore && memoryEvidence && gatewayRuntime?.modelInvoker
+      ? new MemoryExtractionRecorderImpl(
+          memoryEvidence,
+          new MemoryExtractionExecutor({
+            ruleStore: analysisStores.ruleStore,
+            memoryService: new MemoryService(new DrizzleMemoryStore(opts.databases.metaDb)),
+            evidence: new TraceConversationEvidenceReader(memoryEvidence),
+            model: new GatewayMemoryModel({
+              modelClient: gatewayRuntime.modelInvoker,
+              projectOrganizations,
+            }),
+          }),
+        )
+      : undefined;
+
   return {
     runtime: {
       ...runtime,
@@ -185,6 +213,7 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
         modelInvoker: gatewayRuntime?.modelInvoker,
         modelReadiness: analysisModelReadiness,
       }).diagnosticRuleService,
+      ...(memoryExtractionRecorder ? { memoryExtractionRecorder } : {}),
       usageAggregateRebuilder,
     },
     analysisStores,

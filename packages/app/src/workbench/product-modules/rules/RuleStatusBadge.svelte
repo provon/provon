@@ -6,6 +6,7 @@
   import Eraser from '@lucide/svelte/icons/eraser';
   import Wrench from '@lucide/svelte/icons/wrench';
   import ScanSearch from '@lucide/svelte/icons/scan-search';
+  import Brain from '@lucide/svelte/icons/brain';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Check from '@lucide/svelte/icons/check';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -51,6 +52,7 @@
     block: Ban,
     transform: Eraser,
     diagnosing: ScanSearch,
+    learning: Brain,
   };
 
   const Icon = $derived(iconOverride ?? (status.key === 'transform' && status.label === 'Limit' ? Wrench : KEY_ICONS[status.key]));

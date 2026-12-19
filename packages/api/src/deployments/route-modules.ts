@@ -15,6 +15,7 @@ import type { McpManagementRoutesOptions } from '../mcp/management/routes.js';
 import type { McpProxyRoutesOptions } from '../mcp/proxy/routes.js';
 import type { GuardRoutesOptions } from '../guard/guard-routes.js';
 import type { WebhookRoutesOptions } from '../webhooks/routes.js';
+import type { MemoryRoutesOptions } from '../memory/memory-routes.js';
 
 /**
  * Route-module contracts shared by every deployable API composition.
@@ -52,6 +53,8 @@ export interface ApiRouteModules {
   mcpProxy?: McpProxyRoutesOptions;
   /** Project-scoped Finding webhook subscriptions and delivery history. */
   webhooks?: WebhookRoutesOptions;
+  /** Project-scoped durable memories: retrieval, injection context, forgetting. */
+  memory?: MemoryRoutesOptions;
 }
 
 export type ApiRouteCapability = keyof ApiRouteModules;

@@ -106,9 +106,9 @@
       "types": "./dist/output-review.d.ts",
       "import": "./dist/output-review.js"
     },
-    "./rules/semantic/enforcement": {
-      "types": "./dist/rules/semantic/enforcement.d.ts",
-      "import": "./dist/rules/semantic/enforcement.js"
+    "./rules/semantic/gate": {
+      "types": "./dist/rules/semantic/gate.d.ts",
+      "import": "./dist/rules/semantic/gate.js"
     }
   },
   "scripts": {

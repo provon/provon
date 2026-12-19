@@ -4,6 +4,8 @@ export type ProjectRoutePath =
   | `/dashboard/${string}`
   | '/findings'
   | `/findings/${string}`
+  | '/memories'
+  | `/memories/${string}`
   | '/rules'
   | '/mcp'
   | `/mcp/${string}`
@@ -36,9 +38,13 @@ export const workspaceProjectRoutes = {
     projectRouteInternal(projectId, '/findings', options),
   finding: (projectId: string, findingId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/findings/${routeSegment(findingId)}`, options),
+  memories: (projectId: string, options?: ProjectRouteOptions): string =>
+    projectRouteInternal(projectId, '/memories', options),
+  memory: (projectId: string, memoryId: string, options?: ProjectRouteOptions): string =>
+    projectRouteInternal(projectId, `/memories/${routeSegment(memoryId)}`, options),
   rules: (
     projectId: string,
-    options?: ProjectRouteOptions & { family?: 'guardrails' | 'diagnostics' },
+    options?: ProjectRouteOptions & { family?: 'guardrails' | 'diagnostics' | 'memories' },
   ): string =>
     projectRouteInternal(projectId, '/rules', {
       ...options,
@@ -148,7 +154,7 @@ function mergeFamilySearch(
 
 function mergeRulesFamilySearch(
   search: URLSearchParams | string | undefined,
-  family: 'guardrails' | 'diagnostics' | undefined,
+  family: 'guardrails' | 'diagnostics' | 'memories' | undefined,
 ): URLSearchParams | string | undefined {
   if (!family) return search;
   const params = new URLSearchParams();

@@ -40,6 +40,11 @@ export function registerHookCommands(program: Command, runtime: CliRuntime): voi
   addTraceOptions(install);
   install
     .option('--fail-mode <open|closed>', 'decision when the Provon API cannot answer', 'open')
+    .option(
+      '--memory-mode <off|mcp|inject|both>',
+      'how project memories are read: mcp (search_memories tool), inject (SessionStart context), both, or off',
+      'mcp',
+    )
     .action((options: HookInstallOptions) =>
       runCommandAction(runtime, () => installHooks(runtime, install, options)),
     );

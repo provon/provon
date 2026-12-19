@@ -1,45 +1,58 @@
-# Self-hosting Security
+---
+description: Security boundary for self-hosted Provon — TLS and network policy, secrets and encryption, identity and sessions, API-key scopes, SSRF controls, evidence privacy, and runtime-specific hardening.
+updated: 2026-12-19
+---
 
-Self-hosting changes the trust boundary, not the sensitivity of the data. Provon can receive
-prompts, responses, tool arguments, tool results, retrieved documents, user identifiers,
-provider credentials, and repair context. Treat the deployment as part of the production
-agent runtime path.
+# Self-hosting security
 
-## Define The Boundary
+Self-hosting changes the trust boundary, not data sensitivity. Provon can receive prompts,
+responses, tool arguments/results, documents, user identifiers, provider credentials, and repair
+context — treat the deployment as part of the production agent runtime path.
+
+## Define the boundary
+
+```mermaid
+flowchart LR
+  Internet["Internet"] --> Ingress["TLS ingress<br/>auth + rate limits"]
+  Ingress --> Runtime["Provon runtime<br/>Workbench · API · OTLP"]
+  Runtime --> Meta["Metadata + encrypted secrets"]
+  Runtime --> Tele["Telemetry + blobs"]
+  Runtime --> Egress["Egress allowlist"]
+  Egress --> Providers["Model providers · IdPs · connectors"]
+  Secret["Secret manager"] -.->|"PROVON_AUTH_SECRET + tokens"| Runtime
+```
 
 Record these decisions before deployment:
 
-| Question                                         | Decision to record                                                    |
-| ------------------------------------------------ | --------------------------------------------------------------------- |
-| Where can metadata, telemetry, and blobs reside? | Region, provider, account, encryption, and backup scope               |
-| Which payloads may be retained?                  | Prompt, response, tool, retrieval, attachment, and logs               |
-| Which systems may receive outbound data?         | Model providers, identity providers, connectors, email, and telemetry |
-| Who can administer the deployment?               | Infrastructure, organization, project, and secret roles               |
-| How are workloads isolated?                      | Organization, project, environment, and API-key boundary              |
-| How is an incident contained?                    | Key rotation, connector disablement, egress block, restore            |
+| Question                                         | Decision to record                                         |
+| ------------------------------------------------ | ---------------------------------------------------------- |
+| Where may metadata, telemetry, and blobs reside? | Region, provider, account, encryption, backup scope        |
+| Which payloads may be retained?                  | Prompt, response, tool, retrieval, attachment, logs        |
+| Which systems may receive outbound data?         | Model providers, IdPs, connectors, email, telemetry        |
+| Who administers the deployment?                  | Infrastructure, organization, project, secret roles        |
+| How are workloads isolated?                      | Organization, project, environment, API-key boundary       |
+| How is an incident contained?                    | Key rotation, connector disablement, egress block, restore |
 
-Use separate production and non-production stores, secrets, domains, API keys, OAuth
-applications, and model-provider credentials.
+Use separate production and non-production stores, secrets, domains, API keys, OAuth apps, and
+model-provider credentials.
 
-## Network Security
+## Network security
 
 ### Inbound
 
 - Terminate TLS before every public Workbench, API, and OTLP endpoint.
 - Keep Node bound to loopback or a private interface behind the ingress.
-- Expose Cloudflare pipeline, diagnostics, maintenance, and warehouse routes only through
-  platform triggers, Queues, and Service Bindings.
-- Apply request-size limits at the ingress that are at least compatible with
-  `PROVON_OTLP_MAX_BYTES`.
+- Expose Cloudflare pipeline, diagnostics, maintenance, and warehouse only through triggers,
+  Queues, and Service Bindings.
+- Set ingress request-size limits at least compatible with `PROVON_OTLP_MAX_BYTES` (default 10 MiB).
 - Preserve streaming and WebSocket upgrades only on paths that require them.
 - Rate-limit login, API, and OTLP paths by their distinct traffic characteristics.
 - Restrict administrative access with network or identity-aware policy where practical.
 
-### Forwarded Hosts
+### Forwarded hosts
 
-Provon can build callbacks and authentication URLs from forwarded host information. Enable
-`PROVON_TRUST_PROXY_HEADERS=true` (Node) or `PROVON_AUTH_TRUST_HOST=true` (both runtimes) only
-when the trusted ingress overwrites:
+Enable `PROVON_TRUST_PROXY_HEADERS=true` (Node) or `PROVON_AUTH_TRUST_HOST=true` (both
+runtimes) only when the trusted ingress overwrites:
 
 ```text
 X-Forwarded-Proto
@@ -48,18 +61,18 @@ X-Forwarded-Port
 ```
 
 Set `PROVON_AUTH_ORIGIN` to the exact public OAuth callback origin. Provon ignores forwarded
-origins that do not match it. Do not append untrusted client values to forwarding headers.
+origins that do not match it. Never append untrusted client values to forwarding headers.
 
 ### Outbound
 
-Create an allowlist for configured model-provider endpoints, OAuth and SSO providers,
-Connector APIs, and required package and Cloudflare endpoints during deployment. An external
-model receives the request content sent to it; keeping Provon inside a private network does
-not change that provider boundary.
+Create an allowlist for model-provider endpoints, OAuth/SSO providers, Connector APIs, and the
+package/Cloudflare endpoints used during build and deployment. An external model receives the
+request content sent to it; keeping Provon inside a private network does not change that provider
+boundary.
 
-## Credential Classes
+## Credential classes
 
-Keep these credentials separate:
+Keep these separate:
 
 | Credential           | Used by                               | Storage rule                                |
 | -------------------- | ------------------------------------- | ------------------------------------------- |
@@ -68,73 +81,74 @@ Keep these credentials separate:
 | Project API key      | OTLP and API clients                  | Workload secret store                       |
 | Provider credential  | Server-side model requests            | Encrypted project metadata                  |
 | Connector credential | OAuth and external actions            | Encrypted project metadata                  |
-| Deployment API token | Cloud or infrastructure provisioning  | CI or operator secret store                 |
-| Storage credential   | Basin SQL or Basin Catalog access     | Runtime-specific secret binding             |
+| Deployment API token | Cloud/infrastructure provisioning     | CI or operator secret store                 |
+| Storage credential   | Basin SQL / Catalog access            | Runtime-specific secret binding             |
 
-Never reuse a project API key as a provider credential or Connector token. Never put
-credentials in connector configuration fields, trace attributes, Issue bodies, or application
-logs.
+Never reuse a project API key as a provider or Connector credential. Never place credentials in
+connector configuration fields, trace attributes, Issue bodies, or application logs.
 
 ## Encryption
 
-Provon encrypts stored provider credentials, Connector secrets, and OAuth account tokens
-using key material derived from `PROVON_AUTH_SECRET`.
+Provon encrypts stored provider credentials, Connector secrets, and OAuth account tokens with
+key material derived from `PROVON_AUTH_SECRET`.
 
 You still own:
 
-- disk or volume encryption for Node storage;
+- disk/volume encryption for Node storage;
 - provider encryption for D1, R2, and backups;
-- TLS between clients, ingress, Provon, model providers, and connectors;
+- TLS between clients, ingress, Provon, providers, and connectors;
 - secret-manager encryption and access policy;
 - deletion of old exports, snapshots, and recovery copies.
 
-Back up `PROVON_AUTH_SECRET` separately from the encrypted metadata backup, with access controls
-that require both materials for recovery. Losing the secret prevents credential recovery;
-exposing it weakens every encrypted credential in that deployment.
+> [!WARNING]
+> Back up `PROVON_AUTH_SECRET` separately from the encrypted metadata backup, with access
+> controls that require both materials for recovery. Losing the secret prevents credential
+> recovery; exposing it weakens every encrypted credential in that deployment.
 
-## Identity And Sessions
+## Identity and sessions
 
 - Prefer an organization-managed OIDC provider for production administration.
-- Keep provider email verification enabled.
-- Link additional Google and GitHub identities only from an authenticated Account settings
-  page.
-- Use the exact `PROVON_AUTH_ORIGIN`; do not derive OAuth callbacks from arbitrary forwarded
-  hosts.
-- Use exact `PROVON_WORKBENCH_ORIGINS`; do not use wildcard origins.
+- Keep provider email verification enabled (`verified_claim` is the OIDC default).
+- Link Google/GitHub identities only from an authenticated Account settings page.
+- Use the exact `PROVON_AUTH_ORIGIN`; do not derive callbacks from arbitrary forwarded hosts.
+- Use exact `PROVON_WORKBENCH_ORIGINS`; never wildcard origins for credentialed sessions.
 - Use a parent cookie domain only for intentional split subdomains.
 - Never disable CSRF protection in production.
-- Remove users and organization memberships promptly when access changes.
-- Test sign-out and session invalidation as part of the identity rollout.
+- Remove users and memberships promptly when access changes; test sign-out and session
+  invalidation during the identity rollout.
 
-Email/password sign-in remains an account path when social or enterprise providers are not
-the sole configured policy. Include it in access reviews and incident procedures.
+Email/password remains available when social/enterprise providers are not the sole policy;
+include it in access reviews and incident procedures. See
+[Authentication](../api/authentication.md).
 
-## Project API Keys
+## Project API keys
 
-Use one project API key per application and environment, and grant only required
-capabilities:
+Use one key per application and environment, granting only required capabilities:
 
 - telemetry ingest for exporters;
-- telemetry or workspace read access only for clients that query it;
+- telemetry/workspace read only for clients that query it;
 - `guard:invoke` for hook and SDK decision calls;
-- `rules:read` for rule inspection and `rules:write` only for automation that configures Rules;
+- `rules:read` for inspection; `rules:write` only for automation that configures Rules;
 - provider-management capabilities only for administrative automation.
 
-Rotate workload keys independently from provider and Connector credentials. The secret is
-shown only at creation: update the workload and verify the new key before revoking the old one.
+Rotate workload keys independently from provider and Connector credentials. The key is shown
+only at creation: create the new key, verify the workload, then revoke the old one.
 
-## Provider And Endpoint Security
+## Provider and endpoint security
 
 Provider credentials stay server-side; applications authenticate to Provon with project API
-keys. For custom OpenAI-compatible targets, Provon rejects credentials embedded in URL
-userinfo, query strings, or fragments. The following upstream hosts are rejected: `localhost`,
-`.localhost`, `internal`, `.internal`, `metadata`, `.metadata`, and loopback, private,
-link-local, and reserved IP literals; a non-literal hostname that resolves only to blocked
-addresses is rejected as well. Keep DNS resolution policy and egress controls at the
-infrastructure layer as well; do not weaken public endpoint validation to reach a private
-model.
+keys. For custom OpenAI-compatible targets, Provon rejects credentials embedded in URL userinfo,
+query strings, or fragments, and rejects non-public upstream hosts. Blocked hostnames include
+`localhost`, `.localhost`, `internal`, `.internal`, `metadata`, and `.metadata`, plus loopback,
+private, link-local, and reserved IP literals. A non-literal hostname that resolves only to
+blocked addresses is rejected as well.
 
-## Evidence Privacy
+> [!WARNING]
+> Do not weaken public endpoint validation to reach a private model. Keep DNS resolution and
+> egress controls at the infrastructure layer and use a supported private-network pattern if
+> needed.
+
+## Evidence privacy
 
 Minimize evidence before relying on retention:
 
@@ -145,61 +159,57 @@ Minimize evidence before relying on retention:
 5. Set project retention for telemetry and raw payloads.
 6. Verify deletion in telemetry, blobs, exports, and external repair systems.
 
-Filtered model-request capture can reduce volume but may remove the causal context required for
-conversation diagnosis. Choose capture based on the diagnostic contract, then control
-exposure with redaction, authorization, and retention.
-
-See [Tracing attributes](../api/tracing-attributes.md) and
+Filtered capture reduces volume but may remove the causal context diagnosis needs. Choose
+capture from the diagnostic contract, then control exposure via redaction, authorization, and
+retention. References: [Tracing attributes](../api/tracing-attributes.md) and
 [Production tracing](../tracing/production.md).
 
-## Connector Security
+## Connector security
 
 - Create separate OAuth applications for login and project Connectors.
-- Register exact callback URLs.
-- Request only scopes needed by the action.
+- Register exact callback URLs and request only needed scopes.
 - Prefer repository-scoped fine-grained credentials where supported.
 - Disable a Connector immediately when its external account is compromised.
 - Keep repair Issue content free of credentials and unnecessary private payloads.
-- Audit external systems because a Provon deletion does not delete copied Issue or message
-  content.
+- Audit external systems: a Provon deletion does not delete copied Issue or message content.
 
-## Cloudflare Boundary
+## Runtime-specific boundary
 
-For the Cloudflare runtime:
+<Tabs group="security-runtime">
 
-- use least-privilege deployment, Basin SQL, and Basin Catalog tokens;
-- keep secrets in Worker secret bindings, not Wrangler TOML;
-- keep the telemetry warehouse inaccessible from public `workers.dev` routes;
-- use Service Bindings for Worker-to-Worker calls;
-- preserve Durable Object migration history;
-- isolate demo and staging resources from production coordinates;
-- review Cloudflare account roles and CI token permissions separately.
+<Tab label="Node">
 
-Basin Catalog writes require broader permissions than read-only Basin SQL queries; use separate
-tokens so a read route cannot mutate the telemetry warehouse.
+- Run as an unprivileged user (the image uses uid/gid `1001`).
+- Make data files readable only by the service identity and backup operator.
+- Do not mount the Docker socket.
+- Keep package installation and compilation out of the runtime image.
+- Patch the host, Node runtime, reverse proxy, and container base image.
+- Run one active process per local data directory; send `SIGTERM` and drain before replacement.
 
-## Node Boundary
+</Tab>
 
-For the Node runtime:
+<Tab label="Cloudflare">
 
-- run as an unprivileged user;
-- make data files readable only by the service identity and backup operator;
-- do not mount the Docker socket;
-- keep package installation and compilation out of the runtime image;
-- patch the host, Node runtime, reverse proxy, and container base image;
-- use one active Provon process for the local data directory;
-- send `SIGTERM` and allow graceful shutdown before replacing the instance.
+- Use least-privilege deployment, Basin SQL, and Basin Catalog tokens.
+- Keep secrets in Worker secret bindings, not Wrangler TOML.
+- Keep the warehouse inaccessible from public `workers.dev` routes (`workers_dev = false`).
+- Use Service Bindings for Worker-to-Worker calls.
+- Preserve Durable Object migration history.
+- Isolate demo/staging resources from production coordinates.
+- Review Cloudflare account roles and CI token permissions separately.
+- Keep Basin Catalog write tokens separate from read-only Basin SQL tokens.
 
-## Release Gate
+</Tab>
 
-- HTTPS and forwarded-host behavior are verified.
-- Public origins and callback URLs are exact.
-- `PROVON_AUTH_SECRET` is stable, backed up, and consistent across deployments.
-- Production and non-production resources are isolated.
-- Identity-provider email trust and account-linking policy are reviewed.
-- Project API keys are least-privilege and workload-specific.
-- Egress destinations are inventoried and restricted.
-- Payload capture and retention match the data classification.
-- Node files or Cloudflare resources have storage-level encryption and recovery controls.
+</Tabs>
+
+## Release gate
+
+<CardGrid columns="2">
+  <Card title="Identity and secrets" icon="key" desc="HTTPS and forwarded-host behavior verified; PROVON_AUTH_SECRET stable, backed up, and shared; IdP trust and linking reviewed; keys least-privilege."/>
+  <Card title="Data and egress" icon="shield-check" desc="Production/non-production isolation; capture and retention classified; storage encryption and recovery; egress inventoried; token scopes separated."/>
+</CardGrid>
+
+- Security logs and credential-rotation procedures have named owners.
 - Provider, Connector, deployment, and storage tokens use separate scopes.
-- Security logs and credential-rotation procedures have owners.
+- The previous version and a rollback path are ready — [Upgrading](./upgrading.md).

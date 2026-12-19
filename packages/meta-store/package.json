@@ -35,6 +35,7 @@
     "@provon/diagnostics": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/mcp": "workspace:*",
+    "@provon/memory": "workspace:*",
     "@provon/model-pricing": "workspace:*",
     "@provon/observability": "workspace:*",
     "@provon/playground": "workspace:*",

@@ -11,10 +11,10 @@ import {
 } from './rule-projection.js';
 import type { GuardrailConfig, GuardrailRule } from './types.js';
 
-/** Test-local enforcement binding mirroring the composition-root registry. */
-const enforcementCapability: RuleCapability = {
-  bindingId: 'guard-enforcement',
-  owner: 'enforcement',
+/** Test-local guardrail binding mirroring the composition-root registry. */
+const guardrailCapability: RuleCapability = {
+  bindingId: 'guardrail-gate',
+  owner: 'guardrails',
   synchronous: true,
   triggers: ['tool_call_pre', 'model_request_pre', 'model_response_post'],
   actions: [
@@ -75,14 +75,14 @@ describe('guardrail rule projection', () => {
     expect(canonicalToGuardrailRule(canonical)).toEqual(plugin);
   });
 
-  it('projects every canonical rule to a binding the enforcement capability accepts', () => {
+  it('projects every canonical rule to a binding the guardrail capability accepts', () => {
     for (const descriptor of GUARDRAIL_CATALOG) {
       const rule = guardrailRuleToCanonical({
         id: descriptor.id,
         enabled: true,
         config: configFor(descriptor.rule, descriptor.actions),
       });
-      const result = validateRule(rule, [enforcementCapability]);
+      const result = validateRule(rule, [guardrailCapability]);
       expect(result.valid, `${descriptor.rule}: ${result.errors.join('; ')}`).toBe(true);
     }
   });

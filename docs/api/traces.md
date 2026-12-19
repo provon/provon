@@ -1,311 +1,242 @@
+---
+description: REST reference for trace, conversation, and observed-user reads — search, trace overview, spans, attachments, trajectory content, pagination, limits, and errors.
+updated: 2026-12-19
+---
+
 # Trace Read API
 
-The Trace read API exposes project-scoped trace, conversation, and observed-user evidence. It is
-separate from OTLP ingestion even though both use `/v1/traces`:
+Project-scoped reads over normalized traces, conversations, and observed users. Writes use the
+[OTLP/HTTP API](./otlp.md); reads share the `/v1/traces` prefix but use `GET`:
 
 ```text
-POST /v1/traces  -> ingest OTLP
-GET  /v1/traces  -> query trace summaries
+POST /v1/traces  → ingest OTLP
+GET  /v1/traces  → query trace summaries
 ```
 
-Use the [OTLP/HTTP API](./otlp.md) for writes and this page for reads.
-
-## Authentication
-
-Public read routes require a project API key:
-
-```http
-Authorization: Bearer <project API key>
-```
-
-The key needs `telemetry:read`. The API key determines the organization and project. Public callers
-cannot select another project with a query parameter.
+All public routes authenticate with a project API key carrying `telemetry:read`. The key selects the
+organization and project; callers cannot override the project with a query parameter. Signed-in
+Workbench callers use the project-qualified twin of every path (`/v1/projects/:projectId/...`).
 
 ```bash
-export PROVON_API_URL="https://<your-provon-api-origin>/v1"
+export PROVON_API_URL="https://<your-provon-api-origin>/v1"   # local: http://127.0.0.1:3000/v1
 export PROVON_API_KEY="your_project_api_key"
 ```
 
-For local development, set `PROVON_API_URL` to `http://127.0.0.1:3000/v1`.
+## Route map
 
-## List And Search Traces
+| Method | Path                                                      | Purpose                                   |
+| ------ | --------------------------------------------------------- | ----------------------------------------- |
+| `GET`  | `/traces`                                                 | List/search trace summaries               |
+| `GET`  | `/traces/stats`                                           | Time-bucketed trace/error counts          |
+| `GET`  | `/traces/guardrail-stats`                                 | Guardrail-hit counts per plugin           |
+| `GET`  | `/traces/:traceId`                                        | Trace overview + paginated span summaries |
+| `GET`  | `/traces/:traceId/detail`                                 | Fused trace/conversation detail subject   |
+| `GET`  | `/traces/:traceId/spans`                                  | List normalized spans                     |
+| `GET`  | `/traces/:traceId/spans/:spanId`                          | Fetch one span                            |
+| `GET`  | `/traces/:traceId/spans/:spanId/attachments/:contentHash` | Fetch a retained attachment               |
+| `GET`  | `/conversations`                                          | List conversation summaries               |
+| `GET`  | `/conversations/:conversationId/traces`                   | List traces in one conversation           |
+| `GET`  | `/conversations/:conversationId/trajectory`               | Fused turn/trace/span outline             |
+| `GET`  | `/conversations/:conversationId/spans`                    | Whole-conversation span forest            |
+| `POST` | `/trajectory/content`                                     | Batch-resolve deferred step content       |
+| `GET`  | `/observed-users`                                         | Aggregated observed-user list             |
+| `GET`  | `/observed-users/:userId`                                 | Read one observed user                    |
 
-```http
-GET /v1/traces
-```
+Every route above also exists under `/projects/:projectId`. See [API overview](./index.md) for the
+two-route convention and [authentication](./authentication.md) for capabilities.
 
-Query parameters:
-
-| Parameter    | Meaning                                                                                       |
-| ------------ | --------------------------------------------------------------------------------------------- |
-| `limit`      | Page size from 1 through 500, default 100                                                     |
-| `cursor`     | Opaque `pagination.nextCursor` from the previous response                                     |
-| `query`      | Search value                                                                                  |
-| `searchType` | Comma-separated search fields                                                                 |
-| `level`      | Comma-separated `ok`, `error`, or `unknown`                                                   |
-| `issue`      | `errors` to restrict to error traces, or `guardrails` to restrict to guardrail-blocked traces |
-| `filter`     | Opaque encoded filter state produced by the Workbench                                         |
-| `range`      | Relative range or `<startMs>-<endMs>`, default 24 hours                                       |
-
-The same `issue` and `filter` parameters apply to `GET /v1/traces/stats`.
-
-Search types:
-
-```text
-trace-id
-span-id
-user-id
-conversation-id
-span-name
-operation-name
-content
-input
-output
-```
-
-Example:
+## List and search traces
 
 ```bash
 curl --get "$PROVON_API_URL/traces" \
   -H "Authorization: Bearer $PROVON_API_KEY" \
   --data-urlencode "query=permission denied" \
   --data-urlencode "searchType=span-name,content" \
-  --data-urlencode "level=error" \
-  --data-urlencode "range=24h" \
-  --data-urlencode "limit=20"
+  --data-urlencode "level=error" --data-urlencode "range=24h" --data-urlencode "limit=20"
 ```
 
-Response:
+| Query param  | Rules                                                                  |
+| ------------ | ---------------------------------------------------------------------- |
+| `limit`      | `1–500`, default `100`                                                 |
+| `cursor`     | Opaque `pagination.nextCursor` from the previous page                  |
+| `query`      | Search value (trimmed)                                                 |
+| `searchType` | Comma-separated fields; unknown values are ignored                     |
+| `level`      | Comma-separated `ok` · `error` · `unknown` (deduped, case-insensitive) |
+| `issue`      | `errors` or `guardrails`                                               |
+| `filter`     | Opaque encoded filter state produced by the Workbench                  |
+| `range`      | Relative range or `<startMs>-<endMs>`, default last `24h`              |
 
-```json
-{
-  "traces": [],
-  "pagination": {
-    "limit": 20,
-    "nextCursor": null
-  }
-}
-```
+`searchType` accepts `trace-id`, `span-id`, `user-id`, `conversation-id`, `span-name`,
+`operation-name`, `content`, `input`, and `output`. The same `issue` and `filter` parameters apply
+to `/traces/stats`.
 
-Pass `nextCursor` unchanged in the next request. Do not parse or construct cursors.
+Response: `{ "traces": [TraceSummary, ...], "pagination": { "limit": 20, "nextCursor": null } }`.
+Pass `nextCursor` unchanged; never parse or construct cursors.
 
-Trace summaries include root operation, timing, status, span and error counts, user and conversation
-identity, environment, type, model, provider, agent, workflow, usage, cost, and ingest timestamps
-when those values are available.
+<Tabs>
+  <Tab label="Summary fields">
+    Each summary carries root operation, timing, status, span/error counts, user and conversation
+    identity, environment, type, model, provider, agent, workflow, usage, cost, and ingest
+    timestamps when available.
+  </Tab>
+  <Tab label="Preview fields">
+    `input_preview` is the trace's last user message and `output_preview` its last text-bearing
+    assistant message; both anchor to the newest qualifying message so they describe the same turn.
+    Tool results, tool calls, and injected context are excluded; a non-conforming payload falls back
+    to its longest readable string. Either is `null` when content is absent or withheld by retention.
+  </Tab>
+</Tabs>
 
-`input_preview` holds the trace's last user message and `output_preview` its last assistant message
-that carries text. Both anchor to the newest qualifying message so they describe the same turn. Tool
-results, tool calls, and injected context are excluded; a non-conforming payload falls back to its
-longest readable string. Either is null when content is absent or withheld by retention.
+## Statistics
 
-## Trace Statistics
+| Route                         | Query params                                               | Response                                                                                             |
+| ----------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /traces/stats`           | `query`, `searchType`, `level`, `issue`, `filter`, `range` | Time buckets with trace and error-trace counts; bucket width chosen for ~48 buckets across the range |
+| `GET /traces/guardrail-stats` | `pluginId` (CSV, ≤ 100 valid IDs), `range`                 | Guardrail-hit counts keyed by plugin ID; omit `pluginId` to aggregate every rule in the catalog      |
+
+A malformed or out-of-range `pluginId` returns `400`.
+
+## Trace detail
+
+### Overview and spans
 
 ```http
-GET /v1/traces/stats
+GET /v1/traces/:traceId?limit=100&cursor=<nextSpanCursor>
+GET /v1/traces/:traceId/spans?limit=100&cursor=<nextCursor>
+GET /v1/traces/:traceId/spans/:spanId?startedAt=<epochMs>
 ```
 
-The endpoint accepts `query`, `searchType`, `level`, and `range`. It returns time buckets containing
-trace and error-trace counts. The server chooses a bucket width appropriate for the requested
-range.
+| Route                                | Pagination                                                    | Notes                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET /traces/:traceId`               | `limit` default `100`, max `500`; `cursor` = `nextSpanCursor` | Returns `{ summary, spanSummaries, spanLimit, nextSpanCursor, hasMoreSpans, totalSpanCount }` |
+| `GET /traces/:traceId/spans`         | `limit` `1–500`, default `100`; opaque cursor                 | `{ spans: [...], pagination }`                                                                |
+| `GET /traces/:traceId/spans/:spanId` | `startedAt` optionally widens the lookup to ±1 day            | `404` when the span is absent from the project                                                |
 
-```bash
-curl --get "$PROVON_API_URL/traces/stats" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  --data-urlencode "range=24h" \
-  --data-urlencode "level=error"
-```
+> [!WARNING]
+> Overview, trajectory, and span-forest responses are capped at **1,000,000 serialized bytes**.
+> Exceeding the cap returns `413 { error: "trace response is too large", maxBytes, sizeBytes }`;
+> retry with a smaller `limit`.
 
-## Guardrail Stats
+Normalized spans contain core OTel fields, attributes, resource attributes, events, the observed-user
+projection, and the GenAI projection. See the [Tracing attribute reference](./tracing-attributes.md).
 
-```http
-GET /v1/traces/guardrail-stats
-```
+### Fused detail subject
 
-Aggregate guardrail-hit counts for guardrail plugin IDs. The optional `pluginId` query parameter
-narrows the result to a comma-separated list of at most 100 valid plugin IDs; omitting it aggregates
-every rule in the guardrail catalog. The endpoint also accepts `range`. A malformed or out-of-range
-`pluginId` returns `400`.
+`GET /traces/:traceId/detail` resolves an anchor span, a bounded trajectory outline, and trajectory
+pagination for the Workbench detail page.
 
-## Trace Detail Subject
+| Param                  | Rules                                                         |
+| ---------------------- | ------------------------------------------------------------- |
+| `anchorSpanId`         | Span to center the outline on                                 |
+| `anchorStartedAt`      | Optional epoch-millisecond hint; malformed values are ignored |
+| `anchorConversationId` | Optional conversation hint                                    |
+| `trajectoryLimit`      | `1–50`, default `50`                                          |
 
-```http
-GET /v1/traces/:traceId/detail
-```
+A missing anchor trace returns `404`; an anchor trace not in the conversation returns `409`.
 
-Resolves the fused trace/conversation detail subject for the Workbench: an anchor span, a bounded
-trajectory outline, and trajectory pagination. It accepts `anchorSpanId` and `trajectoryLimit`
-(page size of 50). A missing anchor trace returns `404`; an anchor trace not present in the
-conversation returns `409`.
-
-## Trace Overview
-
-```http
-GET /v1/traces/:traceId
-```
-
-Use the overview for bounded trace metadata and paginated span summaries:
-
-| Parameter | Meaning                                              |
-| --------- | ---------------------------------------------------- |
-| `limit`   | Span summaries, default 100 and runtime maximum 500  |
-| `cursor`  | `nextSpanCursor` from the previous overview response |
-
-Response shape:
-
-```json
-{
-  "summary": {},
-  "spanSummaries": [],
-  "spanLimit": 100,
-  "nextSpanCursor": null,
-  "hasMoreSpans": false,
-  "totalSpanCount": 0
-}
-```
-
-The default maximum serialized overview response is 1,000,000 bytes. Use a smaller `limit` when the
-server returns `413`.
-
-## Complete Spans
-
-List all normalized spans for a trace:
-
-```http
-GET /v1/traces/:traceId/spans
-```
-
-Fetch one span:
-
-```http
-GET /v1/traces/:traceId/spans/:spanId
-```
-
-The single-span route returns `404` when the span does not exist in the authenticated project.
-
-Normalized spans contain core OTel fields, attributes, resource attributes, events, observed-user
-projection, and GenAI projection. See [Tracing attribute reference](./tracing-attributes.md).
-
-## Trace Attachments
-
-Retained span values can contain validated attachment references for large supported content. Fetch
-an attachment with:
+### Attachments
 
 ```http
 GET /v1/traces/:traceId/spans/:spanId/attachments/:contentHash
 ```
 
-The server verifies that:
-
-- the referenced span belongs to the authenticated project;
-- the span contains the requested content hash;
-- the blob key belongs to that project and the trace-attachment namespace.
-
-Images and PDFs retain their safe content type. Other content is returned as
-`application/octet-stream`. Missing blob storage returns `503`; missing or invalid references
-return `404`.
+The server verifies the span belongs to the project, the span contains the requested content hash,
+and the blob key belongs to that project's `trace-attachments` namespace. Images (`image/*`) and
+`application/pdf` keep their safe content type; everything else is served as
+`application/octet-stream` with `X-Content-Type-Options: nosniff`. Missing/invalid references return
+`404`; unconfigured blob storage returns `503`.
 
 ## Conversations
 
-List conversation summaries:
+| Route                               | Params                                                                                           | Behavior                                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `GET /conversations`                | `limit` `1–500` (default `100`), `cursor`, `range` (default `24h`), `search`, `userId`, `filter` | Conversation summaries                                                                                                      |
+| `GET /conversations/:id/traces`     | `limit` fixed `1–50` (default `50`), `cursor`, `anchorTraceId`                                   | `cursor` and `anchorTraceId` are mutually exclusive (`400`); pagination adds `prevCursor`, `anchorIndex`, `totalTraceCount` |
+| `GET /conversations/:id/trajectory` | `limit` `1–50`, `cursor`, `anchorTraceId`, `anchorSpanId`                                        | Turns, trace groups, bounded span summaries, `totalSpanCount`, `spansTruncated`                                             |
+| `GET /conversations/:id/spans`      | `traceLimit` `1–200` (default `50`), `cursor`                                                    | Span forest; returns `nextCursor` while older turns remain plus `expectedSpanCount` and `spansTruncated`                    |
 
-```http
-GET /v1/conversations
-```
+`anchorTraceId` outside the conversation returns `409`; an invalid trajectory cursor returns `409`.
+Trajectory and forest routes honor the same 1 MB response cap as the overview.
 
-Query parameters:
-
-| Parameter | Meaning                                               |
-| --------- | ----------------------------------------------------- |
-| `limit`   | Page size from 1 through 500, default 100             |
-| `cursor`  | Opaque next cursor                                    |
-| `range`   | Relative or explicit range, default 24 hours          |
-| `search`  | Conversation search value                             |
-| `userId`  | Exact observed-user ID                                |
-| `filter`  | Opaque encoded filter state produced by the Workbench |
-
-List traces in one conversation:
-
-```http
-GET /v1/conversations/:conversationId/traces
-```
-
-This route accepts `limit` (fixed page size of 50) and `cursor`. It also accepts
-`anchorTraceId`, which anchors the page around one trace; `cursor` and `anchorTraceId` are
-mutually exclusive. The response pagination includes `nextCursor`, `prevCursor`, `anchorIndex`,
-and `totalTraceCount` in addition to `limit`.
-
-Read the fused conversation outline (turns, trace groups, and bounded span summaries) and the
-whole-conversation span forest:
-
-```http
-GET /v1/conversations/:conversationId/trajectory
-GET /v1/conversations/:conversationId/spans
-```
-
-The trajectory route accepts `limit` (page size of 50), `cursor`, `anchorTraceId`, and
-`anchorSpanId`. The span-forest route accepts `traceLimit` (1 through 200, default 50) and `cursor`;
-it returns `nextCursor` while older turns remain, plus `expectedSpanCount` and `spansTruncated` so
-callers can tell a complete window from one cut by the span budget. Both routes are size-bounded
-and return `413` when the serialized response exceeds the overview limit.
-
-Resolve deferred trajectory step content (full step messages and tool payloads) in one batch:
+### Batch deferred content
 
 ```http
 POST /v1/trajectory/content
 ```
 
-The body is `{ "refs": [{ "currentSpan": { "traceId", "spanId" }, "previousSpan": <null|same> }] }`;
-at most 64 refs per request (`MAX_TRAJECTORY_CONTENT_REFS`); more returns `400`. The response is
-`{ "contents": { "<traceId>:<spanId>": { "input_messages", "output_messages" } } }`.
-
-## Observed Users
-
-```http
-GET /v1/observed-users
+```json
+{
+  "refs": [
+    { "currentSpan": { "traceId": "trace_1", "spanId": "span_1" }, "previousSpan": null },
+    {
+      "currentSpan": { "traceId": "trace_2", "spanId": "span_2" },
+      "previousSpan": { "traceId": "trace_2", "spanId": "span_0" }
+    }
+  ]
+}
 ```
 
-The route accepts `limit`, `cursor`, `range`, `search`, and `filter`. Results aggregate trace,
-conversation, span, error, environment, model, token, and cost dimensions by observed `user.id`.
+At most **64 refs** per request (`MAX_TRAJECTORY_CONTENT_REFS`); more, or a malformed ref, returns
+`400`. The response maps each key to full step messages:
 
-Read one observed user:
-
-```http
-GET /v1/observed-users/:userId
+```json
+{ "contents": { "trace_1:span_1": { "input_messages": [], "output_messages": [] } } }
 ```
 
-Returns `404` when no observed user matches.
+## Observed users
 
-Observed users are application users found in telemetry, not Provon workspace members.
+`GET /observed-users` accepts `limit`, `cursor`, `range`, `search`, and `filter`. Results aggregate
+trace, conversation, span, error, environment, model, token, and cost dimensions by observed
+`user.id`. `GET /observed-users/:userId` returns `404` when no user matches. Observed users are
+application users found in telemetry — not Provon workspace members.
 
-## Time Ranges
+## Time ranges
 
-Relative ranges use minutes, hours, or days:
+| Form     | Examples                    | Notes                                      |
+| -------- | --------------------------- | ------------------------------------------ |
+| Relative | `30m` · `6h` · `24h` · `7d` | `N{m\|h\|d}`, `N ≥ 1`; presets up to `90d` |
+| Explicit | `<startMs>-<endMs>`         | Unix epoch milliseconds                    |
 
-```text
-30m
-6h
-24h
-7d
+Trace, conversation, user, log, metric, and statistics list routes are time bounded and default to the
+last 24 hours. `/conversations/:id/traces` is cursor/anchor bounded instead because the
+conversation is already selected.
+
+## Read consistency
+
+OTLP acceptance and trace visibility are asynchronous:
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant I as Ingest queue
+  participant N as Normalizer
+  participant R as Read models
+  C->>I: POST /v1/traces (accepted, jobId)
+  I->>N: Queue ingest
+  N->>N: Normalize and store spans
+  N->>R: Maintain trace summaries
+  R-->>C: GET /v1/traces sees the trace
 ```
 
-Explicit ranges use epoch milliseconds:
+A successful ingest `jobId` is not a read cursor and does not prove summary visibility. For
+read-after-ingest verification, poll the known trace ID with bounded backoff.
 
-```text
-<startMs>-<endMs>
-```
+## Errors
 
-Trace, conversation, user, log, metric, and statistics list routes are time bounded. When `range`
-is omitted, the read API uses the last 24 hours. `GET /v1/conversations/:conversationId/traces`
-is cursor bounded instead; it returns traces for one already-selected conversation.
+| Status        | Meaning                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------- |
+| `400`         | Invalid cursor, mutually exclusive cursor/anchor, too many content refs, malformed `pluginId` |
+| `401` / `403` | Missing/invalid key, or key lacks `telemetry:read`                                            |
+| `404`         | Trace, span, user, or attachment not found in the project                                     |
+| `409`         | Anchor trace not in conversation, or trajectory cursor not found                              |
+| `413`         | Serialized overview/trajectory/forest response exceeds 1,000,000 bytes                        |
+| `503`         | Attachment blob storage is not configured                                                     |
 
-## Read Consistency
+Authentication errors use the common structured envelope; some query errors return a compact
+`{ "error": "..." }` body. Use the HTTP status as the primary control signal.
 
-OTLP acceptance and trace reads are asynchronous:
+## Related
 
-1. `POST /v1/traces` stages the payload and queues ingest.
-2. Background ingest normalizes and stores spans.
-3. Summary maintenance materializes trace read models.
-4. `GET /v1/traces` and higher-level views become current.
-
-A successful ingest `jobId` is not a read cursor and does not prove summary visibility. Poll for the
-known trace ID with bounded backoff when an integration requires read-after-ingest verification.
+- [Telemetry Read API](./telemetry.md) for logs and metrics · [OTLP ingest](./otlp.md)
+- [Tracing attribute reference](./tracing-attributes.md) · [Trace model](../tracing/trace-model.md)
+- [Explore traces in the Workbench](../tracing/explore.md) · [API overview](./index.md)

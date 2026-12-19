@@ -43,7 +43,7 @@ export interface GatewayGuardrailDryRunServices {
   requestContext?: RequestContext;
 }
 
-/** The unified-store enforcement family the dry run evaluates against. */
+/** The unified-store guardrails family the dry run evaluates against. */
 export interface GatewayGuardrailDryRunBase {
   config: GuardrailConfig;
   rules: readonly GuardrailRule[];

@@ -6,6 +6,7 @@ import { normalizeApiOrigin, resolveOtelOrigin } from './endpoints.js';
 export type ProtectionMode = 'observe' | 'protect';
 export type TraceContent = 'full' | 'summary';
 export type GuardFailMode = 'open' | 'closed';
+export type MemoryMode = 'off' | 'mcp' | 'inject' | 'both';
 
 /**
  * Plugin configuration. Every deployment-varying value is a field so it can be
@@ -37,6 +38,8 @@ export interface Config {
   spoolDir?: string;
   /** Workbench origin used for session links; defaults to `apiOrigin`. */
   workbenchUrl?: string;
+  /** Memory read integration chosen at install: MCP search and/or injection. */
+  memoryMode: MemoryMode;
 }
 
 export const Config: Schema<Config> = Schema.object({
@@ -70,6 +73,9 @@ export const Config: Schema<Config> = Schema.object({
   flushIntervalMs: Schema.number().min(250).max(60_000).step(1).default(2_000),
   spoolDir: Schema.string().description('Offline trace queue; defaults to $DSH_HOME/provon/spool.'),
   workbenchUrl: Schema.string().description('Workbench origin for session links.'),
+  memoryMode: Schema.union(['off', 'mcp', 'inject', 'both'] as const)
+    .description('Memory integration: MCP search_memories and/or context injection.')
+    .default('mcp'),
 });
 
 /** Config with environment fallbacks and derived paths applied. */
@@ -99,9 +105,14 @@ export function resolveConfig(
     mode: config.mode === 'observe' ? 'observe' : 'protect',
     traceContent: config.traceContent === 'summary' ? 'summary' : 'full',
     guardFailMode: config.guardFailMode === 'closed' ? 'closed' : 'open',
+    memoryMode: normalizeMemoryMode(config.memoryMode),
     spoolDir: config.spoolDir?.trim() || path.join(dshHome(env), 'provon', 'spool'),
     workbenchUrl: config.workbenchUrl?.trim() || apiOrigin,
   };
+}
+
+function normalizeMemoryMode(value: unknown): MemoryMode {
+  return value === 'off' || value === 'inject' || value === 'both' ? value : 'mcp';
 }
 
 function firstNonEmpty(...values: Array<string | undefined>): string | undefined {

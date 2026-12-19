@@ -1,51 +1,43 @@
 ---
-description: 'OpenTelemetry for agent traces: send OTLP/HTTP spans from existing SDKs and Collectors, then inspect and diagnose agent runs in Provon.'
-updated: 2026-12-12
+description: Send OTLP/HTTP traces from existing SDKs, frameworks, or an OpenTelemetry Collector to Provon — endpoints, environment variables, and complete language examples.
+updated: 2026-12-19
 ---
 
-# OpenTelemetry for Agent Traces
+# OpenTelemetry
 
-Provon accepts standard OTLP/HTTP telemetry. Existing instrumentation can keep its SDK, semantic conventions,
-and Collector while Provon adds trace views and conversation diagnosis.
+Provon accepts standard OTLP/HTTP telemetry: keep your SDK, semantic conventions, and Collector;
+Provon adds trace views and conversation diagnosis.
 
 > [!NOTE]
-> OpenTelemetry is an advanced, passive ingest path. It adds evidence but cannot block a model call
-> or a tool call. For the supported real-time boundaries, use the
-> [guard API/SDK](../connect/sdks.md) or [Agent hooks](../connect/agent-hooks.md) for tool execution.
-> Model-backed checks run server-side with a model configured in Workbench **Settings → Models**.
+> OTel is a **passive evidence path** — it cannot block a model/tool call. For real-time enforcement
+> use [Agent hooks](../connect/agent-hooks.md) or the [Guard API](../connect/guard-api.md).
+> Model-backed checks run server-side with the model in **Settings → Models**.
 
-Use the [Guard API](../connect/guard-api.md) when you need a synchronous decision before an action
-runs. Read [Choose an integration](../connect/index.md) first when choosing an integration.
-
-Use the [OTLP/HTTP API](../api/otlp.md) for the raw request and retry contract before adding an SDK.
-Before instrumenting production workloads, define the trace boundary and evidence fields in
-[Trace model and instrumentation](./trace-model.md) and the [Tracing attribute reference](../api/tracing-attributes.md).
+Wire contract: [OTLP/HTTP API](../api/otlp.md). Boundaries/fields: [Trace model](./trace-model.md) ·
+[attribute reference](../api/tracing-attributes.md).
 
 ## Prerequisites
 
-- A project API key with the `telemetry:ingest` capability (`telemetry:read` for later CLI/Workbench queries).
-- Network access to the OTLP endpoint; OTLP/gRPC is not exposed.
-- A workload that can set environment variables (or Collector configuration) and flush before exit.
+- Project key with `telemetry:ingest` (`telemetry:read` for queries); network access to the OTLP
+  endpoint; OTLP/gRPC is not exposed; a workload that can set env vars and flush before exit.
 
-## Choose an instrumentation path
+## Choose a path
 
-| Starting point                                 | Recommended path                                                                                    |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Application already exports OTLP/HTTP          | Change the endpoint and authentication header                                                       |
-| Framework already emits OTel GenAI spans       | Keep its instrumentor and verify the emitted evidence                                               |
-| Application has no tracing                     | Add the standard OTel SDK and manual agent spans                                                    |
-| Team needs central policy and fan-out          | Export through an OpenTelemetry Collector                                                           |
-| Need a synchronous decision before a tool runs | Use the [Guard API](../connect/guard-api.md) or an [SDK](../connect/sdks.md) instead                |
-| Local coding agent writes transcript files     | Install [Agent hooks](../connect/agent-hooks.md); guard setup captures the transcript automatically |
+| Starting point                      | Path                                                               |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| Already exports OTLP/HTTP           | Change endpoint and auth header                                    |
+| Framework emits OTel GenAI spans    | Keep its instrumentor; verify emitted evidence                     |
+| No tracing yet                      | Add the OTel SDK and manual agent spans                            |
+| Central policy / fan-out            | Export through a Collector                                         |
+| Need a synchronous decision         | [Guard API](../connect/guard-api.md) or [SDKs](../connect/sdks.md) |
+| Local coding agent transcript files | [Agent hooks](../connect/agent-hooks.md)                           |
 
-Provon compatibility is protocol-based. Any instrumentor that emits valid OTLP/HTTP can send telemetry, but not
-every framework emits the messages, tool results, participant identity, and terminal outcome needed by
-diagnostic Rules. Verify the result against [Diagnosis-ready tracing](./best-practices.md) before treating an
-integration as complete.
+Compatibility is protocol-based: any valid OTLP/HTTP exporter works, but not every instrumentor emits
+messages, tool results, participant identity, and terminal outcome. Verify against
+[Best practices](./best-practices.md). Avoid two instrumentors for the same model call unless the two
+layers are intentional.
 
 ## Quick start
-
-Create a project and project API key in the Workbench, then configure the exporter:
 
 ```bash
 export PROVON_API_KEY="your_project_api_key"
@@ -56,44 +48,35 @@ export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 export OTEL_RESOURCE_ATTRIBUTES="service.name=support-agent,deployment.environment.name=development"
 ```
 
-The managed OTEL URL already includes `/v1`. Use signal-specific exporter endpoints so an SDK does not append a
-second `/v1`. Provon accepts:
+The managed URL already includes `/v1`; use the signal-specific endpoint so the SDK doesn't append a
+second `/v1`. The accepted URL is:
 
 ```text
 POST https://<your-provon-otel-origin>/v1/traces
 ```
 
-### Intake contract
-
 | Setting                    | Support                                   |
 | -------------------------- | ----------------------------------------- |
 | Transport                  | OTLP over HTTP                            |
 | Encoding                   | Protobuf or JSON                          |
-| Compression                | `gzip`, `deflate`, or identity            |
+| Compression                | `gzip`, `deflate`, identity               |
 | Authentication             | `Authorization: Bearer <project API key>` |
-| API-key capability         | `telemetry:ingest`                        |
+| Capability                 | `telemetry:ingest`                        |
 | Default decoded body limit | 10 MiB (after decompression)              |
 
-OTLP/gRPC is not exposed. A `200` response means the payload was staged and queued; trace summaries can appear
-asynchronously. See the [OTLP/HTTP API](../api/otlp.md) for response semantics, limits, status codes, signal
-availability, and retry behavior.
-
-For local development, set `PROVON_OTEL_URL` to `http://127.0.0.1:3000/v1`. If the SDK requires a complete trace
-URL:
+Local development: `PROVON_OTEL_URL=http://127.0.0.1:3000/v1`. If the SDK needs a complete URL:
 
 ```bash
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="https://<your-provon-otel-origin>/v1/traces"
 ```
 
-Run the instrumented agent, flush the exporter, then verify the new record under **Traces**.
+Run the agent, flush the exporter, then check **Traces**.
 
 ## Instrumentation examples
 
 <Tabs group="instrumentation">
 
 <Tab label="Python">
-
-Install the OpenTelemetry SDK and OTLP/HTTP exporter:
 
 ```bash
 pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
@@ -122,13 +105,11 @@ provider.add_span_processor(
 trace.set_tracer_provider(provider)
 ```
 
-Call `provider.shutdown()` before a short-lived process exits so the final batch is exported.
+Call `provider.shutdown()` before a short-lived process exits so the final batch exports.
 
 </Tab>
 
 <Tab label="Node.js">
-
-Install the Node SDK and protobuf OTLP exporter:
 
 ```bash
 pnpm add @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto \
@@ -156,15 +137,12 @@ const sdk = new NodeSDK({
 sdk.start();
 ```
 
-Initialize the SDK before importing modules that register framework or model-client instrumentation; otherwise
-early calls can run before an active tracer provider exists. Call `await sdk.shutdown()` during graceful process
-termination.
+Initialize the SDK before importing modules that register framework/model-client instrumentation.
+Call `await sdk.shutdown()` during graceful termination.
 
 </Tab>
 
 <Tab label="Go">
-
-Install the OTLP/HTTP exporter and SDK:
 
 ```bash
 go get go.opentelemetry.io/otel go.opentelemetry.io/otel/sdk \
@@ -207,15 +185,12 @@ otel.SetTracerProvider(provider)
 otel.SetTextMapPropagator(propagation.TraceContext{})
 ```
 
-`PROVON_OTEL_URL` includes `/v1` (for example `https://<your-provon-otel-origin>/v1`); the explicit
-`/traces` URL keeps the SDK from appending a second `/v1`. Shut the provider down before a short-lived process
-exits so the final batch is exported.
+`PROVON_OTEL_URL` includes `/v1`; the explicit `/traces` suffix prevents a second `/v1`. Shut the
+provider down before exit.
 
 </Tab>
 
 <Tab label="Collector">
-
-Route an existing Collector to Provon when you want centralized batching, retries, sampling, and redaction:
 
 ```yaml
 receivers:
@@ -244,68 +219,37 @@ service:
       exporters: [otlphttp/provon]
 ```
 
-Keep the project API key in the Collector's secret environment. Do not place it in source control.
+Keep the key in the Collector's secret environment, never in source control.
 
 </Tab>
 
 </Tabs>
 
-## Framework and agent SDK integrations
+## Framework order
 
-Provon does not require a framework-specific tracing package. An integration is compatible when it can export
-valid OTLP/HTTP to Provon. Use this order:
+Enable native instrumentation → point its exporter/Collector at Provon → run one representative
+workflow → inspect operation/participant/message/tool/retrieval/usage/error fields → add manual
+spans only for missing evidence. Unknown attributes are preserved, but projections and Rules depend
+on normalized fields.
 
-1. Enable the framework's native OpenTelemetry instrumentation when available.
-2. Point its OTLP/HTTP exporter or Collector at Provon.
-3. Run one representative agent workflow.
-4. Inspect the emitted operation, participant, message, tool, retrieval, usage, and error fields.
-5. Add manual spans or attributes only for evidence the instrumentor does not emit.
+## Diagnosis-ready span pattern
 
-Protocol compatibility does not imply diagnosis readiness. Some instrumentors capture only model requests; others
-use legacy or framework-specific attributes. Provon preserves unknown attributes, but built-in projections and
-diagnostic Rules depend on the normalized fields in the [Tracing attribute reference](../api/tracing-attributes.md).
+Valid spans give visibility; Rules additionally need goal, ordered activity, failures, recovery,
+and terminal answer. Minimum: stable `service.name`; one bounded run/turn per trace;
+`gen_ai.conversation.id` across related traces; preserved parent and tool-call ids; GenAI
+message/model/usage/tool/retrieval/error attributes.
 
-Avoid enabling two instrumentors for the same model call. In particular, decide whether the
-model-path record and an application span represent one duplicated operation or two intentional
-layers of the execution.
+Compact pattern — two spans per turn, same conversation id: (1) **root** server-kind span named
+after the agent (`agent.chat`) with `invoke_agent`, `gen_ai.agent.name`, goal in
+`gen_ai.input.messages`, answer in `gen_ai.output.messages`; (2) a **tool child** per call
+(`tool.kb_lookup`) with `execute_tool`, `gen_ai.tool.name`, `.call.id`, `.call.arguments`,
+`.call.result`. Extract inbound W3C `traceparent` so inbound/exported spans share a trace.
+Structured JSON tool results let deterministic checks close cardinality/state contradictions
+without a model; see the [count-contradiction worked example](../findings/index.md#worked-example-count-contradiction).
 
-## Add diagnosis evidence
+## Raw OTLP request
 
-Valid OTel spans are enough for trace visibility. Diagnostic Rules additionally need the user goal, ordered
-model and tool activity, failures, recovery, and terminal answer. At minimum:
-
-- set a stable resource `service.name`;
-- put one bounded agent run or conversation turn in each trace;
-- use `gen_ai.conversation.id` across related traces;
-- preserve parent span IDs and tool call IDs;
-- emit GenAI message, model, usage, tool, retrieval, and error attributes.
-
-See [Trace model and instrumentation](./trace-model.md) for boundaries and naming rules, and the
-[Tracing attribute reference](../api/tracing-attributes.md) for exact normalized fields and structured-value
-handling.
-
-## Complete agent span pattern
-
-The exporter tabs above configure transport. A diagnosis-ready agent adds two spans per turn with a stable
-`gen_ai.conversation.id` on both:
-
-1. A server-kind root span named after the agent (`agent.chat`) with
-   `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, the user goal in
-   `gen_ai.input.messages`, and the final answer in `gen_ai.output.messages`.
-2. An internal child span per tool call (`tool.kb_lookup`) with
-   `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.id`,
-   `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result`.
-
-Extract the incoming W3C `traceparent` context so inbound and exported spans share a trace, and flush or
-shut the provider down before exit. Structured tool results (JSON objects/arrays) let deterministic checks
-close cardinality and state contradictions without a model call; a worked contradiction trace is in
-[Findings](../findings/index.md#worked-example-a-count-contradiction). The exact attribute vocabulary and
-structured-value handling live in [Trace model](./trace-model.md) and the
-[Tracing attribute reference](../api/tracing-attributes.md).
-
-## Direct OTLP request
-
-Use a raw request when you need to verify transport or reproduce an exporter issue:
+Verify transport or reproduce an exporter issue with a direct request:
 
 ```bash
 export PROVON_OTEL_URL="https://<your-provon-otel-origin>/v1"
@@ -343,32 +287,28 @@ curl "$PROVON_OTEL_URL/traces" \
 JSON
 ```
 
-A successful request returns `{"partialSuccess":{},"queued":true,"jobId":"..."}`. Acceptance is not
-query readiness; see the [OTLP/HTTP API](../api/otlp.md) for the delivery contract.
-
-## Production
-
-Use [Production tracing](./production.md) to choose conversation-consistent sampling; SDK or Collector batching
-and retry; payload bounds and source-side redaction; raw payload and data retention; and environment and API-key
-isolation.
+Success returns `{"partialSuccess":{},"queued":true,"jobId":"..."}`. Acceptance is not query
+readiness.
 
 ## Troubleshooting
 
-| Symptom                      | Check                                                                                              |
-| ---------------------------- | -------------------------------------------------------------------------------------------------- |
-| `401` or `403`               | Project API key, Bearer header, and `telemetry:ingest` capability                                  |
-| No traces                    | OTLP/HTTP (not gRPC); exporter flushed; endpoint includes `/v1/traces`                             |
-| Only traces, no logs/metrics | Configure each signal pipeline separately; unsupported signals return `501`                        |
-| No conversation grouping     | Add a stable recognized conversation attribute or header                                           |
-| No Findings                  | Trajectory evidence, Rule scheduling, thresholds, and review state                                 |
-| Rejected request             | Content type, content encoding, body size, protobuf availability                                   |
-| Accepted but missing data    | Background ingest validation errors; see [full troubleshooting](../get-started/troubleshooting.md) |
+| Symptom                      | Check                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------ |
+| `401` / `403`                | Key, Bearer header, `telemetry:ingest`                                         |
+| No traces                    | OTLP/HTTP not gRPC; flushed; endpoint ends `/v1/traces`                        |
+| Only traces, no logs/metrics | Configure each signal pipeline; unsupported signals return `501`               |
+| No conversation grouping     | Add a stable recognized conversation attribute/header                          |
+| No Findings                  | Trajectory evidence, Rule scheduling, thresholds, review state                 |
+| Rejected request             | Content type, encoding, body size, protobuf availability                       |
+| Accepted but missing data    | Background validation errors — [full guide](../get-started/troubleshooting.md) |
 
-## Limitations
+## Next
 
-- OTLP/gRPC and signal-specific endpoints beyond the accepted set are not exposed.
-- Protocol compatibility does not guarantee Rule coverage; normalized GenAI evidence must be present.
-- A `200` acceptance response is not a read-visible guarantee; summaries materialize asynchronously.
+<CardGrid columns="3">
+  <Card title="Production tracing" icon="server" href="./production.md" desc="Sampling, batching, redaction, retention."/>
+  <Card title="Trace model" icon="book-open" href="./trace-model.md" desc="Boundaries and attributes."/>
+  <Card title="OTLP API" icon="book-marked" href="../api/otlp.md" desc="Status codes and retry contract."/>
+</CardGrid>
 
 ## Further reading
 

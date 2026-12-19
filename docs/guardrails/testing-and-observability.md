@@ -1,62 +1,66 @@
-# Testing, Evidence, and Contracts
+---
+description: Test guardrails before blocking with dry run and preview, read provon.guard.check/match events, handle the 409 block contract and rewrite headers, and roll out in layers.
+updated: 2026-12-19
+---
 
-Guardrails are safe to roll out because every rule can be exercised before it blocks traffic, and
-every decision is recorded as bounded trace evidence. This page covers the testing tools, the trace
-event model, and the client-facing HTTP contracts.
+# Testing, evidence, and contracts
 
-## Dry run and preview
+Every rule can be exercised before blocking traffic, and every decision is bounded trace evidence.
 
-Two evaluation modes answer different questions:
+```mermaid
+flowchart LR
+  S["Sample"] --> D{"Mode"}
+  D -->|"dry run"| DR["Each rule alone"]
+  D -->|"preview"| PV["Real order + transforms + gate"]
+  DR --> R{"expected allow/block"}
+  PV --> R
+  R -->|"FP"| L["Log / tune"] --> E["Enforce"]
+  R -->|"match"| E
+```
 
-| Mode        | Question it answers                                  | Semantics                                                                                                                                              |
-| ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Dry run** | What does each rule think of this sample on its own? | Every rule receives the original sample independently; only steps within one rule share state. No cross-rule transformation or blocking short-circuit. |
-| **Preview** | What would the live pipeline actually do?            | Runs the real configured ordering, transformations, fresh samples, and blocking short-circuit, without side effects.                                   |
+## Dry run vs preview
 
-Both accept optional `endpoint` and `requestBody` alongside the response `sample`. `target` can be
-`input`, `output`, `tool_call`, or `tool_result`; tool targets require `toolName`. Missing
-dependencies are reported as `not_evaluated`, never as passes, and runtime model failures retain
-each rule's fail-open or fail-closed decision.
+| Mode        | Question                         | Semantics                                                                                                                       |
+| ----------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Dry run** | What does each rule think alone? | Every rule gets the original sample independently; only intra-rule steps share state. No cross-rule transform or short-circuit. |
+| **Preview** | What would the live pipeline do? | Real ordering, transformations, fresh samples, blocking short-circuit, no side effects.                                         |
 
-A `tool_call` preview runs the same rule subset as the agent PreToolUse hook: tool-call denylist,
-PII, secret leak, word list, and semantic policies. It therefore answers the hook's question rather
-than only testing deny conditions, so an email address or leaked secret in the arguments can show up
-as a block.
+Both accept optional `endpoint` and `requestBody` with a response `sample`; `target` is `input`,
+`output`, `tool_call`, or `tool_result` (tool targets need `toolName`). Missing dependencies are
+`not_evaluated`, never passes; model failures keep each rule's fail policy. A `tool_call` preview runs
+the hook subset — denylist, PII, secret leak, word list, semantic — so argument PII/secrets can
+block.
 
-### Test guardrails workflow
+## Test workflow
 
-In the Workbench **Rules → Guardrails → Test guardrails** panel:
+<Steps>
+  <Step title="Find false positives">
+    Normal samples expected **allow**; use optional `expected: allow | block` for a direct signal.
+  </Step>
+  <Step title="Find gaps">
+    Restricted samples expected **block**; inspect final checked content and executed checks.
+  </Step>
+  <Step title="Know the limits">
+    Preview generates no answer and runs no tool, but model reviews are real calls; it validates
+    rules, not live authorization, upstream semantics, or SSE delivery.
+  </Step>
+</Steps>
 
-1. Send normal samples with an expected **allow** to find false positives.
-2. Send restricted samples with an expected **block** to find missing coverage.
-3. Inspect the final checked content and the executed checks.
-4. Use the optional `expected: allow | block` field to get a direct match/mismatch signal.
-
-The preview never generates an answer or executes a tool, but configured model reviews are real
-calls. It validates configured rules, not live tool authorization, upstream resource semantics, or
-SSE delivery — runtime integration tests verify those execution points.
+Open **Rules → Guardrails → Test guardrails**.
 
 ## Trace evidence
 
-Request Trace spans carry two guardrail event kinds:
+| Event                | Facts                                                                                                                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provon.guard.check` | Execution kind (`immediate`/`model`), status (`checked`/`not_evaluated`/`error`), outcome, duration, cached, fixed reason, policy id, RFC 6901 positions. |
+| `provon.guard.match` | Plugin id, action, direction, optional category, metric, observed value, limit, would-action.                                                             |
 
-- `provon.guard.check` — execution facts: execution kind (`immediate` or `model`), status
-  (`checked`, `not_evaluated`, `error`), outcome, duration, cached verdict, fixed reason, policy id,
-  and RFC 6901 field positions.
-- `provon.guard.match` — decision facts: plugin id, action, direction, optional category, metric,
-  observed value, limit, and would-action.
-
-Records are bounded and contain no raw sample, policy text, or replacement value. Incremental
-streaming passes are sampled once per rule and direction. One request can produce one decision event
-per evaluated rule; the first blocking decision decides whether the exchange is intercepted.
-
-Expand a Rule in Workbench **Rules** to set its action and policy. Every enabled guardrail Rule
-retains its matching requests and publishes a `safety-policy-block` Finding from the structured
-match event; the family setting `guardrails.evidenceCapture` only keeps the supporting toggles for
-failed exchanges and model-review child spans. The runtime projects the enabled Rule ids together
-with the global trace capture mode and diagnostic filters. See
-[Model request capture rules](../tracing/production.md#model-request-capture-rules) for the full
-contract.
+Records are bounded and carry no raw sample/policy/replacement. Incremental streaming passes are
+sampled once per rule and direction; one request emits at most one decision event per rule, and the
+first blocking decision intercepts. Every enabled rule retains matching requests and publishes a
+`safety-policy-block` Finding from the match event. `guardrails.evidenceCapture` keeps only supporting
+toggles for failed exchanges and model-review child spans; see
+[model request capture](../tracing/production.md#model-request-capture-rules).
 
 ## Block contract
 
@@ -92,12 +96,9 @@ An enforced block returns `409`:
 }
 ```
 
-`details.decisions` lists every decision recorded for the exchange, in evaluation order and capped
-at 20 entries, with enums and numeric measurements only — never matched text or model free text.
-For semantic matches, `details.category` carries the policy id and the checker reason surfaces as
-the decision `reason`.
-
-Response headers:
+`details.decisions` lists every decision in evaluation order, capped at 20, with enums and numeric
+measurements only — never matched text or model free text. Semantic matches put the policy id in
+`details.category` and the checker reason in decision `reason`.
 
 ```text
 x-provon-guard-triggered: true
@@ -106,64 +107,45 @@ x-provon-guard-action
 x-provon-request-id
 ```
 
-A block discovered only after streaming started cannot become a clean `409`; the runtime terminates
-the in-progress stream instead. Segment buffering keeps the block zero-leak by holding bytes until
-the scan completes; chunk mode favors latency and interrupts delivery as soon as a match is found.
-Do not retry the same blocked payload — change the request or the project policy.
+A block discovered after streaming starts cannot be a clean `409`; the runtime terminates the
+stream. Segment buffering is zero-leak; chunk mode interrupts at first match and cannot retract
+bytes. Do not retry the same payload — change the request or policy.
 
 ## Rewrite signal contract
 
-A `transform` rule can allow an exchange after rewriting it — redacting PII or secrets, or capping
-requested completion tokens. Successful (`2xx`) non-streaming responses and input rewrites known
-before delivery carry machine-readable signal headers:
+Successful (`2xx`) non-streaming responses and pre-delivery input rewrites carry:
 
 ```text
 x-provon-guard-modified: true
 x-provon-guard-redaction-count: 2
 ```
 
-The redaction count is the number of distinct values replaced (repeated occurrences of the same
-value count once) and is omitted when the rewrite involved no redaction. Incremental output rewrites
-cannot truthfully set final counts after headers are committed, so their results land in Trace
-events instead. Blocked responses never carry these headers, and audit-mode rules never rewrite
-bytes.
+Count = distinct values replaced (repeated occurrences count once); omitted when no redaction.
+Incremental output rewrites cannot set final counts after headers commit — results go to trace
+events. Blocked responses never carry these headers; audit never rewrites bytes.
 
-## Performance controls
+## Performance and validation
 
-| Mechanism          | What it does                                                                                                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Verdict cache      | Bounded LRU/TTL cache for model verdicts, keyed by content hash so prompts and policy text never enter the cache |
-| Parallel checks    | Opt-in: slow input checkers run alongside the upstream call; a blocking verdict still wins the gate              |
-| Layered escalation | Local heuristics and regex settle clear cases; only suspicious or policy-backed content spends a model call      |
-| Detached audits    | Non-blocking model audit checks run detached from the delivery path and never gate a response                    |
+| Mechanism          | Effect                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| Verdict cache      | Bounded LRU/TTL keyed by content hash; prompts/policy never cached.                |
+| Parallel checks    | Opt-in slow input checkers run alongside upstream; blocking verdict still wins.    |
+| Layered escalation | Local rules settle clear cases; only suspicious/policy content spends model calls. |
+| Detached audits    | Non-blocking model audits never gate delivery.                                     |
 
-## Action validation
+Unsupported action pairs and unrecognized actions are rejected `400` at write, never downgraded to
+audit. Disabled draft config stays unvalidated until re-enabled.
 
-Each rule accepts only the actions it can execute. Unsupported pairs — for example `transform` on a
-rule with no rewrite path — are rejected when settings are written (`400`), not reinterpreted at
-request time. An unrecognized action is likewise rejected rather than downgraded to audit. Disabled
-draft rules keep their stored config unvalidated until re-enabled.
+## Rollout layers
 
-## Rollout layering
-
-Apply controls in this order:
-
-1. Application authentication and authorization for user actions.
-2. Restricted project API-key capabilities and independently rotated keys.
-3. API-key usage limits for hard resource boundaries.
-4. Guardrails for request, response, and tool-shape policy.
-5. Provider keys and model mappings restricted to approved upstream targets.
-6. Trace Capture retaining the evidence needed to audit decisions.
-
-A request may be admitted by usage policy and still be blocked by a guardrail. A request may pass
-both and still fail provider authentication, capability checks, or upstream execution.
+Each layer can admit a request a later layer blocks: application authz → restricted project keys
+and rotation → API-key usage limits → guardrails → provider keys/model mappings restricted to
+approved targets → trace capture. A request can pass usage policy and be guard-blocked, or pass both
+and fail provider auth/upstream execution.
 
 ## Security guidance
 
-- Give workloads Provon project keys, never upstream provider keys.
-- Use a separate project key per environment or application boundary.
-- Avoid raw secrets and unnecessary personal data in prompts and context headers.
-- Use specific model mappings when a provider key must expose a strict allowlist.
-- Treat header overrides and custom upstream URLs as privileged configuration.
-- Review provider key, guardrail, and API-key changes as production policy changes.
-- Apply project telemetry retention to captured prompts, responses, and tool arguments.
+Use Provon project keys for workloads (never provider keys), one per environment/boundary; keep
+secrets and unnecessary PII out of prompts/headers; use specific model mappings for strict provider
+allowlists; treat header overrides and custom upstream URLs as privileged; review key/rule changes
+as production policy; apply telemetry retention to prompts, responses, and tool arguments.

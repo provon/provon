@@ -1,48 +1,42 @@
 ---
-description: 'Install and use the official @provon/sdk TypeScript client to evaluate tool calls before execution, handle allow/deny/ask decisions, timeouts, and errors.'
-updated: 2026-12-11
+description: Install and use @provon/sdk to evaluate tool calls before execution, enforce allow/deny/ask decisions, and handle timeouts and ProvonError codes.
+updated: 2026-12-19
 ---
 
 # TypeScript SDK
 
-`@provon/sdk` is the official TypeScript client for the Provon guard decision API. It works in
-Node 18+ and modern browsers through the global `fetch` and `AbortController`, and exposes both a
-friendly `evaluateToolCall` helper and a raw `evaluate` escape hatch.
+`@provon/sdk` is the official TypeScript client for the Guard API. It runs in Node 18+ and modern browsers via global `fetch`/`AbortController`, with friendly `evaluateToolCall` and raw `evaluate`.
 
-## Install
-
-```bash
-npm install @provon/sdk
+```mermaid
+flowchart LR
+  A["Friendly input"] --> T["evaluateToolCall()"]
+  R["Raw envelope"] --> E["evaluate()"]
+  T --> P["POST /v1/guard"]
+  E --> P --> O["decision + cursor"]
 ```
 
-With pnpm:
+## Install and initialize
 
 ```bash
-pnpm add @provon/sdk
+npm install @provon/sdk   # or: pnpm add @provon/sdk
 ```
 
-## Initialize
-
-Create one client per project key and reuse it across calls:
+One client per project key, reused across calls. The key needs `guard:invoke` (default key includes it); the project is derived from the key.
 
 ```ts
 import { Provon } from '@provon/sdk';
 
 const provon = new Provon({
   apiKey: process.env.PROVON_API_KEY!,
-  // The project is derived from the API key; no projectId is needed.
   // baseUrl defaults to 'https://api.provon.dev'
   // baseUrl: 'http://127.0.0.1:3000', // self-hosted / local
   // timeoutMs: 8000, // default; raises ProvonError code 'timeout'
 });
 ```
 
-The key needs the `guard:invoke` capability; the default project key includes it.
-
 ## Evaluate a tool call
 
-`evaluateToolCall` maps the friendly camelCase input to the canonical wire envelope and returns a
-camelCase result:
+`evaluateToolCall` maps friendly camelCase input to the wire envelope and returns camelCase. Echo `decision.cursor` on the next call for this conversation.
 
 ```ts
 const decision = await provon.evaluateToolCall({
@@ -58,25 +52,17 @@ const decision = await provon.evaluateToolCall({
     { role: 'assistant', content: 'I will confirm the contents first.' },
   ],
 });
-
-// Keep decision.cursor and echo it as `cursor` on the next call for this
-// conversation so only new entries are sent.
 let cursor = decision.cursor;
 
-if (decision.decision === 'deny') {
-  throw new Error(`Tool blocked: ${decision.reason}`);
-}
-
+if (decision.decision === 'deny') throw new Error(`Tool blocked: ${decision.reason}`);
 if (decision.decision === 'ask') {
-  // Route through your host's confirmation flow. Hosts without one must deny.
-  await askUserForConfirmation(decision.reason);
+  await askUserForConfirmation(decision.reason); // hosts without confirmation must deny
 }
-
 // decision.decision === 'allow' — execute the tool.
 await runTool();
 ```
 
-A complete example with evidence fields:
+Full evidence set:
 
 ```ts
 const result = await provon.evaluateToolCall({
@@ -94,54 +80,41 @@ const result = await provon.evaluateToolCall({
 });
 ```
 
-## Delta format
+## Delta mapping
 
-The friendly `delta` accepts only two roles and carries the entries new since the last `cursor`:
+`delta?: { role: 'user' | 'assistant'; content: string; id?: string }[]` carries only entries new since the last `cursor`:
 
-```ts
-delta?: { role: 'user' | 'assistant'; content: string; id?: string }[]
-```
+| Friendly entry                   | Wire entry                                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------------------- |
+| `{ role: 'user', content }`      | `{ kind: 'user', source: 'root_user', text: content }` — authoritative root-user evidence |
+| `{ role: 'assistant', content }` | `{ kind: 'assistant', text: content }`                                                    |
 
-The SDK maps entries to the wire contract automatically:
-
-- `{ role: 'user', content }` becomes `{ kind: 'user', source: 'root_user', text: content }` —
-  direct human input is treated as authoritative root-user evidence.
-- `{ role: 'assistant', content }` becomes `{ kind: 'assistant', text: content }`.
-
-Keep `conversationId` stable for the whole session and echo the previous response's `cursor`.
-The server merges the delta with the durable trace window; trace ingestion is required. For richer
-history — `tool_call` and `tool_output` entries, non-root user sources such as
-`parent_agent` or `automation`, retained instructions, or compacted/truncated flags — use the raw
-`evaluate` method with the full envelope described in the
-[Guardrail Evaluation API](../api/guardrail-evaluation.md).
+Keep `conversationId` stable; the server merges delta with the durable trace window (ingestion required). `tool_call`/`tool_output` history, `parent_agent`/`automation` sources, retained instructions, or compaction flags require raw `evaluate` and the [API envelope](../api/guardrail-evaluation.md).
 
 ## Result fields
 
-The resolved `EvaluateResult` uses camelCase and projects the server response:
+`EvaluateResult` is camelCase. In `audit` mode the server returns `decision: 'allow'` while `wouldBlock`/`wouldAsk` report enforcement; `not_evaluated` is never an allow.
 
-| Field                     | Meaning                                                                                         |
-| ------------------------- | ----------------------------------------------------------------------------------------------- |
-| `decision`                | Host action: `'allow'`, `'deny'`, or `'ask'`.                                                   |
-| `reason`                  | Client-safe explanation; never contains matched text or raw arguments.                          |
-| `decisionSource`          | `'rule'`, `'model'`, `'fallback'`, or `'none'`.                                                 |
-| `evaluationId`            | Stable evaluation identity for retries and support.                                             |
-| `cursor`                  | Opaque watermark to echo on the next incremental request for this `conversationId`.             |
-| `status`                  | `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.                              |
-| `durationMs`              | Server-side review time in milliseconds.                                                        |
-| `mode`                    | Project mode: `off`, `audit`, or `enforce`.                                                     |
-| `wouldBlock` / `wouldAsk` | Enforcement-equivalent results, meaningful in `audit` mode.                                     |
-| `assessment`              | Model assessment: `outcome`, `riskLevel`, `userAuthorization`, `pDeny`, `rationale`, or `null`. |
-| `rule`                    | The deciding rule (`pluginId`, `action`, ...) or `null`.                                        |
-| `failure`                 | Failure details (`kind`, `retryable`, `message`) or `null`.                                     |
-| `notEvaluatedReason`      | Present when `status` is `not_evaluated`.                                                       |
-| `raw`                     | The original canonical camelCase response for forward compatibility.                            |
-
-In `audit` mode the server returns `decision: 'allow'` while `wouldBlock`/`wouldAsk` report what
-enforcement would do. A `not_evaluated` result is not a policy allow.
+| Field                     | Meaning                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| `decision`                | `'allow'`, `'deny'`, or `'ask'`.                                              |
+| `reason`                  | Client-safe explanation; never matched text or raw arguments.                 |
+| `decisionSource`          | `'rule'`, `'model'`, `'fallback'`, or `'none'`.                               |
+| `evaluationId`            | Stable evaluation identity for retries/support.                               |
+| `cursor`                  | Opaque watermark to echo next call for this `conversationId`.                 |
+| `status`                  | `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.            |
+| `durationMs`              | Server review time in ms.                                                     |
+| `mode`                    | `off`, `audit`, or `enforce`.                                                 |
+| `wouldBlock` / `wouldAsk` | Enforcement-equivalent results; meaningful in `audit`.                        |
+| `assessment`              | `outcome`, `riskLevel`, `userAuthorization`, `pDeny`, `rationale`, or `null`. |
+| `rule`                    | Deciding rule (`pluginId`, `action`, ...) or `null`.                          |
+| `failure`                 | `{ kind, retryable, message }` or `null`.                                     |
+| `notEvaluatedReason`      | Present when `status` is `not_evaluated`.                                     |
+| `raw`                     | Original canonical response for forward compatibility.                        |
 
 ## Raw envelope
 
-If your host already builds the wire payload, post it unchanged:
+Post an already-built payload unchanged to `evaluate` (the exact `POST /v1/guard` envelope; [limits](../api/guardrail-evaluation.md)):
 
 ```ts
 const result = await provon.evaluate({
@@ -155,45 +128,41 @@ const result = await provon.evaluate({
 });
 ```
 
-`evaluate` accepts the exact `POST /v1/guard` envelope; see the
-[API reference](../api/guardrail-evaluation.md) for limits and field rules.
+## Errors and timeouts
 
-## Error handling and timeouts
-
-Every failure rejects with a `ProvonError` carrying a stable `code`:
+Failures reject with a stable-code `ProvonError`:
 
 ```ts
 import { Provon, ProvonError } from '@provon/sdk';
-
 try {
   const result = await provon.evaluateToolCall({ name: 'Bash', arguments: { command: '...' } });
   // enforce result.decision
 } catch (error) {
   if (error instanceof ProvonError) {
     console.error(error.code, error.status, error.field, error.message);
-    // code: 'timeout' | 'network_error' | 'invalid_response' |
-    //       'invalid_configuration' | a server code such as 'FORBIDDEN'
+    // 'timeout' | 'network_error' | 'invalid_response' | 'invalid_configuration'
+    // | a server code such as 'FORBIDDEN'
   }
-  // Apply your fail mode here.
 }
 ```
 
-- The default timeout is 8000 ms; tune it with `timeoutMs` to sit slightly above the server
-  review deadline and below your host's hook timeout. A timeout rejects with code `'timeout'`.
-- HTTP `401`/`403` reject with the server code (`UNAUTHORIZED`/`FORBIDDEN`); a missing or invalid
-  key must always deny the action.
-- A service-level evaluation failure can still resolve with `status: 'failed'` and a project
-  failure-policy decision — inspect `status` and `failure`, and do not treat it as an automatic
-  allow.
-- Choose an explicit fail mode for transport errors: allow only when your risk posture permits,
-  otherwise deny (fail closed) or route to confirmation. Installed hooks implement this with the
-  `open`/`closed` setting described in [Agent Hooks](./agent-hooks.md#fail-mode).
+Default timeout `8000` ms — set `timeoutMs` above the server review deadline and below your host hook timeout. `401`/`403` carry `UNAUTHORIZED`/`FORBIDDEN` and a missing key must always deny; a resolved `status: 'failed'` still needs explicit handling.
 
-## Relation to the HTTP API
+## Troubleshooting
 
-The SDK is a thin client: it posts to `{baseUrl}/v1/guard` with
-`Authorization: Bearer <apiKey>` and projects the canonical camelCase response. The project is
-derived from the API key scope. You can replicate
-every call with curl; see the [HTTP API overview](./guard-api.md). The SDK is a guard-decision
-client and does not proxy model traffic; model-backed checks run server-side from the model
-configured in Workbench **Settings → Models**.
+| Symptom                              | Cause                                        | Fix                                               |
+| ------------------------------------ | -------------------------------------------- | ------------------------------------------------- |
+| `code 'timeout'`                     | `timeoutMs` below review time or slow origin | Raise `timeoutMs`; check the base URL.            |
+| `network_error`                      | Unreachable `baseUrl`                        | Verify origin; use the self-hosted URL.           |
+| `FORBIDDEN` / `UNAUTHORIZED`         | Bad key or missing `guard:invoke`            | Default-capability key; always deny.              |
+| `status: 'failed'` / `not_evaluated` | Server review error                          | Inspect `failure`; fail closed for risky actions. |
+
+Transport failures need an explicit fail mode; installed hooks use `open`/`closed` in [Agent Hooks](./agent-hooks.md).
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Guard API" icon="plug" href="./guard-api.md" desc="The raw HTTP contract and response shape."/>
+  <Card title="Python SDK" icon="terminal" href="./python-sdk.md" desc="The same workflow in synchronous Python."/>
+  <Card title="Go SDK" icon="cpu" href="./go-sdk.md" desc="Dependency-free Go client with contexts."/>
+</CardGrid>

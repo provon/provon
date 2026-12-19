@@ -24,7 +24,15 @@ import {
 } from './session-checkpoint-store.js';
 import { selectIncrementalTraceSpans, traceConversationId } from './incremental-trace.js';
 import { acquireTraceFlushLock } from './trace-flush-lock.js';
-import { tracePolicyForEvent } from '../hook-event-phase.js';
+import { tracePolicyForEvent, compactHookEvent } from '../hook-event-phase.js';
+import { memoryInjectionEnabled } from '../memory-mode.js';
+import { fetchMemoryContext } from './memory-context.js';
+import {
+  extractMemoryContextQuery,
+  memoryContextEventKind,
+  memoryContextHost,
+  renderMemoryContextOutput,
+} from './memory-context-output.js';
 import { normalizeOpencodeMessages } from './opencode-payload.js';
 import { findPiSessionFile } from './pi-session-files.js';
 import {
@@ -447,6 +455,13 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
   const policy = tracePolicyForEvent(hookName);
   debugLog(`source=${source} hook=${hookName} delivery=${policy.delivery} root=${policy.root}`);
 
+  // Automatic memory injection runs in the foreground parent so the host reads
+  // the additionalContext JSON on stdout. The detached trace child has stdout
+  // ignored, so skip it there to avoid a duplicate fetch.
+  if (process.env[DETACH_MARK] !== '1') {
+    await maybeInjectMemoryContext({ targets, source, hookName, payload });
+  }
+
   // Ordinary evidence hooks must not sit on the ingest round-trip. A compaction
   // barrier runs in-process because the transcript may be rewritten immediately.
   if (policy.delivery !== 'barrier' && detachWanted() && (await forkDetached(raw))) {
@@ -518,5 +533,37 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
     }
   } else {
     await withActiveTraceTarget(targets[0]!, () => runTarget(targets[0]!));
+  }
+}
+
+/**
+ * Best-effort automatic memory injection for hosts with a verified
+ * additional-context stdout contract (Claude Code and Cursor). Other hosts
+ * retrieve memories through the MCP `search_memories` tool. Never throws: a
+ * memory outage must not affect trace capture or the agent.
+ */
+async function maybeInjectMemoryContext(input: {
+  targets: readonly ResolvedTraceTarget[];
+  source: string;
+  hookName: string;
+  payload: any;
+}): Promise<void> {
+  try {
+    const eventKind = memoryContextEventKind(compactHookEvent(input.hookName));
+    if (!eventKind) return;
+    const host = memoryContextHost(input.source);
+    if (!host) return;
+    const target = input.targets.find((candidate) => memoryInjectionEnabled(candidate.memoryMode));
+    if (!target) return;
+    const query = extractMemoryContextQuery(input.payload);
+    const context = await fetchMemoryContext(target, query);
+    if (!context) return;
+    const output = renderMemoryContextOutput(host, eventKind, context);
+    if (!output) return;
+    await new Promise<void>((resolve) => {
+      process.stdout.write(output, () => resolve());
+    });
+  } catch (error) {
+    debugLog(`memory injection skipped: ${error instanceof Error ? error.message : String(error)}`);
   }
 }

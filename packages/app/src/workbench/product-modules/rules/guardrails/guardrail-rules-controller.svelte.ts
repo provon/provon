@@ -1,7 +1,7 @@
 import { untrack } from 'svelte';
 import { toast } from 'svelte-sonner';
 import { apiClient } from '$lib/api/browser-client';
-import { patchRule, saveEnforcementSettings } from '$lib/api/rules';
+import { patchRule, saveGuardrailSettings } from '$lib/api/rules';
 import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
 import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
@@ -53,10 +53,9 @@ import { openSettings } from '../../settings/settings-url';
 import { cleanRuleSave, RULE_SAVED_FLASH_MS, type RuleSaveState } from '../rule-save-state';
 
 /**
- * The serialized page document the enforcement surface boots from. This is
- * exactly the `data` prop shape of the legacy EnforcementRulesSection.
+ * The serialized page document the Guardrails surface boots from.
  */
-export interface EnforcementControllerData {
+export interface GuardrailRulesControllerData {
   projectId: string;
   projectSlug: string;
   settings: GuardrailConfig;
@@ -71,15 +70,15 @@ export interface EnforcementControllerData {
 type ActiveSheet = 'add' | 'test' | null;
 
 /**
- * Owns every reactive enforcement concern: rule/edit state, the serialized
+ * Owns every reactive Guardrails concern: rule/edit state, the serialized
  * save queue, per-rule actions and bulk posture, parallel/evaluation
  * settings, model coverage, hit aggregation, denylist/semantic drafts,
  * templates, profile import/export, and the test/remove overlay
  * state. The unified Rules workspace renders the shared RuleCard
- * (enforcement body + menu) plus EnforcementToolbar / EnforcementOverlays
+ * (guardrail body + menu) plus GuardrailToolbar / GuardrailOverlays
  * against this single controller.
  */
-export function createEnforcementController(data: EnforcementControllerData) {
+export function createGuardrailRulesController(data: GuardrailRulesControllerData) {
   const numberFormat = new Intl.NumberFormat();
 
   const groupedRules = guardrailGroupOrder.map((group) => ({
@@ -527,7 +526,7 @@ export function createEnforcementController(data: EnforcementControllerData) {
     pendingSaves += 1;
     const run = saveQueue.then(async () => {
       try {
-        await saveEnforcementSettings(apiClient.withProject(data.projectId), settings);
+        await saveGuardrailSettings(apiClient.withProject(data.projectId), settings);
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Could not update guardrails');
       } finally {
@@ -572,7 +571,7 @@ export function createEnforcementController(data: EnforcementControllerData) {
   }
 
   /** Converge every built-in row and the family settings after a profile import/template. */
-  async function persistEnforcementDocument(): Promise<void> {
+  async function persistGuardrailsDocument(): Promise<void> {
     const settings = currentSettings();
     const patches = guardrailRules.map((rule) => ({
       pluginId: guardrailPluginIds[rule.rule],
@@ -584,7 +583,7 @@ export function createEnforcementController(data: EnforcementControllerData) {
     pendingSaves += 1;
     const run = saveQueue.then(async () => {
       const client = apiClient.withProject(data.projectId);
-      await saveEnforcementSettings(client, settings);
+      await saveGuardrailSettings(client, settings);
       for (const item of patches) {
         await patchRule(client, item.pluginId, item.patch);
       }
@@ -602,7 +601,7 @@ export function createEnforcementController(data: EnforcementControllerData) {
     applyingProfile = true;
     applyProfileToState(profile);
     try {
-      await persistEnforcementDocument();
+      await persistGuardrailsDocument();
       void refreshHitStats();
     } finally {
       applyingProfile = false;
@@ -664,7 +663,7 @@ export function createEnforcementController(data: EnforcementControllerData) {
   }
 
   /**
-   * Bulk-replace the action of every configured (added) enforcement rule.
+   * Bulk-replace the action of every configured (added) guardrail rule.
    * Used by the overflow "Observe all" shadow rollout. Each write goes through
    * the serialized save queue.
    */
@@ -681,7 +680,7 @@ export function createEnforcementController(data: EnforcementControllerData) {
     return changed;
   }
 
-  /** Bulk on/off for every configured enforcement rule (global pause/resume). */
+  /** Bulk on/off for every configured guardrail rule (global pause/resume). */
   async function bulkSetEnabled(enabled: boolean): Promise<number> {
     const keys = [...configuredRules];
     let changed = 0;
@@ -1030,7 +1029,7 @@ export function createEnforcementController(data: EnforcementControllerData) {
     // Serialized persistence.
     persistSettings,
     persistRule,
-    persistEnforcementDocument,
+    persistGuardrailsDocument,
     replaceProfile,
     // Test / import overlay state.
     openRuleTest,
@@ -1067,4 +1066,4 @@ export function createEnforcementController(data: EnforcementControllerData) {
   };
 }
 
-export type EnforcementController = ReturnType<typeof createEnforcementController>;
+export type GuardrailRulesController = ReturnType<typeof createGuardrailRulesController>;

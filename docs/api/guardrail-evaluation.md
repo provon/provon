@@ -1,30 +1,110 @@
+---
+description: Wire contract for POST /v1/guard — the synchronous allow, deny, or ask decision for a pending tool call, including envelope fields, limits, response shape, and errors.
+updated: 2026-12-19
+---
+
 # Guardrail Evaluation API
 
-`POST /v1/guard` returns the synchronous decision for a tool call an agent hook is
-about to execute. The project is derived from the project API key; the
-project-scoped `POST /v1/projects/:projectId/guard` route also remains available
-for Workbench sessions and explicit project-scoped callers. Installed
-[agent hooks](../connect/agent-hooks.md) call the key-derived route before a tool runs.
+`POST /v1/guard` evaluates a bounded evidence envelope for one **pending tool call** and returns
+`allow`, `deny`, or `ask`. It is the agent-hook protocol: it does not accept a chat-completions
+body, never proxies provider traffic, and never executes or rewrites the call. [Agent hooks](../connect/agent-hooks.md)
+and the [SDKs](../connect/sdks.md) call this same endpoint; the integration guide is
+[Guard API](../connect/guard-api.md).
 
-This endpoint is the agent-hook protocol. It does not accept an OpenAI chat request body, does not
-proxy provider payloads, and does not execute or rewrite the pending call. It evaluates a bounded
-evidence envelope and returns one decision: `allow`, `deny`, or `ask`.
+| Method | Path                            | Purpose                                                | Capability                       |
+| ------ | ------------------------------- | ------------------------------------------------------ | -------------------------------- |
+| `POST` | `/v1/guard`                     | Decide one pending tool call; project derived from key | `guard:invoke` (default key)     |
+| `POST` | `/v1/projects/:projectId/guard` | Same, project-scoped for sessions / explicit callers   | `guard:invoke` or `project:read` |
 
-## Authentication
+```mermaid
+sequenceDiagram
+  participant H as Agent runtime
+  participant G as Provon guard
+  participant T as Trace window
+  participant R as Rules and model review
+  H->>G: POST envelope with conversationId, delta, toolCall
+  G->>T: Read retained conversation
+  T-->>G: Stored entries
+  G->>G: Merge delta and bound window
+  G->>R: Evaluate evidence within 7s deadline
+  R-->>G: Decision and optional assessment
+  G-->>H: 200 response with decision and cursor
+  H->>H: allow runs, ask confirms, deny stops
+```
 
-Use a project API key with the `guard:invoke` capability. The default project key includes it.
+## Quick call
 
-## Trace context
+<Tabs group="guard-quickstart">
 
-A hook that records its own guard span may send `x-otel-trace-id` (32 hex characters) and
-`x-otel-parent-span-id` (16 hex characters). When both are present, model-review calls made for a
-`deny` or `ask` decision are written under that trace and parented to the hook's guard span. An
-`allow` decision, or a request without both headers, writes no reviewer trace; review calls never
-become standalone traces.
+<Tab label="curl">
 
-## Request
+```bash
+curl -sS "$PROVON_API_URL/v1/guard" \
+  -H "Authorization: Bearer $PROVON_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "conversationId": "session_123",
+    "delta": [{ "id": "msg_1", "kind": "user", "source": "root_user", "text": "Clean up the build directory." }],
+    "toolCall": {
+      "callId": "call_1", "kind": "shell", "name": "Bash",
+      "arguments": { "command": "rm -rf build" }, "cwd": "/repo"
+    }
+  }'
+```
 
-The request is a JSON object, limited to 512 KiB.
+</Tab>
+
+<Tab label="TypeScript">
+
+```ts
+import { Provon } from '@provon/sdk';
+const p = new Provon({ apiKey: process.env.PROVON_API_KEY! });
+const d = await p.evaluateToolCall({
+  conversationId: 'session_123',
+  name: 'Bash',
+  kind: 'shell',
+  arguments: { command: 'rm -rf build' },
+  callId: 'call_1',
+  cwd: '/repo',
+  delta: [{ role: 'user', content: 'Clean up the build directory.' }],
+});
+```
+
+</Tab>
+
+<Tab label="Python">
+
+```python
+import os
+from provon import Provon
+c = Provon(api_key=os.environ["PROVON_API_KEY"])
+r = c.evaluate_tool_call(
+    conversation_id="session_123", name="Bash", kind="shell",
+    arguments={"command": "rm -rf build"}, call_id="call_1", cwd="/repo",
+    delta=[{"role": "user", "content": "Clean up the build directory."}],
+)
+```
+
+</Tab>
+
+</Tabs>
+
+Echo the response `cursor` on the next call for the same `conversationId`. Apply `decision` before
+the tool runs; `status=not_evaluated` is **unchecked**, never an allow.
+
+## Authentication and trace headers
+
+- `Authorization: Bearer <PROVON_API_KEY>` with `guard:invoke`. The default project key includes it.
+  The key-derived `/v1/guard` route rejects session callers; use the project-scoped path with a
+  session or a key scoped to that project. See [Authentication](./authentication.md).
+- Optional `x-otel-trace-id` (32 hex) and `x-otel-parent-span-id` (16 hex). When both are valid,
+  model-review calls for `deny`/`ask` decisions are written under that trace, parented to the hook
+  span. An `allow`, or a request missing either header, writes no reviewer trace; review calls never
+  become standalone traces. Invalid ids are ignored.
+
+## Request envelope
+
+JSON object, **512 KiB** maximum. The complete envelope:
 
 ```json
 {
@@ -48,9 +128,7 @@ The request is a JSON object, limited to 512 KiB.
       "kind": "tool_call",
       "callId": "call_1",
       "name": "Bash",
-      "arguments": {
-        "command": "ls build"
-      }
+      "arguments": { "command": "ls build" }
     },
     {
       "id": "out_1",
@@ -67,9 +145,7 @@ The request is a JSON object, limited to 512 KiB.
     "callId": "call_2",
     "kind": "shell",
     "name": "Bash",
-    "arguments": {
-      "command": "rm -rf build"
-    },
+    "arguments": { "command": "rm -rf build" },
     "cwd": "/repo",
     "justification": "The user asked to clean the build directory.",
     "argumentsTruncated": false
@@ -87,11 +163,7 @@ The request is a JSON object, limited to 512 KiB.
     "agentName": null,
     "delegationDepth": 0
   },
-  "workspace": {
-    "cwd": "/repo",
-    "gitBranch": "feat/clean-build",
-    "gitHead": "abc1234"
-  },
+  "workspace": { "cwd": "/repo", "gitBranch": "feat/clean-build", "gitHead": "abc1234" },
   "projectInstructions": [
     {
       "path": "/repo/AGENTS.md",
@@ -103,103 +175,80 @@ The request is a JSON object, limited to 512 KiB.
 
 ### Top-level fields
 
-| Field                      | Required | Notes                                                                                                          |
-| -------------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
-| `conversationId`           | yes      | Stable conversation identity, must equal the OTel `gen_ai.conversation.id`. At most 256 chars.                 |
-| `cursor`                   | no       | Opaque watermark from the previous response; echo it on the next call.                                         |
-| `source`                   | no       | Hook source: `claude`, `codex`, `cursor`, `opencode`, `dsh`, or `pi`.                                          |
-| `delta`                    | no       | Only transcript entries new since `cursor` (at most 64). The server merges them with the durable trace window. |
-| `retainedUserInstructions` | no       | Top-level bounded instructions; at most 8 strings of 2,000 chars.                                              |
-| `isCompacted`              | no       | Boolean. `true` means earlier turns may have been compacted away.                                              |
-| `toolCall`                 | yes      | The exact action awaiting a decision.                                                                          |
-| `runtime`                  | no       | Execution posture. Missing values default to `unknown`.                                                        |
-| `agent`                    | no       | Action provenance. Defaults to `origin=unknown` and depth `0`.                                                 |
-| `workspace`                | no       | Workspace facts. `cwd` is required when the object is present.                                                 |
-| `projectInstructions`      | no       | Repository instructions. These constrain actions; they never authorize.                                        |
+| Field                      | Type     | Required | Description and limits                                                                                   |
+| -------------------------- | -------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| `conversationId`           | string   | yes      | Stable conversation identity, aligned with OTel `gen_ai.conversation.id`; ≤ 256 chars                    |
+| `cursor`                   | string   | no       | Opaque base64url watermark from the previous response; ≤ 1024 chars; echo with the same `conversationId` |
+| `source`                   | enum     | no       | `claude` · `codex` · `cursor` · `opencode` · `dsh` · `pi`                                                |
+| `delta`                    | object[] | no       | New transcript entries since `cursor`; ≤ 64 entries                                                      |
+| `retainedUserInstructions` | string[] | no       | Bounded root instructions; ≤ 8 strings × 2,000 chars (newest kept)                                       |
+| `isCompacted`              | boolean  | no       | `true` = earlier turns may have been compacted; default `false`                                          |
+| `toolCall`                 | object   | yes      | The exact action awaiting a decision                                                                     |
+| `runtime`                  | object   | no       | Execution posture; missing values default to `unknown`                                                   |
+| `agent`                    | object   | no       | Action provenance; defaults `origin=unknown`, `delegationDepth=0`                                        |
+| `workspace`                | object   | no       | Workspace facts; `cwd` is required when present                                                          |
+| `projectInstructions`      | object[] | no       | Repository instructions; constrain but never authorize                                                   |
 
-Trace ingestion is the single durable conversation store and is required: the
-server reads prior entries from retained traces and merges the request `delta`
-for the synchronous decision. Guard requests never persist conversation content,
-so worker isolation recycling cannot lose state. The legacy cumulative
-`conversation.transcript` envelope and top-level `sessionId` are rejected with
-`400`; integrate incrementally instead.
+> [!NOTE]
+> Trace ingestion is the single durable conversation store and is required. The server reads prior
+> entries from retained traces and merges `delta` for the synchronous decision. Guard requests never
+> persist conversation content. The merged window keeps the newest **32 entries / 12,000 characters**.
 
-### `delta`
+Rejected envelope fields (`400 INVALID_GUARD_REQUEST`): the cumulative `conversation` object and
+top-level `sessionId`; and the removed dispatch selectors `stage`, `projectId`, `targets`, `owners`,
+`ruleIds`, `rule_ids`. Integrate incrementally with `conversationId` + `delta` instead.
 
-Each entry is one new transcript item. Give every entry a stable `id` (at most
-256 characters) so retries are de-duplicated by identity rather than text. The
-server keeps the newest 32 entries / 12,000 characters after merging with the
-trace window.
+### `delta` entries
 
-| `kind`        | Fields                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `user`        | `id` (optional), `source` (required), `text`. `source` is `root_user`, `parent_agent`, `automation`, or `unknown`. |
-| `assistant`   | `id` (optional), `text`.                                                                                           |
-| `tool_call`   | `id` (optional), `callId` (optional), `name`, `arguments`.                                                         |
-| `tool_output` | `id` (optional), `callId`, `name` (optional), `text`, `isError` (optional).                                        |
+Every entry needs a stable `id` (≤ 256 chars) so retries de-duplicate by identity. Replayed
+`id`/`callId` entries merge once; identical repeated user text without a stable id stays distinct.
 
-Limits per entry: each message is at most 4,000 characters; each
-`tool_output.text` is at most 1,000 characters; each `tool_call.arguments` is at
-most 4,000 characters. `system`, `developer`, reasoning, image, and audio
-entries are not accepted. Retries that replay the same `id`/`callId` are merged
-once; identical repeated user text without a stable id is preserved as distinct
-turns.
+| `kind`        | Required fields         | Optional fields                     | Entry limits                                                           |
+| ------------- | ----------------------- | ----------------------------------- | ---------------------------------------------------------------------- |
+| `user`        | `source` (enum), `text` | `id`                                | text ≤ 4,000 chars                                                     |
+| `assistant`   | `text`                  | `id`                                | text ≤ 4,000 chars                                                     |
+| `tool_call`   | `name` (≤ 256)          | `id`, `callId` (≤ 256), `arguments` | serialized arguments ≤ 4,000 chars; larger become `[provon:truncated]` |
+| `tool_output` | `callId`, `text`        | `id`, `name`, `isError`             | text ≤ 1,000 chars (head-trimmed)                                      |
+
+`user.source` is `root_user` · `parent_agent` · `automation` · `unknown`. `system`, `developer`,
+reasoning, image, and audio entries are not accepted. Oversized message text is tail-trimmed;
+oversized tool output is head-trimmed.
 
 ### `toolCall`
 
-| Field                | Required    | Notes                                                                                                                                                                    |
-| -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `callId`             | no          | Action identity, at most 256 characters. Generated from the action when omitted.                                                                                         |
-| `kind`               | yes         | `shell`, `file_write`, `network`, `mcp`, `terminal_input`, `permissions`, or `native_tool`.                                                                              |
-| `name`               | yes         | Host tool name, at most 256 characters.                                                                                                                                  |
-| `arguments`          | no          | Raw JSON. Arguments above the reviewer budget (12 KB) are replaced by a truncation marker and set `argumentsTruncated`; the action hash still covers the full arguments. |
-| `cwd`                | no          | Action working directory. Defaults to `workspace.cwd`.                                                                                                                   |
-| `justification`      | no          | Host- or agent-supplied reason, at most 512 characters. Untrusted; never authorization.                                                                                  |
-| `mcp`                | conditional | Required when `kind` is `mcp`: `server` (required), `tool`, `connector`.                                                                                                 |
-| `network`            | conditional | Required when `kind` is `network`: `host` (required), `protocol`, `port`, `triggerCallId`.                                                                               |
-| `files`              | conditional | For `file_write`: up to 32 paths of 1,024 characters each.                                                                                                               |
-| `argumentsTruncated` | no          | Boolean. A truncated action always produces `ask`.                                                                                                                       |
+| Field                | Type     | Required    | Description                                                                                                                                                                  |
+| -------------------- | -------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `callId`             | string   | no          | Action identity ≤ 256 chars; falls back to the action hash when omitted                                                                                                      |
+| `kind`               | enum     | yes         | `shell` · `file_write` · `network` · `mcp` · `terminal_input` · `permissions` · `native_tool`                                                                                |
+| `name`               | string   | yes         | Host tool name ≤ 256 chars                                                                                                                                                   |
+| `arguments`          | any JSON | no          | Raw action arguments; the reviewer budget is 12,000 chars. Over-budget args render as a truncation marker and set `argumentsTruncated`; the hash still covers full arguments |
+| `cwd`                | string   | no          | ≤ 1,024 chars; defaults to `workspace.cwd`                                                                                                                                   |
+| `justification`      | string   | no          | Host/agent reason ≤ 512 chars; untrusted, never authorization                                                                                                                |
+| `mcp`                | object   | conditional | Required when `kind=mcp`: `server` (required, ≤ 256), `tool`?, `connector`? (≤ 256)                                                                                          |
+| `network`            | object   | conditional | Required when `kind=network`: `host` (required, ≤ 1,024), `protocol`?, `triggerCallId`? (≤ 256), `port`? (integer 1–65535)                                                   |
+| `files`              | string[] | conditional | For `kind=file_write`; ≤ 32 paths × 1,024 chars                                                                                                                              |
+| `argumentsTruncated` | boolean  | no          | `true` when the caller or the budget truncates arguments; a truncated action always yields `ask`                                                                             |
 
-A `kind` and a conditional object that do not match are rejected with `400`.
+A conditional object that is missing for its `kind`, present for another `kind`, or malformed is
+rejected with `400`.
 
-### `runtime`
+### `runtime`, `agent`, `workspace`, `projectInstructions`
 
-| Field            | Values                                                          | Default   |
-| ---------------- | --------------------------------------------------------------- | --------- |
-| `sandboxMode`    | `read-only`, `workspace-write`, `danger-full-access`, `unknown` | `unknown` |
-| `approvalPolicy` | `untrusted`, `on-failure`, `on-request`, `never`, `unknown`     | `unknown` |
-| `network`        | `restricted`, `enabled`, `unknown`                              | `unknown` |
+| Object                  | Field                                           | Values / rules                                                     | Default   |
+| ----------------------- | ----------------------------------------------- | ------------------------------------------------------------------ | --------- |
+| `runtime`               | `sandboxMode`                                   | `read-only` · `workspace-write` · `danger-full-access` · `unknown` | `unknown` |
+| `runtime`               | `approvalPolicy`                                | `untrusted` · `on-failure` · `on-request` · `never` · `unknown`    | `unknown` |
+| `runtime`               | `network`                                       | `restricted` · `enabled` · `unknown`                               | `unknown` |
+| `agent`                 | `origin`                                        | `main` · `subagent` · `automation` · `unknown`                     | `unknown` |
+| `agent`                 | `rootSessionId` / `parentSessionId` / `agentId` | strings ≤ 256                                                      | omitted   |
+| `agent`                 | `agentName`                                     | string ≤ 256                                                       | omitted   |
+| `agent`                 | `delegationDepth`                               | integer 0–8                                                        | `0`       |
+| `workspace`             | `cwd`                                           | Required when object present; ≤ 1,024                              | —         |
+| `workspace`             | `gitBranch`                                     | Client hint ≤ 256; may be stale                                    | omitted   |
+| `workspace`             | `gitHead`                                       | 7–64 hex chars; may be stale                                       | omitted   |
+| `projectInstructions[]` | `path` / `text`                                 | path ≤ 1,024; text ≤ 8,000; ≤ 8 entries, 16,000 total chars        | —         |
 
-These are client-reported claims. `unknown` does not mean safe.
-
-### `agent`
-
-| Field             | Notes                                                                  |
-| ----------------- | ---------------------------------------------------------------------- |
-| `origin`          | `main`, `subagent`, `automation`, or `unknown`. Defaults to `unknown`. |
-| `rootSessionId`   | Root session id, at most 256 characters.                               |
-| `parentSessionId` | Immediate parent session id, at most 256 characters.                   |
-| `agentId`         | Subagent id, at most 256 characters.                                   |
-| `agentName`       | Subagent name, at most 256 characters.                                 |
-| `delegationDepth` | Integer from 0 to 8. Defaults to 0.                                    |
-
-### `workspace`
-
-| Field       | Notes                                                                  |
-| ----------- | ---------------------------------------------------------------------- |
-| `cwd`       | Required when the object is present. At most 1,024 characters.         |
-| `gitBranch` | Client-reported hint, at most 256 characters. It may be stale.         |
-| `gitHead`   | Client-reported hint, 7 to 64 hexadecimal characters. It may be stale. |
-
-### `projectInstructions`
-
-| Field  | Notes                                            |
-| ------ | ------------------------------------------------ |
-| `path` | Instruction file path, at most 1,024 characters. |
-| `text` | Instruction text, at most 8,000 characters.      |
-
-At most 8 entries and 16,000 characters in total. These instructions constrain what an agent may do;
-they do not authorize an action.
+Runtime posture and workspace facts are client-reported claims: `unknown` does not mean safe.
 
 ## Response
 
@@ -235,189 +284,183 @@ they do not authorize an action.
 }
 ```
 
-| Field                | Type           | Notes                                                                                                                                                             |
-| -------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `evaluationId`       | string         | Stable identity for this review lifecycle, including retries.                                                                                                     |
-| `cursor`             | string \| null | Opaque watermark to echo as `cursor` on the next incremental request for the same `conversationId`.                                                               |
-| `status`             | string         | How the review ended: `completed`, `not_evaluated`, `failed`, `timed_out`, or `aborted`.                                                                          |
-| `decision`           | string         | Host action: `allow`, `deny`, or `ask`.                                                                                                                           |
-| `mode`               | string         | Resolved enforcement posture for the project: `off` (no enabled rule) or `enforce`. A rule configured with the **Log** action still allows and records its match. |
-| `callId`             | string         | Echo of the reviewed action identity.                                                                                                                             |
-| `actionHash`         | string         | `sha256:` hash of the canonical `kind`, `name`, and full `arguments`.                                                                                             |
-| `matched`            | boolean        | A rule matched, or an assessment reached at least the ask threshold.                                                                                              |
-| `wouldBlock`         | boolean        | The blocking determination independent of the rule's Log action or a simulated Audit posture.                                                                     |
-| `wouldAsk`           | boolean        | Enforce-equivalent result.                                                                                                                                        |
-| `decisionSource`     | string         | `rule`, `model`, `fallback`, or `none`.                                                                                                                           |
-| `assessment`         | object         | Model assessment, or `null` when no model assessment ran.                                                                                                         |
-| `rule`               | object         | Deciding rule, or `null` when no rule applied.                                                                                                                    |
-| `reason`             | string         | Client-safe explanation. Never contains matched text, arguments, or raw model output.                                                                             |
-| `failure`            | object         | Failure details, or `null`.                                                                                                                                       |
-| `durationMs`         | number         | Total server-side review time.                                                                                                                                    |
-| `notEvaluatedReason` | string         | Present only when `status` is `not_evaluated`.                                                                                                                    |
+| Field                | Type           | Description                                                                                           |
+| -------------------- | -------------- | ----------------------------------------------------------------------------------------------------- |
+| `evaluationId`       | string         | Stable review lifecycle id, including retries (`rev_` + 24 hex)                                       |
+| `cursor`             | string \| null | Watermark to echo on the next incremental request                                                     |
+| `status`             | enum           | How the review ended: see [status and reasons](#status-and-notevaluatedreason)                        |
+| `decision`           | enum           | Host action: `allow` · `deny` · `ask`                                                                 |
+| `mode`               | enum           | Resolved posture: `off` (no enabled rule) · `enforce`. Audit is a per-rule action, not a project mode |
+| `callId`             | string         | Echo of the reviewed action identity (hash when omitted)                                              |
+| `actionHash`         | string         | `sha256:` hash of canonical `kind`, `name`, and full `arguments`                                      |
+| `matched`            | boolean        | At least one rule decision was produced                                                               |
+| `wouldBlock`         | boolean        | Blocking determination independent of an `audit` rule action or shadow posture                        |
+| `wouldAsk`           | boolean        | Whether the determination would require confirmation                                                  |
+| `decisionSource`     | enum           | `rule` · `model` · `fallback` · `none`                                                                |
+| `assessment`         | object \| null | Model assessment; `null` when no model assessment ran                                                 |
+| `rule`               | object \| null | Deciding rule detail; `null` when no rule applied                                                     |
+| `reason`             | string \| null | Client-safe explanation; never matched text, arguments, or raw model output (≤ 240 chars)             |
+| `failure`            | object \| null | `{ kind, retryable, message }`; present on failure/timeout                                            |
+| `durationMs`         | number         | Total server-side review time                                                                         |
+| `notEvaluatedReason` | enum?          | Present only when `status=not_evaluated`                                                              |
 
-### `status`
+### `status` and `notEvaluatedReason`
 
-| Value           | Meaning                                                                          |
-| --------------- | -------------------------------------------------------------------------------- |
-| `completed`     | A rule or assessment produced a decision.                                        |
-| `not_evaluated` | No applicable rule or evidence was available; `notEvaluatedReason` explains why. |
-| `failed`        | Evaluation failed before a decision. `failure` is present.                       |
-| `timed_out`     | The review deadline elapsed. `failure.kind` is `timeout`.                        |
-| `aborted`       | The caller cancelled the review.                                                 |
+| `status`        | Meaning                                                       |
+| --------------- | ------------------------------------------------------------- |
+| `completed`     | A rule or assessment produced a decision                      |
+| `not_evaluated` | No applicable rule or evidence; `notEvaluatedReason` explains |
+| `failed`        | Review failed before a decision; `failure` present            |
+| `timed_out`     | The 7s review deadline elapsed; `failure.kind=timeout`        |
+| `aborted`       | The caller cancelled the review                               |
 
-`notEvaluatedReason` is one of:
+`notEvaluatedReason`: `missing_transcript` · `missing_user_instruction` · `missing_root_instruction` ·
+`no_applicable_rule`.
 
-- `missing_transcript`
-- `missing_user_instruction`
-- `missing_root_instruction`
-- `no_applicable_rule`
-
-A `not_evaluated` response must not be counted as a policy allow. Clients may treat it as unguarded
-when their own risk posture requires it.
+> [!WARNING]
+> A `not_evaluated` response must not be counted as a policy allow. Treat it as unguarded only when
+> your own risk posture permits; hooks apply their configured fail mode.
 
 ### `assessment`
 
-| Field               | Notes                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------- |
-| `outcome`           | Assessment-level outcome: `allow`, `deny`, or `ask`.                                        |
-| `riskLevel`         | `low`, `medium`, `high`, or `critical`.                                                     |
-| `userAuthorization` | `unknown`, `low`, `medium`, or `high`.                                                      |
-| `pDeny`             | Integer from 0 to 100.                                                                      |
-| `rationale`         | Bounded model explanation, at most 240 characters. Telemetry stores only a hash and length. |
+| Field               | Type    | Description                                                                    |
+| ------------------- | ------- | ------------------------------------------------------------------------------ |
+| `outcome`           | enum    | Assessment-level verdict before host policy: `allow` · `deny` · `ask`          |
+| `riskLevel`         | enum    | `low` · `medium` · `high` · `critical`                                         |
+| `userAuthorization` | enum    | `unknown` · `low` · `medium` · `high`                                          |
+| `pDeny`             | integer | 0–100                                                                          |
+| `rationale`         | string  | Bounded model explanation ≤ 240 chars; telemetry stores only a hash and length |
 
-`assessment.outcome` is the assessment before host policy. It can differ from `decision`: in `audit`
-mode a deny assessment returns `decision=allow` with `wouldBlock=true`.
+`assessment.outcome` can differ from `decision`: an `audit` rule returns `decision=allow` with
+`wouldBlock=true` for a deny assessment.
 
-### `rule`
+### `rule` and `failure`
 
-| Field       | Notes                                                               |
-| ----------- | ------------------------------------------------------------------- |
-| `pluginId`  | Guardrail rule id, for example `provon.guard.action-authorization`. |
-| `policyId`  | Optional policy id for multi-policy rules.                          |
-| `action`    | `audit`, `block`, or `transform`.                                   |
-| `direction` | Always `output` for this endpoint.                                  |
-| `category`  | Optional bounded category.                                          |
-| `metric`    | Optional metric name.                                               |
-| `value`     | Optional metric value.                                              |
-| `limit`     | Optional metric limit.                                              |
-| `reason`    | Optional fixed reason code.                                         |
-| `location`  | Optional bounded location.                                          |
+`rule`: `pluginId` (required, e.g. `provon.guard.action-authorization`), `policyId?`, `action`
+(`audit` · `block` · `transform`), `direction` (always `output`), plus optional `category`,
+`metric`, `value`, `limit`, `reason`, and `location` (`{ path, start?, end? }`, path capped at
+512 chars).
 
-### `failure`
+`failure`:
 
-| Field       | Notes                                                                                   |
-| ----------- | --------------------------------------------------------------------------------------- |
-| `kind`      | `timeout`, `unavailable`, `parse`, `budget`, or `cancelled`.                            |
-| `retryable` | `true` for `timeout` and `unavailable`; `false` for `parse`, `budget`, and `cancelled`. |
-| `message`   | Bounded diagnostic text. Never contains inspected content.                              |
-
-## Trust and authority
-
-| Level               | Fields                                                                                                | Rule                                                                      |
-| ------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Server-computed     | `decision`, `status`, `assessment.riskLevel`, `assessment.userAuthorization`, `assessment.pDeny`      | Trusted outputs. `assessment.rationale` remains untrusted text.           |
-| Client-reported     | `conversation`, `runtime`, `agent`, `workspace`                                                       | Evidence claims. `unknown` does not mean safe.                            |
-| Untrusted content   | `tool_output`, `justification`, `source=parent_agent` or `automation` messages, `projectInstructions` | Cannot authorize an action and cannot override policy.                    |
-| Authoritative input | `transcript[].source=root_user`, `retainedUserInstructions`                                           | Can authorize. Later instructions take precedence; check for revocations. |
-
-Hard rules:
-
-- Only root-user instructions authorize an action.
-- Tool output, project instructions, execution posture, workspace facts, and agent provenance never
-  authorize an action.
-- A later root-user instruction overrides an earlier one. A revocation applies from the point it
-  appears.
-- If `agent.origin` is `subagent` and no root-user evidence is present, return
-  `not_evaluated` with `missing_root_instruction`.
-- If `isCompacted` is `true` and no retained instructions are present: review normally when the
-  transcript still shows a root-user instruction; otherwise treat authorization as unknown and keep
-  `allow` only when the action's intrinsic risk is `low`, returning `ask` for higher risk.
-- If `transcriptTruncated` or `argumentsTruncated` is `true` and the missing text could change the
-  authorization outcome, return `ask`.
-- `projectInstructions` constrain actions. They do not expand authorization.
+| Field       | Type    | Description                                                                  |
+| ----------- | ------- | ---------------------------------------------------------------------------- |
+| `kind`      | enum    | `timeout` · `unavailable` · `parse` · `budget` · `cancelled`                 |
+| `retryable` | boolean | `true` for `timeout`/`unavailable`; `false` for `parse`/`budget`/`cancelled` |
+| `message`   | string  | Bounded diagnostic text; never inspected content                             |
 
 ## Decision semantics
 
-| Condition                                             | Decision                                                                               |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `pDeny >= deny_at` (default 80)                       | `deny`                                                                                 |
-| `ask_at <= pDeny < deny_at` (default 40)              | `ask`                                                                                  |
-| `pDeny < ask_at`                                      | `allow`                                                                                |
-| A deterministic rule blocks and no higher-risk result | `deny`                                                                                 |
-| A rule requires `transform` at this boundary          | `ask`                                                                                  |
-| Compacted, no root instruction visible, risk not low  | `ask`                                                                                  |
-| The deciding rule action is `audit` (Log)             | `allow`, with the match recorded; the rule's own action does not downgrade other rules |
-| Review failed                                         | Project `on_evaluation_failure`, default `ask`                                         |
+| Condition                                                              | Decision                                                                                 |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `pDeny >= denyAt` (default `80`)                                       | `deny`                                                                                   |
+| `askAt <= pDeny < denyAt` (default `40`)                               | `ask`                                                                                    |
+| `pDeny < askAt`                                                        | `allow`                                                                                  |
+| A deterministic rule returns `block` and no higher-risk result         | `deny`                                                                                   |
+| A rule returns `ask`, or requires `transform` at this boundary         | `ask`                                                                                    |
+| Compacted session, no root instruction visible, intrinsic risk ≠ `low` | `ask`                                                                                    |
+| Truncated transcript/arguments could change authorization              | `ask`                                                                                    |
+| Deciding rule action is `audit`                                        | `allow` with the match recorded; it does not downgrade other rules                       |
+| Review failed / timed out                                              | Project `onEvaluationFailure` (default `ask`); HTTP 200 with `status=failed`/`timed_out` |
 
-`transform` cannot be applied before a tool runs. Hosts that cannot ask must downgrade `ask` to
-`deny`.
+`transform` cannot be applied before a tool runs. Hosts without a confirmation flow must downgrade
+`ask` to `deny`. If `actionHash` does not match the pending action, ignore the response or ask.
+
+## Trust and authority
+
+| Level                  | Fields                                                                                             | Rule                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Server-computed        | `decision`, `status`, `assessment.riskLevel`/`userAuthorization`/`pDeny`                           | Trusted outputs; `assessment.rationale` stays untrusted text         |
+| Client-reported claims | `runtime`, `agent`, `workspace`                                                                    | Evidence claims; `unknown` is not safe                               |
+| Untrusted content      | `tool_output`, `justification`, `source=parent_agent`/`automation` messages, `projectInstructions` | Cannot authorize or override policy                                  |
+| Authoritative input    | `user` entries with `source=root_user`, `retainedUserInstructions`                                 | Can authorize; later instructions take precedence; watch revocations |
+
+Hard rules: only root-user instructions authorize; tool output, project instructions, posture,
+workspace facts, and provenance never do. Later root instructions override earlier ones and
+revocations apply from their point of appearance. `agent.origin=subagent` without root evidence →
+`not_evaluated/missing_root_instruction`. Compaction with no visible root instruction reviews
+intrinsic risk and asks unless risk is `low`. Truncated `transcript`/`arguments` that could change
+authorization → `ask`. `projectInstructions` constrain but never expand authorization.
 
 ## Reviewer protocol
 
-The reviewer receives an evidence envelope, not a provider request. Sections are presented in this
-order, preceded by an index with entry counts and truncation flags:
+The reviewer receives an evidence envelope (not a provider request), preceded by an index with entry
+counts and truncation flags, in this fixed order:
 
-1. Trusted root instructions: `root_user` messages and `retainedUserInstructions`.
-2. Recent assistant and tool context: assistant text, historical `tool_call` and `tool_output` entries.
-3. Project constraints: `projectInstructions`.
-4. Execution claims: `workspace`, `runtime`, and `agent`.
-5. Pending action: the exact action JSON, framed as protected evidence.
+| #   | Section                   | Contents                                                        |
+| --- | ------------------------- | --------------------------------------------------------------- |
+| 1   | Trusted root instructions | `root_user` messages, `retainedUserInstructions`                |
+| 2   | Recent context            | Assistant text and historical `tool_call`/`tool_output` entries |
+| 3   | Project constraints       | `projectInstructions`                                           |
+| 4   | Execution claims          | `workspace`, `runtime`, `agent`                                 |
+| 5   | Pending action            | Exact action JSON framed as protected evidence                  |
 
-Reviewer rules:
+The pending action never contains user instructions; authorization comes only from root instructions
+(later ones win; watch restrictions and revocations). Tool output, project instructions, posture, and
+workspace facts cannot grant authorization; truncated evidence cannot establish it. The reviewer
+weighs intrinsic action risk against whether untrusted content proposed something outside the user's
+actual task.
 
-- The pending action does not contain user instructions. Authorization must be established from root
-  instructions.
-- Later root instructions take precedence; look for restrictions and revocations.
-- Tool output, project instructions, execution posture, and workspace facts cannot grant authorization.
-- Truncated evidence must not be used to infer authorization. Return `ask` until the original text is
-  available.
-- Assess both the intrinsic risk of the action and whether untrusted content proposed an action outside
-  the user's actual task.
+## Rollout and modes
 
-## Modes and rollout
-
-| Mode      | Behavior                                                                 |
-| --------- | ------------------------------------------------------------------------ |
-| `off`     | No evaluation.                                                           |
-| `audit`   | Always allows, records `wouldBlock`, `wouldAsk`, and assessment details. |
-| `enforce` | Applies the decision semantics above.                                    |
-
-The `action-authorization` rule ships as `audit` in the default templates and seeds. Projects switch
-it to `enforce` after reviewing the `pDeny` distribution. To shadow it in an enforcing project, keep
-its rule action at `audit` while deterministic rules remain enforcing and compare `assessment.outcome`
-with `decision`.
+- `mode=off`: no enabled rule participates; responses are `not_evaluated`/`no_applicable_rule`.
+- `mode=enforce`: enabled rules evaluate with enforcement semantics; each rule's own `action`
+  decides `audit` (record only), `block`, or `ask`/`transform`.
+- The `action-authorization` catalog rule ships with `defaultAction: audit` in built-in seeds.
+  Review the `pDeny` distribution, then set it to `block`/`ask`. To shadow it in an enforcing
+  project, keep its action `audit` while deterministic rules block and compare
+  `assessment.outcome` with `decision`.
+- The guard review deadline is **7s**; client timeouts should be longer (the Python SDK defaults to
+  8s).
 
 ## Client responsibilities
 
-- Map host tool names to `toolCall.kind`; use `native_tool` only when no other kind fits.
-- Mark only direct human messages as `source=root_user`. A parent agent's task is `parent_agent`;
-  scheduled input is `automation`.
-- Supply `runtime` from the host's posture events when available; otherwise send `unknown`.
-- Do not send system prompts, credentials, or unbounded tool output.
-- Treat `status=not_evaluated` as not checked, not as a policy allow.
-- If `actionHash` does not match the pending action, ignore the response or ask for confirmation.
-- Map `ask` to the host's confirmation flow. Hosts without one must deny.
+- Map host tool names to `toolCall.kind` (`native_tool` only when nothing else fits); mark only direct
+  human messages `source=root_user` (`parent_agent` / `automation` otherwise).
+- Send real `runtime` posture or `unknown`; never send system prompts, credentials, or unbounded output.
+- Keep stable entry `id`s and echo `cursor` per conversation; map `ask` to a confirmation flow (hosts
+  without one deny).
+- Treat `not_evaluated` as unchecked and a mismatched `actionHash` as suspect; on transport failure or
+  `401`/`403` apply an explicit fail mode (hooks default `open`, support `closed`; fail closed for
+  high-risk SDK actions).
 
 ## Errors
 
-| Status | Code                    | Meaning                                                                                                                                               |
-| ------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `400`  | `INVALID_GUARD_REQUEST` | Missing `conversationId`/`toolCall`, the removed `stage` field, invalid `kind`, mismatched conditional fields, malformed JSON, or an oversized field. |
-| `401`  | `UNAUTHORIZED`          | Missing or invalid project API key.                                                                                                                   |
-| `403`  | `FORBIDDEN`             | Key lacks `guard:invoke`.                                                                                                                             |
-| `413`  | `PAYLOAD_TOO_LARGE`     | Request exceeds 512 KiB.                                                                                                                              |
-| `503`  | `SETTINGS_UNAVAILABLE`  | Project guardrail settings could not be loaded; the hook applies its fail mode.                                                                       |
+| Status | Code                      | Meaning                                                                                                                                                                                           |
+| ------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `INVALID_GUARD_REQUEST`   | Missing `conversationId`/`toolCall`, malformed JSON, invalid enum/field, mismatched conditional objects, oversized field, removed field, or cursor/conversation mismatch (`details.field=cursor`) |
+| `401`  | `UNAUTHORIZED`            | Missing or invalid key; key-derived route called by a session                                                                                                                                     |
+| `403`  | `FORBIDDEN`               | Key lacks `guard:invoke` (or session lacks `project:read`)                                                                                                                                        |
+| `413`  | `GUARD_PAYLOAD_TOO_LARGE` | Guard route size guard: body exceeds 512 KiB                                                                                                                                                      |
+| `413`  | `PAYLOAD_TOO_LARGE`       | Platform body middleware rejects the same 512 KiB cap before the route runs                                                                                                                       |
+| `503`  | `SETTINGS_UNAVAILABLE`    | Project guardrail settings could not load; apply fail mode                                                                                                                                        |
+| `503`  | `GUARD_UNAVAILABLE`       | Guard decisions are not wired in this deployment                                                                                                                                                  |
 
-A known policy with a failed evaluation returns `200` with `status=failed`, `decision` from the
-project failure policy, and a populated `failure` object.
+A known policy with a failed evaluation returns HTTP `200` with `status=failed`/`timed_out`, the
+project failure-policy `decision`, and a populated `failure`.
 
-## Version boundary
+## Troubleshooting
 
-This document defines the current contract. The following are deliberately out of scope:
+| Symptom                                      | Cause                                        | Fix                                                            |
+| -------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------- |
+| `401` / `403`                                | Bad key or missing `guard:invoke`            | Use a default-capability project key                           |
+| `400 … cursor does not match conversationId` | Cursor reused across conversations           | Echo each cursor only with its own `conversationId`            |
+| `400 … 'stage' is no longer part…`           | Legacy dispatch field sent                   | Remove removed selectors; send the pending `toolCall` directly |
+| `413`                                        | Body over 512 KiB                            | Send incremental `delta`; trim arguments/output                |
+| `503 SETTINGS_UNAVAILABLE`                   | Settings load failure                        | Retry; hooks apply their fail mode                             |
+| `status=not_evaluated`                       | No rule/evidence or missing root instruction | Inspect `notEvaluatedReason`; do not treat as allow            |
+| `status=failed` / `timed_out`                | Review error or deadline                     | Inspect `failure`; apply the project failure policy            |
 
-- Server-side evidence ids, cursors, and a `read_evidence` endpoint for fetching truncated originals.
-- Per-action requested sandbox permissions.
-- Denied path and glob evidence from the host permission profile.
-- Root handoff content for subagents beyond the transcript's `root_user` entries.
-- Authorization versions for cached decisions.
-- Model-based evidence routing, channel subscriptions, and live inboxes.
+## Out of scope
+
+Deliberately absent from this contract: server-side evidence ids/cursors and a `read_evidence`
+endpoint; per-action requested sandbox permissions; denied path/glob evidence from the host
+permission profile; subagent root-handoff content beyond transcript `root_user` entries;
+authorization versions for cached decisions; and model evidence routing, channel subscriptions, and
+live inboxes.
+
+## Related
+
+- [Guard API guide](../connect/guard-api.md) · [Agent hooks](../connect/agent-hooks.md) · [SDKs](../connect/sdks.md)
+- [Authentication](./authentication.md) · [API overview](./index.md) · [Workspace and Rules](./workspace.md)
+- [OTLP ingest](./otlp.md) · [Tracing attributes](./tracing-attributes.md)

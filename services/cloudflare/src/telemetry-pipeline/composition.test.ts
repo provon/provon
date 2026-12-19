@@ -129,6 +129,33 @@ describe('getTelemetryPipelineRuntime telemetry summary materialization', () => 
     );
     // No modelInvoker is passed to adapters: the pipeline only enqueues analysis jobs.
     expect(mocks.createWorkerRuntimeAdapters.mock.calls[0]?.[1]).not.toHaveProperty('modelInvoker');
+    expect(runtime.memoryExtractionRecorder).toBeUndefined();
+  });
+
+  it('assembles the memory recorder only with a gateway binding and rule store', async () => {
+    const evidence = { conversationRefsForTraces: vi.fn(async () => []) };
+    mocks.createWorkerObservabilityServices.mockReturnValue({
+      traceStore: {},
+      logStore: {},
+      metricStore: {},
+      summaryQueryService: {},
+      conversationEvidenceQueryService: evidence,
+    });
+    mocks.createWorkerRuntimeAdapters.mockReturnValue({
+      createAnalysisStores: vi.fn(() => ({ ruleStore: { listRules: vi.fn() } })),
+      createIngestQueue: vi.fn(() => ({ kind: 'ingest-queue' })),
+      createTraceSummaryMaterializationQueue: vi.fn(() => ({ kind: 'summary-queue' })),
+    });
+
+    const withoutGateway = workerEnv();
+    const plain = await getTelemetryPipelineRuntime(withoutGateway);
+    expect(plain.memoryExtractionRecorder).toBeUndefined();
+
+    const withGateway = workerEnv();
+    withGateway.PROVON_GATEWAY_RUNTIME = { fetch: vi.fn() } as never;
+    const wired = await getTelemetryPipelineRuntime(withGateway);
+    expect(wired.memoryExtractionRecorder).toBeDefined();
+    expect(typeof wired.memoryExtractionRecorder?.recordTraces).toBe('function');
   });
 });
 

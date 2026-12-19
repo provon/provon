@@ -26,9 +26,9 @@ import {
   type ComposedGatewaySettingsDocument,
 } from '../settings/document.js';
 import {
-  loadEnforcementSettings,
-  type EnforcementSettings,
-} from '../../rules/enforcement-settings.js';
+  loadGuardrailsSettings,
+  type GuardrailsSettings,
+} from '../../rules/guardrails-settings.js';
 
 const DEFAULT_GATEWAY_RESOLVER_CACHE_TTL_MS = 30_000;
 
@@ -37,7 +37,7 @@ export interface GatewayProjectRuntimeResolverOptions {
   providerRegistry?: GatewayProviderManifestRegistry;
   keyStore?: GatewayProviderKeyStore;
   usagePolicyStore?: GatewayRuntimeUsagePolicyStore;
-  /** Unified rule storage for on-path enforcement rules. Defaults to Drizzle over db. */
+  /** Unified rule storage for on-path guardrail rules. Defaults to Drizzle over db. */
   ruleStore?: RuleStore;
   settingsCacheTtlMs?: number;
   now?: () => number;
@@ -56,7 +56,7 @@ export function createGatewayProjectRuntimeResolver({
     const projectId = requestContext.projectId;
     const nowMs = now();
     const organizationId = requestContext.organizationId;
-    const [settings, targets, usagePolicies, enforcement] = await Promise.all([
+    const [settings, targets, usagePolicies, guardrails] = await Promise.all([
       getCachedGatewaySettings(
         db,
         { projectId },
@@ -76,7 +76,7 @@ export function createGatewayProjectRuntimeResolver({
         projectId,
         nowMs,
       }),
-      loadEnforcementSettings(ruleStore, projectId),
+      loadGuardrailsSettings(ruleStore, projectId),
     ]);
     return gatewayRuntimeSnapshotFromSettings({
       organizationId,
@@ -85,7 +85,7 @@ export function createGatewayProjectRuntimeResolver({
       providerRegistry,
       targets,
       usagePolicies,
-      enforcement,
+      guardrails,
     });
   };
 }
@@ -97,11 +97,11 @@ function gatewayRuntimeSnapshotFromSettings(input: {
   providerRegistry?: GatewayProviderManifestRegistry;
   targets: readonly GatewayProviderKeyRuntimeTargetProjection[];
   usagePolicies: readonly GatewayUsagePolicy[];
-  enforcement: EnforcementSettings;
+  guardrails: GuardrailsSettings;
 }): GatewayProjectRuntimeSnapshot {
   // The persistence row is raw JSON; normalize the gateway slice at this
   // assembly boundary so the runtime sees materialized defaults. The
-  // enforcement config/rules themselves come from the unified rule store and
+  // guardrails config/rules themselves come from the unified rule store and
   // are composed onto the runtime view only (never written back to config).
   const gatewaySlice = normalizeGatewaySettingsDocument(
     input.settings?.config,
@@ -109,13 +109,13 @@ function gatewayRuntimeSnapshotFromSettings(input: {
   );
   const config: ComposedGatewaySettingsDocument = {
     ...gatewaySlice,
-    guardrails: input.enforcement.config,
+    guardrails: input.guardrails.config,
   };
   const observability: ComposedGatewayObservabilitySettings = {
     traceCapture: projectGatewayTraceCapture({
       observability: config.observability,
       guardrails: config.guardrails,
-      rules: input.enforcement.plugins,
+      rules: input.guardrails.plugins,
     }),
     guardrails: config.guardrails,
   };
@@ -127,7 +127,7 @@ function gatewayRuntimeSnapshotFromSettings(input: {
     // The gateway-owned snapshot type only declares traceCapture; the API
     // composition carries the guardrail slice for the guardrail plugins.
     observability: observability as GatewayProjectRuntimeSnapshot['observability'],
-    plugins: input.enforcement.plugins,
+    plugins: input.guardrails.plugins,
     targets: input.targets,
     usagePolicies: input.usagePolicies,
     updatedAt: input.settings?.updatedAt ?? null,

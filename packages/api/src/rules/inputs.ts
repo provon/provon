@@ -256,17 +256,17 @@ function parseDetectorSettings(value: unknown): Record<string, never> | Response
   return {};
 }
 
-export interface ParsedEnforcementRulePatch {
+export interface ParsedGuardrailRulePatch {
   enabled?: boolean;
   priority?: number | null;
   config?: Record<string, unknown>;
   expectedRevision?: number;
 }
 
-/** Validates a PATCH body addressed at an enforcement rule. */
-export function parseEnforcementRulePatch(body: unknown): ParsedEnforcementRulePatch | Response {
+/** Validates a PATCH body addressed at a guardrail rule. */
+export function parseGuardrailRulePatch(body: unknown): ParsedGuardrailRulePatch | Response {
   if (!isRecord(body)) return invalid('Request body must be a JSON object.');
-  const patch: ParsedEnforcementRulePatch = {};
+  const patch: ParsedGuardrailRulePatch = {};
 
   if (body['enabled'] !== undefined) {
     if (typeof body['enabled'] !== 'boolean') {
@@ -304,4 +304,118 @@ export function parseEnforcementRulePatch(body: unknown): ParsedEnforcementRuleP
     return invalid('Request must set enabled, priority, and/or config.');
   }
   return patch;
+}
+
+export interface ParsedMemoryRulePatch {
+  status?: 'enabled' | 'disabled';
+  configuration?: Record<string, unknown>;
+  expectedRevision?: number;
+}
+
+const MEMORY_CONFIG_STRING_LIST = new Set(['keywords', 'focus']);
+const MEMORY_KINDS = new Set([
+  'user_preference',
+  'project_convention',
+  'architecture_decision',
+  'environment_fact',
+  'workflow',
+]);
+
+/** Validates a PATCH body addressed at a memory rule. */
+export function parseMemoryRulePatch(body: unknown): ParsedMemoryRulePatch | Response {
+  if (!isRecord(body)) return invalid('Request body must be a JSON object.');
+  const patch: ParsedMemoryRulePatch = {};
+  let provided = false;
+
+  if (body['status'] !== undefined) {
+    if (body['status'] !== 'enabled' && body['status'] !== 'disabled') {
+      return invalid("status must be 'enabled' or 'disabled'.");
+    }
+    patch.status = body['status'];
+    provided = true;
+  }
+
+  if (body['configuration'] !== undefined) {
+    if (!isRecord(body['configuration'])) return invalid('configuration must be an object.');
+    const configuration: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(body['configuration'])) {
+      if (MEMORY_CONFIG_STRING_LIST.has(key)) {
+        if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
+          return invalid(`configuration.${key} must be an array of strings.`);
+        }
+        configuration[key] = value;
+      } else if (key === 'kinds') {
+        if (
+          !Array.isArray(value) ||
+          value.some((entry) => typeof entry !== 'string' || !MEMORY_KINDS.has(entry))
+        ) {
+          return invalid('configuration.kinds must be an array of known memory kinds.');
+        }
+        configuration[key] = value;
+      } else if (key === 'extractionModel') {
+        if (value !== null && typeof value !== 'string') {
+          return invalid('configuration.extractionModel must be a string or null.');
+        }
+        configuration[key] = value;
+      } else if (key === 'minConfidence') {
+        if (!finiteUnitNumber(value)) {
+          return invalid('configuration.minConfidence must be a finite number between 0 and 1.');
+        }
+        configuration[key] = value;
+      } else if (key === 'ttlDays') {
+        if (
+          value !== null &&
+          (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)
+        ) {
+          return invalid('configuration.ttlDays must be a positive number or null.');
+        }
+        configuration[key] = value;
+      } else if (key === 'maxMemoriesPerRun') {
+        if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+          return invalid('configuration.maxMemoriesPerRun must be a positive integer.');
+        }
+        configuration[key] = value;
+      } else {
+        return invalid(`configuration.${key} is not a recognised memory field.`);
+      }
+    }
+    patch.configuration = configuration;
+    provided = true;
+  }
+
+  if (body['expectedRevision'] !== undefined) {
+    if (
+      typeof body['expectedRevision'] !== 'number' ||
+      !Number.isInteger(body['expectedRevision'])
+    ) {
+      return invalid('expectedRevision must be an integer.');
+    }
+    patch.expectedRevision = body['expectedRevision'];
+  }
+
+  if (!provided) return invalid('Request must set status and/or configuration.');
+  return patch;
+}
+
+/**
+ * Owner-keyed wire parser registry. The Rules route resolves the stored
+ * owner once and dispatches through this map instead of an owner if-chain;
+ * registering a new family means adding its parser here and a handler in
+ * `rule-family-handlers.ts`.
+ */
+export const RULE_PATCH_PARSERS = {
+  guardrails: parseGuardrailRulePatch,
+  diagnosis: parseDiagnosisRulePatch,
+  memory: parseMemoryRulePatch,
+} as const;
+
+export type RulePatchOwner = keyof typeof RULE_PATCH_PARSERS;
+
+export function parseRulePatch(
+  owner: string,
+  body: unknown,
+): ParsedGuardrailRulePatch | ParsedDiagnosisRulePatch | ParsedMemoryRulePatch | Response {
+  const parse = RULE_PATCH_PARSERS[owner as RulePatchOwner];
+  if (!parse) return invalid(`Unsupported rule family: ${owner}.`);
+  return parse(body);
 }

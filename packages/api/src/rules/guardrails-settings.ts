@@ -1,28 +1,28 @@
 import type { RuleStore } from '@provon/rules';
 import {
   canonicalRulesToGuardrailPlugins,
-  ENFORCEMENT_OWNER,
+  GUARDRAILS_OWNER,
   familySettingsToGuardrailConfig,
 } from '@provon/guardrails/rule-projection';
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
 
-export interface EnforcementSettings {
+export interface GuardrailsSettings {
   config: GuardrailConfig;
   plugins: GuardrailRule[];
 }
 
 /**
- * Reads the synchronous enforcement family from the unified rule store and
- * projects it to the exact native `GuardrailConfig` + plugin list the existing
- * checks/input/output/tool-check engines consume.
+ * Reads the guardrails family from the unified rule store and projects it to
+ * the exact native `GuardrailConfig` + plugin list the synchronous
+ * enforcement engines (checks/input/output/tool-check) consume.
  */
-export async function loadEnforcementSettings(
+export async function loadGuardrailsSettings(
   ruleStore: RuleStore,
   projectId: string,
-): Promise<EnforcementSettings> {
+): Promise<GuardrailsSettings> {
   const [storedRules, familySettings] = await Promise.all([
-    ruleStore.listRules(projectId, { owner: ENFORCEMENT_OWNER }),
-    ruleStore.getFamilySettings(projectId, ENFORCEMENT_OWNER),
+    ruleStore.listRules(projectId, { owner: GUARDRAILS_OWNER }),
+    ruleStore.getFamilySettings(projectId, GUARDRAILS_OWNER),
   ]);
   const config = familySettings
     ? familySettingsToGuardrailConfig(familySettings)

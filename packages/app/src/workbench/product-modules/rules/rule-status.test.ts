@@ -4,7 +4,7 @@ import { deriveRuleStatus } from './rule-status';
 describe('deriveRuleStatus', () => {
   it('renders every disabled rule as Off regardless of family/action', () => {
     expect(
-      deriveRuleStatus({ family: 'enforcement', enabled: false, action: 'block' }),
+      deriveRuleStatus({ family: 'guardrails', enabled: false, action: 'block' }),
     ).toMatchObject({
       key: 'off',
       tone: 'muted',
@@ -16,9 +16,9 @@ describe('deriveRuleStatus', () => {
     });
   });
 
-  it('maps an enabled audit enforcement rule to Log', () => {
+  it('maps an enabled audit guardrail rule to Log', () => {
     expect(
-      deriveRuleStatus({ family: 'enforcement', enabled: true, action: 'audit' }),
+      deriveRuleStatus({ family: 'guardrails', enabled: true, action: 'audit' }),
     ).toMatchObject({
       key: 'log',
       tone: 'info',
@@ -28,7 +28,7 @@ describe('deriveRuleStatus', () => {
 
   it('maps block to the destructive Block status', () => {
     expect(
-      deriveRuleStatus({ family: 'enforcement', enabled: true, action: 'block' }),
+      deriveRuleStatus({ family: 'guardrails', enabled: true, action: 'block' }),
     ).toMatchObject({
       key: 'block',
       tone: 'destructive',
@@ -38,7 +38,7 @@ describe('deriveRuleStatus', () => {
 
   it('maps transform to the group-specific verb with warning tone', () => {
     const redact = deriveRuleStatus({
-      family: 'enforcement',
+      family: 'guardrails',
       enabled: true,
       action: 'transform',
       transformLabel: 'Redact',
@@ -46,7 +46,7 @@ describe('deriveRuleStatus', () => {
     expect(redact).toMatchObject({ key: 'transform', tone: 'warning', label: 'Redact' });
 
     const limit = deriveRuleStatus({
-      family: 'enforcement',
+      family: 'guardrails',
       enabled: true,
       action: 'transform',
       transformLabel: 'Limit',
@@ -54,8 +54,8 @@ describe('deriveRuleStatus', () => {
     expect(limit.label).toBe('Limit');
   });
 
-  it('defaults an unknown/missing enforcement action to Log', () => {
-    expect(deriveRuleStatus({ family: 'enforcement', enabled: true })).toMatchObject({
+  it('defaults an unknown/missing guardrail action to Log', () => {
+    expect(deriveRuleStatus({ family: 'guardrails', enabled: true })).toMatchObject({
       key: 'log',
     });
   });

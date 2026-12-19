@@ -553,6 +553,30 @@ export interface ProvonClient {
   listDiagnosticRules(): Promise<DiagnosticRuleRow[]>;
   getGuardrails(): Promise<GuardrailProfileRow>;
   getProject(): Promise<ProjectSummaryRow>;
+  searchMemories(input: SearchMemoriesInput): Promise<MemorySearchResult>;
+}
+
+export interface MemoryRow {
+  id: string;
+  kind: string;
+  title?: string | null;
+  content: string;
+  topics?: string[];
+  confidence?: number;
+  status?: string;
+  createdAt?: number;
+  updatedAt?: number;
+  expiresAt?: number | null;
+}
+
+export interface SearchMemoriesInput {
+  query?: string;
+  kind?: string;
+  limit?: number;
+}
+
+export interface MemorySearchResult {
+  memories: MemoryRow[];
 }
 
 export class ProvonApiError extends Error {
@@ -865,6 +889,14 @@ export function createProvonClient(
         {},
         { notFoundAsNull: true },
       );
+    },
+
+    async searchMemories(input) {
+      return requestProjectBody<MemorySearchResult>('/memories/search', {
+        ...(input.query ? { q: input.query } : {}),
+        ...(input.kind ? { kind: input.kind } : {}),
+        limit: String(input.limit ?? 20),
+      });
     },
 
     async getFindingCounts(filters) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { semanticGuardrailEnforced } from './enforcement.js';
+import { semanticGuardrailEnforced } from './gate.js';
 import type { GuardrailRule } from '../../types.js';
 describe('semanticGuardrailEnforced', () => {
   const plugin = (policies: unknown[]): GuardrailRule =>

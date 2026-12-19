@@ -2,14 +2,14 @@
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import { Button } from '$lib/components/ui/button';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
-  import type { EnforcementController } from './enforcement-rules-controller.svelte';
+  import type { GuardrailRulesController } from './guardrail-rules-controller.svelte';
 
   /**
    * Single confirmation dialog for Observe-all / Pause-all. The controller
    * owns the kind/running state so both the wide toolbar menu and the narrow
    * PageToolbar overflow menu drive this one dialog.
    */
-  let { c }: { c: EnforcementController } = $props();
+  let { c }: { c: GuardrailRulesController } = $props();
 
   const title = $derived(
     c.bulkKind === 'observe' ? 'Observe all guardrails?' : 'Pause all guardrails?',

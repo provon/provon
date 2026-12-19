@@ -4,9 +4,9 @@
   import ResizableDetailDrawer from '$lib/components/shell/ResizableDetailDrawer.svelte';
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import { Button } from '$lib/components/ui/button';
-  import type { EnforcementController } from './enforcement-rules-controller.svelte';
+  import type { GuardrailRulesController } from './guardrail-rules-controller.svelte';
 
-  let { c }: { c: EnforcementController } = $props();
+  let { c }: { c: GuardrailRulesController } = $props();
 </script>
 
 {#if c.activeSheet === 'test'}

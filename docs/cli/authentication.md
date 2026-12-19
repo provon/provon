@@ -1,171 +1,161 @@
-# CLI Authentication
+---
+description: Authenticate the Provon CLI with a browser session or project API key, manage profiles and origins, and understand flag, env, and profile resolution order.
+updated: 2026-12-19
+---
 
-The CLI supports browser-based user authorization and project API keys. Local profiles store the
-selected credential, API origin, OTLP origin, and default project context.
+# CLI authentication
 
-## Prerequisites
-
-- The `provon` binary on `PATH`.
-- For browser login: a browser on the same machine and reachability to the configured API origin.
-- For API keys: a project id and a key created in the Workbench or with `provon api-keys create`.
-
-## Interactive Login
-
-```bash
-provon auth login
-```
-
-The command starts a loopback callback server on `127.0.0.1`, opens the browser for
-authorization, exchanges the code for a user-access credential, and stores it in the active
-profile. Use `--no-open` to print the authorization URL instead of opening a browser.
-
-```text
---profile <name>      Profile name
---timeout-ms <ms>     Maximum time to wait for browser authorization (default 120000)
---no-open             Print the authorization URL instead of opening a browser
-```
-
-Inspect or remove the profile:
-
-```bash
-provon auth status
-provon auth logout
-```
-
-`auth status` reports `authenticated`, the resolved API URL, active project id, credential type
-(`user_access` or `project_api_key`), and the profile source.
-
-Manage multiple profiles:
-
-```bash
-provon auth profiles
-provon auth use <name>
-```
-
-Creating a profile makes it active; commands without `--profile` / `PROVON_PROFILE` use the
-stored active profile. A browser-login credential can manage workspace-scoped resources
-(API keys, connectors, Gateway settings), but it cannot be baked into hooks — use a project
-API key for `provon hook install` (which installs the guard and trace hooks).
-
-## Credential Scope
-
-Project API keys are the automation credential for traces, Findings, Gateway provider keys,
-guardrail profiles, model pricing, and hook installation. They cannot access
-workspace-session routes: `api-keys`, `connectors`, `gateway settings`, `gateway routing`,
-`gateway observability`, and workspace mutations return `auth.session_required` even when the key
-has the matching capability. Run `provon auth login` for those commands, or use
-`provon doctor` to check the active credential and API reachability.
-
-## Project API Key
-
-Use an API key for service automation and CI:
-
-```bash
-provon auth token set \
-  --api-key "$PROVON_API_KEY" \
-  --project "$PROVON_PROJECT_ID"
-```
-
-```text
---api-key <key>    Provon project API key
---project <id>     Default project id for workspace-scoped routes
---profile <name>   Profile name
-```
-
-### Capability Requirements
-
-The key's capabilities determine which commands can run. A key created without an explicit
-capability list receives the default set:
-
-| Default capability   | Covers                                                          |
-| -------------------- | --------------------------------------------------------------- |
-| `telemetry:ingest`   | OTLP uploads from agent hooks and SDKs                          |
-| `telemetry:read`     | `traces list`, `get`, `overview`, `stats`, conversations, users |
-| `diagnostics:read`   | `findings list/get`, `findings rules list/get`                  |
-| `rules:read`         | Read the unified Rules document (enforcement + diagnosis)       |
-| `gateway:invoke`     | Proxied Gateway requests                                        |
-| `guard:invoke`       | Synchronous guard decisions for pending tool calls              |
-| `model-pricing:read` | Model pricing lookups used by Gateway responses                 |
-| `workspace:read`     | Organization and project read commands                          |
-
-Additional grantable capabilities: `diagnostics:write`, `rules:write`, `gateway:manage`,
-`model-pricing:write`, `workspace:write`, `models:manage`. For example, Finding
-review updates, backfills, and handoffs require `diagnostics:write`; Rule configuration writes
-require `rules:write`; Gateway provider administration requires `gateway:manage`. See
-[API keys](./api-keys.md) for creating keys and usage policies.
-
-## Project Context
-
-List available projects and select the default for the active profile:
-
-```bash
-provon workspace projects list
-provon project use <project-id>
-provon project current
-```
-
-Project-qualified Workspace routes require a selected project, supplied by `project use`, the
-`--project` flag, or `PROVON_PROJECT_ID`.
-
-## Resolution Order
+The CLI keeps named **profiles** in a local `config.json` (mode `0600`). Each profile stores a
+credential — a browser user-access token or a project API key — plus the API origin, optional
+OTLP origin, and default project.
 
 ```mermaid
-flowchart LR
-  Flag[CLI flag] --> Env[Environment variable]
-  Env --> Profile[Active local profile]
-  Profile --> Default[Built-in default]
+flowchart TD
+  F["--api-key / --project / --profile"] --> R{"Resolve setting"}
+  E["PROVON_API_KEY · PROVON_PROJECT_ID · PROVON_PROFILE · PROVON_API_URL"] --> R
+  P["Active profile in config.json"] --> R
+  D["Built-in default api.provon.dev"] --> R
+  R --> C["API client + hooks"]
 ```
 
-Per setting:
+## Choose a credential
 
-| Setting            | Flag        | Environment variable | Profile field | Built-in default                   |
-| ------------------ | ----------- | -------------------- | ------------- | ---------------------------------- |
-| API key            | `--api-key` | `PROVON_API_KEY`     | `credential`  | none                               |
-| Project id         | `--project` | `PROVON_PROJECT_ID`  | `projectId`   | none                               |
-| API origin         | none        | `PROVON_API_URL`     | `apiUrl`      | `https://<your-provon-api-origin>` |
-| OTLP traces origin | none        | `PROVON_OTEL_URL`    | `otelUrl`     | derived from API origin            |
-| Profile name       | `--profile` | `PROVON_PROFILE`     | `default`     | `default`                          |
+| Credential                         | Commands                                                              | Fits                            |
+| ---------------------------------- | --------------------------------------------------------------------- | ------------------------------- |
+| Browser session (`auth login`)     | Workspace/org administration, key and connector management, all reads | Interactive machines            |
+| Project API key (`auth token set`) | Traces, Findings, hooks, CI, automation                               | Scripts, CI, baked hook configs |
 
-The profile file lives at `~/.config/provon/config.json` (override with `XDG_CONFIG_HOME` or
-`PROVON_CONFIG_FILE`). Browser access tokens refresh automatically; a failed refresh requires
+Browser tokens refresh automatically when within 30 seconds of expiry; a failed refresh requires
 `provon auth login` again.
 
-> [!NOTE]
-> `provon hook install` reads credentials from the `--project` / `--api-key` flags,
-> `PROVON_PROJECT_ID` / `PROVON_API_KEY`, or the active profile. Hook installation needs a
-> project API key; a browser login alone is rejected with
-> `hook.install.missing_project_api_key`.
+## Browser login
 
-## Configure Origins
+<Steps>
+  <Step title="Start the flow">
+    `provon auth login` starts a loopback callback on `127.0.0.1`, opens the browser, and
+    exchanges the PKCE code for user-access tokens.
+  </Step>
+  <Step title="Authorize">
+    Approve in the browser; the CLI stores the credential and the token response's default project.
+  </Step>
+  <Step title="Verify">
+    Run `provon auth status` to inspect the resolved credential, origins, project, and sources.
+  </Step>
+</Steps>
+
+| Flag                | Default        | Meaning                                                  |
+| ------------------- | -------------- | -------------------------------------------------------- |
+| `--profile <name>`  | active profile | Profile to write                                         |
+| `--timeout-ms <ms>` | `120000`       | Wait for authorization; positive integer                 |
+| `--no-open`         | off            | Print the authorization URL instead of opening a browser |
+
+A timeout exits with `auth.login_timeout` (exit code 8); an invalid callback exits `auth.invalid_callback` (6).
+
+## Store a project API key
 
 ```bash
-provon config get
+provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"
+```
+
+| Flag               | Meaning                                                            |
+| ------------------ | ------------------------------------------------------------------ |
+| `--api-key <key>`  | Project key; also read from `--api-key` global or `PROVON_API_KEY` |
+| `--project <id>`   | Default project for project-scoped routes                          |
+| `--profile <name>` | Profile to update                                                  |
+
+Missing key exits `auth.missing_api_key` (3). Hooks require this credential type — a browser
+login cannot be baked into host configs.
+
+## Profile management
+
+`provon auth status` shows the resolved credential, origins, project, and sources;
+`provon auth profiles` lists profiles and the active one; `provon auth use <name>` switches
+active profile; `provon auth logout [--profile <name>]` removes the profile and remotely revokes
+browser tokens.
+
+Profile name resolution: `--profile` → `PROVON_PROFILE` → `activeProfile` in the config →
+`default`.
+
+## Project context
+
+`provon workspace projects list` inventories projects without changing context;
+`provon project use <project-id>` validates access and stores the id on the profile (exit 5
+`project.not_available` if invisible); `provon project current` shows the resolved project and
+its source.
+
+## Resolution order
+
+For every request the CLI resolves each setting independently:
+
+| Setting     | Flag        | Environment         | Profile field   | Default                  |
+| ----------- | ----------- | ------------------- | --------------- | ------------------------ |
+| API key     | `--api-key` | `PROVON_API_KEY`    | `credential`    | none                     |
+| Project     | `--project` | `PROVON_PROJECT_ID` | `projectId`     | none                     |
+| API origin  | —           | `PROVON_API_URL`    | `apiUrl`        | `https://api.provon.dev` |
+| OTLP origin | —           | `PROVON_OTEL_URL`   | `otelUrl`       | derived (below)          |
+| Profile     | `--profile` | `PROVON_PROFILE`    | `activeProfile` | `default`                |
+
+Config file path: `PROVON_CONFIG_FILE` → `$XDG_CONFIG_HOME/provon/config.json` →
+`~/.config/provon/config.json`.
+
+When `otel-url` is unset, it is derived from the API origin: the managed origin maps to
+`https://otel.provon.dev/v1`; a custom origin ending in `/v1` is used as-is, otherwise `/v1` is
+appended.
+
+## Origins
+
+```bash
+provon config get                 # apiUrl + effective otelUrl
 provon config get api-url
-provon config set api-url http://127.0.0.1:3000
-provon config set otel-url http://127.0.0.1:3000/v1
+provon config set api-url https://provon.example.com
+provon config set otel-url https://otel.example.com/v1
 ```
 
-Supported settings are `api-url` and `otel-url`. When `otel-url` is unset, the OTLP traces URL
-is derived from the API origin: a custom API origin gets `/v1/traces` appended when the path does
-not already end in `/traces`.
+Only `api-url` and `otel-url` are supported; values must be `http(s)` URLs with no trailing slash.
 
-## Success Check
+## Key capabilities
 
-```bash
-provon auth status
-```
+A key created without `--capabilities` receives the default set:
 
-A healthy result shows `authenticated: true`, the expected `apiUrl`, and a non-empty
-`projectId` when project-scoped commands are planned.
+| Capability           | Unlocks                         |
+| -------------------- | ------------------------------- |
+| `telemetry:ingest`   | Hook / SDK evidence upload      |
+| `telemetry:read`     | `traces` read commands          |
+| `diagnostics:read`   | `findings list/get`, rule reads |
+| `rules:read`         | Rules document reads            |
+| `memory:read`        | Memory search/context reads     |
+| `gateway:invoke`     | Gateway requests                |
+| `guard:invoke`       | Synchronous guard decisions     |
+| `model-pricing:read` | Pricing lookups                 |
+| `workspace:read`     | Organization/project reads      |
+
+Explicitly grantable beyond the default: `diagnostics:write`, `rules:write`, `memory:write`,
+`gateway:manage`, `mcp:invoke`, `mcp:manage`, `model-pricing:write`, `workspace:write`,
+`models:manage`. Create and scope keys with [API keys](./api-keys.md); the HTTP contract is in
+[API authentication](../api/authentication.md).
+
+> [!WARNING]
+> API-key and connector management routes may answer a project key with `auth.session_required`
+> ("workspace session required"). Use `provon auth login`; the CLI synthesizes this code from the
+> server's `UNAUTHORIZED` response.
 
 ## Troubleshooting
 
-| Symptom                       | Likely cause                                           | Fix                                                                             |
-| ----------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `auth.missing_credential`     | No profile credential and no `--api-key`               | `provon auth login` or `provon auth token set`                                  |
-| `auth.session_expired`        | Refresh token expired or invalid                       | Run `provon auth login` again                                                   |
-| `auth.login_timeout`          | Browser authorization not completed within the timeout | Re-run with `--timeout-ms 180000`, or use `--no-open` and open the URL manually |
-| `auth.invalid_callback`       | Callback state mismatch or blocked redirect            | Close other browser sessions for the same origin and retry                      |
-| `HTTP_403` on traces/findings | Key missing `telemetry:read` / `diagnostics:read`      | Create a key with the required capabilities                                     |
-| `MISSING_PROJECT_ID`          | No active project                                      | `provon project use <id>` or pass `--project <id>`                              |
-| Wrong origin after install    | Profile points at the managed default                  | `provon config set api-url <self-hosted-url>`                                   |
+| Symptom / code               | Cause                             | Fix                                              |
+| ---------------------------- | --------------------------------- | ------------------------------------------------ |
+| `auth.missing_credential`    | No key/profile                    | `auth login` or `auth token set`                 |
+| `auth.session_expired`       | Refresh token expired or rejected | Run `provon auth login` again                    |
+| `auth.login_timeout`         | Not authorized in time            | `--timeout-ms 180000` or `--no-open`             |
+| `auth.invalid_callback`      | State mismatch / bad callback     | Retry login; use `--no-open`                     |
+| `auth.token_exchange_failed` | Code rejected or origin wrong     | Check `PROVON_API_URL`; log in again             |
+| `auth.unknown_profile`       | `auth use` name missing           | Create it with `auth token set --profile <name>` |
+| `403` on traces/findings     | Missing read capability           | Recreate the key with the capability             |
+| Wrong origin                 | Profile points at managed default | `config set api-url <origin>`                    |
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="API keys" icon="key" href="./api-keys.md" desc="Create scoped keys and usage policies."/>
+  <Card title="Install hooks" icon="terminal" href="./install-hooks.md" desc="Bake a project key into agent hooks."/>
+  <Card title="Workspace" icon="route" href="./workspace.md" desc="Organizations, projects, and membership."/>
+</CardGrid>

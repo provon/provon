@@ -53,6 +53,7 @@ import {
   GET_TRACE_TOOL,
   LIST_CONVERSATIONS_TOOL,
   LIST_DIAGNOSTIC_RULES_TOOL,
+  SEARCH_MEMORIES_TOOL,
   LIST_FINDINGS_TOOL,
   LIST_OBSERVED_USERS_TOOL,
   SEARCH_TRACES_TOOL,
@@ -498,6 +499,25 @@ export function createProvonMcpServer(
         return success({
           rules: rules.map((rule) => projectDiagnosticRule(rule, includeDetails)),
         });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    SEARCH_MEMORIES_TOOL.name,
+    toolConfig(SEARCH_MEMORIES_TOOL),
+    async (args): Promise<CallToolResult> => {
+      try {
+        const input = asRecord(args);
+        const limitRaw = Number(input['limit']);
+        const result = await client.searchMemories({
+          ...(optionalString(input['query']) ? { query: optionalString(input['query']) } : {}),
+          ...(optionalString(input['kind']) ? { kind: optionalString(input['kind']) } : {}),
+          ...(Number.isInteger(limitRaw) && limitRaw > 0 ? { limit: Math.min(limitRaw, 50) } : {}),
+        });
+        return success({ memories: result.memories });
       } catch (error) {
         return failure(error);
       }

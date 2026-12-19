@@ -1,6 +1,6 @@
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
 import type { RuleStore } from '@provon/rules';
-import { loadEnforcementSettings } from '../rules/enforcement-settings.js';
+import { loadGuardrailsSettings } from '../rules/guardrails-settings.js';
 
 /** Guardrail policy MCP tool checks and the agent-hook evaluation route consume. */
 export interface GatewayToolCheckPolicy {
@@ -29,13 +29,13 @@ export interface ToolCheckPolicySource {
 export function createRuleBackedToolCheckPolicySource(ruleStore: RuleStore): ToolCheckPolicySource {
   return {
     async get(input) {
-      const enforcement = await loadEnforcementSettings(ruleStore, input.projectId);
-      const posture: GatewayToolCheckPolicy['posture'] = enforcement.plugins.some(
+      const guardrails = await loadGuardrailsSettings(ruleStore, input.projectId);
+      const posture: GatewayToolCheckPolicy['posture'] = guardrails.plugins.some(
         (rule) => rule.enabled !== false,
       )
         ? 'enforce'
         : 'off';
-      return { config: enforcement.config, rules: enforcement.plugins, posture };
+      return { config: guardrails.config, rules: guardrails.plugins, posture };
     },
   };
 }

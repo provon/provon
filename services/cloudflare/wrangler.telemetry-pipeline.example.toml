@@ -29,6 +29,13 @@ PROVON_BASIN_SQL_NAMESPACE = "provon-demo"
 binding = "PROVON_TELEMETRY_WAREHOUSE_EXECUTOR"
 service = "provon-demo-telemetry-warehouse"
 
+# Optional Gateway binding enables inline rule-driven memory extraction after
+# trace summaries become visible. Omit it to keep the pipeline model-free.
+[[services]]
+binding = "PROVON_GATEWAY_RUNTIME"
+service = "provon-demo-gateway"
+entrypoint = "GatewayRuntimeEntrypoint"
+
 [[d1_databases]]
 binding = "PROVON_META_DB"
 database_name = "provon-demo-meta"

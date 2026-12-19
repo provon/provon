@@ -23,6 +23,7 @@ describe('Workspace navigation model', () => {
       'rules',
       'traces',
       'findings',
+      'memories',
       'mcp',
       'api-keys',
     ]);

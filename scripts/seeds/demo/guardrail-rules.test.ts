@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createClient } from '@libsql/client';
-import { canonicalToGuardrailRule, ENFORCEMENT_OWNER } from '@provon/guardrails/rule-projection';
+import { canonicalToGuardrailRule, GUARDRAILS_OWNER } from '@provon/guardrails/rule-projection';
 import { createMetaDb } from '@provon/meta-store/db/meta-db';
 import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
 import { describe, expect, it } from 'vitest';
@@ -26,7 +26,7 @@ describe('guardrail rule seed', () => {
       expect(count).toBe(17);
 
       const stored = await new DrizzleRuleStore(db).listRules(projectId, {
-        owner: ENFORCEMENT_OWNER,
+        owner: GUARDRAILS_OWNER,
       });
       const rules = stored.map((entry) => canonicalToGuardrailRule(entry.rule));
       expect(rules).toHaveLength(17);
@@ -50,7 +50,7 @@ describe('guardrail rule seed', () => {
         expect(byId.get(id)?.enabled, id).toBe(false);
       }
 
-      const family = await new DrizzleRuleStore(db).getFamilySettings(projectId, ENFORCEMENT_OWNER);
+      const family = await new DrizzleRuleStore(db).getFamilySettings(projectId, GUARDRAILS_OWNER);
       // Project-wide mode was removed; enforcement lives on rule enabled/action.
       expect(family?.globalMode).toBeUndefined();
     } finally {

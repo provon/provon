@@ -13,14 +13,14 @@
     projectActivatedAt,
     apiBaseUrl,
     maskedApiKey = null,
-    initialEnforcement = null,
+    initialGuardrails = null,
     initialLoadError = null,
   }: {
     projectId: string;
     projectActivatedAt: number | null;
     apiBaseUrl: string;
     maskedApiKey?: string | null;
-    initialEnforcement?: RulesDocument['enforcement'] | null;
+    initialGuardrails?: RulesDocument['guardrails'] | null;
     initialLoadError?: string | null;
   } = $props();
 
@@ -95,7 +95,7 @@
       <FirstRuleSetup
         {projectId}
         compact
-        {initialEnforcement}
+        {initialGuardrails}
         {initialLoadError}
       />
     </div>

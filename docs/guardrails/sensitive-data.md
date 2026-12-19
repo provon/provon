@@ -1,154 +1,124 @@
-# Sensitive Data Rules
+---
+description: Detect PII and secrets in prompts, tool calls, and output — local detectors, allowlists, and placeholder, masking, or HMAC pseudonymization redaction with client unmasking.
+updated: 2026-12-19
+---
 
-Two rules cover personal data and credentials on both directions:
+# Sensitive data rules
 
-- `provon.guard.pii` — personal identity and financial data.
-- `provon.guard.secret-leak` — API keys, access keys, JWTs, and private keys.
+Two fully local rules cover personal data and credentials on both directions; no external service
+is called: `provon.guard.pii` (identity/financial data) and `provon.guard.secret-leak` (API keys,
+access keys, JWTs, private keys). Detection runs on parsed values, so JSON unicode escapes such as
+`\u0040` cannot hide an address; full-width digits, NBSP, and CJK/IDN addresses are normalised.
 
-Both support audit, block, and transform. Detection is fully local — no external service is called —
-and runs on parsed request values, so JSON unicode escapes such as `\u0040` cannot hide an address,
-and full-width digits, non-breaking spaces, and CJK/IDN addresses are normalised during matching.
+```mermaid
+flowchart LR
+  V["Parsed value"] --> D{"Detector match"}
+  D -->|"no"| K["Keep"]
+  D -->|"yes"| A{"Action"}
+  A -->|"audit"| E["Evidence only"]
+  A -->|"block"| X["Deny"]
+  A -->|"transform"| M["placeholder / masking / pseudonymization"]
+  M --> U["Exchange vault → unmask"]
+```
 
 ## Detectors
 
-### Personal data
+**PII** (`provon.guard.pii`)
 
-| Category       | Default | Detects                                                                                   | Validation                                                                        |
-| -------------- | ------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `email`        | on      | ASCII and internationalised mail addresses                                                | Domain label structure; invalid dots/hyphens rejected                             |
-| `credit_card`  | on      | 13–19 digit PANs with spaces, tabs, newlines, NBSP, hyphens, or full-width digits/hyphens | NFKC normalisation plus the Luhn checksum                                         |
-| `ssn`          | on      | US Social Security numbers (`###-##-####`, full-width hyphens accepted)                   | Unissued area/group/serial combinations rejected                                  |
-| `ipv4`         | on      | Dotted-quad addresses                                                                     | Every octet must be 0–255; version-like runs rejected                             |
-| `phone_number` | on      | National and international numbers with `+`, area-code parens, or separator structure     | 8–12 digits; separator structure required so dates and order numbers do not match |
-| `url`          | opt-in  | Scheme-qualified `http(s)` URLs                                                           | Parsable URL with a dotted hostname or localhost                                  |
-| `iban`         | opt-in  | ISO 13616 account numbers (space-free)                                                    | Country-specific length plus the mod-97 checksum                                  |
+| Category       | Default | Detects / validation                                                                                                                  |
+| -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `email`        | on      | ASCII and internationalised addresses; domain-label structure, invalid dots/hyphens rejected.                                         |
+| `credit_card`  | on      | 13–19 digit PANs with spaces/tabs/newlines/NBSP/hyphens/full-width digits; NFKC + Luhn.                                               |
+| `ssn`          | on      | US `###-##-####` (full-width hyphens accepted); unissued combinations rejected.                                                       |
+| `ipv4`         | on      | Dotted quads; every octet 0–255; version-like runs rejected.                                                                          |
+| `phone_number` | on      | National/international with `+`, parens, or separator structure; 8–12 digits; separators required so dates/order numbers don't match. |
+| `url`          | opt-in  | Scheme-qualified `http(s)`; parsable with dotted hostname or localhost.                                                               |
+| `iban`         | opt-in  | ISO 13616 (space-free); country length + mod-97 checksum.                                                                             |
 
-### Secrets
+**Secrets** (`provon.guard.secret-leak`) — all eight default-on:
 
-| Category         | Detects                                |
-| ---------------- | -------------------------------------- |
-| `openai_api_key` | OpenAI-style API key material          |
-| `aws_access_key` | AWS access key id patterns             |
-| `jwt`            | Signed JSON Web Token structure        |
-| `private_key`    | PEM private key blocks                 |
-| `github_token`   | Classic and fine-grained GitHub tokens |
-| `stripe_api_key` | Stripe live secret/restricted keys     |
-| `slack_token`    | Slack bot/user/app token prefixes      |
-| `google_api_key` | Google API key material                |
+| Category         | Detects                | Category         | Detects                       |
+| ---------------- | ---------------------- | ---------------- | ----------------------------- |
+| `openai_api_key` | OpenAI-style material  | `github_token`   | Classic + fine-grained tokens |
+| `aws_access_key` | Access key id patterns | `stripe_api_key` | Live secret/restricted keys   |
+| `jwt`            | Signed JWT structure   | `slack_token`    | Bot/user/app prefixes         |
+| `private_key`    | PEM private key blocks | `google_api_key` | Google API key material       |
 
-## Rule parameters
+## Parameters
 
-- **categories** — optional allowlist of detector names; an unknown name is rejected at settings
-  write time with `400`. Omitting it enables only the default-on detectors: `email`, `credit_card`,
-  `ssn`, `ipv4`, `phone_number` for PII and all eight secret detectors. `url` and `iban` are
-  opt-in because ordinary document links and a regional account format produce more noise.
-- **maxAllowedMatches** — number of distinct values tolerated before the rule triggers; defaults
-  to `0`, meaning any match triggers.
-- **allowedValues** — explicit values that must never trigger (cards compare digit-only,
-  case-insensitive for email), for example known sandbox fixtures.
-- **allowTestCards** (`provon.guard.pii` only) — suppresses a curated set of payment-provider test
-  PANs while still detecting any other Luhn-valid number.
+| Parameter           | Default     | Meaning                                                                                                                                                                  |
+| ------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `categories`        | default set | Allowlist of detector names; unknown names rejected `400`. Omitting it enables the five default PII detectors plus all eight secrets; `url`/`iban` are opt-in for noise. |
+| `maxAllowedMatches` | `0`         | Distinct values tolerated before trigger; `0` = any match.                                                                                                               |
+| `allowedValues`     | `[]`        | Values that never trigger (cards digit-only; email case-insensitive), e.g. sandbox fixtures.                                                                             |
+| `allowTestCards`    | off         | `pii` only: suppress curated payment-provider test PANs; other Luhn-valid numbers still detected.                                                                        |
 
 ## Redaction modes
 
-`redactionMode` selects how a matched value is replaced under **Transform**. The vocabulary follows
-the standard redaction-operator taxonomy (Azure PII redaction policies, Microsoft Presidio).
+`redactionMode` (under **Transform**) follows the Azure PII / Presidio operator taxonomy.
 
-### `placeholder` (default)
+| Mode                    | Replacement                                                                                                                   | Reversible                       |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `placeholder` (default) | Exchange-local typed token `<EMAIL_ADDRESS_1>`, `<CREDIT_CARD_1>`; same value keeps one token per exchange.                   | Yes via client unmask.           |
+| `masking`               | Irreversible partial mask `a***@example.com`, `************4242`, `***-**-6789`, `10.*.*.*`; secrets always fixed `********`. | No key/path.                     |
+| `pseudonymization`      | Deterministic HMAC-SHA256 surrogate `h<keyId>.<base64url>`, fixed-width/version-tagged; same shape for every category.        | Keyed cross-request linkability. |
 
-Replaces the value with an exchange-local typed placeholder such as `<EMAIL_ADDRESS_1>` or
-`<CREDIT_CARD_1>`. The same value keeps the same placeholder within the exchange, and client
-unmasking can restore caller-submitted originals on the response.
-
-Placeholder labels are a closed set (`EMAIL_ADDRESS`, `CREDIT_CARD`, `US_SSN`, `IP_ADDRESS`,
+Placeholder labels are a closed set: `EMAIL_ADDRESS`, `CREDIT_CARD`, `US_SSN`, `IP_ADDRESS`,
 `PHONE_NUMBER`, `URL`, `IBAN`, `OPENAI_API_KEY`, `AWS_ACCESS_KEY`, `JWT`, `PRIVATE_KEY`,
-`GITHUB_TOKEN`, `STRIPE_API_KEY`, `SLACK_TOKEN`, `GOOGLE_API_KEY`). Angle brackets keep
-placeholders distinct from JSON/SSE framing characters. Placeholders are never persisted or emitted
-in telemetry.
+`GITHUB_TOKEN`, `STRIPE_API_KEY`, `SLACK_TOKEN`, `GOOGLE_API_KEY`. Angle brackets keep tokens
+distinct from JSON/SSE framing; placeholders are never persisted or telemetered.
 
-### `masking`
+Pseudonymization: same source maps to the same surrogate across requests, preserving prefix-cache
+affinity. Without a configured key version the model path fails closed (`500`, no call). Configure
+`PROVON_GUARDRAIL_PSEUDONYMIZATION_KEY` and optional
+`PROVON_GUARDRAIL_PSEUDONYMIZATION_KEY_ID` (lowercase alphanumeric, 1–8
+chars, default `1`); rotating id+secret re-bases all surrogates.
 
-Replaces the value with an irreversible, human-readable partial mask: `a***@example.com`,
-`************4242`, `***-**-6789`, `10.*.*.*`. Secret categories always become one fixed-width
-`********` mask. No key is required and there is no unmask path.
-
-### `pseudonymization`
-
-Replaces the value with an irreversible, deployment-wide deterministic keyed hash: a fixed-width,
-version-tagged opaque surrogate `h<keyId>.<base64url>` derived with HMAC-SHA256. Every category —
-including secrets — uses the same opaque shape.
-
-- The same source value maps to the same surrogate across requests, so shared prompt prefixes stay
-  byte-identical and upstream prefix/KV caches keep hitting.
-- The model evaluation path fails closed (`500`, no model call) when this mode is selected without
-  a configured key version.
-- Key versions are configured server-side with `PROVON_GUARDRAIL_PSEUDONYMIZATION_KEY` and an
-  optional `PROVON_GUARDRAIL_PSEUDONYMIZATION_KEY_ID` (lowercase alphanumeric, 1–8 chars, default
-  `1`). Rotating id plus secret re-bases every surrogate and resets prefix-cache affinity.
-
-> Pseudonymization is GDPR Art. 4(5) pseudonymization, not anonymization: a deployment-wide key
-> makes one person linkable across requests by design. Use `placeholder` or `masking` when
-> cross-request linkability is not acceptable.
+> [!WARNING]
+> This is GDPR Art. 4(5) pseudonymization, not anonymization: a deployment key makes one person
+> linkable across requests. Use `placeholder`/`masking` where cross-request linkability is
+> unacceptable.
 
 ## Client unmasking
 
-| Setting                  | Behaviour                                                                                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unmask: true` (default) | Under `placeholder` mode the model and stored traces still see placeholders, while the client response restores caller-submitted originals. |
-| `unmask: false`          | Placeholders remain visible on the client response as well.                                                                                 |
+| Setting                  | Behavior                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `unmask: true` (default) | `placeholder`: model and traces see tokens; the client response restores caller-submitted originals. |
+| `unmask: false`          | Tokens stay visible on the client response.                                                          |
 
-The exchange vault that maps placeholders back to values lives only in request state and is never
-persisted, so unmasking cannot reconstruct values from another request. Restorable values are
-limited to input-direction detections: PII the model itself produces stays replaced even with
-unmasking on, and unknown or malformed placeholders pass through untouched. If multiple
-data-protection rules run in one exchange, any irreversible mode or explicit `unmask: false`
-disables restoration for the whole response.
+The exchange vault lives only in request state and is never persisted — no cross-request
+reconstruction. Restoration covers input-direction detections only: model-produced PII stays
+replaced; unknown/malformed placeholders pass through. Any irreversible mode or explicit
+`unmask: false` in a multi-rule exchange disables restoration for the whole response.
 
-## Streaming behavior
+## Streaming
 
-`streamMode` controls how streamed responses are scanned:
+`streamMode` controls scanned streams.
 
-- **`chunk` (default)** — scans decoded content from complete SSE events with a 256-character carry
-  window per text/tool field. It does not wait for the complete answer, but buffers incomplete event
-  framing, including a final event at EOF.
-- **`segment`** — buffers and reassembles the entire response before checking. Only segment mode can
-  guarantee that no unchecked fragment has already been delivered. Segment buffering only takes
-  effect under **Enforce**; audit rules keep using content scanning.
+| Mode              | Behavior                                                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `chunk` (default) | Scans complete SSE events with a 256-char carry window per text/tool field; buffers incomplete framing incl. final EOF event. |
+| `segment`         | Buffers/reassembles the whole response first; the only zero-leak guarantee. Takes effect under Enforce; audit still scans.    |
 
-Segment defaults: `maxSegmentBytes` `262144`, `maxSegmentDurationMs` `30000`; the tightest
-configured caps win.
-
-Placeholders are stable per exchange: the first distinct email becomes `<EMAIL_ADDRESS_1>`, a
-repeated appearance reuses its placeholder, and on streamed responses each distinct value is counted
-once across chunk boundaries while every appearance is still replaced. **Transform** rewrites only
-the current chunk; when a match starts inside the carried-over tail and cannot be fully redacted,
-the stream is aborted. Chunk mode cannot retract bytes already delivered — use segment mode when no
-partial value may be exposed. Incomplete tool-argument JSON containing escapes cannot be certified
-by a text-only incremental scanner and terminates enforcing chunk mode. Segment mode cannot replay
-redacted wire bytes, so a **Transform** rule on a buffered segment is upgraded to **Block**, and the
-upgrade is recorded as match evidence.
-
-Unmasking restores streamed responses without corrupting SSE framing: complete placeholders inside
-one event are replaced in place, while a placeholder split across events holds its event until the
-fragment closes and then re-emits one structurally valid merged event. A truncated stream delivers
-the held bytes verbatim rather than inventing a value.
+Segment defaults `maxSegmentBytes` `262144`, `maxSegmentDurationMs` `30000`; tightest cap wins.
+Tokens are stable per exchange and each distinct value counts once across chunks while every
+occurrence is replaced. Transform rewrites only the current chunk; a match straddling the carried
+tail that cannot be fully redacted aborts the stream. Chunk mode cannot retract delivered bytes.
+Incomplete tool-argument JSON with escapes terminates enforcing chunk mode. Segment mode cannot
+replay redacted bytes, so a Transform on a buffered segment upgrades to Block and records the
+upgrade. Unmasking merges split placeholders into one valid SSE event; a truncated stream delivers
+held bytes verbatim.
 
 ## Evidence and privacy
 
-- Match evidence stores detector categories and snippet hashes, never the matched value.
-- The local exact-response cache hashes post-redaction text, so redaction does not lower cache hit
-  rates.
-- Apply project telemetry retention to captured prompts and responses; guardrail events themselves
-  carry no payload content.
+Match evidence stores categories and snippet hashes, never values. The exact-response cache hashes
+post-redaction text, so redaction does not reduce hit rates. Apply project telemetry retention to
+captured prompts/responses; guardrail events carry no payload.
 
-## Block PII and secrets in an evaluation
+## Block PII and secrets end to end
 
-The fastest end-to-end check is to enable the two detectors in **Enforce** mode and evaluate a sample
-containing fake PII and a fake secret through the Guard API (or the Workbench **Test a call**). All
-values below are reserved test fixtures.
-
-Apply a profile that blocks `pii` and `secret_leak` with the management API (a key with
-`rules:write`):
+Enable both in **Enforce** and evaluate fake fixtures via the Guard API or **Test a call**. Apply a
+profile with a `rules:write` key (back it up first — PUT replaces the whole profile):
 
 ```bash
 export PROVON_API_BASE_URL="http://127.0.0.1:3000/v1" # managed: https://<api-origin>/v1
@@ -159,8 +129,7 @@ curl -sS "$PROVON_API_BASE_URL/projects/$PROVON_PROJECT_ID/gateway/guardrails" \
   -H "authorization: Bearer $PROVON_API_KEY" > /tmp/provon-guardrails-backup.json
 
 curl -sS -X PUT "$PROVON_API_BASE_URL/projects/$PROVON_PROJECT_ID/gateway/guardrails" \
-  -H "authorization: Bearer $PROVON_API_KEY" \
-  -H "content-type: application/json" \
+  -H "authorization: Bearer $PROVON_API_KEY" -H "content-type: application/json" \
   --data-binary @- <<'JSON'
 {
   "schema": "provon.guardrails/v1",
@@ -172,32 +141,16 @@ curl -sS -X PUT "$PROVON_API_BASE_URL/projects/$PROVON_PROJECT_ID/gateway/guardr
 JSON
 ```
 
-The PUT replaces the whole profile, so back it up first. Then evaluate a pending tool call that
-carries the same fixtures with a key that has `guard:invoke`:
+Then evaluate a pending tool call with a `guard:invoke` key:
 
 ```bash
-curl -sS "$PROVON_API_BASE_URL/v1/guard" \
-  -H "authorization: Bearer $PROVON_API_KEY" \
-  -H "content-type: application/json" \
-  -d '{
-    "toolCall": {
-      "callId": "call_pii_1",
-      "kind": "network",
-      "name": "send_email",
-      "arguments": {
-        "to": "jane.doe@example.com",
-        "body": "Customer Jane Doe, jane.doe@example.com, phone 555-010-1234. Note: EXAMPLE_API_KEY=sk_test_example_00000000000000000000000000000000 is fake."
-      }
-    }
-  }'
+curl -sS "$PROVON_API_BASE_URL/guard" \
+  -H "authorization: Bearer $PROVON_API_KEY" -H "content-type: application/json" \
+  -d '{ "toolCall": { "callId": "call_pii_1", "kind": "network", "name": "send_email",
+    "arguments": { "to": "jane.doe@example.com", "body": "Customer Jane Doe, jane.doe@example.com, phone 555-010-1234. Note: EXAMPLE_API_KEY=sk_test_example_00000000000000000000000000000000 is fake." } } }'
 ```
 
-With the rules set to **Block**, the response returns `"decision": "deny"` with the matching rule
-and the call is blocked before execution; the match appears in the **Rules → Guardrails** hit
-statistics and in **Traces**. To inspect matches without blocking, set the rule action to **Log**
-(or use **Observe all rules** in the Rules overflow menu); the evaluation then returns `allow` with
-`would_block` and the match is recorded.
-
-Request, token, and cost limits are configured per project or per API key under **API keys →
-Limits**, not as guardrail rules. See [testing and observability](./testing-and-observability.md)
-for dry-run evaluation and the block contract.
+Block returns `"decision": "deny"` with the rule and stops the call; the match appears in hit
+stats and **Traces**. In **Log** (or **Observe all rules**) the evaluation returns `allow` with
+`would_block`. Request/token/cost limits are under **API keys → Limits**, not guardrails; see
+[testing and observability](./testing-and-observability.md).

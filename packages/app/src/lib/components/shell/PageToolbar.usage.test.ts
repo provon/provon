@@ -21,8 +21,8 @@ const appCssSource = readFileSync(
   resolve(pageComponentsDir, '../../../lib/styles/app.css'),
   'utf8',
 );
-const rulesEnforcementSource = readFileSync(
-  resolve(productModulesDir, 'rules/enforcement/EnforcementToolbar.svelte'),
+const rulesGuardrailToolbarSource = readFileSync(
+  resolve(productModulesDir, 'rules/guardrails/GuardrailToolbar.svelte'),
   'utf8',
 );
 const rulesWorkspaceSource = readFileSync(
@@ -157,10 +157,10 @@ describe('PageToolbar reusable page toolbar', () => {
       expect(toolbarSource).toContain('label={refreshText}');
     });
 
-    it('migrates the Rules enforcement surface off the local gh-chip pattern onto ToolbarChip', () => {
-      expect(rulesEnforcementSource).toContain('<ToolbarChip');
-      expect(rulesEnforcementSource).not.toContain('gh-chip');
-      expect(rulesEnforcementSource).not.toContain('guardrail-header-bar');
+    it('migrates the Rules guardrails surface off the local gh-chip pattern onto ToolbarChip', () => {
+      expect(rulesGuardrailToolbarSource).toContain('<ToolbarChip');
+      expect(rulesGuardrailToolbarSource).not.toContain('gh-chip');
+      expect(rulesGuardrailToolbarSource).not.toContain('guardrail-header-bar');
       // The unified Rules workspace composes the shared PageToolbar; the
       // toolbar-bar container-query context lives on PageToolbar itself.
       expect(rulesWorkspaceSource).toContain('<PageToolbar');

@@ -1,40 +1,41 @@
 import type { RuleStore } from '@provon/rules';
 import { assertGuardrailPluginAction } from '@provon/guardrails/catalog';
-import { assertGuardrailConfig } from '@provon/guardrails/validation';
 import { normalizeGuardrailConfig } from '@provon/guardrails/config';
 import {
   canonicalToGuardrailRule,
-  ENFORCEMENT_OWNER,
+  GUARDRAILS_OWNER,
   familySettingsToGuardrailConfig,
   guardrailConfigToFamilySettings,
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
-import {
-  normalizeDiagnosticRuleConfiguration,
-  type DiagnosticRule,
-  type DiagnosticRuleConfiguration,
-} from '@provon/diagnostics/rules/definitions';
-import {
-  canonicalToDiagnosticRule,
-  diagnosticRuleToCanonical,
-  DIAGNOSIS_OWNER,
-} from '@provon/diagnostics/rules/projection';
-import { validateRule, type Rule } from '@provon/rules';
+import type { DiagnosticRule } from '@provon/diagnostics/rules/definitions';
+import { canonicalToDiagnosticRule, DIAGNOSIS_OWNER } from '@provon/diagnostics/rules/projection';
+import { canonicalToMemoryRule, MEMORY_OWNER } from '@provon/memory/projection';
+import type { MemoryRule, MemoryRuleConfiguration } from '@provon/memory';
 import { buildBuiltinRuleSet, provisionProjectRules } from './builtin-rules.js';
-import { RULE_CAPABILITIES } from './capabilities.js';
+import {
+  applyDiagnosisPatch,
+  applyGuardrailPatch,
+  applyMemoryPatch,
+  assertCanonicalRule as assertCanonicalValid,
+  ruleFamilyHandler,
+} from './rule-family-handlers.js';
 
 export interface RulesDocument {
-  enforcement: {
+  guardrails: {
     settings: GuardrailConfig;
     rules: GuardrailRule[];
   };
   diagnosis: {
     rules: DiagnosticRule[];
   };
+  memory: {
+    rules: MemoryRule[];
+  };
 }
 
-export interface EnforcementRulePatch {
+export interface GuardrailRulePatch {
   enabled?: boolean;
   priority?: number | null;
   config?: Record<string, unknown>;
@@ -47,26 +48,36 @@ export interface DiagnosisRulePatch {
   expectedRevision?: number;
 }
 
+export interface MemoryRulePatch {
+  status?: 'enabled' | 'disabled';
+  configuration?: Partial<MemoryRuleConfiguration>;
+  expectedRevision?: number;
+}
+
 export class RulesService {
   constructor(private readonly store: RuleStore) {}
 
   /** Provisions built-ins on first open and returns both family views. */
   async getDocument(projectId: string): Promise<RulesDocument> {
     await provisionProjectRules(this.store, projectId);
-    const [enforcement, diagnosis, family] = await Promise.all([
-      this.store.listRules(projectId, { owner: ENFORCEMENT_OWNER }),
+    const [guardrails, diagnosis, memory, family] = await Promise.all([
+      this.store.listRules(projectId, { owner: GUARDRAILS_OWNER }),
       this.store.listRules(projectId, { owner: DIAGNOSIS_OWNER }),
-      this.store.getFamilySettings(projectId, ENFORCEMENT_OWNER),
+      this.store.listRules(projectId, { owner: MEMORY_OWNER }),
+      this.store.getFamilySettings(projectId, GUARDRAILS_OWNER),
     ]);
     return {
-      enforcement: {
+      guardrails: {
         settings: family
           ? familySettingsToGuardrailConfig(family)
           : familySettingsToGuardrailConfig({}),
-        rules: enforcement.map((entry) => canonicalToGuardrailRule(entry.rule)),
+        rules: guardrails.map((entry) => canonicalToGuardrailRule(entry.rule)),
       },
       diagnosis: {
         rules: diagnosis.map((entry) => canonicalToDiagnosticRule(entry.rule)),
+      },
+      memory: {
+        rules: memory.map((entry) => canonicalToMemoryRule(entry.rule)),
       },
     };
   }
@@ -74,65 +85,32 @@ export class RulesService {
   async getRuleView(projectId: string, ruleId: string) {
     const entry = await this.store.getRule(projectId, ruleId);
     if (!entry) return null;
-    if (entry.owner === ENFORCEMENT_OWNER) {
-      return {
-        owner: entry.owner,
-        revision: entry.revision,
-        rule: canonicalToGuardrailRule(entry.rule),
-      };
-    }
-    if (entry.owner === DIAGNOSIS_OWNER) {
-      return {
-        owner: entry.owner,
-        revision: entry.revision,
-        rule: canonicalToDiagnosticRule(entry.rule),
-      };
-    }
-    return { owner: entry.owner, revision: entry.revision, rule: entry.rule };
+    const handler = ruleFamilyHandler(entry.owner);
+    return {
+      owner: entry.owner,
+      revision: entry.revision,
+      rule: handler ? handler.project(entry) : entry.rule,
+    };
   }
 
-  async patchEnforcementRule(
+  /** Registry-driven patch dispatch used by the HTTP routes. */
+  async patchFamilyRule(
     projectId: string,
     ruleId: string,
-    patch: EnforcementRulePatch,
+    owner: string,
+    patch: unknown,
+  ): Promise<{ revision: number; rule: unknown } | null> {
+    const handler = ruleFamilyHandler(owner);
+    if (!handler) return null;
+    return handler.applyPatch(this.store, projectId, ruleId, patch);
+  }
+
+  async patchGuardrailRule(
+    projectId: string,
+    ruleId: string,
+    patch: GuardrailRulePatch,
   ): Promise<{ revision: number; rule: GuardrailRule } | null> {
-    const current = await this.store.getRule(projectId, ruleId);
-    if (!current || current.owner !== ENFORCEMENT_OWNER) return null;
-
-    const native = canonicalToGuardrailRule(current.rule);
-    const next: GuardrailRule = {
-      id: native.id,
-      enabled: patch.enabled ?? native.enabled,
-      ...(patch.priority === null
-        ? {}
-        : patch.priority !== undefined
-          ? { priority: patch.priority }
-          : native.priority !== undefined
-            ? { priority: native.priority }
-            : {}),
-      ...(patch.config !== undefined
-        ? { config: patch.config }
-        : native.config !== undefined
-          ? { config: native.config }
-          : {}),
-    };
-
-    if (next.config) assertGuardrailPluginAction(next.id, next.config);
-    // An enabled rule must compile at runtime: apply the same full parameter
-    // validation as the profile PUT so a typo (unknown category, empty word
-    // list) is rejected with 400 instead of persisting a silent no-op.
-    // Disabled rules may keep unvalidated drafts because the registry never
-    // prepares them until they are enabled.
-    if (next.enabled !== false) assertGuardrailConfig(next.id, next.config);
-    const canonical = guardrailRuleToCanonical(next);
-    assertCanonicalValid(canonical);
-
-    const updated = await this.store.updateRule(projectId, ruleId, canonical, {
-      ...(patch.expectedRevision !== undefined ? { expectedRevision: patch.expectedRevision } : {}),
-    });
-    return updated
-      ? { revision: updated.revision, rule: canonicalToGuardrailRule(updated.rule) }
-      : null;
+    return applyGuardrailPatch(this.store, projectId, ruleId, patch);
   }
 
   async patchDiagnosisRule(
@@ -140,62 +118,45 @@ export class RulesService {
     ruleId: string,
     patch: DiagnosisRulePatch,
   ): Promise<{ revision: number; rule: DiagnosticRule } | null> {
-    const current = await this.store.getRule(projectId, ruleId);
-    if (!current || current.owner !== DIAGNOSIS_OWNER) return null;
-
-    const existing = canonicalToDiagnosticRule(current.rule);
-    const configuration = patch.configuration
-      ? normalizeDiagnosticRuleConfiguration({
-          ...existing.configuration,
-          ...patch.configuration,
-        } as DiagnosticRuleConfiguration)
-      : existing.configuration;
-    const status = patch.status ?? existing.status;
-
-    const canonical = diagnosticRuleToCanonical({
-      id: current.rule.id,
-      key: existing.key,
-      status,
-      configuration,
-    });
-    assertCanonicalValid(canonical);
-
-    const updated = await this.store.updateRule(projectId, ruleId, canonical, {
-      ...(patch.expectedRevision !== undefined ? { expectedRevision: patch.expectedRevision } : {}),
-    });
-    return updated
-      ? { revision: updated.revision, rule: canonicalToDiagnosticRule(updated.rule) }
-      : null;
+    return applyDiagnosisPatch(this.store, projectId, ruleId, patch);
   }
 
-  async putEnforcementSettings(
+  async patchMemoryRule(
+    projectId: string,
+    ruleId: string,
+    patch: MemoryRulePatch,
+  ): Promise<{ revision: number; rule: MemoryRule } | null> {
+    return applyMemoryPatch(this.store, projectId, ruleId, patch);
+  }
+
+  async putGuardrailsSettings(
     projectId: string,
     config: GuardrailConfig,
   ): Promise<GuardrailConfig> {
     const normalized = normalizeGuardrailConfig(config);
     await this.store.putFamilySettings(
       projectId,
-      ENFORCEMENT_OWNER,
+      GUARDRAILS_OWNER,
       guardrailConfigToFamilySettings(normalized),
     );
     return normalized;
   }
 
   /**
-   * Replaces the whole enforcement profile: family settings plus every
+   * Replaces the whole guardrails profile: family settings plus every
    * submitted rule. Built-in rule rows are immutable catalog identities, so
    * rules absent from the submitted profile are disabled rather than deleted
    * (the runtime effect matches dropping the old config_json plugin entry).
    */
-  async replaceEnforcementProfile(
+  async replaceGuardrailsProfile(
     projectId: string,
     profile: { settings: GuardrailConfig; rules: readonly GuardrailRule[] },
   ): Promise<RulesDocument> {
     await provisionProjectRules(this.store, projectId);
-    await this.putEnforcementSettings(projectId, profile.settings);
+    await this.putGuardrailsSettings(projectId, profile.settings);
 
     const incomingById = new Map(profile.rules.map((rule) => [rule.id, rule]));
-    const storedRules = await this.store.listRules(projectId, { owner: ENFORCEMENT_OWNER });
+    const storedRules = await this.store.listRules(projectId, { owner: GUARDRAILS_OWNER });
     for (const entry of storedRules) {
       const current = canonicalToGuardrailRule(entry.rule);
       const next = incomingById.get(current.id);
@@ -238,12 +199,5 @@ export class RulesService {
       await this.store.putFamilySettings(projectId, owner, settings);
     }
     return this.getDocument(projectId);
-  }
-}
-
-function assertCanonicalValid(rule: Rule): void {
-  const result = validateRule(rule, RULE_CAPABILITIES);
-  if (!result.valid) {
-    throw new Error(`Invalid rule configuration: ${result.errors.join('; ')}`);
   }
 }

@@ -1,67 +1,61 @@
-# Findings CLI
+---
+description: List, inspect, review, and hand off diagnostic Findings with provon findings — work items, diagnostic runs, and rule administration.
+updated: 2026-12-19
+---
 
-Use `provon findings` to inspect persisted Findings, record review decisions, create external
-repair work items, query diagnostic runs, and read diagnostic Rules. This differs from
-[`provon diagnose`](./diagnose.md), which analyzes local evidence without persisting a Finding.
+# Findings
 
-## Prerequisites
+`provon findings` works with **persisted** Findings: filter and inspect evidence, record review
+decisions, create external work items, query diagnostic runs, and manage diagnostic Rules. For
+offline analysis of a local file, use [`provon diagnose`](./diagnose.md).
 
-- A selected project and authenticated credential.
-- Read commands require `diagnostics:read`; review updates, handoffs, work-item writes, and
-  backfills require `diagnostics:write`. Rule enable/disable and configuration writes go through
-  the unified Rules API and require `rules:write` (or a project session with update permission).
-
-## List Findings
-
-```bash
-provon findings list
-provon findings list --review-status unreviewed --min-score 0.7 --limit 50
+```mermaid
+stateDiagram-v2
+  [*] --> Discovered: discover / analyze
+  Discovered --> Queried: run --revision
+  Queried --> Unreviewed: clustered Finding
+  Unreviewed --> Confirmed: update --review-status confirmed
+  Unreviewed --> Dismissed: update --review-status dismissed + reason
+  Confirmed --> Resolved: update --resolution-status resolved
+  Confirmed --> HandedOff: handoff --provider
+  HandedOff --> Synced: work-items sync
+  HandedOff --> Retried: handoffs retry
 ```
 
-| Option                         | Meaning                                                       |
-| ------------------------------ | ------------------------------------------------------------- |
-| `--review-status <status>`     | `unreviewed`, `confirmed`, `dismissed`                        |
-| `--resolution-status <status>` | `resolved` or `unresolved` manual resolution state            |
-| `--severity <list>`            | Comma-separated severities, e.g. `critical,high`              |
-| `--stage <list>`               | Comma-separated finding stages                                |
-| `--tracker <list>`             | Comma-separated tracker filters, e.g. `github,linear`         |
-| `--queue <queue>`              | `active`, `resolved`, or `ignored`                            |
-| `--search <text>`              | Search title, summary, and evidence text                      |
-| `--min-score <score>`          | Minimum diagnostic score, `0` to `1`                          |
-| `--min-confidence <score>`     | Minimum Finding confidence, `0` to `1`                        |
-| `--last-seen-after <ms>`       | Minimum `lastSeenAt` Unix timestamp in milliseconds           |
-| `--last-seen-before <ms>`      | Exclusive maximum `lastSeenAt` Unix timestamp in milliseconds |
-| `--cursor <cursor>`            | Continue from `pagination.nextCursor` of a previous response  |
-| `--limit <n>`                  | Maximum findings, `1` to `500`                                |
+Read commands need `diagnostics:read`; review, handoff, runs, and backfills need
+`diagnostics:write`; Rule writes need `rules:write`.
 
-Filter values are validated by the API; unknown severity/stage/tracker values return
-`INVALID_FILTER`. When a response includes `pagination.nextCursor`, pass it back with `--cursor` to
-page through the result set.
-
-## Inspect Evidence
+## List and inspect
 
 ```bash
+provon findings list --review-status unreviewed --min-score 0.7 --limit 50
 provon findings get <finding-id>
 ```
 
-The response contains the Finding, evidence references, diagnostic anchor, per-conversation
-occurrence data, causal relations, review history, and the current external handoff and primary
-work item when present.
+| Flag                                                 | Values / default                                |
+| ---------------------------------------------------- | ----------------------------------------------- |
+| `--review-status`                                    | `unreviewed`, `confirmed`, `dismissed`          |
+| `--resolution-status`                                | `resolved`, `unresolved` (CLI-accepted)         |
+| `--severity <list>`                                  | Comma-separated `critical,high,medium,low,info` |
+| `--stage <list>`                                     | Comma-separated stage filter                    |
+| `--tracker <list>`                                   | Comma-separated tracker filter                  |
+| `--queue <queue>`                                    | `active`, `resolved`, `ignored`                 |
+| `--search <text>`                                    | Title, summary, evidence text                   |
+| `--min-score` / `--min-confidence`                   | `0` to `1`                                      |
+| `--last-seen-after <ms>` / `--last-seen-before <ms>` | Unix milliseconds; before is exclusive          |
+| `--cursor <cursor>`                                  | Page cursor                                     |
+| `--limit <n>`                                        | `1`–`500`                                       |
 
-## Record A Review
+`get` returns the Finding with evidence references, occurrences, causal relations, review
+history, and the linked work item when present. Page with `pagination.nextCursor`.
 
-Review status and resolution status are updated in separate commands; combining both in one call
-is rejected (`findings.conflicting_update`).
+## Review a Finding
 
 ```bash
 provon findings update <finding-id> --review-status confirmed
 provon findings update <finding-id> --resolution-status resolved
-```
-
-Dismissing requires an explicit reason:
-
-```bash
-provon findings update <finding-id> --review-status dismissed --dismissal-reason false_positive
+provon findings update <finding-id> --review-status dismissed \
+  --dismissal-reason false_positive
 ```
 
 | Field                 | Values                                                                    |
@@ -70,118 +64,86 @@ provon findings update <finding-id> --review-status dismissed --dismissal-reason
 | `--resolution-status` | `resolved`, `unresolved`                                                  |
 | `--dismissal-reason`  | `false_positive`, `duplicate`, `accepted_risk`, `not_actionable`, `other` |
 
-Dismissing clears resolution state; resolving also confirms the Finding.
-`--dismissal-reason` is only valid together with `--review-status dismissed`.
+Validation rules enforced by the CLI:
 
-## Hand Off A Repair
+- Review and resolution status must be separate calls (`findings.conflicting_update`).
+- Dismiss requires `--dismissal-reason` (`findings.dismissal_reason_required`).
+- `--dismissal-reason` is valid only with `--review-status dismissed`.
+- At least one update field is required (`findings.empty_update`).
 
-Create a work item through a configured tracker provider:
+## Hand off to a tracker
 
 ```bash
 provon findings handoff <finding-id> \
   --provider github \
-  --destination owner=provon \
-  --destination repo=provon
+  --destination owner=provon --destination repo=provon
 ```
 
-Providers: `github`, `gitlab`, `linear`, `jira`. Destination fields depend on the provider and
-are supplied as repeated `--destination key=value` pairs.
+`--provider` is required: `github`, `gitlab`, `linear`, or `jira`. Repeat
+`--destination key=value` for provider fields (invalid pairs fail as `expected key=value`).
+Connectors must be configured first — see [Connectors](./connectors.md).
 
-## Manage Work Items And Handoffs
+Work-item lifecycle:
 
 ```bash
-# List linked work items
 provon findings work-items list <finding-id>
-
-# Inspect or sync a work item with its external tracker
 provon findings work-items get <finding-id> <work-item-id>
 provon findings work-items sync <finding-id> <work-item-id>
-
-# Replace a work item with a new external one
-provon findings work-items replace <finding-id> <work-item-id> \
-  --provider linear \
-  --destination team=ENG
-```
-
-Retry or abandon a failed creation attempt (a handoff) by handoff id:
-
-```bash
+provon findings work-items replace <finding-id> <work-item-id> --provider linear --destination team=ENG
 provon findings handoffs retry <finding-id> <handoff-id>
 provon findings handoffs abandon <finding-id> <handoff-id>
 ```
 
-## Query Diagnostic Runs
-
-`discover` and `analyze` enqueue asynchronous analysis and return a revision. Query the submitted
-run:
+## Diagnostic runs
 
 ```bash
-# Submit diagnostics for the most recent project conversation
-provon findings discover
-
-# Enqueue analysis for a specific conversation
-provon findings analyze <conversation-id>
-provon findings analyze <conversation-id> --last-activity-at 1755216000000 \
-  --trace-id <trace-id> --trace-id <trace-id>
-
-# Fetch the submitted run by revision
+provon findings discover                                   # latest conversation
+provon findings analyze <conversation-id>                   # enqueue analysis
+provon findings analyze <conversation-id> --last-activity-at 1755216000000 --trace-id <id>
 provon findings run <conversation-id> --revision <revision>
 ```
 
-`--last-activity-at` defaults to now when omitted; repeat `--trace-id` to bind additional traces.
+`discover` and `analyze` enqueue work and return a `revision`; `run` fetches that revision.
+`--last-activity-at` defaults to now (milliseconds).
 
-## Inspect Diagnostic Rules
+## Diagnostic Rules
 
 ```bash
 provon findings rules list
 provon findings rules get <rule-id>
-```
-
-These read-only commands return the same Rule configuration exposed by
-`GET /v1/projects/:projectId/diagnostics/rules`.
-
-Enable, disable, or reconfigure a rule. These write through the unified Rules API
-(`PATCH /v1/projects/:projectId/rules/:ruleId`) and require `rules:write`:
-
-```bash
 provon findings rules enable <rule-id>
 provon findings rules disable <rule-id>
 provon findings rules configure <rule-id> '{"minDiagnosticConfidence":0.6}'
-```
-
-The `configure` argument is a JSON object merged onto the rule's current configuration and
-normalized by the server. For the full graphical experience use the Workbench
-**Rules → Diagnostics** page (see the [Rules API](../api/workspace.md#rules)).
-
-Run a rule over historical conversations:
-
-```bash
 provon findings rules backfill <rule-id> \
-  --start 1755216000000 \
-  --end 1755302400000 \
-  --max-conversations 1000
+  --start 1755216000000 --end 1755302400000 --max-conversations 1000
 ```
 
-`--start` and `--end` are required milliseconds timestamps. Automatic diagnosis runs while at
-least one Rule is enabled; disabling every Rule turns automatic scheduling off.
+| Subcommand              | Notes                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| `list` / `get`          | Read rule configuration                                                        |
+| `enable` / `disable`    | Set `status` to `enabled` / `disabled`                                         |
+| `configure <id> <json>` | JSON **object** merged server-side; invalid JSON fails `findings.invalid_json` |
+| `backfill <id>`         | Required `--start` and `--end` (ms); optional `--max-conversations`            |
 
-## Success Check
-
-```bash
-provon findings list --review-status unreviewed
-```
-
-A healthy result returns `ok: true` with Finding records; after `handoff`, `get <finding-id>`
-shows a non-empty `workItem` once the tracker creates it.
+The graphical Rules surface is **Rules → Diagnostics**; see the [Findings guide](../findings/index.md).
 
 ## Troubleshooting
 
-| Symptom                              | Likely cause                                         | Fix                                                                                          |
-| ------------------------------------ | ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `HTTP_403` on update/handoff         | Missing `diagnostics:write`                          | Use a session or key with write access                                                       |
-| `findings.conflicting_update`        | Both status flags in one command                     | Split into two `update` calls                                                                |
-| `findings.dismissal_reason_required` | Dismissing without a reason                          | Add `--dismissal-reason` from the allowed set                                                |
-| Handoff stays `failed`               | Tracker connection missing or destination wrong      | Inspect handoff error, fix the connection, then `handoffs retry`                             |
-| `run` revision rejected              | Stale revision from an older analysis                | Re-run `analyze` and use the new revision                                                    |
-| No new Findings after activity       | All Rules disabled, or conversation below thresholds | `rules list`; enable a Rule or raise confidence/signal thresholds on **Rules → Diagnostics** |
-| Backfill returns immediately         | Time window outside captured telemetry               | Widen `--start`/`--end`; verify traces exist in that window                                  |
+| Symptom / code                         | Cause                                  | Fix                                             |
+| -------------------------------------- | -------------------------------------- | ----------------------------------------------- |
+| `403` on update/handoff/backfill       | Missing `diagnostics:write`            | Use a write-capable key or browser session      |
+| `findings.conflicting_update`          | Both status flags in one call          | Split into two updates                          |
+| `findings.dismissal_reason_required`   | Dismiss without reason                 | Add `--dismissal-reason`                        |
+| `findings.unexpected_dismissal_reason` | Reason without dismissed status        | Use together with `--review-status dismissed`   |
+| Handoff stays `failed`                 | Missing connector or wrong destination | Fix the connector, then `handoffs retry`        |
+| `run` revision rejected                | Stale revision                         | Re-run `analyze` and use the new revision       |
+| No new Findings                        | Rules disabled or thresholds too high  | `rules list`; enable a rule or lower thresholds |
+| Backfill returns immediately           | Window has no captured telemetry       | Widen `--start`/`--end`                         |
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Diagnose locally" icon="stethoscope" href="./diagnose.md" desc="Run the same rules over a local trace bundle."/>
+  <Card title="Connectors" icon="plug" href="./connectors.md" desc="Configure tracker connections for handoff."/>
+  <Card title="Findings guide" icon="book-open" href="../findings/index.md" desc="Clustering, review, and repair workflow."/>
+</CardGrid>

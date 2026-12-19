@@ -15,6 +15,7 @@ import { traceLink } from './endpoints.js';
 import { SpanExporter } from './exporter.js';
 import { ToolGuard, buildGuardFallbackSpan, type LastGuardDecision } from './guard.js';
 import type { GuardDecisionRecord } from './guard-record.js';
+import { MemoryContextCache } from './memory-injection.js';
 import { SpanSpool } from './spool.js';
 import { TraceManager } from './trace-manager.js';
 
@@ -36,6 +37,7 @@ export class ProvonRuntime {
   readonly exporter: SpanExporter | null;
   readonly guard: ToolGuard;
   readonly trace: TraceManager;
+  readonly memoryContext: MemoryContextCache;
   readonly state: RuntimeState = { ready: false, invalidKey: false };
 
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -79,6 +81,10 @@ export class ProvonRuntime {
         this.logger.warn(`Provon session projection failed: ${errorMessage(error)}`),
     });
     this.guard = new ToolGuard(this);
+    this.memoryContext = new MemoryContextCache(
+      (query) => (this.client ? this.client.fetchMemoryContext(query) : Promise.resolve(null)),
+      this.logger,
+    );
   }
 
   get canSend(): boolean {
@@ -268,6 +274,11 @@ export class ProvonRuntime {
       `Trace: ${this.config.traceEnabled ? `on (${this.config.traceContent})` : 'off'} · Guard: ${
         this.config.guardEnabled ? `on (fail ${this.config.guardFailMode})` : 'off'
       }`,
+      `Memory: ${this.config.memoryMode}${
+        this.config.memoryMode === 'inject' || this.config.memoryMode === 'both'
+          ? ' (project context auto-injected)'
+          : ''
+      }`,
     );
     if (this.lastDecision) {
       const rule = this.lastDecision.rule ? ` · ${this.lastDecision.rule}` : '';
@@ -286,6 +297,7 @@ export class ProvonRuntime {
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    this.memoryContext.dispose();
     void this.finishDisposal();
   }
 

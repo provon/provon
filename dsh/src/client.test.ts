@@ -447,3 +447,48 @@ describe('ProvonClient', () => {
     await expect(client().probe()).rejects.toMatchObject({ status: 401 });
   });
 });
+
+describe('ProvonClient.fetchMemoryContext', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('requests the project context endpoint with query and auth headers', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ context: 'memory block', memories: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const context = await client().fetchMemoryContext('  pnpm setup  ');
+    expect(context).toBe('memory block');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/v1/projects/project-1/memories/context?');
+    expect(url).toContain('q=pnpm+setup');
+    expect(url).toContain('limit=8');
+    expect((init.headers as Record<string, string>).authorization).toBe('Bearer test-key');
+    expect((init.headers as Record<string, string>)['x-provon-project-id']).toBe('project-1');
+  });
+
+  it('returns null on an error status or empty context', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({}, 500)),
+    );
+    await expect(client().fetchMemoryContext('q')).resolves.toBeNull();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ context: '   ' })),
+    );
+    await expect(client().fetchMemoryContext('q')).resolves.toBeNull();
+  });
+
+  it('returns null without a resolved project id', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const noProject = new ProvonClient({
+      apiOrigin: 'https://api.provon.dev',
+      otelOrigin: 'https://otel.provon.dev/v1',
+      apiKey: 'k',
+      guardTimeoutMs: 1000,
+    });
+    await expect(noProject.fetchMemoryContext('q')).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

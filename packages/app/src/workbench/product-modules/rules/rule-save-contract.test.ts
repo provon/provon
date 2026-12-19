@@ -10,7 +10,7 @@ const workspace = read('./RulesWorkspace.svelte');
 const ruleCard = read('./RuleCard.svelte');
 const saveFoot = read('./RuleSaveFoot.svelte');
 const diagnosisController = read('./diagnosis/diagnosis-rules-controller.svelte.ts');
-const enforcementController = read('./enforcement/enforcement-rules-controller.svelte.ts');
+const guardrailController = read('./guardrails/guardrail-rules-controller.svelte.ts');
 
 describe('unified per-card save contract', () => {
   it('renders one shared save foot from RuleCard', () => {
@@ -23,14 +23,14 @@ describe('unified per-card save contract', () => {
   });
 
   it('wires both rule families to per-card save state', () => {
-    expect(workspace).toContain('saveState={ec.saveStates[def.rule]}');
+    expect(workspace).toContain('saveState={gc.saveStates[def.rule]}');
     expect(workspace).toContain('saveState={dc.saveStates[rule.id]}');
-    expect(workspace).toContain('onRevert={() => ec.revertRule(def.rule)}');
+    expect(workspace).toContain('onRevert={() => gc.revertRule(def.rule)}');
     expect(workspace).toContain('onRevert={() => dc.revertRule(rule.id)}');
     expect(diagnosisController).toContain('revertRule');
-    expect(enforcementController).toContain('revertRule');
+    expect(guardrailController).toContain('revertRule');
     expect(diagnosisController).toContain('saveStates');
-    expect(enforcementController).toContain('saveStates');
+    expect(guardrailController).toContain('saveStates');
   });
 
   it('removes the legacy page-level save bar and global revert', () => {

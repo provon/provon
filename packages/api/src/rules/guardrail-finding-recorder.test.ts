@@ -34,7 +34,7 @@ function recorderWith(options: {
 }) {
   const listRules = vi.fn(async () =>
     options.rules.map((rule) => ({
-      owner: 'enforcement',
+      owner: 'guardrails',
       rule: {
         id: rule.id,
         key: rule.id,
@@ -116,7 +116,7 @@ describe('GuardrailFindingRecorder', () => {
     const rules = [{ id: 'provon.guard.pii', enabled: true }];
     const listRules = vi.fn(async () =>
       rules.map((rule) => ({
-        owner: 'enforcement',
+        owner: 'guardrails',
         rule: {
           id: rule.id,
           key: rule.id,
@@ -174,7 +174,7 @@ describe('GuardrailFindingRecorder', () => {
   it('collects traces with matches from enabled guardrail rules', async () => {
     const listRules = vi.fn(async () => [
       {
-        owner: 'enforcement',
+        owner: 'guardrails',
         rule: {
           id: 'provon.guard.pii',
           key: 'provon.guard.pii',
@@ -182,7 +182,7 @@ describe('GuardrailFindingRecorder', () => {
         },
       },
       {
-        owner: 'enforcement',
+        owner: 'guardrails',
         rule: {
           id: 'provon.guard.word-list',
           key: 'provon.guard.word-list',

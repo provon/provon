@@ -6,9 +6,10 @@ import {
   getRulesDocument,
   isRulesRevisionConflict,
   listRules,
+  patchMemoryRule,
   patchRule,
   resetRules,
-  saveEnforcementSettings,
+  saveGuardrailSettings,
 } from './rules';
 
 interface RecordedCall {
@@ -30,7 +31,7 @@ function recorder(body: unknown = {}) {
 }
 
 const document = {
-  enforcement: {
+  guardrails: {
     settings: {},
     rules: [{ id: 'provon.guard.pii', enabled: false, config: { action: 'transform' } }],
   },
@@ -53,6 +54,26 @@ const document = {
       },
     ],
   },
+  memory: {
+    rules: [
+      {
+        id: 'memrl_user_preferences',
+        key: 'user-preferences',
+        name: 'User preferences',
+        description: '',
+        status: 'disabled',
+        configuration: {
+          keywords: [],
+          kinds: ['user_preference'],
+          focus: [],
+          extractionModel: null,
+          minConfidence: 0.6,
+          ttlDays: null,
+          maxMemoriesPerRun: 20,
+        },
+      },
+    ],
+  },
 };
 
 describe('unified rules client', () => {
@@ -61,10 +82,12 @@ describe('unified rules client', () => {
     const client = new ApiClient({ fetch: fetchImpl }).withProject('p 1');
 
     await expect(getRulesDocument(client)).resolves.toEqual(document);
-    await expect(listRules(client, 'enforcement')).resolves.toEqual(document.enforcement.rules);
+    await expect(listRules(client, 'guardrails')).resolves.toEqual(document.guardrails.rules);
     await expect(listRules(client, 'diagnosis')).resolves.toEqual(document.diagnosis.rules);
+    await expect(listRules(client, 'memory')).resolves.toEqual(document.memory.rules);
     await expect(listRules(client)).resolves.toEqual(document);
     expect(calls.map((call) => call.url)).toEqual([
+      '/v1/projects/p%201/rules',
       '/v1/projects/p%201/rules',
       '/v1/projects/p%201/rules',
       '/v1/projects/p%201/rules',
@@ -73,8 +96,24 @@ describe('unified rules client', () => {
     expect(calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
+  it('patches a memory rule with status and configuration', async () => {
+    const result = { revision: 4, rule: document.memory.rules[0] };
+    const { calls, fetchImpl } = recorder(result);
+    const client = new ApiClient({ fetch: fetchImpl }).withProject('p1');
+
+    await patchMemoryRule(client, 'memrl_user_preferences', {
+      status: 'enabled',
+      configuration: { minConfidence: 0.8 },
+    });
+    expect(calls[0]).toMatchObject({
+      method: 'PATCH',
+      url: '/v1/projects/p1/rules/memrl_user_preferences',
+      body: JSON.stringify({ status: 'enabled', configuration: { minConfidence: 0.8 } }),
+    });
+  });
+
   it('gets one rule by encoded full plugin id', async () => {
-    const view = { owner: 'enforcement', revision: 3, rule: document.enforcement.rules[0] };
+    const view = { owner: 'guardrails', revision: 3, rule: document.guardrails.rules[0] };
     const { calls, fetchImpl } = recorder(view);
     const client = new ApiClient({ fetch: fetchImpl }).withProject('p1');
 
@@ -86,7 +125,7 @@ describe('unified rules client', () => {
   });
 
   it('patches a rule with its native family body and revision', async () => {
-    const result = { revision: 2, rule: document.enforcement.rules[0] };
+    const result = { revision: 2, rule: document.guardrails.rules[0] };
     const { calls, fetchImpl } = recorder(result);
     const client = new ApiClient({ fetch: fetchImpl }).withProject('p1');
 
@@ -106,14 +145,14 @@ describe('unified rules client', () => {
     });
   });
 
-  it('saves enforcement family settings and resets the document', async () => {
+  it('saves guardrails family settings and resets the document', async () => {
     const settings = { parallelChecks: true };
-    const settingsRecorder = recorder({ owner: 'enforcement', settings });
+    const settingsRecorder = recorder({ owner: 'guardrails', settings });
     const settingsClient = new ApiClient({ fetch: settingsRecorder.fetchImpl }).withProject('p1');
-    await saveEnforcementSettings(settingsClient, settings);
+    await saveGuardrailSettings(settingsClient, settings);
     expect(settingsRecorder.calls[0]).toMatchObject({
       method: 'PUT',
-      url: '/v1/projects/p1/rules/family-settings/enforcement',
+      url: '/v1/projects/p1/rules/family-settings/guardrails',
       body: JSON.stringify(settings),
     });
 

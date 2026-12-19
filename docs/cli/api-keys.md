@@ -1,160 +1,108 @@
-# API Keys CLI
+---
+description: Create, scope, rename, and revoke project API keys with provon api-keys, and manage Gateway usage policies (rate limits and budgets).
+updated: 2026-12-19
+---
 
-Use `provon api-keys` to manage project API keys and their Gateway usage policies. These
-commands require a project-scoped credential: select one with `provon project use <id>`, pass
-`--project <id>`, or set `PROVON_PROJECT_ID`.
+# API keys
 
-## Prerequisites
+`provon api-keys` manages project API keys and their Gateway usage policies. All subcommands
+require a resolved project (`--project`, `PROVON_PROJECT_ID`, or `provon project use`). Key
+management is a browser-session route: run `provon auth login`; a project key may receive
+`auth.session_required`.
 
-- A **browser session** (`provon auth login`) — project API keys are not accepted by these routes
-  and return `auth.session_required`.
-- The active project id.
-- The session needs `workspace:read` to list keys; key management requires the project's
-  `project:apiKeys:write` permission.
-
-## List API Keys
-
-```bash
-provon api-keys list
+```mermaid
+flowchart LR
+  C["create --capabilities"] --> K["sk_provon_… shown once"]
+  K --> U["Use in hooks · CI · MCP"]
+  K --> R["rename / revoke"]
+  K --> P["usage-policies"]
+  P --> P1["rate_limit"]
+  P --> P2["budget"]
 ```
 
-The list shows key metadata (id, name, status, capabilities, created time). Plaintext values
-are never returned by list or get responses.
+## Keys
 
-## Create An API Key
+<Steps>
+  <Step title="Create and save the secret">
+    `provon api-keys create --name "CI deployment"` returns the plaintext key (`sk_provon_` + 32
+    characters) once — store it in a secret manager; list/get never include it.
+  </Step>
+  <Step title="Scope capabilities (optional)">
+    `provon api-keys create --name "Read-only telemetry" --capabilities telemetry:read`; omit
+    `--capabilities` for the default set below.
+  </Step>
+  <Step title="Verify">
+    `PROVON_API_KEY="<key>" provon traces list`.
+  </Step>
+</Steps>
 
-```bash
-provon api-keys create --name "CI deployment"
-```
+| Command           | Arguments / flags                        | Notes                                                      |
+| ----------------- | ---------------------------------------- | ---------------------------------------------------------- |
+| `api-keys list`   | —                                        | Metadata only: id, name, status, capabilities, timestamps. |
+| `api-keys create` | `--name <name>`, `--capabilities <list>` | Comma-separated; omit for the default set.                 |
+| `api-keys rename` | `<key-id> --name <name>`                 | `--name` required.                                         |
+| `api-keys revoke` | `<key-id>`                               | Takes effect on later requests; in-flight calls finish.    |
 
-Restrict capabilities with a comma-separated list:
+### Capabilities
 
-```bash
-provon api-keys create \
-  --name "Read-only telemetry" \
-  --capabilities telemetry:read
-```
+Omitting `--capabilities` grants the nine default capabilities: `telemetry:ingest`,
+`telemetry:read`, `diagnostics:read`, `rules:read`, `memory:read`, `gateway:invoke`,
+`guard:invoke`, `model-pricing:read`, `workspace:read`.
 
-When `--capabilities` is omitted, the key receives the default capability set:
+Any of these may be named explicitly too: `diagnostics:write`, `rules:write`, `memory:write`,
+`gateway:manage`, `mcp:invoke`, `mcp:manage`, `model-pricing:write`, `workspace:write`,
+`models:manage`. Invalid values fail argument parsing and print the full allowed list. The
+capability contract is documented in [API authentication](../api/authentication.md).
 
-| Default capability   | Covers                                             |
-| -------------------- | -------------------------------------------------- |
-| `telemetry:ingest`   | OTLP uploads from agent hooks and SDKs             |
-| `telemetry:read`     | Trace read commands                                |
-| `diagnostics:read`   | Finding and rule read commands                     |
-| `rules:read`         | Unified Rules document reads                       |
-| `gateway:invoke`     | Proxied Gateway requests                           |
-| `guard:invoke`       | Synchronous guard decisions for pending tool calls |
-| `model-pricing:read` | Model pricing lookups                              |
-| `workspace:read`     | Organization and project read commands             |
+## Usage policies
 
-Additional grantable capabilities:
-
-| Capability            | Typical use                                           |
-| --------------------- | ----------------------------------------------------- |
-| `diagnostics:write`   | Finding review updates, handoffs, runs, and backfills |
-| `rules:write`         | Rule configuration and reset through the Rules API    |
-| `gateway:manage`      | Provider, routing, and Gateway administration         |
-| `model-pricing:write` | Pricing record writes                                 |
-| `workspace:write`     | Organization and project writes                       |
-| `models:manage`       | Model catalog administration                          |
-
-### Success Check
-
-The create response returns the plaintext key (prefixed `sk_provon_`) once. Save it immediately
-in a secret manager; it cannot be recovered later. Verify it works:
+Policies cap Gateway consumption per key, optionally per model. Create one:
 
 ```bash
-PROVON_API_KEY="<plaintext-key>" provon traces list
+provon api-keys usage-policies create <key-id> --metric requests \
+  --mode rate_limit --limit 1000 --window hour
+provon api-keys usage-policies create <key-id> --model gpt-4o \
+  --metric cost_usd --mode budget --limit 50 --window month
 ```
 
-## Rename An API Key
+| Flag                          | Required | Values / default                                                                  |
+| ----------------------------- | -------- | --------------------------------------------------------------------------------- |
+| `--metric`                    | yes      | `requests`, `tokens`, `cost_usd`                                                  |
+| `--mode`                      | yes      | `rate_limit`, `budget`                                                            |
+| `--limit <n>`                 | yes      | Positive integer; units match the metric                                          |
+| `--window`                    | yes      | `minute`, `hour`, `day`, `week`, `month`, `quarter`, `year`, `custom`, `lifetime` |
+| `--model <model>`             | no       | Scope to one model; omit for the whole key                                        |
+| `--custom-window-seconds <n>` | no       | Positive seconds; use with `--window custom`                                      |
+| `--enabled`                   | no       | Enabled at creation by default                                                    |
 
-```bash
-provon api-keys rename <key-id> --name "Updated name"
-```
-
-## Revoke An API Key
-
-```bash
-provon api-keys revoke <key-id>
-```
-
-Revocation takes effect on subsequent requests; in-flight requests are not interrupted.
-
-## Usage Policies
-
-Usage policies limit how an API key consumes Gateway resources. Each policy is a rate limit or
-a budget, scoped to the whole key or, with `--model`, to one model on that key.
-
-Create a policy:
-
-```bash
-provon api-keys usage-policies create <key-id> \
-  --metric requests \
-  --mode rate_limit \
-  --limit 1000 \
-  --window hour
-```
-
-Limit the policy to a single model:
-
-```bash
-provon api-keys usage-policies create <key-id> \
-  --model gpt-4o \
-  --metric cost_usd \
-  --mode budget \
-  --limit 50 \
-  --window month
-```
-
-### Policy Reference
-
-| Flag                          | Values                                                                            | Notes                            |
-| ----------------------------- | --------------------------------------------------------------------------------- | -------------------------------- |
-| `--metric`                    | `requests`, `tokens`, `cost_usd`                                                  | Required                         |
-| `--mode`                      | `rate_limit`, `budget`                                                            | Required                         |
-| `--limit <n>`                 | Positive integer                                                                  | Required; units match the metric |
-| `--window`                    | `minute`, `hour`, `day`, `week`, `month`, `quarter`, `year`, `custom`, `lifetime` | Required                         |
-| `--model <name>`              | Model id                                                                          | Omit to apply to the whole key   |
-| `--custom-window-seconds <n>` | Positive integer                                                                  | Required when `--window custom`  |
-| `--enabled`                   | Flag; default enabled at creation                                                 | —                                |
-
-For a custom window:
-
-```bash
-provon api-keys usage-policies create <key-id> \
-  --metric cost_usd \
-  --mode budget \
-  --limit 50 \
-  --window custom \
-  --custom-window-seconds 86400
-```
-
-Update a policy:
+Update and delete:
 
 ```bash
 provon api-keys usage-policies update <key-id> <policy-id> \
-  --limit 2000 \
-  --window day \
-  --enabled false
-```
+  --limit 2000 --window day --enabled false
 
-`--enabled` accepts `true` or `false`; at least one field must be supplied.
-
-Delete a policy:
-
-```bash
 provon api-keys usage-policies delete <key-id> <policy-id>
 ```
 
+`update` accepts `--limit`, `--window`, `--custom-window-seconds`, and `--enabled <true|false>`;
+at least one field is required (`api_keys.empty_policy_update`).
+
 ## Troubleshooting
 
-| Symptom                                               | Likely cause                                | Fix                                                      |
-| ----------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------- |
-| `requireProjectId` error                              | No active project                           | `provon project use <id>` or pass `--project <id>`       |
-| `HTTP_403` on create/revoke                           | Missing `project:apiKeys:write` permission  | Use an owner/admin session or a key with write access    |
-| Key works for `traces list` but not `findings update` | Missing `diagnostics:write`                 | Recreate the key with the required capability            |
-| Policy rejects traffic immediately                    | `--limit` too low or wrong `--metric` units | Review with `provon api-keys list` and update the policy |
-| `--window custom` rejected                            | Missing `--custom-window-seconds`           | Supply a positive second count                           |
-| Plaintext key lost                                    | Only returned at creation                   | Revoke and create a replacement key                      |
+| Symptom / code                       | Cause                                     | Fix                                           |
+| ------------------------------------ | ----------------------------------------- | --------------------------------------------- |
+| `auth.session_required`              | Project key used on a management route    | `provon auth login`                           |
+| `requireProjectId` / missing project | No project resolved                       | `provon project use <id>` or `--project <id>` |
+| Invalid capability argument          | Typo or unsupported name                  | Use the allowed list printed by the CLI       |
+| `api_keys.empty_update`              | `rename` without `--name`                 | Supply `--name`                               |
+| `api_keys.empty_policy_update`       | Update with no fields                     | Pass at least one policy field                |
+| Policy rejects traffic immediately   | `--limit` too small or wrong metric units | Raise the limit; check the metric unit        |
+| Plaintext key lost                   | Secret shown only at creation             | Revoke and create a replacement               |
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Authentication" icon="key" href="./authentication.md" desc="Profiles, resolution order, and origins."/>
+  <Card title="Connectors" icon="plug" href="./connectors.md" desc="Wire GitHub, GitLab, Linear, Jira, Hugging Face."/>
+  <Card title="Findings" icon="stethoscope" href="./findings.md" desc="Use write capabilities for review and handoff."/>
+</CardGrid>

@@ -10,9 +10,9 @@ import type { GatewaySettingsService } from './service.js';
 
 const PROJECT_PATH = '/v1/projects/project_1/gateway';
 
-function emptyEnforcementDocument(): RulesDocument {
+function emptyGuardrailsDocument(): RulesDocument {
   return {
-    enforcement: { settings: {}, rules: [] },
+    guardrails: { settings: {}, rules: [] },
     diagnosis: { rules: [] },
   };
 }
@@ -20,21 +20,21 @@ function emptyEnforcementDocument(): RulesDocument {
 function rulesServiceStub(document?: Partial<RulesDocument>): {
   service: RulesService;
   getDocument: ReturnType<typeof vi.fn>;
-  replaceEnforcementProfile: ReturnType<typeof vi.fn>;
+  replaceGuardrailsProfile: ReturnType<typeof vi.fn>;
 } {
   const getDocument = vi.fn(async () => ({
-    ...emptyEnforcementDocument(),
+    ...emptyGuardrailsDocument(),
     ...document,
-    enforcement: {
-      ...emptyEnforcementDocument().enforcement,
-      ...document?.enforcement,
+    guardrails: {
+      ...emptyGuardrailsDocument().guardrails,
+      ...document?.guardrails,
     },
   }));
-  const replaceEnforcementProfile = vi.fn(async () => getDocument());
+  const replaceGuardrailsProfile = vi.fn(async () => getDocument());
   return {
     getDocument,
-    replaceEnforcementProfile,
-    service: { getDocument, replaceEnforcementProfile } as unknown as RulesService,
+    replaceGuardrailsProfile,
+    service: { getDocument, replaceGuardrailsProfile } as unknown as RulesService,
   };
 }
 
@@ -148,7 +148,7 @@ describe('gateway settings model policies', () => {
     expect(await response.json()).toMatchObject({
       preview: { outcome: 'blocked', matchesExpected: true },
     });
-    expect(rulesService.replaceEnforcementProfile).not.toHaveBeenCalled();
+    expect(rulesService.replaceGuardrailsProfile).not.toHaveBeenCalled();
   });
   it.each([
     { target: 'tool_call', toolName: 'lookup', sample: '{invalid' },
@@ -175,7 +175,7 @@ describe('gateway settings model policies', () => {
       }),
     });
     expect(response.status).toBe(400);
-    expect(rulesService.replaceEnforcementProfile).not.toHaveBeenCalled();
+    expect(rulesService.replaceGuardrailsProfile).not.toHaveBeenCalled();
   });
   it('rejects a retired policy field on the settings write with a 400', async () => {
     const { app, updateForUser } = createApp();
@@ -308,9 +308,9 @@ describe('gateway settings model policies', () => {
 });
 
 describe('gateway guardrail profile', () => {
-  it('returns the unified enforcement family as a profile', async () => {
+  it('returns the unified guardrails family as a profile', async () => {
     const rules = rulesServiceStub({
-      enforcement: {
+      guardrails: {
         settings: { parallelChecks: true },
         rules: [
           {
@@ -375,7 +375,7 @@ describe('gateway guardrail profile', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(rules.replaceEnforcementProfile).toHaveBeenCalledWith('project_1', {
+    expect(rules.replaceGuardrailsProfile).toHaveBeenCalledWith('project_1', {
       settings: {},
       rules: [
         {
@@ -405,7 +405,7 @@ describe('gateway guardrail profile', () => {
     });
 
     expect(response.status).toBe(200);
-    const profile = rules.replaceEnforcementProfile.mock.calls[0]![1] as {
+    const profile = rules.replaceGuardrailsProfile.mock.calls[0]![1] as {
       settings: Record<string, unknown>;
     };
     expect(profile.settings).toEqual({
@@ -418,7 +418,7 @@ describe('gateway guardrail profile', () => {
 
   it('returns evidenceCapture in the guardrail profile read', async () => {
     const rules = rulesServiceStub({
-      enforcement: {
+      guardrails: {
         settings: {
           evidenceCapture: {
             includeFailed: true,
@@ -457,7 +457,7 @@ describe('gateway guardrail profile', () => {
         details: { path: 'rules' },
       },
     });
-    expect(rules.replaceEnforcementProfile).not.toHaveBeenCalled();
+    expect(rules.replaceGuardrailsProfile).not.toHaveBeenCalled();
   });
 
   it('reports the failing rule path for invalid parameters', async () => {
@@ -487,12 +487,12 @@ describe('gateway guardrail profile', () => {
         details: { path: 'rules[0]' },
       },
     });
-    expect(rules.replaceEnforcementProfile).not.toHaveBeenCalled();
+    expect(rules.replaceGuardrailsProfile).not.toHaveBeenCalled();
   });
 
   it('lets an API key with rules:read read the profile', async () => {
     const rules = rulesServiceStub({
-      enforcement: {
+      guardrails: {
         settings: { parallelChecks: true },
         rules: [
           {
@@ -517,7 +517,7 @@ describe('gateway guardrail profile', () => {
 
   it('lets an API key with guard:invoke read the profile', async () => {
     const rules = rulesServiceStub({
-      enforcement: {
+      guardrails: {
         settings: { parallelChecks: true },
         rules: [
           {
@@ -561,7 +561,7 @@ describe('gateway guardrail profile', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(rules.replaceEnforcementProfile).toHaveBeenCalledWith(
+    expect(rules.replaceGuardrailsProfile).toHaveBeenCalledWith(
       'project_1',
       expect.objectContaining({ settings: {} }),
     );
@@ -581,7 +581,7 @@ describe('gateway guardrail profile', () => {
     expect(await response.json()).toMatchObject({
       error: { message: 'API key missing capability: rules:write' },
     });
-    expect(rules.replaceEnforcementProfile).not.toHaveBeenCalled();
+    expect(rules.replaceGuardrailsProfile).not.toHaveBeenCalled();
   });
 
   it('rejects an API key with only guard:invoke on profile writes', async () => {
@@ -595,6 +595,6 @@ describe('gateway guardrail profile', () => {
     });
 
     expect(response.status).toBe(403);
-    expect(rules.replaceEnforcementProfile).not.toHaveBeenCalled();
+    expect(rules.replaceGuardrailsProfile).not.toHaveBeenCalled();
   });
 });

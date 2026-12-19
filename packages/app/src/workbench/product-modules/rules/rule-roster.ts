@@ -1,6 +1,7 @@
 import type { Component } from 'svelte';
 import ShieldCheck from '@lucide/svelte/icons/shield-check';
 import ScanSearch from '@lucide/svelte/icons/scan-search';
+import Brain from '@lucide/svelte/icons/brain';
 import Lock from '@lucide/svelte/icons/lock';
 import Wrench from '@lucide/svelte/icons/wrench';
 import MessageSquareWarning from '@lucide/svelte/icons/message-square-warning';
@@ -19,19 +20,24 @@ import {
   type DiagnosticRule,
   type DiagnosticRuleKey,
 } from '@provon/diagnostics/rules/definitions';
+import {
+  defaultMemoryRuleConfiguration,
+  type MemoryRule,
+  type MemoryRuleKey,
+} from '@provon/memory';
 
 /**
- * One roster across both rule families. The Rules page renders every rule as a
+ * One roster across all rule families. The Rules page renders every rule as a
  * row in this single list; family-specific editors stay behind each row.
  */
-export type RuleFamily = 'enforcement' | 'diagnosis';
+export type RuleFamily = 'guardrails' | 'diagnosis' | 'memory';
 
 /**
  * The one visual code for a rule family, rendered on every card's main tile
  * and on the filter tabs. Individual rules do not carry their own glyph on
  * the Rules surface; the tile tint still encodes the rule's current action.
- * The product-wide vocabulary is shield for guardrails and scan for
- * diagnostics.
+ * The product-wide vocabulary is shield for guardrails, scan for
+ * diagnostics, and brain for memory extraction.
  */
 export type RuleFamilyIconComponent = Component<{
   class?: string;
@@ -39,17 +45,19 @@ export type RuleFamilyIconComponent = Component<{
 }>;
 
 export const RULE_FAMILY_ICONS: Record<RuleFamily, RuleFamilyIconComponent> = {
-  enforcement: ShieldCheck,
+  guardrails: ShieldCheck,
   diagnosis: ScanSearch,
+  memory: Brain,
 };
 
 /** Accessible name for the family tile; sighted users read the glyph alone. */
 export const RULE_FAMILY_LABELS: Record<RuleFamily, string> = {
-  enforcement: 'Guardrail rule',
+  guardrails: 'Guardrail rule',
   diagnosis: 'Diagnostic rule',
+  memory: 'Memory rule',
 };
 
-export type RuleCategoryId = 'data' | 'tooling' | 'security' | 'quality' | 'budget';
+export type RuleCategoryId = 'data' | 'tooling' | 'security' | 'quality' | 'memory' | 'budget';
 
 export interface RuleCategory {
   id: RuleCategoryId;
@@ -63,6 +71,7 @@ export const RULE_CATEGORY_ORDER: readonly RuleCategoryId[] = [
   'tooling',
   'security',
   'quality',
+  'memory',
   'budget',
 ];
 
@@ -91,6 +100,12 @@ export const RULE_CATEGORIES: Record<RuleCategoryId, RuleCategory> = {
     description: 'Verify answers and task fulfillment against evidence',
     icon: ClipboardCheck,
   },
+  memory: {
+    id: 'memory',
+    label: 'Memory & context',
+    description: 'Extract durable facts from settled conversations and inject them as context',
+    icon: Brain,
+  },
   budget: {
     id: 'budget',
     label: 'Context budget',
@@ -107,11 +122,20 @@ const DIAGNOSTIC_CATEGORY: Record<DiagnosticRuleKey, RuleCategoryId> = {
   'answer-grounding': 'quality',
 };
 
+/** Every built-in memory rule belongs to the memory & context category. */
+const MEMORY_CATEGORY: Record<MemoryRuleKey, RuleCategoryId> = {
+  'project-conventions': 'memory',
+  'user-preferences': 'memory',
+  'architecture-decisions': 'memory',
+  'environment-facts': 'memory',
+  workflows: 'memory',
+};
+
 export interface UnifiedRuleEntry {
-  /** Stable across reloads: `enforcement:<wire-id>` / `diagnosis:<wire-id>`. */
+  /** Stable across reloads: `guardrails:<wire-id>` / `diagnosis:<wire-id>` / `memory:<wire-id>`. */
   uid: string;
   family: RuleFamily;
-  /** Semantic key: GuardrailRuleId or DiagnosticRuleKey. */
+  /** Semantic key: GuardrailRuleId, DiagnosticRuleKey, or MemoryRuleKey. */
   key: string;
   /** Wire identifier used by PATCH /rules/:id. */
   id: string;
@@ -158,7 +182,7 @@ function arraysEqual(left: string[], right: string[]): boolean {
 }
 
 /**
- * An enforcement plugin counts as configured when it is enabled or carries a
+ * A guardrail plugin counts as configured when it is enabled or carries a
  * non-default configuration. A disabled rule reset to its shipped defaults is
  * considered "not added" and lives only in the Add Rule catalog.
  */
@@ -173,7 +197,7 @@ export function guardrailConfigIsCustomized(
   );
 }
 
-export function isEnforcementAdded(
+export function isGuardrailAdded(
   rule: GuardrailRuleDef,
   record: GuardrailRule | undefined,
 ): boolean {
@@ -211,20 +235,20 @@ export function isDiagnosisAdded(rule: DiagnosticRule): boolean {
   return !jsonDeepEqual(rule.configuration, defaultDiagnosticRuleConfiguration());
 }
 
-export function buildEnforcementEntries(rules: readonly GuardrailRule[]): UnifiedRuleEntry[] {
+export function buildGuardrailEntries(rules: readonly GuardrailRule[]): UnifiedRuleEntry[] {
   const byId = new Map(rules.map((rule) => [rule.id, rule]));
   return guardrailRules.map((def) => {
     const wireId = guardrailPluginIds[def.rule as GuardrailRuleId];
     const record = byId.get(wireId);
     return {
-      uid: `enforcement:${wireId}`,
-      family: 'enforcement',
+      uid: `guardrails:${wireId}`,
+      family: 'guardrails',
       key: def.rule,
       id: wireId,
       label: def.label,
       summary: def.summary,
       category: def.group,
-      added: isEnforcementAdded(def, record),
+      added: isGuardrailAdded(def, record),
       enabled: record?.enabled === true,
     };
   });
@@ -244,30 +268,58 @@ export function buildDiagnosisEntries(rules: readonly DiagnosticRule[]): Unified
   }));
 }
 
+/** A memory family is added when active or carrying non-default configuration. */
+export function isMemoryAdded(rule: MemoryRule): boolean {
+  if (rule.status === 'enabled') return true;
+  return !jsonDeepEqual(rule.configuration, defaultMemoryRuleConfiguration(rule.key));
+}
+
+export function buildMemoryEntries(rules: readonly MemoryRule[]): UnifiedRuleEntry[] {
+  return rules.map((rule) => ({
+    uid: `memory:${rule.id}`,
+    family: 'memory',
+    key: rule.key,
+    id: rule.id,
+    label: rule.name,
+    summary: rule.description,
+    category: MEMORY_CATEGORY[rule.key],
+    added: isMemoryAdded(rule),
+    enabled: rule.status === 'enabled',
+  }));
+}
+
 export function buildRoster(
-  enforcement: readonly GuardrailRule[],
+  guardrails: readonly GuardrailRule[],
   diagnosis: readonly DiagnosticRule[],
+  memory: readonly MemoryRule[],
 ): UnifiedRuleEntry[] {
-  return [...buildEnforcementEntries(enforcement), ...buildDiagnosisEntries(diagnosis)];
+  return [
+    ...buildGuardrailEntries(guardrails),
+    ...buildDiagnosisEntries(diagnosis),
+    ...buildMemoryEntries(memory),
+  ];
 }
 
 export type FamilyFilter = 'all' | RuleFamily;
 
 /**
  * User-facing `?family=` query values. The internal family ids follow the
- * domain packages (`enforcement`/`diagnosis`); the URL speaks the product
- * vocabulary shown on the tabs (`guardrails`/`diagnostics`). The query key
- * stays `family` because the same key names the settings model families.
+ * domain packages (`guardrails`/`diagnosis`/`memory`); the URL speaks the
+ * product vocabulary shown on the tabs (`guardrails`/`diagnostics`/`memories`).
+ * The query key stays `family` because the same key names the settings model
+ * families. The guardrails value is identical on both layers.
  */
 export const RULE_FAMILY_QUERY_VALUE: Record<RuleFamily, string> = {
-  enforcement: 'guardrails',
+  guardrails: 'guardrails',
   diagnosis: 'diagnostics',
+  memory: 'memories',
 };
 
 /** Parse the `family` query value; unknown or absent values mean All. */
 export function familyFromQueryValue(value: string | null): FamilyFilter {
-  if (value === RULE_FAMILY_QUERY_VALUE.enforcement) return 'enforcement';
+  if (value === RULE_FAMILY_QUERY_VALUE.guardrails) return 'guardrails';
   if (value === RULE_FAMILY_QUERY_VALUE.diagnosis) return 'diagnosis';
+  if (value === RULE_FAMILY_QUERY_VALUE.memory) return 'memory';
   return 'all';
 }
 
@@ -327,7 +379,8 @@ export function countAddedByFamily(
   entries: readonly UnifiedRuleEntry[],
 ): Record<RuleFamily, number> {
   return {
-    enforcement: entries.filter((entry) => entry.family === 'enforcement' && entry.added).length,
+    guardrails: entries.filter((entry) => entry.family === 'guardrails' && entry.added).length,
     diagnosis: entries.filter((entry) => entry.family === 'diagnosis' && entry.added).length,
+    memory: entries.filter((entry) => entry.family === 'memory' && entry.added).length,
   };
 }

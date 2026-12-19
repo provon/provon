@@ -11,6 +11,7 @@ export * from './finding-observation-relations.js';
 export * from './finding-review-history.js';
 export * from './finding-work-items.js';
 export * from './rules.js';
+export * from './memory.js';
 export * from './observability.js';
 export * from './gateway-usage-limits.js';
 export * from './gateway-provider-keys.js';

@@ -1,165 +1,165 @@
+---
+description: Install Provon agent hooks for Claude Code, Codex, Cursor, OpenCode, and Pi — synchronous PreToolUse decisions, session evidence capture, fail modes, and memory injection.
+updated: 2026-12-19
+---
+
 # Agent hooks
 
-The Agent Hook is Provon's tool-execution boundary for local coding agents. `provon hook install`
-writes a synchronous `PreToolUse` hook that asks Provon for an allow/deny decision before a tool
-runs, and the asynchronous `PostToolUse`/`Stop` capture that uploads the session as evidence. The
-decision and evidence event sets are installed and removed together as one integration.
+Agent hooks are Provon's **tool-execution boundary for local coding agents**. One install writes a
+synchronous decision hook that asks Provon before a tool runs, plus evidence triggers that upload
+the session as trace data. Unlike [OpenTelemetry](../tracing/opentelemetry.md), hooks can stop an
+action in real time.
 
-Unlike [OpenTelemetry](../tracing/opentelemetry.md), hooks can stop an action in real time.
-
-## What gets installed
-
-| Tool     | Decision event (synchronous)                         | Evidence triggers                                                                                       |
-| -------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Claude   | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `SessionEnd`                       |
-| Codex    | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`        |
-| Cursor   | `preToolUse`                                         | `postToolUse`, `postToolUseFailure`, `stop`, `subagentStop`, `preCompact`, `sessionStart`, `sessionEnd` |
-| OpenCode | `tool.execute.before`                                | `tool.execute.after`, `session.idle`, compaction event                                                  |
-| dsh      | Use the [dsh plugin](./dsh.md) (`tools/pre-execute`) | Plugin session events                                                                                   |
-| Pi       | `tool_call`                                          | `tool_result`, `tool_execution_end`, `turn_end`, `agent_settled`, `session_shutdown`                    |
-
-> dsh is supported only through the native [DeepSeek Harness plugin](./dsh.md), installed with
-> `provon plugin install dsh`. It runs decisions and trace capture in-process with full
-> conversation context and records complete turns. `provon hook install --agent deepseek-harness`
-> is rejected with a pointer to the plugin command.
-
-Decision hooks run synchronously and must answer within the tool's hook timeout.
-Ordinary evidence hooks hand the payload to a detached reconciler and return
-immediately; `PreCompact` is a bounded synchronous barrier so the final evidence
-is flushed before the transcript can be rewritten. Every installed event invokes
-the same hidden runtime entry, `provon hook invoke <source> <event>`, which
-routes `preToolUse` to the decision path and the other events to the trace
-reconciler. The reconciler uses a per-conversation lock, stable record IDs, and
-ACK watermarks so overlapping triggers do not create duplicate batches.
-Plugin-based targets (OpenCode, Pi) run that entry from their native hook and
-translate a deny into the host's block contract. dsh uses the in-process bundle
-instead of the CLI entry.
-
-## Prerequisites
-
-- A Provon project and a project API key with:
-  - `guard:invoke` for the PreToolUse decision;
-  - `telemetry:ingest` for decision and session evidence.
-- A default project API key already includes both capabilities. Re-create older keys that predate
-  `guard:invoke`.
-- The hook launches the exact Node binary and CLI entry used at install time
-  (an upgrade-stable path when available), so a minimal GUI/IDE `PATH` does not
-  need a globally resolvable `provon`. The installer also prepends the Node
-  directory for child scripts.
-- The agent must trust the generated hook command. Codex records trust state automatically; Cursor
-  and Claude may prompt on first use.
-
-Authenticate before installing. Install reads the active profile, the global
-`--project`/`--api-key` flags, or the `PROVON_API_KEY` / `PROVON_PROJECT_ID` environment variables.
-
-```bash
-provon auth login
+```mermaid
+sequenceDiagram
+  participant H as Host agent
+  participant K as Provon hook
+  participant API as Provon API
+  H->>K: PreToolUse(tool call + delta)
+  K->>API: POST /v1/guard
+  API-->>K: allow / deny / ask
+  alt deny
+    K-->>H: deny reason (tool never runs)
+  else allow
+    K-->>H: continue
+  end
+  K-->>API: evidence spans (async reconciler)
 ```
 
 ## Install
 
-```bash
-# Install the Agent Hook: decision events plus bundled evidence capture
-provon hook install
+<Steps>
+  <Step title="Authenticate">
+    ```bash
+    provon auth login
+    ```
+    The installer reads the active profile, `--project` / `--api-key` flags, or
+    `PROVON_API_KEY` / `PROVON_PROJECT_ID`.
+  </Step>
+  <Step title="Install for your agents">
+    ```bash
+    provon hook install                       # every detected agent
+    provon hook install --agent claude-code  # one target
+    provon hook install --agent opencode,pi  # comma-separated
+    provon hook install --project-dir .      # repository-scoped instead of global
+    ```
+  </Step>
+  <Step title="Trust and verify">
+    Approve the hook when the host prompts (Codex records trust automatically). Run
+    `provon hook status` to confirm the installed entries.
+  </Step>
+</Steps>
 
-# Limit to agents with --agent (repeatable or comma-separated)
-provon hook install --agent claude-code --agent codex
-provon hook install --agent opencode,pi
+Re-running is idempotent: Provon-owned entries are replaced; other tools' hooks are untouched.
 
-# Repository-scoped instead of global
-provon hook install --project-dir .
-```
+## Events installed
 
-Re-running is idempotent: Provon-owned entries are replaced and other tools' hooks are left
-untouched.
+| Tool        | Decision event (synchronous)                         | Evidence triggers                                                                                       |
+| ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Claude Code | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `SessionEnd`                       |
+| Codex       | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`        |
+| Cursor      | `preToolUse`                                         | `postToolUse`, `postToolUseFailure`, `stop`, `subagentStop`, `preCompact`, `sessionStart`, `sessionEnd` |
+| OpenCode    | `tool.execute.before`                                | `tool.execute.after`, `session.idle`, compaction event                                                  |
+| Pi          | `tool_call`                                          | `tool_result`, `tool_execution_end`, `turn_end`, `agent_settled`, `session_shutdown`                    |
+| dsh         | Use the [DSH plugin](./dsh.md) (`tools/pre-execute`) | Plugin session events                                                                                   |
 
-### Fail mode
+> [!NOTE]
+> dsh is supported only through the native [DeepSeek Harness plugin](./dsh.md)
+> (`provon plugin install dsh`). `provon hook install --agent deepseek-harness` is rejected with a
+> pointer to that command.
 
-If the decision API cannot be reached, the hook follows the baked fail mode:
-
-```bash
-provon hook install --fail-mode closed
-```
-
-- `open` (default) allows the tool call and records a failed decision.
-- `closed` denies the tool call with a "Provon guard could not be reached" reason.
-
-A missing API key or a `401`/`403` from the decision API always denies, regardless of the fail mode:
-those are configuration errors, not transient outages. Use `closed` when availability of the agent is
-less important than preventing unguarded execution during an outage.
-
-### Default policy for new projects
-
-Newly provisioned projects enable a small high-precision blocking baseline, so an installed guard
-stops the highest-impact calls without extra setup:
-
-- **Secret leakage** (`secret-leak`, block) for credentials and keys in tool arguments/context;
-- a **catastrophic-command floor** on the tool-call denylist (root recursive `rm`, `mkfs`, direct
-  block-device writes, fork bombs, and similar). The baseline uses structural shell matching so
-  common wrappers, separators, flag reordering, root aliases, and argv arrays are not bypassed by
-  literal string variants.
-
-Model-backed / semantic rules remain audit-or-off because they need a model and carry false-positive
-cost. Every rule is editable or disable-able in **Rules → Guardrails**. The baseline is seeded only
-when a project is created; existing projects keep their stored rule configuration and are never
-overwritten. dsh defaults to `mode: protect`; the CLI hook always enforces the server decision.
+Every event invokes one hidden runtime entry, `provon hook invoke <source> <event>`. Decision
+events route to the guard; the rest feed an idempotent trace reconciler with a per-conversation
+lock, stable record ids, and ACK watermarks, so overlapping triggers never duplicate batches.
+Ordinary evidence hooks hand off to a detached process and return immediately; `PreCompact` is a
+bounded synchronous barrier that flushes evidence before the transcript is rewritten.
 
 ## Decision semantics
 
-The hook calls `POST /v1/guard` with the pending-tool-call envelope: a stable `conversationId`, the exact
-pending tool call, and only the new `delta` transcript entries since the previous `cursor`, plus
-runtime posture, workspace facts, and project instructions. The server merges the delta with the
-durable trace window (trace ingestion is required and is the single store); the hook persists its
-cursor on disk so short-lived hook processes do not resend or duplicate entries. The request is not
-an OpenAI chat request body and does not contain the pending call inside the transcript. See
-[Guardrail Evaluation API](../api/guardrail-evaluation.md) for the full contract.
+The hook posts the pending tool call, a stable `conversationId`, and only the new `delta` entries
+since the last cursor, plus runtime posture and workspace facts. The server merges the delta with
+the durable trace window. See the [Guardrail Evaluation API](../api/guardrail-evaluation.md).
 
-| Case                                  | Hook result                                                                                              |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Guardrails `off`                      | Allow; no decision span.                                                                                 |
-| `audit` with a match                  | Allow; record an audit decision with `would_block`/`would_ask`.                                          |
-| `enforce` with a `block`              | Deny; return the rule and a bounded reason to the agent.                                                 |
-| `enforce` with a `transform`          | Ask when the host supports confirmation; otherwise deny, because this boundary cannot rewrite arguments. |
-| `enforce` with `action-authorization` | Allow, deny, or ask based on the assessment and the project thresholds.                                  |
+| Rule result          | Hook behavior                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------ |
+| Rules off            | Allow; no decision span.                                                                         |
+| Audit match          | Allow; record `would_block` / `would_ask`.                                                       |
+| Enforce + block      | Deny; return the rule and a bounded reason to the agent.                                         |
+| Enforce + transform  | Ask on hosts that support confirmation; otherwise deny (this boundary cannot rewrite arguments). |
+| Action authorization | Allow / deny / ask from the assessment and project thresholds.                                   |
 
-The following rules are evaluated before execution: tool-call denylist, PII, secret leak, word list,
-semantic policy, and action authorization. Rules that require request bodies or complete output (for
-example structured output contracts) are available only on the full model-request evaluation path.
+Evaluated before execution: tool denylist, PII, secret leak, word list, semantic policy, and
+action authorization. Rules needing request bodies or complete output (for example structured
+output contracts) run only on the full model-request evaluation path.
 
-## Evidence
+## Fail mode and trust
+
+```bash
+provon hook install --fail-mode closed   # default is open
+```
+
+| Situation                            | `open` (default)               | `closed`                                      |
+| ------------------------------------ | ------------------------------ | --------------------------------------------- |
+| Decision API unreachable (transient) | Allow + record failed decision | Deny with "Provon guard could not be reached" |
+| Missing key, `401` / `403`           | Always deny                    | Always deny                                   |
+
+Configuration errors always deny regardless of fail mode. Choose `closed` when unguarded execution
+during an outage is unacceptable. The hook launches the exact Node binary and CLI entry captured at
+install time, so a minimal GUI `PATH` does not need a global `provon`.
+
+## Memory injection
+
+At session start, Claude Code and Cursor hooks can attach bounded project memory as
+`hookSpecificOutput.additionalContext`. The install default is `--memory-mode mcp` (on-demand MCP
+retrieval); opt into automatic context with:
+
+```bash
+provon hook install --memory-mode inject   # automatic session-start context
+provon hook install --memory-mode both     # plus MCP search_memories
+```
+
+Injection is best-effort with a 4-second timeout and never affects guarding. Codex, OpenCode, and
+Pi use the MCP `search_memories` tool instead. Full host matrix and modes:
+[Memory injection](../memory/injection.md).
+
+## Default protection for new projects
+
+New projects receive a small high-precision blocking baseline, so the guard stops high-impact calls
+with no setup:
+
+- **Secret leakage** (`secret-leak`, block) for credentials and keys in arguments/context.
+- **Catastrophic-command floor** on the tool denylist (root recursive `rm`, `mkfs`, block-device
+  writes, fork bombs, and similar), matched structurally so wrappers, separators, flag reordering,
+  and argv arrays are not bypassed.
+
+Model-backed rules start audit/off because they need a model and carry false-positive cost. Edit or
+disable everything in **Rules → Guardrails**. The baseline is seeded only at project creation;
+existing stored configuration is never overwritten.
+
+## Evidence in Traces
 
 Each decision — including an unmatched `allow` — is uploaded as a `provon.guard.tool_call` span so
-the guard funnel keeps its total/allowed/matched/failed denominator. The span reuses the
-transcript projection's deterministic trace id for the conversation, so the decision, the model
-review spans, and the surrounding transcript land in the same trace:
-
-- tool name, source, session id, and cwd;
-- decision (`allow`/`deny`/`ask`), status, mode, matched flag, and would-block/would-ask flags;
-- rule id, action, and a bounded reason;
-- risk level, user authorization, and p-deny when the authorization review runs.
-
-The existing transcript hooks upload the surrounding run. Child spans are sent
-once after OTLP acceptance; the mutable root span is sent when its content
-changes or when a turn/compaction/session boundary forces a final aggregate.
-In the Workbench, open the session trace to see the guard decision alongside
-the tool call, or filter **Traces** by the `provon.guard.tool_call` operation.
+the guard funnel keeps total/allowed/matched/failed denominators. It reuses the conversation's
+deterministic trace id, so decision, model-review spans, and transcript land in one trace. Filter
+**Traces** by `provon.guard.tool_call`. Decision spans store rule ids and bounded reasons, not raw
+tool arguments.
 
 ## Verify
 
-1. Install the hook for one tool: `provon hook install --agent claude-code`.
-2. Run a session and ask the agent to call a tool that matches an enforced rule.
-3. Confirm the tool call is denied in the agent, and a decision span appears in **Traces**.
-4. Switch the rule to Audit and repeat; the call should proceed with a `would_block` span.
+1. Install for one agent: `provon hook install --agent claude-code`.
+2. Ask the agent to run a tool call matching an enforced Block rule.
+3. Confirm the call is denied in the host and a decision span appears in **Traces**.
+4. Switch the rule to Audit and repeat: the call proceeds with a `would_block` span.
 
 ## Troubleshooting
 
-| Symptom                                | Likely cause                                                                          | Fix                                                                                                            |
-| -------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Hook installs but never denies         | No enabled Block rule matches, every rule is Off/Log, or the key lacks `guard:invoke` | Check the rule status/action on **Rules → Guardrails**; create a key with the default capabilities; re-install |
-| Hook denies everything                 | A broad rule with a Block action, or fail mode `closed` during an outage              | Review the rule; set its action to Log; confirm the API origin is reachable from the agent shell               |
-| Decision spans are missing             | Evidence events not installed, or `telemetry:ingest` missing                          | Re-run `provon hook install`; check the project key and `provon hook status`                                   |
-| Agent reports an untrusted hook        | The agent requires explicit trust for new commands                                    | Approve the Provon hook in the agent's hook/trust settings; Codex trust is written automatically               |
-| Tool arguments contain secrets in logs | The agent or reporter logged the raw payload                                          | Decision spans store rule ids and bounded reasons, not tool arguments; check the agent's own logging settings  |
+| Symptom                   | Likely cause                                                    | Fix                                                                       |
+| ------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Installs but never denies | No enabled Block rule, all Off/Log, or key lacks `guard:invoke` | Check **Rules → Guardrails**; use a default-capability key; reinstall.    |
+| Denies everything         | Broad Block rule or `closed` during outage                      | Set the rule to Log; verify API origin reachability from the agent shell. |
+| Missing decision spans    | Evidence events absent or key lacks `telemetry:ingest`          | Re-run install; check key and `provon hook status`.                       |
+| "Untrusted hook" prompt   | Host requires explicit approval                                 | Approve in the agent's hook/trust settings.                               |
+| No memory context         | Mode `off`, no active memories, or unsupported host             | Use `--memory-mode inject` on Claude/Cursor; otherwise configure MCP.     |
 
 ## Uninstall
 
@@ -167,5 +167,5 @@ the tool call, or filter **Traces** by the `provon.guard.tool_call` operation.
 provon hook uninstall
 ```
 
-Removes the integrated hook's Provon-owned decision and evidence entries from the selected tools.
-Use `provon plugin uninstall dsh` for the DeepSeek Harness plugin.
+Removes Provon-owned decision and evidence entries from the selected tools. For dsh use
+`provon plugin uninstall dsh`.

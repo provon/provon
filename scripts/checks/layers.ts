@@ -42,7 +42,7 @@ const LAYERS: readonly (readonly string[])[] = [
   ['gateway', 'tenancy', 'playground'],
   // Product capability domains: guardrail detection/decisions and diagnosis
   // semantics consuming observed evidence.
-  ['guardrails', 'diagnostics'],
+  ['guardrails', 'diagnostics', 'memory'],
   // Persistence adapters implementing ports declared by the domains above.
   ['meta-store', 'metering-store', 'telemetry-store'],
   // HTTP API and composition root.

@@ -93,6 +93,51 @@ export interface PiAiRequestHeaderContext {
   readonly purpose?: string;
 }
 
+/** One dynamic runtime-context contribution accepted by `ctx.systemPrompt`. */
+export interface SystemPromptContextContribution {
+  readonly name: string;
+  readonly order: number;
+  readonly text: string | ((context: SystemPromptAssemblyContext) => string);
+  readonly interpolate?: boolean;
+  readonly required?: boolean;
+}
+
+/** Subset of the assembly context passed to context text providers. */
+export interface SystemPromptAssemblyContext {
+  readonly session?: Session;
+}
+
+/** Structural subset of the host system-prompt registry this plugin uses. */
+export interface SystemPromptRuntime {
+  context(contribution: SystemPromptContextContribution): Disposer;
+}
+
+/** Minimal agent/message shapes carried by the `agent/pre-step` waterfall. */
+export interface AgentPreStepMessage {
+  readonly role?: string;
+  readonly content?: unknown;
+  readonly source?: unknown;
+}
+
+export interface AgentPreStepPayload {
+  readonly agent?: {
+    readonly id?: string;
+    readonly session?: { readonly id?: string };
+  };
+  readonly messages: readonly AgentPreStepMessage[];
+  readonly turn?: number;
+  readonly step?: number;
+  readonly signal?: AbortSignal;
+}
+
+export type AgentPreStepDecision =
+  | { readonly kind: 'reject'; readonly [key: string]: unknown }
+  | {
+      readonly kind: string;
+      readonly messages: readonly AgentPreStepMessage[];
+      readonly [key: string]: unknown;
+    };
+
 export interface HostEvents {
   'tools/pre-execute': (
     exec: ToolExecution,
@@ -105,6 +150,10 @@ export interface HostEvents {
     headers: Headers,
     next: () => Headers,
   ) => Headers;
+  'agent/pre-step': (
+    payload: AgentPreStepPayload,
+    next: () => Promise<AgentPreStepDecision>,
+  ) => Promise<AgentPreStepDecision>;
 }
 
 export interface Context {
@@ -112,5 +161,7 @@ export interface Context {
   effect(callback: () => void | Disposer): Disposer;
   get(name: 'commands'): CommandRuntime | undefined;
   get(name: 'settings'): SettingsRuntime | undefined;
+  get(name: 'systemPrompt'): SystemPromptRuntime | undefined;
+  get(name: string): unknown;
   logger?: LoggerService;
 }

@@ -29,6 +29,9 @@
       "path": "../mcp"
     },
     {
+      "path": "../memory"
+    },
+    {
       "path": "../model-pricing"
     },
     {

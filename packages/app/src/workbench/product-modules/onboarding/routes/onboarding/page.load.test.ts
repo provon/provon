@@ -23,15 +23,16 @@ function invokeRuleLoad(fetch: typeof fetch, project = 'project_1') {
 }
 
 const rulesDocument = {
-  enforcement: {
+  guardrails: {
     settings: { mode: 'enforce' },
     rules: [],
   },
   diagnosis: { rules: [] },
+  memory: { rules: [] },
 };
 
 describe('onboarding rule stage route data', () => {
-  it('loads the unified rules document and passes enforcement as route-owned data', async () => {
+  it('loads the unified rules document and passes guardrails as route-owned data', async () => {
     const calls: string[] = [];
     const fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -54,12 +55,12 @@ describe('onboarding rule stage route data', () => {
 
     const data = (await invokeRuleLoad(fetch)) as Awaited<ReturnType<typeof load>> & {
       stage: string;
-      initialEnforcement: unknown;
+      initialGuardrails: unknown;
       initialLoadError: string | null;
     };
 
     expect(data.stage).toBe('rule');
-    expect(data.initialEnforcement).toEqual(rulesDocument.enforcement);
+    expect(data.initialGuardrails).toEqual(rulesDocument.guardrails);
     expect(data.initialLoadError).toBeNull();
     expect(calls.some((url) => url.includes('/projects/project_1/rules'))).toBe(true);
   });
@@ -84,12 +85,12 @@ describe('onboarding rule stage route data', () => {
     }) as unknown as typeof fetch;
 
     const data = (await invokeRuleLoad(fetch)) as Awaited<ReturnType<typeof load>> & {
-      initialEnforcement: null;
+      initialGuardrails: null;
       initialLoadError: string;
     };
 
     expect(data.stage).toBe('rule');
-    expect(data.initialEnforcement).toBeNull();
+    expect(data.initialGuardrails).toBeNull();
     expect(data.initialLoadError).toContain('Could not load');
   });
 });

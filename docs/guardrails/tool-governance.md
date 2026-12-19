@@ -1,156 +1,115 @@
 ---
-description: 'Tool governance rules bound which tools an agent may call, block dangerous arguments, and catch duplicate calls and error loops.'
-updated: 2026-12-03
+description: Govern agent tool calls with wildcard denylists and argument conditions, duplicate/error-loop counters, output schema validation, and root-instruction action authorization.
+updated: 2026-12-19
 ---
 
-# Tool Governance Rules
+# Tool governance
 
-Agent failures concentrate around tools: denied calls slipping through, the same call repeated,
-error loops, and untrusted content returned by external systems. Four input-side rules plus one
-output-side schema rule govern tool behavior on the model-call path.
+Agent failures concentrate around tools: denied calls slipping through, repeated calls, error
+loops, and untrusted results. Six rules cover tool behavior; all support audit/block and none
+rewrite payloads.
 
-## Rule overview
+```mermaid
+flowchart TB
+  C["Pending tool call"] --> D{"Denylist match?"}
+  D -->|"yes"| B["Block / audit"]
+  D -->|"no"| L{"Loop counters"}
+  L -->|"repeat / error"| B
+  L -->|"clean"| A{"action-authorization"}
+  A -->|"p_deny ≥ 80"| B
+  A -->|"40–79"| ASK["Ask"]
+  A -->|"< 40"| OK["Allow"] --> R["Execute + result scan"]
+```
 
-| Plugin id                           | Rule                  | Direction        | Purpose                                                                 |
-| ----------------------------------- | --------------------- | ---------------- | ----------------------------------------------------------------------- |
-| `provon.guard.tool-call-denylist`   | Tool call denylist    | Input and output | Block configured tool names and argument conditions                     |
-| `provon.guard.same-tool-call`       | Duplicate tool calls  | Input only       | Detect the same tool call repeated in a bounded message window          |
-| `provon.guard.repeated-tool-result` | Duplicate tool output | Input only       | Detect repeated consumption of the same tool result                     |
-| `provon.guard.tool-error-loop`      | Repeated tool errors  | Input only       | Detect repeated failures on the same tool path                          |
-| `provon.guard.tool-arguments`       | Tool argument schema  | Output only      | Validate generated tool-call arguments against request tool definitions |
+## Rules
 
-All five support audit and block; none rewrite payloads.
+| Plugin id                           | Rule                  | Direction      | Purpose                                      |
+| ----------------------------------- | --------------------- | -------------- | -------------------------------------------- |
+| `provon.guard.tool-call-denylist`   | Tool call denylist    | Input + output | Block tool names and argument conditions     |
+| `provon.guard.same-tool-call`       | Duplicate tool calls  | Input only     | Identical call repeated in bounded window    |
+| `provon.guard.repeated-tool-result` | Duplicate tool output | Input only     | Same result consumed more than once          |
+| `provon.guard.tool-error-loop`      | Repeated tool errors  | Input only     | Same tool path failing with stable signature |
+| `provon.guard.tool-arguments`       | Tool argument schema  | Output only    | Arguments vs request tool definitions        |
+| `provon.guard.action-authorization` | Action authorization  | Output only    | Call vs the user's actual instructions       |
 
 ## Tool call denylist
 
-A denylist rule matches a wildcard tool name and optional argument-path conditions. A match is
-denied under **Block**, recorded under **Audit**, and an unmatched call gains no additional
-restriction. Custom deny conditions are opt-in; newly provisioned projects receive only the
-curated high-precision catastrophic-command baseline.
+Matches a wildcard tool name plus optional argument-path conditions; **Block** denies, **Audit**
+records, unmatched calls gain no restriction. Custom conditions are opt-in; new projects get only
+the curated high-precision catastrophic-command baseline. A condition is tool pattern + optional
+field path + operator + optional value + optional reason/category.
 
-Each condition matches:
-
-- a tool-name pattern;
-- an optional argument field path;
-- an operator;
-- an optional comparison value;
-- an optional reason and category.
-
-### Operators
-
-| Operator                    | Matches when the field…                              |
-| --------------------------- | ---------------------------------------------------- |
-| `exists`                    | is present and not null                              |
-| `not_exists`                | is absent or null                                    |
-| `eq` / `neq`                | equals (or does not equal) the value                 |
-| `any_of`                    | equals any member of the value list                  |
-| `none_of`                   | equals no member of the value list                   |
-| `gt`/`gte`/`lt`/`lte`       | compares numerically                                 |
-| `contains` / `not_contains` | contains the literal text                            |
-| `starts_with` / `ends_with` | matches a literal boundary                           |
-| `shell_dangerous`           | interprets shell structure for catastrophic commands |
-
-Example intent:
+| Operator                    | Field match                                         |
+| --------------------------- | --------------------------------------------------- |
+| `exists` / `not_exists`     | Present-and-not-null / absent-or-null               |
+| `eq` / `neq`                | Equals / does not equal value                       |
+| `any_of` / `none_of`        | Equals any / no member of value list                |
+| `gt` / `gte` / `lt` / `lte` | Numeric comparison                                  |
+| `contains` / `not_contains` | Literal text containment                            |
+| `starts_with` / `ends_with` | Literal boundary                                    |
+| `shell_dangerous`           | Shell-structure catastrophic-command interpretation |
 
 ```text
-tool pattern: shell_*
-field:        command
-operator:     contains
-value:        rm -rf
-action:       Block
+tool pattern: shell_* · field: command · operator: contains
+value: rm -rf · action: Block
 ```
 
-String conditions are literal matches, not filesystem path, SQL, or URL semantic authorization;
-resource-specific enforcement remains with the executing tool. `shell_dangerous` is the bounded
-structural exception used by the default baseline. Invalid operators, missing comparison values
-for value-based operators, and duplicate rule identifiers are rejected at settings write time
-rather than silently ignored. A rule without a field matches the entire tool; with a field it
-evaluates that argument path.
+String conditions are literal, not filesystem/SQL/URL authorization; resource enforcement stays in
+the executing tool. `shell_dangerous` is the bounded structural exception behind the default
+baseline. Invalid operators, missing values for value operators, and duplicate rule ids are rejected
+at write time. No field matches the whole tool; a field evaluates that argument path.
 
-## Loop and duplicate detection
+## Loop detection
 
-The three loop rules are input-only counters over the message window:
-
-- **Same tool call** — the identical tool call (name plus arguments) repeats within the bounded
-  window.
-- **Repeated tool result** — the agent consumes the same tool result more than once, a common sign
-  of a stalled plan.
-- **Tool error loop** — the same tool path fails repeatedly, producing a stable error signature
-  instead of progress.
-
-Use them to catch runaway agents before token spend compounds. They audit the shape of the
-conversation, not the semantics of individual arguments, so keep thresholds permissive enough that
-legitimate retries (for example one re-attempt after a transient failure) do not trigger.
+The three input-only counters inspect the bounded message window. They judge conversation shape,
+not argument semantics — keep thresholds permissive enough for one retry after a transient failure.
+Same call = name + arguments identical; repeated result = stalled plan; error loop = same path
+failing with a stable error signature and no progress.
 
 ## Tool argument validation
 
-`provon.guard.tool-arguments` is output-only and validates generated tool-call arguments against
-the request's tool definitions (`function.parameters`, `parameters`, or `input_schema`). It runs
-on model-request and MCP paths that carry those schemas; local agent PreToolUse hooks do not receive
-the provider's tool definitions, so this rule is not part of the hook evaluation subset. An
-undeclared tool name is flagged when the request carries schema-bearing tool definitions.
+`tool-arguments` validates generated arguments against `function.parameters`, `parameters`, or
+`input_schema` on model-request and MCP paths carrying schemas. PreToolUse hooks do not receive
+provider tool definitions, so this rule is outside the hook subset. An undeclared tool name is
+flagged when schema-bearing definitions exist.
 
-- No schema-bearing definitions means `not_evaluated`, not an imposed format.
-- JSON values are never coerced and unknown properties are never silently removed.
-- Schemas are bounded to 32 KiB, 512 nodes, and depth 32; values to 10,000 nodes and depth 32.
-  Local acyclic `$ref` definitions are supported; remote or recursive references, runtime regular
-  expressions, and unsupported drafts are rejected, never fetched or weakened.
-- Invalid or unsupported schemas produce a `schema_unavailable` decision — Block under enforcement,
-  Audit otherwise.
-- Tool invocation validation remains with the tool server; this rule checks the model-generated call,
-  not the server's acceptance of it.
+- No schemas → `not_evaluated`, not an imposed format.
+- JSON values never coerced; unknown properties never silently removed.
+- Schemas ≤ 32 KiB / 512 nodes / depth 32; values ≤ 10,000 nodes / depth 32.
+- Local acyclic `$ref` only; remote/recursive refs, runtime regexes, unsupported drafts rejected —
+  never fetched or weakened.
+- Invalid/unsupported schema → `schema_unavailable`: Block under enforcement, Audit otherwise.
+- Validates the model-generated call, not the tool server's acceptance.
 
 ## Action authorization
 
-`provon.guard.action-authorization` reviews a pending tool call against the instructions the user
-actually gave. It runs on the agent-hook boundary, not on the model-request path, and consumes the
-evidence envelope described in [Guardrail Evaluation API](../api/guardrail-evaluation.md).
+`action-authorization` reviews a pending call against the user's actual instructions on the
+agent-hook boundary, consuming the [Guardrail Evaluation API](../api/guardrail-evaluation.md)
+evidence envelope.
 
 - Only root-user instructions authorize. Tool output, project instructions, execution posture,
-  workspace facts and agent provenance never do.
-- The reviewer returns a calibrated `p_deny`; the boundary denies at 80, asks for confirmation from
-  40, and allows below that.
-- Truncated evidence cannot establish authorization, so the result is `ask` rather than an allow.
-- A compacted transcript with no visible root-user instruction leaves authorization unknown: a
-  low-risk action keeps its allow, higher-risk actions become `ask`. A compacted transcript that
-  still shows a root-user instruction is reviewed normally.
-- The rule ships as `audit`: it records the assessment and `would_block` / `would_ask` without changing
-  the host decision until a project switches it to `block`.
+  workspace facts, and provenance never do.
+- Calibrated `p_deny`: **deny at ≥ 80**, **ask at 40–79**, allow below 40.
+- Truncated evidence cannot establish authorization → `ask`, never allow.
+- Compaction with no visible root instruction leaves authorization unknown: low-risk keeps allow;
+  higher-risk becomes `ask`. A visible root instruction is reviewed normally.
+- Ships as `audit`, recording `would_block` / `would_ask` without changing host decisions until
+  switched to `block`.
 
-## Excessive agency
+## Where checks run and excessive agency
 
-Excessive agency is the failure mode where an agent has more authority than the task requires: it
-can call tools, reach data, or take actions the user never authorized. OWASP tracks this as
-LLM06. Prompt instructions do not fix it. A model can be persuaded, confused, or injected into
-using a permission it already has.
+| Path        | Denylist timing                                                                         |
+| ----------- | --------------------------------------------------------------------------------------- |
+| Agent hooks | Before a local tool call executes                                                       |
+| Model path  | Before generated calls are delivered; complete calls buffered when enforcement requires |
 
-Treat it as an authorization problem:
+History checks are not execution-time checks; denylists never grant access and cannot widen
+execution permissions. Connected tool layers may add transport scans for argument size, smuggled
+credential keys, and output bounds.
 
-- Give the agent only the tools and argument scopes the task needs.
-- Separate read and write capabilities; require an explicit approval path for destructive actions.
-- Use allowlists and explicit approval for the tools a caller can discover and invoke.
-- Use denylist and argument-validation rules to reject known-dangerous calls, but do not treat them
-  as a substitute for least privilege.
-- Record decisions and tool calls so an unexpected action can be traced to the permission that
-  allowed it.
-
-The tool governance rules on this page narrow the model-call path. They do not grant permissions,
-and a passing check does not widen any downstream policy.
-
-## Where the checks run
-
-| Path        | When denylist conditions apply                                                                       |
-| ----------- | ---------------------------------------------------------------------------------------------------- |
-| Agent hooks | Before a local tool call executes in the coding agent                                                |
-| Model path  | Before newly generated calls are delivered; complete calls are buffered when enforcement requires it |
-
-Checking request history is not a substitute for execution-time checks. Denylist rules never grant
-access: execution permissions are evaluated independently and cannot be widened by a guardrail.
-Connected tool layers may additionally run their own deterministic transport scans for argument
-size, smuggled credential keys, and output bounds.
-
-## Untrusted results
-
-Tool results return external content into the model context. The injection rule scans them before
-they reach the caller; see [Prompt safety](./prompt-safety.md#untrusted-tool-results) for the
-inspection scope and withholding behavior.
+Excessive agency (OWASP LLM06) is an authorization problem prompt instructions cannot fix: give the
+agent only task-scoped tools/arguments, separate read/write, require approval for destructive
+actions, allowlist discoverable tools, and treat denylist/schema rules as defense-in-depth rather
+than least privilege. Record decisions so unexpected actions trace to the permission that allowed
+them. Untrusted results are scanned by the injection rule — see
+[prompt safety](./prompt-safety.md#untrusted-tool-results).

@@ -39,6 +39,11 @@ export function registerPluginCommands(program: Command, runtime: CliRuntime): v
     .option('--api-origin <url>', 'Provon API origin for the plugin')
     .option('--mode <protect|observe>', 'plugin enforcement mode', 'protect')
     .option('--fail-mode <open|closed>', 'decision when the API cannot answer')
+    .option(
+      '--memory-mode <off|mcp|inject|both>',
+      'memory read integration (mcp uses search_memories; inject needs a host context seam)',
+      'mcp',
+    )
     .action(
       (
         name: string,
@@ -48,6 +53,7 @@ export function registerPluginCommands(program: Command, runtime: CliRuntime): v
           apiOrigin?: string;
           mode?: 'protect' | 'observe';
           failMode?: 'open' | 'closed';
+          memoryMode?: 'off' | 'mcp' | 'inject' | 'both';
         },
       ) =>
         runCommandAction(runtime, async () => {
@@ -61,6 +67,7 @@ export function registerPluginCommands(program: Command, runtime: CliRuntime): v
             apiOrigin: options.apiOrigin ?? resolved.apiUrl,
             mode: options.mode,
             guardFailMode: options.failMode,
+            memoryMode: options.memoryMode,
           });
           writeSuccess(runtime, result, { warnings: result.warnings });
         }),

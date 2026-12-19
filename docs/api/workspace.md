@@ -1,198 +1,194 @@
+---
+description: Workspace API reference — organizations, projects, project API keys and usage policies, Gateway model settings, the unified Rules document (guardrails, diagnosis, memory), integrations, and setup routes.
+updated: 2026-12-19
+---
+
 # Workspace API
 
-The Workspace API manages organizations, projects, project API keys, members, Gateway settings,
-Rules, and integrations. Most routes are project-qualified because they operate on a specific
-project or organization.
+The Workspace API manages organizations, projects, project API keys, members, Gateway/model settings,
+the unified Rules document, and integrations. Most routes are project-qualified
+(`/v1/projects/:projectId/...`). Base URL: `https://<your-provon-api-origin>/v1` (local:
+`http://127.0.0.1:3000/v1`).
 
-Base URL:
-
-```text
-https://<your-provon-api-origin>/v1
-```
+| Domain              | Routes                             | Credential                                     |
+| ------------------- | ---------------------------------- | ---------------------------------------------- |
+| Organizations       | `/v1/organizations...`             | Collection read: key; rest: session            |
+| Projects            | `/v1/projects...`                  | List/read: key or session; management: session |
+| API keys & policies | `/v1/projects/:id/api-keys...`     | Session only                                   |
+| Gateway settings    | `/v1/projects/:id/gateway...`      | Session, except guardrail profiles             |
+| Rules               | `/v1/projects/:id/rules...`        | Key `rules:*` or session `project:*`           |
+| Integrations        | `/v1/projects/:id/integrations...` | Session only                                   |
 
 ## Authentication
 
-Workspace routes accept two credential types:
+Two credential types are accepted where noted:
 
-- **Project API key** — `Authorization: Bearer <PROVON_API_KEY>`. The key selects the project for
-  public `/v1/*` routes. For project-qualified routes, the key must have access to the requested
-  `:projectId`.
-- **Signed-in Workbench session** — AuthJS session cookie. Used for `/v1/projects/:projectId/*`
-  routes when the calling user has the required project permission.
+- **Project API key** — `Authorization: Bearer <PROVON_API_KEY>`; selects one project. On
+  project-qualified routes the key must match `:projectId`.
+- **Workbench session** — AuthJS cookie; requires the role permission for the action.
 
-The organization and project collection routes in the table below are reachable from a project API
-key. The remaining organization, project, membership, and API-key management routes are
-session-only: they return `401 UNAUTHORIZED` ("workspace session required") when called with a
-bearer API key, because they depend on a signed-in human identity (membership role or onboarding
-state). Project-scoped Rules and guardrail profile routes additionally accept a project API key
-with the matching capability, as noted in the [Rules](#rules) and
-[Gateway Settings](#gateway-settings) sections.
+The org/project **collection reads** and the Rules/guardrail-profile routes accept API keys with
+the matching capability. All other organization, membership, key, and settings-management routes
+require a signed-in human actor; a bearer key receives `401 UNAUTHORIZED` ("workspace session
+required") or `403`. See [Authentication](./authentication.md) for the full capability vocabulary.
 
-| Operation                    | API key capability  | Workbench permission                                 | Reachable from API key? |
-| ---------------------------- | ------------------- | ---------------------------------------------------- | ----------------------- |
-| List organizations           | `workspace:read`    | n/a (user-scoped)                                    | Yes                     |
-| Create an organization       | — (user actor only) | n/a (user-scoped)                                    | No\*                    |
-| List projects                | `workspace:read`    | n/a (user-scoped)                                    | Yes                     |
-| Create a project             | `workspace:write`   | `organization:projects:create`                       | Yes                     |
-| Read/update/delete a project | —                   | `project:read` / `project:update` / `project:delete` | No                      |
-| Manage project members       | —                   | `project:members:write`                              | No                      |
-| Manage project API keys      | —                   | `project:apiKeys:write`                              | No                      |
-| Manage Gateway settings      | —                   | `project:update`                                     | No                      |
-| Manage integrations          | —                   | `project:update`                                     | No                      |
+## Authorization matrix
 
-\* `POST /v1/organizations` rejects project API keys outright: the actor must resolve as a signed-in
-user (or a user-bound access token), not a project API key. Callers that only hold a project API
-key cannot provision new organizations.
+| Operation                     | API-key capability                          | Session permission                                   | Key reachable?                                               |
+| ----------------------------- | ------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
+| List organizations            | `workspace:read`                            | user-scoped                                          | Yes (returns the key's org, role `VIEWER`)                   |
+| Create organization           | —                                           | user actor with create rights                        | No — project keys rejected                                   |
+| List projects                 | `workspace:read`                            | user-scoped                                          | Yes (returns the key's project)                              |
+| Create project                | `workspace:write` checked first             | `organization:projects:create`                       | **No** — key actor fails the org-membership check with `403` |
+| Read/update/delete project    | —                                           | `project:read` / `project:update` / `project:delete` | No                                                           |
+| Manage project members        | —                                           | `project:members:write`                              | No                                                           |
+| Manage project API keys       | —                                           | `project:apiKeys:write`                              | No                                                           |
+| Manage Gateway/model settings | —                                           | `project:update`                                     | No (guardrail profiles excepted)                             |
+| Read/write unified Rules      | `rules:read` / `rules:write`                | `project:read` / `project:update`                    | Yes                                                          |
+| Read/write guardrail profile  | `rules:read`/`guard:invoke` · `rules:write` | `project:read` · `project:update`                    | Yes                                                          |
+| Manage integrations           | —                                           | `project:update`                                     | No                                                           |
 
-Project-scoped API keys also cannot create projects inside an organization they do not already
-belong to; the same `assertOrganizationProjectCreateAllowed` check that applies to browser users
-applies to bearer callers.
+> [!WARNING]
+> `POST /v1/projects` checks `workspace:write` first, but then applies
+> `assertOrganizationProjectCreateAllowed`: only a user actor with org role `MEMBER` or above (or a
+> system owner) passes. A project API key always fails this check, even with `workspace:write`.
+> `POST /v1/organizations` likewise requires a signed-in user or user-bound access token. Provisioning
+> for machine onboarding uses the session-backed `/v1/workspace/provision` route.
 
 ## Organizations
 
-Collection routes accept both credential types. The remaining routes are session-only.
+| Method   | Path                                                          | Purpose                      | Credential                        |
+| -------- | ------------------------------------------------------------- | ---------------------------- | --------------------------------- |
+| `GET`    | `/v1/organizations`                                           | List actor organizations     | Session or key (`workspace:read`) |
+| `POST`   | `/v1/organizations`                                           | Create organization (`name`) | Session/user token only           |
+| `GET`    | `/v1/organizations/:organizationId`                           | Read one organization        | Session                           |
+| `PATCH`  | `/v1/organizations/:organizationId`                           | Update `name` and/or `slug`  | Session                           |
+| `POST`   | `/v1/organizations/:organizationId/invitations`               | Invite member                | Session                           |
+| `DELETE` | `/v1/organizations/:organizationId/invitations/:invitationId` | Revoke invitation            | Session                           |
+| `POST`   | `/v1/organization-invitations/:token/accept`                  | Accept invitation            | Session                           |
+| `PATCH`  | `/v1/organizations/:organizationId/members/:memberId`         | Set member role              | Session                           |
+| `DELETE` | `/v1/organizations/:organizationId/members/:memberId`         | Remove member                | Session                           |
 
-| Method   | Path                                                          | Purpose                     | Credential                            |
-| -------- | ------------------------------------------------------------- | --------------------------- | ------------------------------------- |
-| `GET`    | `/v1/organizations`                                           | List actor organizations    | Session or API key (`workspace:read`) |
-| `POST`   | `/v1/organizations`                                           | Create an organization      | Session only (user actor)             |
-| `GET`    | `/v1/organizations/:organizationId`                           | Read one organization       | Session only                          |
-| `PATCH`  | `/v1/organizations/:organizationId`                           | Update `name` and/or `slug` | Session only                          |
-| `POST`   | `/v1/organizations/:organizationId/invitations`               | Invite a member             | Session only                          |
-| `DELETE` | `/v1/organizations/:organizationId/invitations/:invitationId` | Revoke an invitation        | Session only                          |
-| `POST`   | `/v1/organization-invitations/:token/accept`                  | Accept an invitation        | Session only                          |
-| `PATCH`  | `/v1/organizations/:organizationId/members/:memberId`         | Update member role          | Session only                          |
-| `DELETE` | `/v1/organizations/:organizationId/members/:memberId`         | Remove member               | Session only                          |
-
-Create an organization:
+Member roles are `OWNER` · `ADMIN` · `MEMBER` · `VIEWER`.
 
 ```bash
 curl -X POST "$PROVON_API_URL/organizations" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
+  -H "Authorization: Bearer $SESSION_OR_USER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name": "Acme AI"}'
 ```
 
-Invite a member (session-only; `role` is one of `OWNER`, `ADMIN`, `MEMBER`, `VIEWER`):
-
-```bash
-curl -X POST "$PROVON_API_URL/organizations/$ORG_ID/invitations" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"email": "colleague@example.com", "role": "MEMBER"}'
-```
-
 ## Projects
 
-`GET /v1/projects` and `POST /v1/projects` accept both credential types. The remaining routes are
-session-only.
+| Method   | Path                                      | Purpose                                          | Credential                                    |
+| -------- | ----------------------------------------- | ------------------------------------------------ | --------------------------------------------- |
+| `GET`    | `/v1/projects`                            | List projects; optional `?organizationId=`       | Session or key (`workspace:read`)             |
+| `POST`   | `/v1/projects`                            | Create project                                   | Session/user token (key rejected; see matrix) |
+| `GET`    | `/v1/projects/:projectId`                 | Read one project                                 | Session                                       |
+| `PATCH`  | `/v1/projects/:projectId`                 | Update project                                   | Session                                       |
+| `DELETE` | `/v1/projects/:projectId`                 | Delete project                                   | Session                                       |
+| `PUT`    | `/v1/projects/:projectId/members/:userId` | Set member role                                  | Session                                       |
+| `DELETE` | `/v1/projects/:projectId/members/:userId` | Remove member                                    | Session                                       |
+| `GET`    | `/v1/projects/:projectId/setup-status`    | Setup summary (masked first key + Gateway state) | Session                                       |
 
-| Method   | Path                                      | Purpose                                                     | Credential                             |
-| -------- | ----------------------------------------- | ----------------------------------------------------------- | -------------------------------------- |
-| `GET`    | `/v1/projects`                            | List projects (optional `?organizationId=`)                 | Session or API key (`workspace:read`)  |
-| `POST`   | `/v1/projects`                            | Create a project                                            | Session or API key (`workspace:write`) |
-| `GET`    | `/v1/projects/:projectId`                 | Read one project                                            | Session only                           |
-| `PATCH`  | `/v1/projects/:projectId`                 | Update project                                              | Session only                           |
-| `DELETE` | `/v1/projects/:projectId`                 | Delete project                                              | Session only                           |
-| `PUT`    | `/v1/projects/:projectId/members/:userId` | Set member role                                             | Session only                           |
-| `DELETE` | `/v1/projects/:projectId/members/:userId` | Remove member                                               | Session only                           |
-| `GET`    | `/v1/projects/:projectId/setup-status`    | Setup status summary (masked first API key + Gateway state) | Session only                           |
-
-Create a project:
+Create body: `organizationId` (required), `name` (required), optional `description`. Success returns
+`201` with the project record.
 
 ```bash
 curl -X POST "$PROVON_API_URL/projects" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
+  -H "Cookie: $PROVON_WORKBENCH_COOKIE" \
   -H "Content-Type: application/json" \
   -d '{"organizationId": "org_...", "name": "Production agents"}'
 ```
 
-## Project API Keys
+## Project API keys
 
-All project API key routes are session-only. They are used by the Workbench to mint, rename, and
-revoke keys and to attach per-key usage policies; a project API key cannot manage itself.
+All key routes are session-only; a key cannot mint or manage itself.
 
-| Method   | Path                                                               | Purpose                                                  |
-| -------- | ------------------------------------------------------------------ | -------------------------------------------------------- |
-| `GET`    | `/v1/projects/:projectId/api-keys`                                 | List project API keys                                    |
-| `POST`   | `/v1/projects/:projectId/api-keys`                                 | Create a project API key                                 |
-| `PATCH`  | `/v1/projects/:projectId/api-keys/:keyId`                          | Rename a key (set `name`; `name` may be `null` to clear) |
-| `DELETE` | `/v1/projects/:projectId/api-keys/:keyId`                          | Revoke a key                                             |
-| `POST`   | `/v1/projects/:projectId/api-keys/:keyId/usage-policies`           | Create a usage policy                                    |
-| `PATCH`  | `/v1/projects/:projectId/api-keys/:keyId/usage-policies/:policyId` | Update a usage policy                                    |
-| `DELETE` | `/v1/projects/:projectId/api-keys/:keyId/usage-policies/:policyId` | Delete a usage policy                                    |
+| Method   | Path                                                               | Purpose                              |
+| -------- | ------------------------------------------------------------------ | ------------------------------------ |
+| `GET`    | `/v1/projects/:projectId/api-keys`                                 | List keys                            |
+| `POST`   | `/v1/projects/:projectId/api-keys`                                 | Create key (`201`; full secret once) |
+| `PATCH`  | `/v1/projects/:projectId/api-keys/:keyId`                          | Rename (`name`; `null` clears)       |
+| `DELETE` | `/v1/projects/:projectId/api-keys/:keyId`                          | Revoke                               |
+| `POST`   | `/v1/projects/:projectId/api-keys/:keyId/usage-policies`           | Create usage policy (`201`)          |
+| `PATCH`  | `/v1/projects/:projectId/api-keys/:keyId/usage-policies/:policyId` | Update policy                        |
+| `DELETE` | `/v1/projects/:projectId/api-keys/:keyId/usage-policies/:policyId` | Delete policy                        |
 
-Create a key. The response includes the full secret once; store it immediately. When
-`capabilities` is omitted, the deployer grants the default set listed in
-[Authentication](./authentication.md#project-api-keys).
+Create body: `name` (string or `null`) and optional `capabilities` — any subset of the
+[capability vocabulary](./authentication.md#project-api-keys); unknown strings return `400`. Omit
+`capabilities` for the nine-capability default set.
 
 ```bash
 curl -X POST "$PROVON_API_URL/projects/$PROJECT_ID/api-keys" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
+  -H "Cookie: $PROVON_WORKBENCH_COOKIE" \
   -H "Content-Type: application/json" \
-  -d '{
-    "name": "CI ingest key",
-    "capabilities": ["telemetry:ingest"]
-  }'
+  -d '{ "name": "CI ingest key", "capabilities": ["telemetry:ingest", "telemetry:read"] }'
 ```
 
-A usage policy body includes:
+### Usage policy fields
 
-- `metric` — one of `requests`, `tokens`, or `cost_usd`.
-- `mode` — one of `rate_limit` or `budget`.
-- `limitValue` — positive number.
-- `windowPolicy` — one of `minute`, `hour`, `day`, `week`, `month`, `quarter`, `year`, `custom`,
-  or `lifetime`. When `windowPolicy` is `custom`, `customWindowSeconds` is required (positive
-  integer); it is rejected for every other window policy.
-- `model` — optional model name that scopes the policy to one model.
-- `enabled` — optional boolean; when omitted on create the deployer defaults it to `true`.
+| Field                 | Type     | Rules                                                                                            |
+| --------------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `metric`              | enum     | `requests` · `tokens` · `cost_usd`                                                               |
+| `mode`                | enum     | `rate_limit` · `budget`                                                                          |
+| `limitValue`          | number   | Positive                                                                                         |
+| `windowPolicy`        | enum     | `minute` · `hour` · `day` · `week` · `month` · `quarter` · `year` · `custom` · `lifetime`        |
+| `customWindowSeconds` | integer? | Required positive integer when `windowPolicy=custom`; rejected/ignored as null for other windows |
+| `model`               | string?  | Scope to one model name; empty/whitespace rejected                                               |
+| `enabled`             | boolean? | Defaults to `true` on create                                                                     |
 
-## Gateway Settings
+## Gateway settings
 
-Project Gateway settings configure the Gateway's own slices: provider keys, model policies,
-auto-router, and observability. Rule configuration — enforcement guardrails and diagnostic Rules
-— lives in the unified Rules store documented below.
+Gateway settings own the Gateway slices: provider keys, model policies, auto-router, and
+observability. Guardrails/diagnosis/memory **Rules** live in the unified Rules store below.
 
-| Method   | Path                                                 | Purpose                                                                                                                                                                 |
-| -------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/v1/projects/:projectId/gateway/settings`           | Read Gateway settings                                                                                                                                                   |
-| `PUT`    | `/v1/projects/:projectId/gateway/settings`           | Replace Gateway settings                                                                                                                                                |
-| `DELETE` | `/v1/projects/:projectId/gateway/settings`           | Delete Gateway settings                                                                                                                                                 |
-| `POST`   | `/v1/projects/:projectId/gateway/model-policies`     | Update model policies                                                                                                                                                   |
-| `POST`   | `/v1/projects/:projectId/gateway/auto-router`        | Update auto-router config                                                                                                                                               |
-| `GET`    | `/v1/projects/:projectId/gateway/guardrails`         | Read the enforcement GuardrailProfile (rules, `parallelChecks`, `evidenceCapture`); same data as the Rules Enforcement partition                                        |
-| `PUT`    | `/v1/projects/:projectId/gateway/guardrails`         | Replace the whole enforcement profile; response is the updated GuardrailProfile itself                                                                                  |
-| `POST`   | `/v1/projects/:projectId/gateway/guardrails/dry-run` | Test guardrail rules without saving (body requires `direction`: `input` or `output`, `sample`, optional `posture` (`enforce`/`audit`) and temporary `guardrails` draft) |
-| `POST`   | `/v1/projects/:projectId/gateway/observability`      | Update the observability slice: master `traceCapture.mode` and diagnostic filters                                                                                       |
-| `POST`   | `/v1/projects/:projectId/gateway/pause`              | Pause Gateway for the project                                                                                                                                           |
-| `POST`   | `/v1/projects/:projectId/gateway/resume`             | Resume Gateway for the project                                                                                                                                          |
+| Method   | Path                                                 | Purpose                                                                                 |
+| -------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET`    | `/v1/projects/:projectId/gateway/settings`           | Read settings                                                                           |
+| `PUT`    | `/v1/projects/:projectId/gateway/settings`           | Replace settings                                                                        |
+| `DELETE` | `/v1/projects/:projectId/gateway/settings`           | Delete settings                                                                         |
+| `POST`   | `/v1/projects/:projectId/gateway/model-policies`     | Merge model policies                                                                    |
+| `POST`   | `/v1/projects/:projectId/gateway/auto-router`        | Update auto-router config                                                               |
+| `GET`    | `/v1/projects/:projectId/gateway/guardrails`         | Guardrail profile (`rules`, `parallelChecks`, `evidenceCapture`, `onEvaluationFailure`) |
+| `PUT`    | `/v1/projects/:projectId/gateway/guardrails`         | Replace the whole profile; returns the updated profile                                  |
+| `POST`   | `/v1/projects/:projectId/gateway/guardrails/dry-run` | Test rules without saving                                                               |
+| `POST`   | `/v1/projects/:projectId/gateway/observability`      | Observability slice (`traceCapture.mode`, diagnostic filters)                           |
+| `POST`   | `/v1/projects/:projectId/gateway/pause`              | Pause Gateway for the project                                                           |
+| `POST`   | `/v1/projects/:projectId/gateway/resume`             | Resume Gateway                                                                          |
 
-The profile endpoints are compatibility-shaped views over the unified Rules store. `GET` accepts
+The profile endpoints are compatibility views over the unified Rules store. `GET`/dry-run accept
 `rules:read` or `guard:invoke` (sessions need `project:read`); `PUT` requires `rules:write`
-(sessions need `project:update`). The dry-run endpoint accepts `rules:read` or
-`guard:invoke` and can evaluate a temporary `guardrails` draft without persisting it.
+(sessions need `project:update`).
 
-## Rules
+Dry-run body: required `direction` (`input` · `output`), `sample`; optional `posture`
+(`enforce` default · `audit`), temporary `guardrails` draft (normalized but not persisted), plus
+preview fields `endpoint` (`chat-completions` · `responses` · `messages`), `requestBody`, `target`
+(`input` · `output` · `tool_call` · `tool_result`), `toolName` (required for tool targets), and
+`expected` (`allow` · `block`). Invalid direction/posture/sample return `400` with
+`INVALID_GUARDRAIL_DIRECTION`, `INVALID_GUARDRAIL_POSTURE`, `INVALID_GUARDRAIL_SAMPLE`, or
+`INVALID_GUARDRAIL_RULE`.
 
-All rule configuration — synchronous enforcement guardrails and asynchronous diagnostic Rules —
-is stored in the unified `rules` and `rule_family_settings` tables and managed through this API.
-Authentication accepts a project API key with `rules:read` / `rules:write`, or a signed-in session
-with `project:read` / `project:update`.
+## Unified Rules
 
-| Method  | Path                                                        | Purpose                                                                                                                                        |
-| ------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`   | `/v1/projects/:projectId/rules`                             | Full document: `{ enforcement: { settings, rules }, diagnosis: { rules } }`                                                                    |
-| `GET`   | `/v1/projects/:projectId/rules/:ruleId`                     | One rule view `{ owner, revision, rule }`                                                                                                      |
-| `PATCH` | `/v1/projects/:projectId/rules/:ruleId`                     | Update one enforcement or diagnosis rule (below)                                                                                               |
-| `PUT`   | `/v1/projects/:projectId/rules/family-settings/enforcement` | Replace the enforcement `GuardrailConfig` (failure policy, supporting capture toggles, parallel checks, …); per-rule action lives on each rule |
-| `PUT`   | `/v1/projects/:projectId/rules/family-settings/diagnosis`   | Replace diagnosis family settings (currently `scheduling`)                                                                                     |
-| `POST`  | `/v1/projects/:projectId/rules/reset`                       | Restore every built-in rule and family setting to defaults                                                                                     |
+All rule configuration — synchronous enforcement, asynchronous diagnosis, and memory extraction — is
+stored in the unified `rules` / `rule_family_settings` tables. Auth: key with `rules:read` /
+`rules:write`, or session with `project:read` / `project:update`.
 
-`GET /rules` provisions the built-in catalog on first open and returns:
+| Method  | Path                                                       | Purpose                                                                                         |
+| ------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `GET`   | `/v1/projects/:projectId/rules`                            | Full document: `{ guardrails: { settings, rules }, diagnosis: { rules }, memory: { rules } }`   |
+| `GET`   | `/v1/projects/:projectId/rules/:ruleId`                    | One view `{ owner, revision, rule }`                                                            |
+| `PATCH` | `/v1/projects/:projectId/rules/:ruleId`                    | Update one rule; parser selected by stored `owner`                                              |
+| `PUT`   | `/v1/projects/:projectId/rules/family-settings/guardrails` | Replace the guardrails `GuardrailConfig` (failure policy, capture toggles, `parallelChecks`, …) |
+| `PUT`   | `/v1/projects/:projectId/rules/family-settings/diagnosis`  | Replace diagnosis settings (currently `scheduling`)                                             |
+| `POST`  | `/v1/projects/:projectId/rules/reset`                      | Restore every built-in rule and family setting to defaults                                      |
+
+`GET /rules` provisions the built-in catalog on first open and returns three partitions:
 
 ```json
 {
-  "enforcement": {
+  "guardrails": {
     "settings": { "evidenceCapture": {} },
     "rules": [{ "id": "provon.guard.pii", "enabled": true, "config": {} }]
   },
@@ -200,65 +196,77 @@ with `project:read` / `project:update`.
     "rules": [
       { "id": "dgrl_…", "key": "runtime-reliability", "status": "enabled", "configuration": {} }
     ]
-  }
+  },
+  "memory": { "rules": [{ "id": "memr_…", "status": "enabled", "configuration": {} }] }
 }
 ```
 
-`PATCH /rules/:ruleId` is owner-specific. Enforcement rules accept:
+### PATCH by owner
 
-```json
-{
-  "enabled": true,
-  "priority": 10,
-  "config": {},
-  "expectedRevision": 3
-}
-```
+Every PATCH accepts an optional integer `expectedRevision` for optimistic concurrency and returns
+`{ "revision": 4, "rule": { … } }`.
 
-Every enabled enforcement rule retains its matches in the request trace and publishes a Finding
-from the structured match event. Diagnosis rules accept:
+| Owner        | Accepted body fields                                                                       | Notes                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `guardrails` | `enabled` (boolean), `priority` (integer or `null`), `config` (object), `expectedRevision` | At least one of the three config fields required                              |
+| `diagnosis`  | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | `configuration` merges over stored config and is normalized                   |
+| `memory`     | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | Memory rule settings; records are managed via the [Memory API](./memories.md) |
 
-```json
-{
-  "status": "enabled",
-  "configuration": { "minDiagnosticConfidence": 0.5 },
-  "expectedRevision": 3
-}
-```
+Diagnosis `configuration` keys: `keywords` (string[]), `minSignalScore` /
+`minDiagnosticConfidence` (0–1), `reviewModel` (string/null), `reviewerDiscoveryPolicy`,
+`signalOverrides` (`{ <category>: { enabled?, severity? } }`), `lexicon` (`locales`,
+`disableBuiltinIds`, `extraTables`), and `detectorSettings` (empty object only in this build).
 
-Diagnosis `configuration` keys merge into the stored configuration and are normalized; `status` is
-`enabled` or `disabled`. Every enabled diagnosis rule publishes reviewed detections as Findings
-while its analysis run is recorded in trace telemetry. Both forms return
-`{ "revision": 4, "rule": { … } }`. An unknown rule returns `404 RULE_NOT_FOUND`, invalid bodies
-return `400 INVALID_RULE_REQUEST`, and a stale `expectedRevision` returns
-`409 RULE_REVISION_CONFLICT`.
+Memory `configuration` keys:
 
-The read-only inspection routes `GET /v1/projects/:projectId/diagnostics/rules` and
-`GET .../diagnostics/rules/:ruleId` are also available under `diagnostics:read`; diagnostic
-backfills use `POST .../diagnostics/rules/:ruleId/backfill-requests` and on-demand runs use
-`POST /v1/projects/:projectId/diagnostics/analysis-runs` (both require `diagnostics:write`).
+| Key                 | Shape                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `keywords`, `focus` | string arrays                                                                                                  |
+| `kinds`             | subset of `user_preference` · `project_convention` · `architecture_decision` · `environment_fact` · `workflow` |
+| `extractionModel`   | string or `null`                                                                                               |
+| `minConfidence`     | number 0–1                                                                                                     |
+| `ttlDays`           | positive number or `null`                                                                                      |
+| `maxMemoriesPerRun` | positive integer                                                                                               |
+
+Memory rules extract durable facts from settled conversations; the extracted records and their
+lifecycle are documented in [Memory API](./memories.md) and [memory rules](../memory/rules.md).
+There is no `family-settings/memory` PUT; memory settings are per-rule PATCH only.
+
+Errors: unknown rule → `404 RULE_NOT_FOUND`; invalid body → `400 INVALID_RULE_REQUEST`; stale
+revision → `409 RULE_REVISION_CONFLICT`; unknown family owner on PUT → `404 UNKNOWN_RULE_FAMILY`.
+
+### Read-only diagnostics routes
+
+- `GET /v1/projects/:projectId/diagnostics/rules` and `GET .../diagnostics/rules/:ruleId` —
+  `diagnostics:read`.
+- `POST .../diagnostics/rules/:ruleId/backfill-requests` and
+  `POST /v1/projects/:projectId/diagnostics/analysis-runs` — `diagnostics:write`.
+
+See [Findings API](./findings.md).
 
 ## Integrations
 
-Project integrations connect Findings to issue trackers. All routes are session-backed.
+Project connectors link Findings to issue trackers and model/artifact sources. All routes are
+session-backed.
 
-| Method   | Path                                                       | Purpose                                                      |
-| -------- | ---------------------------------------------------------- | ------------------------------------------------------------ |
-| `GET`    | `/v1/projects/:projectId/integrations`                     | List configured connectors                                   |
-| `PUT`    | `/v1/projects/:projectId/integrations/:kind`               | Create or update a connector (`enabled`, `config`, `secret`) |
-| `PATCH`  | `/v1/projects/:projectId/integrations/:kind`               | Toggle a connector (`enabled: boolean`)                      |
-| `DELETE` | `/v1/projects/:projectId/integrations/:kind`               | Delete a connector                                           |
-| `GET`    | `/v1/projects/:projectId/integrations/:kind/authorize`     | Start OAuth authorization (redirects)                        |
-| `GET`    | `/v1/integrations/:kind/callback`                          | OAuth callback                                               |
-| `GET`    | `/v1/projects/:projectId/integrations/github`              | GitHub connector status (`{configured, connected}`)          |
-| `GET`    | `/v1/projects/:projectId/integrations/github/repositories` | List GitHub repositories                                     |
+| Method   | Path                                                       | Purpose                                       |
+| -------- | ---------------------------------------------------------- | --------------------------------------------- |
+| `GET`    | `/v1/projects/:projectId/integrations`                     | List configured connectors                    |
+| `PUT`    | `/v1/projects/:projectId/integrations/:kind`               | Create/update (`enabled`, `config`, `secret`) |
+| `PATCH`  | `/v1/projects/:projectId/integrations/:kind`               | Toggle (`enabled` required boolean)           |
+| `DELETE` | `/v1/projects/:projectId/integrations/:kind`               | Delete connector                              |
+| `GET`    | `/v1/projects/:projectId/integrations/:kind/authorize`     | Start OAuth (redirects)                       |
+| `GET`    | `/v1/integrations/:kind/callback`                          | OAuth callback                                |
+| `GET`    | `/v1/projects/:projectId/integrations/github`              | GitHub status `{configured, connected}`       |
+| `GET`    | `/v1/projects/:projectId/integrations/github/repositories` | List GitHub repositories                      |
 
-Supported connector kinds are `github`, `gitlab`, `linear`, and `jira`.
+Connector kinds: `github`, `gitlab`, `linear`, `jira` (issue-trackers / repair handoff) and
+`huggingface` (model/artifact source). Invalid kinds return a validation error; toggling a missing
+connector returns `404 CONNECTOR_NOT_FOUND`.
 
-## Account And Workspace Setup
+## Account and workspace setup
 
-These routes are session-backed and are used by the Workbench during onboarding and account
-management.
+Session-backed routes used by onboarding and account management.
 
 | Method  | Path                              | Purpose                             |
 | ------- | --------------------------------- | ----------------------------------- |
@@ -266,13 +274,13 @@ management.
 | `PATCH` | `/v1/account`                     | Update account settings             |
 | `POST`  | `/v1/account/session-revocations` | Revoke all other sessions           |
 | `GET`   | `/v1/workspace`                   | Read workspace summary              |
-| `GET`   | `/v1/workspace-initialization`    | Get default onboarding organization |
+| `GET`   | `/v1/workspace-initialization`    | Default onboarding organization     |
 | `PUT`   | `/v1/workspace-initialization`    | Ensure initial workspace            |
 | `POST`  | `/v1/workspace/provision`         | Provision first project and API key |
 
 ## Errors
 
-Workspace errors use the common API error envelope:
+Workspace errors use the common envelope:
 
 ```json
 {
@@ -284,12 +292,17 @@ Workspace errors use the common API error envelope:
 }
 ```
 
-Common status codes:
+| Status | Meaning                                                                                 |
+| ------ | --------------------------------------------------------------------------------------- |
+| `400`  | Validation error or missing required field (e.g. invalid capability, bad window policy) |
+| `401`  | Missing/invalid credential, or session required for a bearer key                        |
+| `403`  | Credential lacks capability or role permission                                          |
+| `404`  | Organization, project, key, member, rule, or connector missing                          |
+| `409`  | Conflict (duplicate slug, active invitation, stale `expectedRevision`)                  |
 
-| Status | Meaning                                                                  |
-| ------ | ------------------------------------------------------------------------ |
-| `400`  | Validation error or missing required field                               |
-| `401`  | Missing or invalid credential, or session required                       |
-| `403`  | Credential lacks capability or permission                                |
-| `404`  | Organization, project, key, or member missing                            |
-| `409`  | Conflict (duplicate slug, active invitation, anchor not in conversation) |
+## Related
+
+- [Authentication](./authentication.md) · [API overview](./index.md)
+- [Guardrail Evaluation](./guardrail-evaluation.md) · [Memory API](./memories.md) ·
+  [Findings API](./findings.md) · [Model Pricing](./model-pricing.md)
+- [Memory rules](../memory/rules.md) · [Playground API](./playground.md)

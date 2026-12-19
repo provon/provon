@@ -4,7 +4,7 @@ import {
   type FindingSeverity,
 } from '@provon/diagnostics/types';
 import type { FindingCommandStore } from '@provon/diagnostics/findings/store';
-import { ENFORCEMENT_OWNER } from '@provon/guardrails/rule-projection';
+import { GUARDRAILS_OWNER } from '@provon/guardrails/rule-projection';
 import type { RuleStore } from '@provon/rules';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import {
@@ -53,7 +53,7 @@ export interface FindingRulePolicy {
 
 /**
  * Load the guardrail rules that own Findings for this project: every enabled
- * enforcement rule publishes its structured matches. The diagnostic pipeline
+ * guardrail rule publishes its structured matches. The diagnostic pipeline
  * uses the same set so it never double-reports a trace the guardrail
  * dimension owns.
  */
@@ -61,7 +61,7 @@ export async function loadGuardrailFindingPolicies(
   ruleStore: RuleStore,
   projectId: string,
 ): Promise<Map<string, FindingRulePolicy>> {
-  const stored = await ruleStore.listRules(projectId, { owner: ENFORCEMENT_OWNER });
+  const stored = await ruleStore.listRules(projectId, { owner: GUARDRAILS_OWNER });
   const policies = new Map<string, FindingRulePolicy>();
   for (const entry of stored) {
     const rule = entry.rule;
@@ -250,7 +250,7 @@ function clusterFingerprint(fact: GuardrailMatchFact): string {
   // Stable across repeated occurrences of the same rule/action/category so the
   // Finding clusters; trace/span/location are intentionally excluded.
   return [
-    'guardrail-enforcement',
+    'guardrail-match',
     fact.pluginId,
     fact.action,
     fact.category ?? 'any-category',

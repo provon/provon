@@ -133,8 +133,8 @@ function hookEnvelope(): Record<string, unknown> {
   };
 }
 
-describe('rule-backed enforcement policy reaches the synchronous execution planes', () => {
-  it('exposes off posture before any enforcement rule is enabled', async () => {
+describe('rule-backed guardrail policy reaches the synchronous execution planes', () => {
+  it('exposes off posture before any guardrail rule is enabled', async () => {
     // An unprovisioned project has no rule rows at all, hence no enabled rule.
     const store = new MemoryRuleStore();
     const source = createRuleBackedToolCheckPolicySource(store);
@@ -160,7 +160,7 @@ describe('rule-backed enforcement policy reaches the synchronous execution plane
     const service = new RulesService(store);
     const source = createRuleBackedToolCheckPolicySource(store);
 
-    const patched = await service.patchEnforcementRule(PROJECT, DENYLIST_ID, {
+    const patched = await service.patchGuardrailRule(PROJECT, DENYLIST_ID, {
       enabled: true,
       config: { action: 'block', rules: [{ tool: 'Bash' }] },
     });
@@ -199,7 +199,7 @@ describe('rule-backed enforcement policy reaches the synchronous execution plane
     const service = new RulesService(store);
     const source = createRuleBackedToolCheckPolicySource(store);
 
-    await service.patchEnforcementRule(PROJECT, DENYLIST_ID, {
+    await service.patchGuardrailRule(PROJECT, DENYLIST_ID, {
       enabled: true,
       config: { action: 'block', rules: [{ tool: 'Bash' }] },
     });

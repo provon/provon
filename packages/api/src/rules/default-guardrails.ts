@@ -1,5 +1,5 @@
 /**
- * Secure-by-default enforcement for newly provisioned projects.
+ * Secure-by-default guardrails for newly provisioned projects.
  *
  * The catalog seeds every plugin disabled so the product never blocks on an
  * untrusted default. A small, high-precision subset is enabled out of the box:
@@ -13,7 +13,7 @@
  * parser.
  */
 
-export interface DefaultEnforcementSeed {
+export interface DefaultGuardrailSeed {
   enabled: boolean;
   config?: Record<string, unknown>;
 }
@@ -40,8 +40,8 @@ export function baselineDangerousCommandRules(): readonly Record<string, unknown
   ];
 }
 
-/** Plugin id -> seed applied when a project's enforcement rules are created. */
-function defaultEnforcementSeeds(): Readonly<Record<string, DefaultEnforcementSeed>> {
+/** Plugin id -> seed applied when a project's guardrail rules are created. */
+function defaultGuardrailSeeds(): Readonly<Record<string, DefaultGuardrailSeed>> {
   return {
     [SECRET_LEAK_ID]: { enabled: true, config: { action: 'block' } },
     [DENYLIST_ID]: {
@@ -58,6 +58,6 @@ function defaultEnforcementSeeds(): Readonly<Record<string, DefaultEnforcementSe
  * Builds the per-plugin seed for the whole catalog. Every plugin is present;
  * only the curated high-precision set is enabled.
  */
-export function enforcementSeedFor(pluginId: string): DefaultEnforcementSeed {
-  return defaultEnforcementSeeds()[pluginId] ?? { enabled: false };
+export function guardrailSeedFor(pluginId: string): DefaultGuardrailSeed {
+  return defaultGuardrailSeeds()[pluginId] ?? { enabled: false };
 }

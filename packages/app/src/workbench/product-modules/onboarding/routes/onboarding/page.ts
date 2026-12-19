@@ -64,11 +64,11 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
   if (stepProject && step === 'rule') {
     // Route-owned initial read for FirstRuleSetup; a failure is surfaced by
     // the component's retry state instead of failing the whole onboarding step.
-    let initialEnforcement: RulesDocument['enforcement'] | null = null;
+    let initialGuardrails: RulesDocument['guardrails'] | null = null;
     let initialLoadError: string | null = null;
     try {
       const document = await getRulesDocument(new ApiClient({ fetch }).withProject(stepProject.id));
-      initialEnforcement = document.enforcement;
+      initialGuardrails = document.guardrails;
     } catch {
       initialLoadError = 'Could not load the current rules configuration.';
     }
@@ -79,7 +79,7 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
       backHref: connectOnboardingHref(stepProject),
       discoverHref: discoverOnboardingHref(stepProject),
       homeHref: workspaceProjectRoutes.dashboard(stepProject.slug),
-      initialEnforcement,
+      initialGuardrails,
       initialLoadError,
       postProvisionRedirect: postProvisionRedirect ?? null,
     };

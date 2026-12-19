@@ -1,125 +1,127 @@
-# Telemetry Ingestion Boundaries
+---
+description: What enters Provon telemetry, which endpoint accepts each signal, acceptance versus readiness, size limits, retention modes, and failure semantics.
+updated: 2026-12-19
+---
 
-This page describes what can enter Provon telemetry, what each boundary observes, when an accepted payload is
-considered ready to read, and which retention and size choices users and operators control. It replaces the
-older internal storage walkthrough: implementation internals (queue names, storage adapters, and maintenance
-jobs) are documented for maintainers, not for operators of the public intake.
+# Telemetry architecture
 
-For application instrumentation, start with [Tracing](./index.md) and [OpenTelemetry setup](./opentelemetry.md).
-The wire contract lives in the [OTLP/HTTP API](../api/otlp.md); query surfaces in the
-[Trace read API](../api/traces.md) and [Telemetry Read API](../api/telemetry.md).
+The public ingestion boundaries: what can enter, what each source observes, when an accepted payload
+is readable, and which size/retention choices operators control. Storage internals stay with
+maintainers and the [self-hosting docs](../self-hosting/index.md).
 
-## Ingestion boundaries
+## Evidence flow
 
 ```mermaid
 flowchart LR
-  OT[OTLP/HTTP exporter] --> In[Provon intake]
-  CLI[CLI hooks and transcript sync] --> In
-  In --> Read[Traces, Sessions, Users, Findings]
+  subgraph src["Sources"]
+    A["OTLP SDKs / Collectors"]
+    B["Agent hooks"]
+    C["CLI transcript sync"]
+  end
+  A --> I["Intake · /v1/traces, /logs, /metrics"]
+  B --> I
+  C --> I
+  I --> S["Staging + queue"] --> N["Normalize + project"] --> D["Trace store"]
+  D --> SUM["Summaries"]
+  SUM --> X["Diagnosis → Findings"]
+  SUM --> M["Memory extraction"]
 ```
 
-| Boundary                      | Observes                                                                                           | Does not observe                                                               | Prerequisites                                                  |
-| ----------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| OTLP/HTTP exporter            | Whatever the SDK or Collector emits: spans, logs, metrics with recognized attributes               | Guardrail decisions; provider attempt details unless the exporter records them | `telemetry:ingest` key; OTLP/HTTP target                       |
-| CLI hooks and transcript sync | Persisted or streamed agent session events: messages, tool calls, results, usage, session identity | Upstream provider response bodies beyond the transcript; guardrail facts       | Authenticated CLI; local transcript files or live hook support |
+Settled traces feed [Findings](../findings/index.md) and [Memory](../memory/index.md); memories are
+reviewed and injected via [memory injection](../memory/injection.md).
 
-Both converge on the same project-scoped trace records, but each boundary's evidence differs. A Finding
-based on a transcript record cannot claim a guardrail fired on a model call, and an OTLP-only
-trace cannot show an internal tool step the exporter did not emit.
+## Two boundaries, different evidence
 
-## Accepted signals and endpoints
+| Boundary                    | Observes                                               | Does not observe                                       | Prerequisites                                     |
+| --------------------------- | ------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------- |
+| OTLP/HTTP exporter          | Spans, logs, metrics with recognized attributes        | Guardrail decisions; provider details unless recorded  | `telemetry:ingest`; OTLP/HTTP target              |
+| CLI hooks / transcript sync | Messages, tool calls, results, usage, session identity | Provider bodies beyond the transcript; guardrail facts | Authenticated CLI; transcript files or live hooks |
 
-| Endpoint           | Signal  | Notes                                                                                          |
-| ------------------ | ------- | ---------------------------------------------------------------------------------------------- |
-| `POST /v1/traces`  | Traces  | Primary signal for the Workbench, Sessions, and diagnostic Rules                               |
-| `POST /v1/logs`    | Logs    | Optional; listed and queried through the Telemetry Read API; do not enrich the span trajectory |
-| `POST /v1/metrics` | Metrics | Optional; aggregate usage and activity queries                                                 |
+Both converge on project-scoped traces, but a transcript Finding cannot claim a guard fired on a model
+call, and OTLP-only cannot show an unemitted tool step. Combining sources is additive — gaps stay
+empty.
 
-A runtime that has not enabled a signal rejects it with `501 OTLP_SIGNAL_NOT_ENABLED`. OTLP/gRPC is not
-exposed; accepted transport encodings are `identity`, `gzip`, and `deflate`, with JSON or protobuf payloads.
+## Endpoints and encodings
 
-## Acceptance versus readiness
+| Endpoint           | Signal  | Notes                                               |
+| ------------------ | ------- | --------------------------------------------------- |
+| `POST /v1/traces`  | Traces  | Primary signal for Workbench, Sessions, Rules       |
+| `POST /v1/logs`    | Logs    | Optional; Read API only; does not enrich trajectory |
+| `POST /v1/metrics` | Metrics | Optional; aggregate usage/activity                  |
 
-| Stage     | Meaning                                                                                  | Evidence                                   |
-| --------- | ---------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Accepted  | Decoded, authorized, staged, and queued; producer receives `200 { queued: true, jobId }` | Not yet queryable                          |
-| Processed | Records normalized, projected, and indexed; trace summaries refreshed                    | Records appear in Traces / Sessions        |
-| Readable  | Summary-backed list, search, and detail views return the record                          | Verified in the Workbench or CLI read-back |
+Unsupported on a runtime → `501 OTLP_SIGNAL_NOT_ENABLED`. OTLP/gRPC is not exposed; encodings
+`identity`, `gzip`, `deflate`; JSON or protobuf payloads.
 
-A `200` therefore never means "visible now." Summary materialization runs asynchronously; if an accepted payload
-never appears, use the intake failure checklist in [OpenTelemetry setup](./opentelemetry.md#troubleshooting) and
-the [troubleshooting guide](../get-started/troubleshooting.md#otlp-succeeds-but-no-trace-appears).
+## Accepted ≠ readable
 
-### Intake response codes
+| Stage     | Meaning                                                            | Evidence                   |
+| --------- | ------------------------------------------------------------------ | -------------------------- |
+| Accepted  | Decoded, authorized, staged, queued; `200 { queued: true, jobId }` | Not queryable              |
+| Processed | Normalized, projected, indexed; summaries refreshed                | Records in Traces/Sessions |
+| Readable  | Summary-backed list/search/detail return the record                | Verified in Workbench/CLI  |
 
-| Code                              | Meaning                                                    | Producer action                         |
-| --------------------------------- | ---------------------------------------------------------- | --------------------------------------- |
-| `200`                             | Staged and queued                                          | Do not resend the same batch            |
-| `401` / `403`                     | Invalid key or missing `telemetry:ingest`                  | Fix credentials; do not retry unchanged |
-| `402` `INGESTION_SUSPENDED`       | Project ingestion suspended                                | Resolve the suspension                  |
-| `413` `PAYLOAD_TOO_LARGE`         | Encoded declaration or decoded stream over the limit       | Reduce exporter batch size              |
-| `422` `VALIDATION_FAILED`         | Unsupported content type, encoding, or protobuf capability | Fix exporter configuration              |
-| `501` `OTLP_SIGNAL_NOT_ENABLED`   | Runtime does not accept that signal                        | Enable it or stop sending it            |
-| `503` `OTLP_STAGING_UNAVAILABLE`  | Staging temporarily unavailable                            | Retry with exponential backoff          |
-| `503` `INGEST_QUEUE_BACKPRESSURE` | Queue admission saturated                                  | Honor `Retry-After` and back off        |
+A `200` never means "visible now". Missing records? Use the
+[OTel troubleshooting](./opentelemetry.md#troubleshooting) and the
+[no-trace checklist](../get-started/troubleshooting.md#otlp-succeeds-but-no-trace-appears).
 
-Delivery is at-least-once at the transport layer; records are deduplicated by stable identity (payload hash for
-OTLP batches, source/session-derived IDs for transcripts), so safe retries do not create duplicate traces.
+| Code                              | Meaning                                       | Producer action                     |
+| --------------------------------- | --------------------------------------------- | ----------------------------------- |
+| `200`                             | Staged and queued                             | Do not resend                       |
+| `401` / `403`                     | Invalid key / missing `telemetry:ingest`      | Fix credentials; no unchanged retry |
+| `402` `INGESTION_SUSPENDED`       | Project suspended                             | Resolve suspension                  |
+| `413` `PAYLOAD_TOO_LARGE`         | Encoded declaration/decoded stream over limit | Reduce batch size                   |
+| `422` `VALIDATION_FAILED`         | Unsupported content type/encoding/protobuf    | Fix exporter config                 |
+| `501` `OTLP_SIGNAL_NOT_ENABLED`   | Signal not accepted                           | Enable or stop sending              |
+| `503` `OTLP_STAGING_UNAVAILABLE`  | Staging temporarily unavailable               | Exponential backoff                 |
+| `503` `INGEST_QUEUE_BACKPRESSURE` | Queue saturated                               | Honor `Retry-After`                 |
 
-## Size and payload boundaries
+Delivery is at-least-once; deduplication by stable identity (payload hash for OTLP; source/session
+ids for transcripts) makes safe retries duplicate-free.
 
-| Bound                              | Default                                                | Notes                                                                                        |
-| ---------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Decoded OTLP request body          | 10 MiB                                                 | Applied after `gzip`/`deflate` decompression; a small compressed request can still exceed it |
-| CLI OTLP upload chunk              | 8 MiB                                                  | Default chunk target used by hook transcript uploads                                         |
-| Transcript string budget           | 32,000 chars default; 1,000 (`none`); 256,000 (`full`) | Applied by the CLI transcript projection before upload                                       |
-| Spans per trace read               | 10,000                                                 | Exceeding a budget returns an explicit error; narrow the range                               |
-| Events per trace read              | 10,000                                                 | Same budget rule                                                                             |
-| Bytes per trace read               | 16 MiB                                                 | Same budget rule                                                                             |
-| Candidate traces per summary query | 10,000 rows / 16 MiB                                   | Same budget rule                                                                             |
+## Size boundaries
 
-## Retention choices
+| Bound                         | Default                                        | Notes                                            |
+| ----------------------------- | ---------------------------------------------- | ------------------------------------------------ |
+| Decoded OTLP body             | 10 MiB                                         | After decompression; small compressed can exceed |
+| CLI OTLP upload chunk         | 8 MiB                                          | Hook transcript chunk target                     |
+| Transcript string budget      | 32,000 chars; 1,000 (`none`); 256,000 (`full`) | Applied by CLI projection                        |
+| Spans / events per trace read | 10,000 each                                    | Over budget → explicit error                     |
+| Bytes per trace read          | 16 MiB                                         | Same rule                                        |
+| Candidate traces per summary  | 10,000 rows / 16 MiB                           | Same rule                                        |
 
-Two independent decisions control what survives:
+## Retention: two independent decisions
 
-| Decision          | Question it answers                                                            | Setting / control                                                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Payload retention | Are raw message, tool, and provider bodies retained, or only projected fields? | `PROVON_TELEMETRY_PAYLOAD_RETENTION=all` (default) or `projected-only`; Cloudflare/Worker deployments only — Node deployments keep `all` with no toggle |
-| Data retention    | How long projected telemetry rows remain queryable                             | Resolved from the project plan and deployment configuration; rows expire by UTC `event_date`                                                            |
+| Decision          | Question                             | Control                                                                             |
+| ----------------- | ------------------------------------ | ----------------------------------------------------------------------------------- |
+| Payload retention | Raw bodies or projected fields only? | `PROVON_TELEMETRY_PAYLOAD_RETENTION=all` (default) / `projected-only` — Worker only |
+| Data retention    | How long rows stay queryable?        | Plan + deployment config; expire by UTC `event_date`                                |
 
-- Worker: `all` retains projected query fields plus raw payload evidence needed for span detail and diagnosis; an unset variable defaults to `all`, and an invalid value fails startup.
-- Worker: `projected-only` retains projected fields used by lists, search, summaries, dashboards, and usage queries, but
-  not full raw bodies; it cannot be upgraded back to raw bodies after intake.
-- Node deployments have no `projected-only` toggle: the store defaults to retaining raw payload bodies under the Node retention policy regardless of this variable.
-- Transient staged upload payloads are removed after successful processing or after a job fails permanently;
-  they are not a long-term store.
-- Test enabled Rules against the chosen payload mode before production rollout: projected-only retention can
-  remove the exact tool result a Rule depends on.
+- Worker `all` keeps projected fields plus raw evidence; unset defaults `all`; invalid value fails
+  startup. `projected-only` keeps list/search/summary/dashboard/usage fields, not bodies, and cannot
+  be upgraded after intake. Node has no toggle — it retains raw bodies under its retention policy.
+- Staged uploads are removed after success or permanent failure. Test Rules against the mode:
+  projected-only can drop the exact tool result a Rule needs.
 
-## Read contract
+## Read contract and failure semantics
 
-- Trace list and search default to the last 24 hours when no range is supplied; logs and metrics require an
-  explicit named range or `startMs`/`endMs`.
-- Trace, conversation, and user lists are keyset-paginated; use cursors rather than offsets.
-- Conversation and user views are derived from trace summaries at query time; a missing summary row yields an
-  empty read model, not a fallback raw scan.
-- Public read routes require `telemetry:read` where API-key capabilities apply; see
-  [Trace read API](../api/traces.md) and [Telemetry Read API](../api/telemetry.md).
-
-## Failure semantics users should rely on
-
-- Retry `503` responses with backoff and `Retry-After`; never retry `401`, `402`, `403`, `413`, `422`, or
-  `501` without changing configuration.
-- One failed record or job does not block unrelated records in the same batch.
-- Transcript sync skips unchanged files by content hash and reuses stable trace and span IDs on re-run.
-- Guardrail summaries are interpreted from recorded events; missing evidence never counts as a hit, and a
-  healthy conversation with no failures yields no Finding.
+- Trace list/search default to the last **24 hours**; logs/metrics need an explicit range or
+  `startMs`/`endMs`. Lists are keyset-paginated (cursors, not offsets). Conversation/user views
+  derive from summaries at query time; a missing summary yields an empty read model, not a raw scan.
+  Read routes require `telemetry:read` — [Trace API](../api/traces.md) · [Telemetry API](../api/telemetry.md).
+- Retry only `503` with backoff/`Retry-After`; never retry auth/validation codes unchanged. One bad
+  record/job doesn't block the batch. Transcript sync skips unchanged files by hash and reuses ids;
+  missing evidence never counts as a hit.
 
 ## Limitations
 
-- This page states user-visible boundaries, not storage internals; deployment-specific storage and queue
-  bindings belong to the self-hosting and operator documentation.
-- Boundary coverage is additive: combining hooks, OTLP, and CLI records does not fill gaps each source left
-  empty.
-- Read budgets are safety limits, not a guarantee that a single long session should be treated as one trace;
-  keep turns bounded per the [trace model](./trace-model.md).
+This page states user-visible boundaries; storage/queue bindings belong to self-hosting docs. Read
+budgets are safety limits, not a reason to keep one long session as one trace — keep turns bounded per
+the [trace model](./trace-model.md).
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="OpenTelemetry" icon="route" href="./opentelemetry.md" desc="SDKs and Collector."/>
+  <Card title="Production" icon="server" href="./production.md" desc="Sampling, batching, retention."/>
+  <Card title="OTLP API" icon="book-marked" href="../api/otlp.md" desc="Wire contract and retry."/>
+</CardGrid>

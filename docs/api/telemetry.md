@@ -1,66 +1,52 @@
+---
+description: REST reference for normalized OpenTelemetry logs and metric points — query parameters, response fields, pagination, time ranges, and errors.
+updated: 2026-12-19
+---
+
 # Telemetry Read API
 
-The Telemetry Read API returns normalized OpenTelemetry logs and metric points for a project. Use
-the [Trace Read API](./traces.md) for trace, span, conversation, and observed-user views. Use the
-[OTLP/HTTP API](./otlp.md) to ingest all three signal types.
+Returns normalized OpenTelemetry **logs** and **metric points** for a project. Use the
+[Trace Read API](./traces.md) for trace, span, conversation, and observed-user views, and the
+[OTLP/HTTP API](./otlp.md) to ingest traces, logs, and metrics.
 
-Base URL:
+Public clients call `/v1/logs` and `/v1/metrics` with a project API key carrying
+`telemetry:read`; the key selects the project. Signed-in Workbench callers may use the
+project-qualified forms.
 
-```text
-https://<your-provon-api-origin>/v1
+| Method | Public path | Workbench path                 | Purpose            |
+| ------ | ----------- | ------------------------------ | ------------------ |
+| `GET`  | `/logs`     | `/projects/:projectId/logs`    | List log records   |
+| `GET`  | `/metrics`  | `/projects/:projectId/metrics` | List metric points |
+
+## Time ranges
+
+Every request requires exactly one range form; times are Unix milliseconds.
+
+| Form             | Example                             | Rules                                              |
+| ---------------- | ----------------------------------- | -------------------------------------------------- |
+| Relative         | `range=15m` · `6h` · `7d`           | `N{m\|h\|d}`, `N ≥ 1`; presets include `15m`–`90d` |
+| Encoded absolute | `range=1760000000000-1760086400000` | `<startMs>-<endMs>`                                |
+| Separate bounds  | `startMs=...&endMs=...`             | Both required; `startMs ≤ endMs`                   |
+
+Missing or invalid ranges return `400`.
+
+## List logs
+
+```bash
+curl --get "$PROVON_API_URL/logs" \
+  -H "Authorization: Bearer $PROVON_API_KEY" \
+  --data-urlencode "range=1h" --data-urlencode "limit=100"
 ```
 
-Public service clients use a project API key with `telemetry:read`:
+| Param                         | Type        | Purpose                              |
+| ----------------------------- | ----------- | ------------------------------------ |
+| `range` / `startMs` / `endMs` | string / ms | Required time window (see above)     |
+| `traceId`                     | string      | Correlate logs to one trace          |
+| `eventName`                   | string      | Exact normalized event name          |
+| `limit`                       | integer     | `1–500`, default `100`               |
+| `cursor`                      | string      | Opaque cursor from the previous page |
 
-```http
-Authorization: Bearer <PROVON_API_KEY>
-```
-
-The key selects the project, so public routes do not require a project ID in the path.
-
-## Endpoints
-
-| Method | Public API path | Workbench path                 | Purpose      |
-| ------ | --------------- | ------------------------------ | ------------ |
-| `GET`  | `/logs`         | `/projects/:projectId/logs`    | List logs    |
-| `GET`  | `/metrics`      | `/projects/:projectId/metrics` | List metrics |
-
-The project-qualified forms are for signed-in Workbench calls and project-scoped clients that need
-an explicit path. API integrations should normally use `/logs` and `/metrics`.
-
-## Time Range
-
-Every request must provide one time-range form:
-
-| Form                 | Example                                     |
-| -------------------- | ------------------------------------------- |
-| Relative range       | `range=15m`, `range=6h`, or `range=7d`      |
-| Absolute range       | `startMs=1760000000000&endMs=1760086400000` |
-| Encoded custom range | `range=1760000000000-1760086400000`         |
-
-Times are Unix milliseconds. When using `startMs`/`endMs`, both values are required and `startMs`
-must not exceed `endMs`.
-
-## List Logs
-
-```http
-GET /v1/logs?range=1h&limit=100
-Authorization: Bearer <PROVON_API_KEY>
-```
-
-Query parameters:
-
-| Parameter   | Type             | Purpose                                    |
-| ----------- | ---------------- | ------------------------------------------ |
-| `range`     | string           | Relative or encoded absolute range         |
-| `startMs`   | Unix millisecond | Absolute range start                       |
-| `endMs`     | Unix millisecond | Absolute range end                         |
-| `traceId`   | string           | Return logs correlated to one trace        |
-| `eventName` | string           | Return logs with one normalized event name |
-| `limit`     | integer          | Page size from `1` to `500`; default `100` |
-| `cursor`    | string           | Opaque cursor from the previous response   |
-
-Response:
+The list endpoint returns the stored **hot projection** of each log record:
 
 ```json
 {
@@ -71,48 +57,41 @@ Response:
       "time_ms": 1760086000000,
       "observed_time_ms": 1760086000042,
       "severity_text": "INFO",
-      "body": {
-        "message": "tool call completed"
-      },
-      "attributes": {
-        "tool.name": "lookup_order"
-      },
-      "resource_attributes": {
-        "service.name": "support-agent"
-      },
+      "body": "{\"message\":\"tool call completed\"}",
+      "attributes": {},
+      "resource_attributes": {},
       "scope_name": "agent-runtime",
       "event_name": "tool.result"
     }
   ],
-  "pagination": {
-    "limit": 100,
-    "nextCursor": null
-  }
+  "pagination": { "limit": 100, "nextCursor": null }
 }
 ```
 
-`body` and attribute values are JSON values. `trace_id`, `span_id`, timestamps, severity, scope,
-and event name can be `null` when the source did not provide them.
+`body` is a **truncated text preview** (at most 2,000 characters): object bodies are JSON-stringified
+and plain strings are returned as-is. Long-tail log attributes are not in the queryable hot
+projection, so `attributes` and `resource_attributes` are returned as empty objects even though the
+ingested OTLP record carries them. `trace_id`, `span_id`, timestamps, severity, scope, and event name
+are `null` when the source omitted them.
 
-## List Metrics
+## List metrics
 
-```http
-GET /v1/metrics?range=24h&metricNames=gen_ai.client.token.usage,gen_ai.client.operation.duration
-Authorization: Bearer <PROVON_API_KEY>
+```bash
+curl --get "$PROVON_API_URL/metrics" \
+  -H "Authorization: Bearer $PROVON_API_KEY" \
+  --data-urlencode "range=24h" \
+  --data-urlencode "metricNames=gen_ai.client.token.usage,gen_ai.client.operation.duration"
 ```
 
-Query parameters:
+| Param                         | Type        | Purpose                              |
+| ----------------------------- | ----------- | ------------------------------------ |
+| `range` / `startMs` / `endMs` | string / ms | Required time window                 |
+| `metricNames`                 | CSV string  | Exact metric names to include        |
+| `limit`                       | integer     | `1–500`, default `100`               |
+| `cursor`                      | string      | Opaque cursor from the previous page |
 
-| Parameter     | Type             | Purpose                                    |
-| ------------- | ---------------- | ------------------------------------------ |
-| `range`       | string           | Relative or encoded absolute range         |
-| `startMs`     | Unix millisecond | Absolute range start                       |
-| `endMs`       | Unix millisecond | Absolute range end                         |
-| `metricNames` | CSV string       | Exact metric names to include              |
-| `limit`       | integer          | Page size from `1` to `500`; default `100` |
-| `cursor`      | string           | Opaque cursor from the previous response   |
-
-Response:
+The read API projects the hot metric columns; long-tail metric attributes and histogram buckets are
+not part of the list response.
 
 ```json
 {
@@ -124,70 +103,62 @@ Response:
       "type": "histogram",
       "start_time_ms": 1760085000000,
       "time_ms": 1760086000000,
-      "attributes": {
-        "gen_ai.operation.name": "chat",
-        "gen_ai.provider.name": "openai"
-      },
-      "resource_attributes": {
-        "service.name": "support-agent"
-      },
       "scope_name": "agent-runtime",
       "value": null,
       "count": 24,
       "sum": 31.2,
       "min": 0.4,
-      "max": 4.8,
-      "bucket_counts": [3, 12, 8, 1],
-      "explicit_bounds": [0.5, 1, 2],
-      "exemplars": null
+      "max": 4.8
     }
   ],
-  "pagination": {
-    "limit": 100,
-    "nextCursor": null
-  }
+  "pagination": { "limit": 100, "nextCursor": null }
 }
 ```
 
-Metric `type` is one of `gauge`, `sum`, `histogram`, `exponential_histogram`, or `summary`.
-Fields that do not apply to that type are `null`.
+| Field                           | Notes                                                                                   |
+| ------------------------------- | --------------------------------------------------------------------------------------- |
+| `type`                          | `gauge` · `sum` · `histogram` · `exponential_histogram` · `summary`                     |
+| `value`                         | Gauge/sum scalar; `null` for aggregate types                                            |
+| `count` / `sum` / `min` / `max` | Aggregate columns; inapplicable fields are `null`                                       |
+| `count`                         | Usually a number; values beyond safe integer precision are returned as a decimal string |
+| `start_time_ms` / `time_ms`     | Metric start and point timestamp; `start_time_ms` may be `null`                         |
 
 ## Pagination
 
-Results use cursor pagination in descending telemetry time order. Pass `pagination.nextCursor`
-unchanged:
+Both endpoints return `pagination.nextCursor` and walk results forward in ascending telemetry time
+order (`time_ms`, then id/metric name). Pass the cursor unchanged:
 
 ```bash
 curl --get "$PROVON_API_URL/logs" \
   -H "Authorization: Bearer $PROVON_API_KEY" \
-  --data-urlencode "range=24h" \
-  --data-urlencode "cursor=$NEXT_CURSOR"
+  --data-urlencode "range=24h" --data-urlencode "cursor=$NEXT_CURSOR"
 ```
 
-Treat the cursor as opaque. Its encoding can change independently of record fields.
+Cursors are opaque and their encoding can change independently of record fields.
 
-## Read Consistency
+## Read consistency
 
-OTLP ingestion is asynchronous. A successful `POST /v1/logs` or `POST /v1/metrics` on the OTLP
-ingest endpoint means the payload was accepted for processing; it may not be immediately visible
-through this API.
+OTLP ingestion is asynchronous: a successful `POST /v1/logs` or `POST /v1/metrics` means the payload
+was accepted, not immediately queryable.
 
-For verification:
-
-1. keep the original signal timestamp inside the requested range;
-2. poll with bounded backoff;
-3. narrow by `traceId`, `eventName`, or `metricNames` where possible;
-4. stop retrying on authentication or validation errors.
+1. Keep the original signal timestamp inside the requested range.
+2. Poll with bounded backoff.
+3. Narrow with `traceId`, `eventName`, or `metricNames` where possible.
+4. Stop retrying on authentication or validation errors.
 
 ## Errors
 
-| Status | Meaning                                        |
-| ------ | ---------------------------------------------- |
-| `400`  | Missing/invalid time range or malformed cursor |
-| `401`  | Missing or invalid project API key             |
-| `403`  | API key does not include `telemetry:read`      |
-| `500`  | Query or storage failure                       |
+| Status | Meaning                                                            |
+| ------ | ------------------------------------------------------------------ |
+| `400`  | Missing/invalid time range, `startMs > endMs`, or malformed cursor |
+| `401`  | Missing or invalid project API key                                 |
+| `403`  | Key lacks `telemetry:read`                                         |
+| `500`  | Query or storage failure                                           |
 
-Authentication failures use the common structured API error. Some query-validation failures return
-a compact `{ "error": "..." }` body; clients should use the HTTP status as the primary control
-signal.
+Authentication failures use the common structured API error; some validation failures return a
+compact `{ "error": "..." }` body. Use the HTTP status as the primary control signal.
+
+## Related
+
+- [Trace Read API](./traces.md) · [OTLP/HTTP API](./otlp.md)
+- [Tracing attribute reference](./tracing-attributes.md) · [API overview](./index.md)

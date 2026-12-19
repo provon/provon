@@ -490,6 +490,9 @@ export interface HookConfigOptions {
   /** PreToolUse decision when the guard API cannot answer. Defaults to `open`
    *  (allow) so an outage does not stop local work; `closed` denies. */
   guardFailMode?: 'open' | 'closed';
+  /** Memory read/injection integration chosen at install time. `inject`/`both`
+   *  bake `memory_mode` so the SessionStart runtime can emit additionalContext. */
+  memoryMode?: 'off' | 'mcp' | 'inject' | 'both';
 }
 
 /** One reporting target of the aggregated hook config (a PROVON_TRACE_CONFIG element). */
@@ -531,6 +534,9 @@ export function traceConfigElement(opts: HookConfigOptions): TraceConfigElement 
     // --disable 1 → the hook is installed switched off.
     ...(opts.disable ? { disable: '1' } : {}),
     ...(opts.guardFailMode === 'closed' ? { guard_fail_mode: 'closed' } : {}),
+    ...(opts.memoryMode === 'inject' || opts.memoryMode === 'both'
+      ? { memory_mode: opts.memoryMode }
+      : {}),
     // Custom tags through three channels (inline KV / JSON file path / JS script path).
     ...(opts.customTags && Object.keys(opts.customTags).length
       ? { custom_tags: opts.customTags }

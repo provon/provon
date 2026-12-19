@@ -14,6 +14,11 @@ import {
 } from '@provon/observability/trace-summary/materialization';
 import type { DiagnosticRuleService } from '@provon/api/diagnostics/diagnostic-rule-service';
 import type { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
+import type { MemoryExtractionRecorder } from '@provon/api/memory/memory-extraction-recorder';
+import {
+  createSettledAnalysisHandlers,
+  SettledAnalysisBus,
+} from '@provon/api/analysis/settled-analysis-bus';
 import type { ProjectActivationStore } from '@provon/tenancy/workspace-store';
 import type { ServerConfig, BackgroundRuntimeConfig } from '../config/environment.js';
 import type { LibsqlGatewayTelemetryQueue } from '../platform/libsql/queues/gateway-telemetry.js';
@@ -40,6 +45,7 @@ export interface TraceSummaryMaterializationDependencies {
   readonly traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
   readonly diagnosticRuleService?: Pick<DiagnosticRuleService, 'enqueueAutomaticRunsForTraces'>;
   readonly guardrailFindingRecorder?: Pick<GuardrailFindingRecorder, 'recordTraces'>;
+  readonly memoryExtractionRecorder?: Pick<MemoryExtractionRecorder, 'recordTraces'>;
 }
 
 export interface GatewayTelemetryWorkerDependencies {
@@ -116,6 +122,20 @@ export function startTraceSummaryMaterializationLoop(
   const traceStore = dependencies.traceStore;
   const queue = dependencies.traceSummaryMaterializationQueue;
   if (!queue || !isTraceSummaryMaterializer(traceStore) || config.intervalMs === 0) return null;
+  const settledAnalysisBus = new SettledAnalysisBus(
+    createSettledAnalysisHandlers(
+      {
+        diagnosticRuleEnqueuer: dependencies.diagnosticRuleService,
+        guardrailFindingRecorder: dependencies.guardrailFindingRecorder,
+        memoryExtractionRecorder: dependencies.memoryExtractionRecorder,
+      },
+      // Node durability: a diagnostic enqueue outage must nack and retry the
+      // summary job instead of being swallowed (Cloudflare isolates it).
+      { diagnosticFailure: 'propagate' },
+    ),
+    // Node logs a stable string rather than the raw error object.
+    (message, error) => console.error(message, errorMessage(error)),
+  );
   return startPeriodicTask({
     intervalMs: config.intervalMs,
     runImmediately: true,
@@ -127,12 +147,10 @@ export function startTraceSummaryMaterializationLoop(
         batchSize: config.batchSize,
         lockMs: config.lockMs,
         stopped,
-        ...(hasPostMaterializationWork(dependencies)
+        ...(!settledAnalysisBus.isEmpty
           ? {
-              afterTraceSummariesVisible: async (projectId, traceIds) => {
-                await enqueueAnalysisRuns(dependencies, projectId, traceIds);
-                await recordGuardrailFindings(dependencies, projectId, traceIds);
-              },
+              afterTraceSummariesVisible: async (projectId, traceIds) =>
+                settledAnalysisBus.run(projectId, traceIds),
             }
           : {}),
       });
@@ -181,49 +199,4 @@ export function startGatewayTelemetryWorkerLoop(
     // A full batch signals more staged gateway telemetry; keep draining.
     continueImmediately: (result) => result === config.otlp.workerBatchSize,
   });
-}
-
-function hasPostMaterializationWork(
-  dependencies: TraceSummaryMaterializationDependencies,
-): boolean {
-  return Boolean(dependencies.diagnosticRuleService || dependencies.guardrailFindingRecorder);
-}
-
-async function enqueueAnalysisRuns(
-  dependencies: TraceSummaryMaterializationDependencies,
-  projectId: string,
-  traceIds: readonly string[],
-): Promise<void> {
-  await enqueueIfConfigured(dependencies.diagnosticRuleService, projectId, traceIds);
-}
-
-async function recordGuardrailFindings(
-  dependencies: TraceSummaryMaterializationDependencies,
-  projectId: string,
-  traceIds: readonly string[],
-): Promise<void> {
-  const recorder = dependencies.guardrailFindingRecorder;
-  if (!recorder) return;
-  try {
-    await recorder.recordTraces(projectId, traceIds);
-  } catch (error) {
-    // Finding promotion must never block trace visibility or diagnostic enqueue.
-    console.error('[guardrail-findings] recording failed', errorMessage(error));
-  }
-}
-
-async function enqueueIfConfigured(
-  service:
-    | {
-        enqueueAutomaticRunsForTraces(
-          projectId: string,
-          input: { traceIds: readonly string[] },
-        ): Promise<unknown>;
-      }
-    | undefined,
-  projectId: string,
-  traceIds: readonly string[],
-): Promise<void> {
-  if (!service) return;
-  await service.enqueueAutomaticRunsForTraces(projectId, { traceIds });
 }

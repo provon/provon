@@ -367,27 +367,6 @@ export class DiagnosticRuleEnqueuer {
     });
   }
 
-  async enqueueSettledRun(
-    projectId: string,
-    input: {
-      conversationId: string;
-      traceIds?: readonly string[];
-    },
-  ): Promise<DiagnosticRunSubmission> {
-    const conversationId = input.conversationId.trim();
-    if (!conversationId) throw new DiagnosticRuleValidationError('Conversation ID is required.');
-
-    // The client reports settlement, not the authoritative activity watermark.
-    // Resolve it from observed telemetry so clock skew cannot create a stale
-    // revision or an unschedulable job.
-    const activity = await this.requireConversationActivity(projectId, conversationId);
-    return this.enqueueResolvedOnDemandRun(projectId, conversationId, {
-      lastActivityAt: activity.lastActivityAt,
-      traceIds:
-        input.traceIds && input.traceIds.length > 0 ? input.traceIds : activity.sampleTraceIds,
-    });
-  }
-
   private async requireConversationActivity(projectId: string, conversationId: string) {
     const activity = await this.opts.conversationEvidence.conversationActivity(
       projectId,

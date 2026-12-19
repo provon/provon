@@ -1,105 +1,104 @@
+---
+description: The Provon command line at a glance — authenticate, pick a project, install hooks, query traces, diagnose locally, and review Findings with JSON output.
+updated: 2026-12-19
+---
+
 # Provon CLI
 
-The Provon CLI provides command-line access to project context, traces, local diagnosis,
-Findings, and Agent Hook / plugin installation. Use it for repeatable investigation and automation;
-use the Workbench for interactive review, Rules configuration, and project administration.
+The `provon` CLI is the scriptable form of the Provon Workbench: setup and automation around
+projects, traces, local diagnosis, Findings, and agent hooks. Every command prints one JSON
+envelope, so it fits CI, scripts, and coding agents.
 
-## First Successful Workflow
-
-### Prerequisites
-
-- The `provon` CLI binary on `PATH` (see [Install Provon](../get-started/install.md)).
-- A Provon project id, and either a browser session or a project API key.
-
-### Steps
-
-```bash
-# 1. Authenticate (interactive browser flow)
-provon auth login
-
-# 2. List available projects and select one
-provon workspace projects list
-provon project use <project-id>
-
-# 3. Confirm the active configuration
-provon auth status
-
-# 4. Query recent traces
-provon traces list
+```mermaid
+flowchart LR
+  A["Authenticate & choose project"] --> Auth["auth · config · project"]
+  B["Connect a coding agent"] --> Hook["hook · plugin"]
+  C["Investigate evidence"] --> Data["traces · diagnose"]
+  D["Resolve & operate"] --> Ops["findings · api-keys · workspace · connectors · doctor"]
+  Auth --> Data
+  Hook --> Data
+  Data --> Ops
 ```
 
-### Success Check
+## First successful run
 
-`provon auth status` reports `authenticated: true` and the selected project id;
-`provon traces list` returns a JSON envelope with `ok: true` and a `data` array.
+<Steps>
+  <Step title="Authenticate">
+    `provon auth login` for a browser session, or
+    `provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"` for CI and hooks.
+  </Step>
+  <Step title="Select a project">
+    `provon workspace projects list`, then `provon project use <project-id>`.
+  </Step>
+  <Step title="Verify and query">
+    `provon doctor` checks auth, API, project, and hooks; then `provon traces list --range 1h`.
+  </Step>
+</Steps>
 
-For service automation, store a project API key instead of a browser session:
+`provon auth status` shows the resolved credential and project.
 
-```bash
-provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"
-```
+## Commands by task
 
-## Commands By Task
+| Task                                              | Commands                                        | Guide                                   |
+| ------------------------------------------------- | ----------------------------------------------- | --------------------------------------- |
+| Sign in, store a key, manage profiles and origins | `auth`, `config`                                | [Authentication](./authentication.md)   |
+| Choose the active project                         | `project`                                       | [Authentication](./authentication.md)   |
+| Organizations, projects, members, invites         | `workspace organizations`, `workspace projects` | [Workspace](./workspace.md)             |
+| Create keys and usage policies                    | `api-keys`                                      | [API keys](./api-keys.md)               |
+| Install / inspect / remove agent hooks            | `hook install`, `hook status`, `hook uninstall` | [Hook CLI](./install-hooks.md)          |
+| Install the DeepSeek Harness plugin               | `plugin install dsh`                            | [DSH plugin](../connect/dsh.md)         |
+| Search, inspect, summarize, export traces         | `traces`                                        | [Traces](./traces.md)                   |
+| Diagnose a local file, bundle, or transcript      | `diagnose`                                      | [Diagnose](./diagnose.md)               |
+| Review Findings, hand off work items, runs, rules | `findings`                                      | [Findings](./findings.md)               |
+| Configure tracker and model connectors            | `connectors`                                    | [Connectors](./connectors.md)           |
+| Check auth, API, project, and hooks               | `doctor`                                        | [Environment check](#environment-check) |
 
-| Task                                                 | Command group    | Guide                                 |
-| ---------------------------------------------------- | ---------------- | ------------------------------------- |
-| Configure authentication and origins                 | `auth`, `config` | [Authentication](./authentication.md) |
-| Browse organizations and projects                    | `workspace`      | [Workspace](./workspace.md)           |
-| Select the active project                            | `project`        | [Authentication](./authentication.md) |
-| Manage project API keys and usage policies           | `api-keys`       | [API keys](./api-keys.md)             |
-| Query, summarize, and export traces                  | `traces`         | [Traces](./traces.md)                 |
-| Install/manage the Agent Hook (decisions + evidence) | `hook`           | [Hook CLI](./install-hooks.md)        |
-| Install/manage the DeepSeek Harness plugin           | `plugin`         | [DSH plugin](../connect/dsh.md)       |
-| Diagnose local evidence against diagnostic Rules     | `diagnose`       | [Diagnose](./diagnose.md)             |
-| Review Findings and create work items                | `findings`       | [Findings](./findings.md)             |
-| Manage connector integrations                        | `connectors`     | [Connectors](./connectors.md)         |
-| Check authentication, API reachability, and hooks    | `doctor`         | [Troubleshooting](#troubleshooting)   |
+> [!NOTE]
+> There is no standalone `ingest` or `sync` command. Evidence upload runs inside the hidden
+> `provon hook invoke <source> <event>` runtime entry; external work-item sync is
+> `provon findings work-items sync`.
 
-## Global Options
+## Global options
 
-```text
---api-key <key>   Project API key override (env: PROVON_API_KEY)
---project <id>    Project id override for workspace-scoped routes (env: PROVON_PROJECT_ID)
---profile <name>  Local authentication profile name (env: PROVON_PROFILE)
---version         Print the CLI version
-```
+Available on every command (place before or after the subcommand):
 
-Run `provon help <command>` for the options supported by the installed build.
+| Option             | Env var             | Meaning                              |
+| ------------------ | ------------------- | ------------------------------------ |
+| `--api-key <key>`  | `PROVON_API_KEY`    | Project API key override             |
+| `--project <id>`   | `PROVON_PROJECT_ID` | Project id for project-scoped routes |
+| `--profile <name>` | `PROVON_PROFILE`    | Local auth profile to use            |
+| `-v`, `--version`  | —                   | Print the CLI version                |
 
-## Output Contract
+Resolution order for credential, origin, and project is **flag → environment → active profile →
+built-in default**. See [Authentication](./authentication.md#resolution-order).
 
-Commands emit a JSON envelope on stdout. Success envelopes are `{ ok: true, data, warnings,
-nextActions }`; failure envelopes are `{ ok: false, error: { code, message, retryable,
-details } }` printed on stderr. Use the exit status and `ok` field as the automation signal;
-do not parse human-readable messages as a stable API.
+## Output contract
 
-## Environment Check
+Success envelopes are `{ "ok": true, "data": …, "warnings": [], "nextActions": [] }`; failures
+write `{ "ok": false, "error": { "code", "message", "retryable", "details" } }` to stderr with a
+non-zero exit code. Branch on `ok` and the exit status; do not parse messages.
 
-`provon doctor` checks API reachability, the resolved credential type, whether the selected project
-is visible, and which Agent Hook events are installed. It exits non-zero with
-`doctor.api_unreachable` when the API origin cannot be reached.
+## Environment check
 
-## Build From The Repository
-
-The CLI requires Node.js 22 or later:
-
-```bash
-pnpm install
-pnpm --filter @provon/cli build
-node cli/dist/bin.js --help
-```
-
-During repository development, replace `provon` in the examples with `node cli/dist/bin.js`.
+`provon doctor` reports the API origin and reachability, credential type, selected project and
+access role, installed hook status per agent, and whether installed launchers start under a
+minimal PATH. It exits non-zero with `doctor.api_unreachable` when the API cannot be reached.
 
 ## Troubleshooting
 
-Common error codes and fixes:
+| Symptom / code             | Cause                                                          | Fix                                                           |
+| -------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------- |
+| `auth.missing_credential`  | No key or profile credential                                   | `provon auth login` or `provon auth token set`                |
+| `auth.session_required`    | Project key on a browser-session route                         | `provon auth login`                                           |
+| `MISSING_PROJECT_ID`       | No project resolved                                            | `provon project use <id>` or `--project <id>`                 |
+| `auth.login_timeout`       | Browser authorization exceeded `--timeout-ms` (default 120000) | Re-run with a larger timeout or `--no-open`                   |
+| `doctor.api_unreachable`   | Wrong origin or network block                                  | `provon config set api-url <origin>`; check connectivity      |
+| `401` / `403` on a command | Key lacks the required capability                              | Create a key with the capability in [API keys](./api-keys.md) |
 
-| Error code                | Meaning                                  | Fix                                                                   |
-| ------------------------- | ---------------------------------------- | --------------------------------------------------------------------- |
-| `auth.missing_credential` | No credential resolved                   | Run `provon auth login` or `provon auth token set`                    |
-| `auth.session_expired`    | Browser session refresh failed           | Run `provon auth login` again                                         |
-| `auth.session_required`   | Command requires a browser session       | Run `provon auth login`; project API keys cannot manage this resource |
-| `MISSING_PROJECT_ID`      | No active project for the command        | `provon project use <id>` or pass `--project <id>`                    |
-| `TARGET_CONFLICT`         | Hooks already report another project     | Re-run with `--append`, or uninstall the existing target              |
-| `HTTP_401` / `HTTP_403`   | Credential missing a required capability | Issue a key with the capability listed in [API keys](./api-keys.md)   |
+## Next
+
+<CardGrid columns="3">
+  <Card title="Install hooks" icon="terminal" href="./install-hooks.md" desc="Put synchronous decisions and evidence capture into your coding agent."/>
+  <Card title="Authenticate" icon="key" href="./authentication.md" desc="Profiles, API keys, resolution order, and self-hosted origins."/>
+  <Card title="Read traces" icon="radar" href="./traces.md" desc="Search, inspect, summarize, and export trace evidence."/>
+</CardGrid>

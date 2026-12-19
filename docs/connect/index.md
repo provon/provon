@@ -1,97 +1,79 @@
 ---
-description: 'Connect an agent to Provon through Agent Hooks, the Guard API or SDKs, or the DeepSeek Harness plugin — all on the same guard decision contract.'
-updated: 2026-12-12
+description: Choose how to connect an agent to Provon — Agent Hooks, Guard API/SDK, DSH plugin, OTLP, or MCP — all on the same decision contract.
+updated: 2026-12-19
 ---
 
 # Connect your agent
 
-Provon is the **decision layer for agents**. Pick one integration to start; every blocking path
-evaluates the same project guardrails and returns an `allow`, `deny`, or `ask` decision. You can
-add more surfaces later — they are not mutually exclusive.
+Pick one integration to start. Every **blocking** path evaluates the same project rules and
+returns `allow`, `deny`, or `ask`; you can add more surfaces later without migrating anything.
 
-| Path                 | Best for                                                                       | How a decision reaches the action                                                                 | Guide                                           |
-| -------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| **Agent Hooks**      | Coding agents that run tools locally: Claude Code, Codex, Cursor, OpenCode, Pi | A synchronous `PreToolUse` hook asks Provon before the tool runs; trace hooks capture the session | [Agent hooks](./agent-hooks.md)                 |
-| **Guard API & SDK**  | Your own app or runtime; curl, TypeScript, Python, or Go                       | `POST /v1/guard` for one pending tool call (project from the API key)                             | [Guard API](./guard-api.md) · [SDKs](./sdks.md) |
-| **DeepSeek Harness** | DeepSeek Harness (`dsh`) profiles                                              | The `@provon/dsh` bundle decides in-process and records each turn                                 | [DSH plugin](./dsh.md)                          |
-
-All three need a project and a project API key with `guard:invoke` (the default project key
-includes it). The built-in **Workbench onboarding** generates that key and walks through the same
-choice — see [Workbench onboarding](../get-started/workbench-onboarding.md).
-
-## Which path should I choose?
-
-| Situation                                                                          | Start with                                                                                                                  |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| I use Claude Code, Codex, Cursor, OpenCode, or Pi and want blocks before tools run | [Agent Hooks](./agent-hooks.md)                                                                                             |
-| I want to call guard decisions from my own code                                    | [TypeScript SDK](./typescript-sdk.md) · [Python SDK](./python-sdk.md) · [Go SDK](./go-sdk.md) · [Guard API](./guard-api.md) |
-| I run DeepSeek Harness                                                             | [DSH plugin](./dsh.md)                                                                                                      |
-| I already have OTLP instrumentation and only want passive evidence                 | [OpenTelemetry](../tracing/opentelemetry.md) (observe only, no blocking)                                                    |
-
-## The three blocking paths
-
-### 1. Agent Hooks
-
-`provon hook install` installs the synchronous pre-tool hook together with result,
-settle, compaction, subagent, and session lifecycle triggers that feed one
-idempotent trace reconciler, so one command gives blocking plus complete trace evidence:
-
-```bash
-provon auth login
-provon hook install
+```mermaid
+flowchart TD
+  Q{"What do you need?"}
+  Q -->|"Block tools in a coding agent"| H["Agent Hooks"]
+  Q -->|"Decisions inside my own runtime"| S["Guard API / SDK"]
+  Q -->|"DeepSeek Harness"| D["DSH plugin"]
+  Q -->|"Only collect evidence"| O["OpenTelemetry"]
+  Q -->|"Let an agent inspect Provon"| M["MCP server"]
+  H --> C["Same project rules + decision contract"]
+  S --> C
+  D --> C
 ```
 
-A deny returns a reason to the agent and the tool never runs. In **Audit** mode the hook records the
-would-be block and lets the call proceed. If the decision API is unreachable, the hook follows the
-configured fail mode (`open` by default, `closed` on request). See
-[Agent hooks](./agent-hooks.md) for supported tools, event mappings, and troubleshooting.
+## Compare the paths
 
-### 2. Guard API & SDK
+<CardGrid columns="3">
+  <Card title="Agent Hooks" icon="terminal" href="./agent-hooks.md" desc="Claude Code, Codex, Cursor, OpenCode, Pi. Synchronous PreToolUse block plus session capture."/>
+  <Card title="Guard API & SDK" icon="plug" href="./guard-api.md" desc="curl, TypeScript, Python, Go. POST /v1/guard from any runtime."/>
+  <Card title="DSH plugin" icon="cpu" href="./dsh.md" desc="In-process decisions and one trace per DeepSeek Harness turn."/>
+  <Card title="OpenTelemetry" icon="route" href="../tracing/opentelemetry.md" desc="Passive evidence ingestion. Observes, never blocks."/>
+  <Card title="MCP server" icon="book-open" href="./mcp-server.md" desc="Read traces, Findings, and memories from any MCP client."/>
+</CardGrid>
 
-Send the pending tool call as an evidence envelope to `POST /v1/guard` and enforce the returned
-decision in your runtime. The project is derived from the API key, so no project id is required;
-the nested `POST /v1/projects/<PROJECT_ID>/guard` route remains for Workbench sessions and explicit
-project-scoped callers. The TypeScript, Python, and Go SDKs are typed clients over
-the same endpoint. See the [Guard API](./guard-api.md) for a curl example,
-[SDK overview](./sdks.md), and the full
-[Guardrail Evaluation API](../api/guardrail-evaluation.md) contract.
+All blocking paths need a project and a project API key with `guard:invoke` (the default project
+key includes it). The [Workbench onboarding](../get-started/workbench-onboarding.md) generates the
+key and walks through the same choice.
 
-### 3. DeepSeek Harness plugin
+## Decision guide
 
-Install `@provon/dsh` with `provon plugin install dsh` (or manually into the dsh profile you run).
-The cordis plugin is the only supported dsh integration: it evaluates tool calls in-process with
-full conversation context and records one trace per turn, with `observe`/`protect` modes. See the
-[DSH plugin](./dsh.md) for install and configuration. The CLI no longer generates dsh hooks; if
-you have the retired generated plugins, remove them with `provon plugin uninstall dsh`.
+| Situation                                                                          | Start with                                                                                                      |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| I use Claude Code, Codex, Cursor, OpenCode, or Pi and want blocks before tools run | [Agent Hooks](./agent-hooks.md)                                                                                 |
+| I want guard decisions in my own code                                              | [TypeScript](./typescript-sdk.md) · [Python](./python-sdk.md) · [Go](./go-sdk.md) · [Guard API](./guard-api.md) |
+| I run DeepSeek Harness                                                             | [DSH plugin](./dsh.md)                                                                                          |
+| I already emit OTLP and only want evidence                                         | [OpenTelemetry](../tracing/opentelemetry.md)                                                                    |
+| I want my coding agent to query past incidents                                     | [MCP server](./mcp-server.md)                                                                                   |
 
-### 4. MCP server for investigation
+## How the blocking paths differ
 
-The standalone [`@provon/mcp-server`](./mcp-server.md) exposes one project's traces,
-conversations, and Findings as MCP tools for coding agents such as Claude Code, Codex, and Cursor.
-It is a read-only API client by default (opt-in write tools) and is **not** an enforcement path:
-use hooks or the Guard API/SDK to block calls.
+|                      | Agent Hooks                            | Guard API / SDK                    | DSH plugin                  |
+| -------------------- | -------------------------------------- | ---------------------------------- | --------------------------- |
+| Enforcement point    | Host `PreToolUse` event                | Your code around the action        | In-process cordis hook      |
+| Setup                | `provon hook install`                  | HTTP call or SDK                   | `provon plugin install dsh` |
+| Conversation context | Delta entries + server trace window    | Whatever you send in the envelope  | Full in-process context     |
+| Trace capture        | Bundled evidence hooks                 | Send OTLP to surface traces        | One trace per turn          |
+| Memory injection     | Session-start context (Claude, Cursor) | Fetch `/memories/context` yourself | Built-in `agent/pre-step`   |
+| Fail mode            | `open` (default) or `closed`           | Client timeout / your policy       | `observe` / `protect`       |
 
-## Model-backed checks run server-side
-
-Model-backed guardrails (semantic policies, content review, and decision models) call the model
-you configure in Workbench **Settings → Models** through Provon's server-side model invoker. They
-run as part of a Guard API/SDK evaluation or a hook decision; they are not a separate client
-endpoint and cannot see local tool execution that never enters the evaluation envelope. Pair hooks
-or the Guard API with model-backed checks when agents run tools locally.
+> [!NOTE]
+> Model-backed checks (semantic policies, content review, decision models) run server-side with the
+> model configured in **Settings → Models**. They execute as part of a guard evaluation and cannot
+> see local tool execution that never enters the envelope. Pair hooks or the Guard API with
+> model-backed checks when agents run tools locally.
 
 ## After you connect
 
-1. [Add your first rule](../get-started/quickstart.md) — one deterministic term block, no provider
-   key needed.
+1. [Add your first rule](../get-started/quickstart.md) — one deterministic term block, no provider key.
 2. Run one representative agent action.
-3. Open [Traces](../tracing/index.md) to see the decision and [Findings](../findings/index.md) for
-   clustered recurring issues.
+3. Check [Traces](../tracing/index.md) for the decision, then [Findings](../findings/index.md) and
+   [Memory](../memory/index.md) for what was learned.
 
 ## Troubleshooting
 
-| Symptom                 | Likely cause                                                      | Fix                                                                        |
-| ----------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Hook or SDK returns 403 | Key lacks `guard:invoke`, or the hook is not trusted              | Use a default-capability key; re-run `provon hook install`; trust the hook |
-| Hook denies everything  | Broad rule with a Block action, or fail `closed` during an outage | Review the rule in **Rules → Guardrails**; set it to Log; check the origin |
-| SDK timeouts            | Unreachable `baseUrl` or a timeout below the review deadline      | Check origin/network; raise the timeout; set an explicit fail mode         |
-| No trace after a run    | Trace companion missing or wrong project key                      | Re-run `provon hook install`; verify the key matches the project           |
+| Symptom                | Likely cause                                           | Fix                                                             |
+| ---------------------- | ------------------------------------------------------ | --------------------------------------------------------------- |
+| Hook/SDK returns `403` | Key lacks `guard:invoke`, or hook not trusted          | Default-capability key; re-run install; trust the hook.         |
+| Hook denies everything | Broad Block rule or fail `closed` during outage        | Set the rule to Log; check the API origin.                      |
+| SDK timeouts           | Unreachable `baseUrl` or timeout below review deadline | Check network/origin; raise timeout; set an explicit fail mode. |
+| No trace after a run   | Evidence companion missing or wrong project key        | Re-run `provon hook install`; verify the key.                   |

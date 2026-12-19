@@ -12,9 +12,9 @@ describe('buildBuiltinRuleSet', () => {
   const builtin = buildBuiltinRuleSet(projectId, now);
 
   it('covers every guardrail plugin and all five diagnosis families', () => {
-    const enforcement = builtin.rules.filter((r) => r.owner === 'enforcement');
+    const guardrailRules = builtin.rules.filter((r) => r.owner === 'guardrails');
     const diagnosis = builtin.rules.filter((r) => r.owner === 'diagnosis');
-    expect(enforcement).toHaveLength(GUARDRAIL_CATALOG.length);
+    expect(guardrailRules).toHaveLength(GUARDRAIL_CATALOG.length);
     expect(diagnosis).toHaveLength(BUILTIN_DIAGNOSTIC_RULES.length);
     expect(GUARDRAIL_CATALOG.length).toBe(17);
   });
@@ -28,15 +28,15 @@ describe('buildBuiltinRuleSet', () => {
     }
   });
 
-  it('enables only the curated high-precision enforcement seeds and keeps diagnosis enabled', () => {
-    const enforcement = builtin.rules.filter((r) => r.owner === 'enforcement');
-    const enabled = enforcement.filter((r) => r.rule.enabled === true).map((r) => r.rule.key);
+  it('enables only the curated high-precision guardrail seeds and keeps diagnosis enabled', () => {
+    const guardrailRules = builtin.rules.filter((r) => r.owner === 'guardrails');
+    const enabled = guardrailRules.filter((r) => r.rule.enabled === true).map((r) => r.rule.key);
     expect(enabled.sort()).toEqual(
       ['provon.guard.secret-leak', 'provon.guard.tool-call-denylist'].sort(),
     );
-    // Every other enforcement plugin stays opt-in.
+    // Every other guardrail plugin stays opt-in.
     expect(
-      enforcement.filter((r) => r.rule.enabled !== true).every((r) => r.rule.enabled === false),
+      guardrailRules.filter((r) => r.rule.enabled !== true).every((r) => r.rule.enabled === false),
     ).toBe(true);
     const diagnosis = builtin.rules.filter((r) => r.owner === 'diagnosis');
     expect(diagnosis.every((r) => r.rule.enabled === true)).toBe(true);
@@ -44,7 +44,7 @@ describe('buildBuiltinRuleSet', () => {
 
   it('seeds the denylist with a validated catastrophic-command baseline', () => {
     const denylist = builtin.rules.find(
-      (r) => r.owner === 'enforcement' && r.rule.key === 'provon.guard.tool-call-denylist',
+      (r) => r.owner === 'guardrails' && r.rule.key === 'provon.guard.tool-call-denylist',
     );
     const params = denylist?.rule.evaluators.find((e) => e.kind === 'deterministic')?.params as
       | { rules?: unknown[] }
@@ -68,8 +68,8 @@ describe('buildBuiltinRuleSet', () => {
   });
 
   it('provides empty default family settings for both owners', () => {
-    // Project-wide guardrail mode was removed; enforcement is per-rule.
-    expect(builtin.familySettings['enforcement']).toEqual({});
+    // Project-wide guardrail mode was removed; guardrail posture is per-rule.
+    expect(builtin.familySettings['guardrails']).toEqual({});
     expect(builtin.familySettings['diagnosis']).toEqual({});
   });
 

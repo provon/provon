@@ -10,7 +10,7 @@ import {
 import { readJsonObject } from '../http/request/payload.js';
 import { jsonErrorResponse } from '../http/hono/responses.js';
 import type { RulesService } from './rules-service.js';
-import { parseDiagnosisRulePatch, parseEnforcementRulePatch } from './inputs.js';
+import { parseRulePatch } from './inputs.js';
 
 export interface RulesRoutesOptions {
   authResolver?: AuthResolver;
@@ -74,27 +74,12 @@ export function createRulesRoutes(options: RulesRoutesOptions): Hono {
       const view = await service.getRuleView(ctx.projectId, ruleId);
       if (!view) return jsonErrorResponse(404, 'RULE_NOT_FOUND', 'Rule not found');
 
-      if (view.owner === 'enforcement') {
-        const patch = parseEnforcementRulePatch(body);
-        if (patch instanceof Response) return patch;
-        const result = await service.patchEnforcementRule(ctx.projectId, ruleId, patch);
-        if (!result) return jsonErrorResponse(404, 'RULE_NOT_FOUND', 'Rule not found');
-        return c.json(result);
-      }
+      const patch = parseRulePatch(view.owner, body);
+      if (patch instanceof Response) return patch;
 
-      if (view.owner === 'diagnosis') {
-        const patch = parseDiagnosisRulePatch(body);
-        if (patch instanceof Response) return patch;
-        const result = await service.patchDiagnosisRule(ctx.projectId, ruleId, patch);
-        if (!result) return jsonErrorResponse(404, 'RULE_NOT_FOUND', 'Rule not found');
-        return c.json(result);
-      }
-
-      return jsonErrorResponse(
-        400,
-        'UNSUPPORTED_RULE_OWNER',
-        `Unsupported rule owner: ${view.owner}`,
-      );
+      const result = await service.patchFamilyRule(ctx.projectId, ruleId, view.owner, patch);
+      if (!result) return jsonErrorResponse(404, 'RULE_NOT_FOUND', 'Rule not found');
+      return c.json(result);
     } catch (error) {
       return errorResponse(error);
     }
@@ -108,8 +93,8 @@ export function createRulesRoutes(options: RulesRoutesOptions): Hono {
     if (body instanceof Response) return body;
 
     try {
-      if (owner === 'enforcement') {
-        const settings = await service.putEnforcementSettings(ctx.projectId, body as never);
+      if (owner === 'guardrails') {
+        const settings = await service.putGuardrailsSettings(ctx.projectId, body as never);
         return c.json({ owner, settings });
       }
       if (owner === 'diagnosis') {

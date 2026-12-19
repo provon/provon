@@ -9,6 +9,9 @@ import { ViewRoutingDashboardQueryService } from '../dashboards/view-routing-que
 import { TraceBackedToolCallHistoryReader } from '../guard/trace-tool-call-history.js';
 import { commitGatewayTelemetryRecords } from '../gateway/telemetry-commit.js';
 import { RulesService } from '../rules/rules-service.js';
+import { MemoryService } from '../memory/memory-service.js';
+import { DrizzleMemoryStore } from '@provon/meta-store/memory/memory-store';
+import type { MetaDb } from '@provon/meta-store/db/meta-db';
 import type { OTelSpan } from '@provon/telemetry-schema';
 
 export function createApiHostRouteModules(
@@ -78,6 +81,10 @@ export function createApiHostRouteModules(
 
   const rulesService = analysisStores.ruleStore
     ? new RulesService(analysisStores.ruleStore)
+    : undefined;
+
+  const memoryService = opts.metaDb
+    ? new MemoryService(new DrizzleMemoryStore(opts.metaDb as MetaDb))
     : undefined;
 
   const writeGuardrailModelReviewTrace = async (input: {
@@ -219,6 +226,14 @@ export function createApiHostRouteModules(
           rules: {
             authResolver: routeAuthResolver,
             service: rulesService,
+          },
+        }
+      : {}),
+    ...(memoryService
+      ? {
+          memory: {
+            authResolver: routeAuthResolver,
+            service: memoryService,
           },
         }
       : {}),

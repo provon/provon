@@ -4,6 +4,10 @@ import {
   type TraceSummaryMaterializationQueue,
 } from '@provon/observability/trace-summary/materialization';
 import { drainAppendOnlyTraceSummaryMaterializationQueue } from '@provon/telemetry-store/traces/append-only-trace-summary-materialization';
+import {
+  createSettledAnalysisHandlers,
+  SettledAnalysisBus,
+} from '@provon/api/analysis/settled-analysis-bus';
 import type { TelemetryPipelineRuntime } from '../composition.js';
 
 export interface TraceSummaryMaterializationDrainBindings {
@@ -20,13 +24,17 @@ export async function drainTraceSummaryMaterialization(
   if (!queue) return;
   const batchSize = positiveInteger(env.PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_BATCH_SIZE, 1_000);
   const lockMs = positiveInteger(env.PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_LOCK_MS, 60_000);
-  const afterTraceSummariesVisible =
-    runtime.diagnosticRuleEnqueuer || runtime.guardrailFindingRecorder
-      ? async (projectId: string, traceIds: readonly string[]) => {
-          await enqueueDiagnosticRuleRuns(runtime, projectId, traceIds);
-          await recordGuardrailFindings(runtime, projectId, traceIds);
-        }
-      : undefined;
+  const settledAnalysisBus = new SettledAnalysisBus(
+    createSettledAnalysisHandlers({
+      diagnosticRuleEnqueuer: runtime.diagnosticRuleEnqueuer,
+      guardrailFindingRecorder: runtime.guardrailFindingRecorder,
+      memoryExtractionRecorder: runtime.memoryExtractionRecorder,
+    }),
+  );
+  const afterTraceSummariesVisible = settledAnalysisBus.isEmpty
+    ? undefined
+    : (projectId: string, traceIds: readonly string[]) =>
+        settledAnalysisBus.run(projectId, traceIds);
   if (runtime.traceSummaryMaterialization) {
     const result = await drainAppendOnlyTraceSummaryMaterializationQueue({
       queue,
@@ -51,34 +59,6 @@ export async function drainTraceSummaryMaterialization(
     ...(afterTraceSummariesVisible ? { afterTraceSummariesVisible } : {}),
   });
   logTraceSummaryMaterializationResult('trace-store', result);
-}
-
-async function enqueueDiagnosticRuleRuns(
-  runtime: TelemetryPipelineRuntime,
-  projectId: string,
-  traceIds: readonly string[],
-): Promise<void> {
-  const ruleService = runtime.diagnosticRuleEnqueuer;
-  if (!ruleService) return;
-  try {
-    await ruleService.enqueueAutomaticRunsForTraces(projectId, { traceIds });
-  } catch (error) {
-    console.error('[diagnostic-rules] run enqueue failed', error);
-  }
-}
-
-async function recordGuardrailFindings(
-  runtime: TelemetryPipelineRuntime,
-  projectId: string,
-  traceIds: readonly string[],
-): Promise<void> {
-  const recorder = runtime.guardrailFindingRecorder;
-  if (!recorder) return;
-  try {
-    await recorder.recordTraces(projectId, traceIds);
-  } catch (error) {
-    console.error('[guardrail-findings] recording failed', error);
-  }
 }
 
 function logTraceSummaryMaterializationResult(

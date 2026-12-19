@@ -1,80 +1,70 @@
-# Findings Troubleshooting
+---
+description: Diagnose empty Findings queues, false positives, handoff failures, regressions, and skipped/failed diagnosis runs — with status codes, sync vocabularies, and fixes.
+updated: 2026-12-19
+---
 
-Start with the symptom table, then follow the matching section. Diagnostics read recorded evidence; a missing
-trace, a disabled Rule, and a healthy conversation look different and are fixed differently.
+# Findings troubleshooting
 
-| Symptom                     | Likely section                                                |
-| --------------------------- | ------------------------------------------------------------- |
-| No Findings after traffic   | [No Findings appear](#no-findings-appear)                     |
-| Too many low-value Findings | [Too many false positives](#too-many-false-positives)         |
-| Hand-off creation fails     | [Handoff and work item errors](#handoff-and-work-item-errors) |
-| Resolved Finding reappears  | [Regression](#regression)                                     |
-| Rule Run skipped or failed  | [Rule run statuses](#rule-run-statuses)                       |
+Diagnostics read recorded evidence. Missing trace, disabled Rule, and healthy conversation look
+different and need different fixes.
 
-> An empty Findings queue is not a health signal: no incoming traces, disabled Rules, and a clean conversation
-> all produce an empty queue. A closed tracker item is also not a resolution until the sync rules below agree.
+```mermaid
+flowchart TD
+  Q{"No Findings?"} --> A{"Rule enabled?"}
+  A -->|"no"| F1["Enable a Rule"]
+  A -->|"yes"| B{"Trace + conversation id?"}
+  B -->|"no"| F2["Fix ingestion/identity"]
+  B -->|"yes"| C{"Settled + keyword match?"}
+  C -->|"no"| F3["Wait / broaden keywords"]
+  C -->|"yes"| D{"Above gates?"}
+  D -->|"no"| F4["Lower thresholds / check leads"]
+  D -->|"yes"| E["Healthy or review failure"]
+```
+
+| Symptom                     | Section                                         |
+| --------------------------- | ----------------------------------------------- |
+| No Findings after traffic   | [No Findings appear](#no-findings-appear)       |
+| Too many low-value Findings | [False positives](#too-many-false-positives)    |
+| Handoff creation fails      | [Handoff errors](#handoff-and-work-item-errors) |
+| Resolved Finding reappears  | [Regression](#regression)                       |
+| Run skipped or failed       | [Run statuses](#rule-run-statuses)              |
+
+> [!NOTE]
+> An empty queue is not a health signal — no traces, disabled Rules, and clean conversations all
+> produce one. A closed tracker item is not resolution until sync rules agree.
 
 ## No Findings appear
 
-### 1. Every Rule is disabled
-
-Automatic diagnosis runs while at least one Rule is enabled. Open **Rules → Diagnostics**
-(`/rules?family=diagnostics`, or **Configure rules** on the Findings page) and confirm a Rule is switched
-on; disabling every Rule turns automatic diagnosis off.
-
-### 2. The trace is not diagnosable
-
-A trace can be valid OpenTelemetry and still too weak for diagnosis. Provon needs:
-
-- a stable `gen_ai.conversation.id`;
-- the user goal and constraints;
-- ordered model, tool, retrieval, and final-answer events;
-- tool inputs, results, failures, and retries;
-- a terminal answer or explicit non-completion.
-
-Open the trace in **Traces** and compare it with the checklist in
-[Diagnosis-ready tracing](../tracing/best-practices.md). Thin records (metadata only, redacted tool bodies) stay
-visible but do not satisfy Rule evidence floors.
-
-### 3. The diagnosis has not run yet
-
-Automatic diagnosis queues after **10 minutes of conversation inactivity**. For existing traces, run an enabled
-Rule through the historical scan dialog over a recent window (presets: last 24 hours, 7 days, 30 days, 90 days,
-all time, plus a custom range; default 30 days; a budget caps conversations per run).
-
-### 4. Keywords filtered the conversation
-
-If a Rule has `keywords`, it only evaluates conversations containing one of those keywords (case-insensitive
-over captured text). Remove or broaden keywords to test.
-
-### 5. Thresholds filtered the candidate
-
-Temporarily lower `minSignalScore` and `minDiagnosticConfidence` to see whether a candidate was close. If it
-appears, tune back up and decide whether a signal override fits instead. Below-threshold candidates surface as
-the non-scored review tier (leads), not as Findings.
-
-### 6. The conversation is healthy
-
-Healthy conversations do not produce Findings. That is the expected result, not a defect. Review-only types
-(`goal-misunderstood`, `retrieval-insufficient`, `input-underspecified`, `capability-unavailable`) also never
-publish under the local deterministic profile; see [Rules](./rules.md#what-the-pure-rule-sweep-can-recall).
-
-### 7. Traces exist but nothing queued
-
-- Confirm the traces actually persisted (not just an accepted `200`); check the time range filter on the queue
-  and the trace list.
-- Confirm traces carry a conversation identity; ungrouped traces diagnose one trace only.
-- A rejected or `failed` Rule Run retains audit counters but publishes nothing; check the run status below.
+1. **Rule disabled** — automatic runs need ≥1 enabled Rule. Open **Rules → Diagnostics**
+   (`/rules?family=diagnostics`); enabling none stops scheduling.
+2. **Trace not diagnosable** — valid OTel can be too thin: stable `gen_ai.conversation.id`, goal,
+   ordered model/tool/retrieval/final events, tool I/O/failures/retries, terminal answer or explicit
+   non-completion. Check against [diagnosis-ready tracing](../tracing/best-practices.md). Metadata-only
+   or redacted traces stay visible but miss evidence floors.
+3. **Has not run yet** — automatic queue after **10 minutes inactivity**; use **Historical scan**
+   for history (24h/7/30/90 days/all or custom; default 30d; conversation budget).
+4. **Keywords** — `keywords` restricts to case-insensitive matches over captured text; remove or
+   broaden to test.
+5. **Thresholds** — temporarily lower `minSignalScore`/`minDiagnosticConfidence`; a candidate that
+   appears was near the boundary — tune back or use a signal override. Below-gate candidates are
+   non-scored **leads**.
+6. **Healthy conversation** — expected. Review-only types
+   (`goal-misunderstood`, `retrieval-insufficient`, `input-underspecified`,
+   `capability-unavailable`) never publish in local `rule-signals`; see
+   [recall](./rules.md#what-the-no-model-sweep-recalls).
+7. **Queued but nothing** — confirm persistence (not just accepted `200`), queue time range, and
+   conversation identity (ungrouped traces diagnose one trace); a failed run keeps counters but
+   publishes nothing.
 
 ## Too many false positives
 
-### Raise the confidence bar
-
-Increase `minDiagnosticConfidence`. This is the fastest way to suppress low-confidence candidates.
-
-### Disable noisy categories
-
-Use `signalOverrides` to disable categories that are not actionable in your domain:
+| Move                            | Details                                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Raise `minDiagnosticConfidence` | Fastest low-confidence suppression.                                                                  |
+| Disable noisy types             | `signalOverrides` per category `{ "enabled": false }`.                                               |
+| Lower severity                  | Set `"severity": "low"`/`"info"` for useful-but-rare categories.                                     |
+| Add `keywords`                  | Scope the Rule to relevant conversations.                                                            |
+| Deterministic screening         | `provon diagnose --mode rule-signals` for predictable mechanical output; judgment-type recall drops. |
 
 ```json
 {
@@ -87,85 +77,41 @@ Use `signalOverrides` to disable categories that are not actionable in your doma
 }
 ```
 
-### Lower severity, not publication
-
-If a category is useful but rarely urgent, override its severity to `low` or `info` instead of disabling it
-entirely.
-
-### Use the deterministic baseline for screening
-
-Run `provon diagnose --mode rule-signals` to skip model review and publish only mechanically confirmed signals.
-It is a local/offline-CI mode: recall on judgment-heavy categories drops, but output becomes predictable.
-Production Rules always run the reviewed-diagnosis profile and stay on the `candidates_only` default; there is
-no server-side no-model switch.
+Production always runs reviewed-diagnosis on `candidates_only`; no server-side no-model switch.
 
 ## Handoff and work item errors
 
-### `HANDOFF_PROVIDER_UNAVAILABLE` (503)
+| Code / symptom                       | Fix                                                                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `HANDOFF_PROVIDER_UNAVAILABLE` (503) | Provider enabled/reachable? Default destination set? Token expired/revoked? Retry after recovery.                                    |
+| `HANDOFF_ALREADY_EXISTS` (409)       | One current handoff: retry/abandon failed one or **Replace** for an existing primary item.                                           |
+| `HANDOFF_NOT_RETRYABLE` (409)        | **Retry** only on `failed` `FindingHandoff`; with a `FindingWorkItem` use **Sync**, else **Replace**.                                |
+| `ACTIVE_WORK_ITEM` (409)             | Finish the `todo`/`doing`/`unknown` item, sync, then change review state.                                                            |
+| `WORK_ITEM_NOT_DONE` (409)           | Sync to done first; GitHub may auto-resolve per [check rules](./repair-handoff.md#resolution-sync).                                  |
+| Sync `failed`/`error`                | Expired/revoked OAuth, deleted issue, changed default destination, provider down/rate-limited → reconnect, **Sync**, or **Replace**. |
 
-Open the issue tracker menu on the **Findings** page, confirm the provider is enabled and reachable, and set the
-default owner/repo, project path, team, or project/issue type. Check that the connector token was not expired
-or revoked. Retry after the connector is healthy.
+Sync vocabulary has two layers — attempt outcome is not the stored field:
 
-### `HANDOFF_ALREADY_EXISTS` (409)
-
-A Finding can have only one current repair handoff. Retry or abandon a failed handoff, or use **Replace** when a
-primary work item already exists.
-
-### `HANDOFF_NOT_RETRYABLE` (409)
-
-**Retry** only works when the current `FindingHandoff` is `failed`. If a `FindingWorkItem` already exists, use
-**Sync**; otherwise use **Replace** to start a fresh handoff.
-
-### `ACTIVE_WORK_ITEM` (409)
-
-You cannot dismiss a Finding while its work item is `todo`, `doing`, or `unknown`. Finish the external item,
-sync, and then manage review state.
-
-### `WORK_ITEM_NOT_DONE` (409)
-
-Manual resolution (`resolutionStatus: resolved`) is blocked until the external work item reaches done. Sync the
-item first; GitHub can auto-resolve under the check rules in [repair handoff](./repair-handoff.md#resolution-sync).
-
-### Sync returns `failed` or `error`
-
-Check the work item message. Common causes:
-
-- the OAuth token expired or was revoked;
-- the external issue was deleted;
-- the connector default destination changed;
-- the external provider is unreachable or rate-limited.
-
-Reconnect the connector, **Sync** again, or use **Replace** to create a tracked item under a working destination.
-
-The sync vocabulary has two layers with different enums; do not treat the attempt outcome as the stored
-field:
-
-| Layer                           | Values                                                          | Behavior                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stored item field `syncStatus`  | `synced`, `error`                                               | Persisted on the work item after the latest sync: `synced` records a successful external snapshot; `error` records a failed attempt and points to the stored failure message                                                                                                                                                                                                                               |
-| Single **Sync** attempt outcome | `updated`, `unchanged`, `failed`, `not_syncable`, `not_current` | `updated`: external state differed and the snapshot was refreshed; `unchanged`: external state matched the stored snapshot; `failed`: adapter unavailable, external item deleted, or fetch threw (sets `syncStatus: error`); `not_syncable`: the item has no tracked external identity yet; `not_current`: the item is no longer the primary tracked item for this Finding (for example after **Replace**) |
+| Layer               | Values                                                          | Behavior                                                                                                                                                            |
+| ------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stored `syncStatus` | `synced`, `error`                                               | Latest snapshot result; `error` carries the failure message.                                                                                                        |
+| Attempt outcome     | `updated`, `unchanged`, `failed`, `not_syncable`, `not_current` | `updated` refreshed; `unchanged` matched; `failed` adapter/deleted/fetch threw (sets `error`); `not_syncable` no external identity; `not_current` replaced primary. |
 
 ## Regression
 
-A resolved Finding becomes `regressed` only when a **new occurrence** is observed after `resolvedAt`. Historical
-backfills cannot regress a Finding. For unexpected regression, verify:
-
-- the new trace was captured after the fix deployed;
-- the conversation ID matches the cluster;
-- the symptom is the same failure mechanism rather than a new, unrelated issue;
-- a reopened or failing external item was synced back into Provon.
+`regressed` requires a **new occurrence after `resolvedAt`**; backfills cannot cause it. Verify the
+trace postdates the deploy, conversation id matches, the mechanism is the same (not a new issue),
+and a reopened/failing external item was synced.
 
 ## Rule run statuses
 
-A diagnosis Run is projected as `completed`, `skipped`, or `failed` from its `conversation_analysis_run` span;
-there is no separate Runs store.
+Runs are projected from the `conversation_analysis_run` span — no Runs store.
 
-| Status                     | Common cause                                                                                                        | Action                                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `skipped`                  | No enabled Rule matched the conversation, or keyword filters excluded it                                            | Enable a Rule or broaden keywords                                                           |
-| `failed`                   | Model review unavailable or errored (`model_review_unavailable`, `model_review_error`, `model_review_inconclusive`) | Production fails closed: no candidate promoted; check reviewer model availability and retry |
-| `completed`, zero Findings | Healthy trajectory or all candidates withheld at the mechanical gate                                                | Expected; inspect the funnel counters in the API or `provon diagnose` output                |
+| Status                     | Cause                                                                            | Action                                                         |
+| -------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `skipped`                  | No enabled Rule matched or keyword exclusion.                                    | Enable a Rule / broaden keywords.                              |
+| `failed`                   | `model_review_unavailable` / `model_review_error` / `model_review_inconclusive`. | Fail-closed: nothing promoted; check reviewer model and retry. |
+| `completed`, zero Findings | Healthy trajectory or all candidates gated.                                      | Expected; inspect funnel counters or `provon diagnose` output. |
 
-See [Diagnostic rules](./rules.md#signal-triage-and-admission) for the gate vocabulary and the
-[Findings API](../api/findings.md) for run and funnel endpoints.
+Gate vocabulary: [triage and admission](./rules.md#triage-and-admission). Run/funnel endpoints:
+[Findings API](../api/findings.md).

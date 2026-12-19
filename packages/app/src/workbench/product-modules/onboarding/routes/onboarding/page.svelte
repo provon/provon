@@ -61,7 +61,7 @@
     backHref: string;
     discoverHref: string;
     homeHref: string;
-    initialEnforcement: RulesDocument['enforcement'] | null;
+    initialGuardrails: RulesDocument['guardrails'] | null;
     initialLoadError: string | null;
     postProvisionRedirect: string | null;
   };
@@ -433,7 +433,7 @@
 
         <FirstRuleSetup
           projectId={data.project.id}
-          initialEnforcement={data.initialEnforcement}
+          initialGuardrails={data.initialGuardrails}
           initialLoadError={data.initialLoadError}
         />
 

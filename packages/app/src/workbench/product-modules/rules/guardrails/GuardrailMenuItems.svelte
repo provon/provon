@@ -7,15 +7,15 @@
   import Copy from '@lucide/svelte/icons/copy';
   import Eye from '@lucide/svelte/icons/eye';
   import Pause from '@lucide/svelte/icons/pause';
-  import type { EnforcementController } from './enforcement-rules-controller.svelte';
+  import type { GuardrailRulesController } from './guardrail-rules-controller.svelte';
 
   /**
-   * The enforcement overflow commands shared by the wide toolbar menu and the
+   * The guardrails overflow commands shared by the wide toolbar menu and the
    * narrow PageToolbar overflow menu. `quickActions` adds Models for the
    * narrow menu, where the labeled chips are folded away. Per-rule testing
    * lives on each card, so there is no global "test all rules" entry.
    */
-  let { c, quickActions = false }: { c: EnforcementController; quickActions?: boolean } = $props();
+  let { c, quickActions = false }: { c: GuardrailRulesController; quickActions?: boolean } = $props();
 </script>
 
 {#if quickActions}

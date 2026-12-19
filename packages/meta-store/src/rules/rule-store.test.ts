@@ -138,13 +138,13 @@ describe('DrizzleRuleStore', () => {
 
   it('filters by owner and enabled', async () => {
     await store.ensureRules(projectA, [
-      makeStored({ owner: 'enforcement', bindingId: 'guard-enforcement' }),
+      makeStored({ owner: 'guardrails', bindingId: 'guardrail-gate' }),
       makeStored({
         owner: 'diagnosis',
         rule: makeRule({ id: 'rule-2', key: 'diag-2', enabled: false }),
       }),
     ]);
-    expect(await store.listRules(projectA, { owner: 'enforcement' })).toHaveLength(1);
+    expect(await store.listRules(projectA, { owner: 'guardrails' })).toHaveLength(1);
     expect(await store.listRules(projectA, { enabled: false })).toHaveLength(1);
     expect(await store.listRules(projectA, { enabled: true })).toHaveLength(1);
   });
@@ -155,23 +155,23 @@ describe('DrizzleRuleStore', () => {
       failurePolicy: 'ask',
       extensions: { parallelChecks: true },
     };
-    expect(await store.getFamilySettings(projectA, 'enforcement')).toBeNull();
-    await store.putFamilySettings(projectA, 'enforcement', settings);
-    expect(await store.getFamilySettings(projectA, 'enforcement')).toEqual(settings);
+    expect(await store.getFamilySettings(projectA, 'guardrails')).toBeNull();
+    await store.putFamilySettings(projectA, 'guardrails', settings);
+    expect(await store.getFamilySettings(projectA, 'guardrails')).toEqual(settings);
 
-    await store.putFamilySettings(projectA, 'enforcement', { globalMode: 'audit' });
-    expect(await store.getFamilySettings(projectA, 'enforcement')).toEqual({
+    await store.putFamilySettings(projectA, 'guardrails', { globalMode: 'audit' });
+    expect(await store.getFamilySettings(projectA, 'guardrails')).toEqual({
       globalMode: 'audit',
     });
 
     await store.ensureFamilySettings(projectA, {
-      enforcement: settings,
+      guardrails: settings,
       diagnosis: { scheduling: { enabled: true } },
     });
     const all = await store.listFamilySettings(projectA);
     expect(all.diagnosis).toEqual({ scheduling: { enabled: true } });
-    // Existing enforcement document is not overwritten by ensure.
-    expect(all.enforcement).toEqual({ globalMode: 'audit' });
+    // Existing guardrails document is not overwritten by ensure.
+    expect(all.guardrails).toEqual({ globalMode: 'audit' });
   });
 });
 

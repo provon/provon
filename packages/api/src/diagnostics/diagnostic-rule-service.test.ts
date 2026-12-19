@@ -462,53 +462,6 @@ describe('DiagnosticRuleService', () => {
       expect(dispatch).not.toHaveBeenCalled();
     });
   });
-
-  describe('settled conversation enqueue', () => {
-    it('uses observed activity watermark and trace ids without client timing', async () => {
-      const activity = conversationActivity();
-      const activityLookup = vi.fn(async () => activity);
-      const dispatch = vi.fn(async (_job: DiagnosticTask) => ({ scheduled: true }));
-      const service = createService({ dispatch, conversationActivity: activityLookup });
-
-      const result = await service.enqueueSettledRun(projectId, {
-        conversationId: 'conversation-1',
-      });
-
-      expect(result).toMatchObject({
-        conversationId: 'conversation-1',
-        runId: expect.any(String),
-        revision: expect.any(String),
-        runsCreated: 1,
-      });
-      expect(activityLookup).toHaveBeenCalledWith(projectId, 'conversation-1');
-      // The resolved activity must be reused for enqueue instead of queried twice.
-      expect(activityLookup).toHaveBeenCalledTimes(1);
-      expect(dispatch).toHaveBeenCalledTimes(1);
-      expect(dispatch.mock.calls[0]![0]).toMatchObject({
-        conversationId: 'conversation-1',
-        traceIds: ['trace-1'],
-        activityWatermark: activity.lastActivityAt,
-        origin: 'on_demand',
-      });
-    });
-
-    it('rejects settlement before evidence is visible', async () => {
-      const dispatch = vi.fn(async (_job: DiagnosticTask) => ({ scheduled: true }));
-      const service = createService({
-        dispatch,
-        conversationActivity: vi.fn(async () => null),
-      });
-
-      await expect(
-        service.enqueueSettledRun(projectId, { conversationId: 'missing-conversation' }),
-      ).rejects.toEqual(
-        expect.objectContaining<Partial<DiagnosticDiscoveryError>>({
-          code: 'conversation_not_found',
-        }),
-      );
-      expect(dispatch).not.toHaveBeenCalled();
-    });
-  });
 });
 
 describe('DiagnosticRuleEnqueuer run query', () => {

@@ -6,7 +6,7 @@ import { buildBuiltinRuleSet } from './builtin-rules.js';
 function seededPlugins() {
   const set = buildBuiltinRuleSet('proj-default', 1_700_000_000_000);
   const rules = set.rules
-    .filter((rule) => rule.owner === 'enforcement' && rule.rule.enabled === true)
+    .filter((rule) => rule.owner === 'guardrails' && rule.rule.enabled === true)
     .map((rule) => rule.rule);
   return canonicalRulesToGuardrailPlugins(rules);
 }

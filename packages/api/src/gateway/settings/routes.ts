@@ -17,7 +17,7 @@ import { jsonErrorResponse } from '../../http/hono/responses.js';
 import { Hono, type Context } from 'hono';
 import {
   assertGatewayModelPoliciesConfig,
-  enforcementGuardrailProfile,
+  toGuardrailProfile,
   normalizeGatewayAutoRouterFromJson,
   normalizeGatewayGuardrailsFromJson,
   normalizeGatewayModelPoliciesFromJson,
@@ -171,9 +171,7 @@ export function createGatewaySettingsRoutes(
     const rulesService = services.rulesService;
     if (!rulesService) return rulesUnavailable();
     const document = await rulesService.getDocument(access.projectId);
-    return c.json(
-      enforcementGuardrailProfile(document.enforcement.settings, document.enforcement.rules),
-    );
+    return c.json(toGuardrailProfile(document.guardrails.settings, document.guardrails.rules));
   });
 
   app.put('/v1/projects/:projectId/gateway/guardrails', async (c) => {
@@ -207,13 +205,11 @@ export function createGatewaySettingsRoutes(
     } catch (error) {
       return invalidGuardrail(c, error, 'INVALID_GUARDRAIL_RULE');
     }
-    const document = await rulesService.replaceEnforcementProfile(access.projectId, {
+    const document = await rulesService.replaceGuardrailsProfile(access.projectId, {
       settings: normalized.guardrails,
       rules: normalized.plugins,
     });
-    return c.json(
-      enforcementGuardrailProfile(document.enforcement.settings, document.enforcement.rules),
-    );
+    return c.json(toGuardrailProfile(document.guardrails.settings, document.guardrails.rules));
   });
 
   app.post('/v1/projects/:projectId/gateway/guardrails/dry-run', async (c) => {
@@ -256,7 +252,7 @@ export function createGatewaySettingsRoutes(
         );
       }
     }
-    const enforcement = (await rulesService.getDocument(access.projectId)).enforcement;
+    const guardrails = (await rulesService.getDocument(access.projectId)).guardrails;
     const endpoint =
       typeof input.endpoint === 'string' &&
       GUARDRAIL_ENDPOINTS.includes(input.endpoint as (typeof GUARDRAIL_ENDPOINTS)[number])
@@ -327,7 +323,7 @@ export function createGatewaySettingsRoutes(
     }
     return c.json(
       await runGatewayGuardrailDryRun(
-        { config: enforcement.settings, rules: enforcement.rules },
+        { config: guardrails.settings, rules: guardrails.rules },
         {
           direction: direction as GatewayGuardrailDryRunDirection,
           posture,

@@ -29,15 +29,16 @@ function invokeLayoutLoad(fetch: typeof fetch) {
 }
 
 const rulesDocument = {
-  enforcement: {
+  guardrails: {
     settings: { mode: 'enforce' },
     rules: [{ id: 'provon.guard.word-list', enabled: false, config: { action: 'block' } }],
   },
   diagnosis: { rules: [] },
+  memory: { rules: [] },
 };
 
 describe('project layout quickstart data', () => {
-  it('loads the enforcement rules for the quickstart first-rule card', async () => {
+  it('loads the guardrail rules for the quickstart first-rule card', async () => {
     const fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/projects/project_1/rules')) return jsonResponse(rulesDocument);
@@ -46,7 +47,7 @@ describe('project layout quickstart data', () => {
 
     const data = await invokeLayoutLoad(fetch);
 
-    expect(data.projectQuickstart.initialEnforcement).toEqual(rulesDocument.enforcement);
+    expect(data.projectQuickstart.initialGuardrails).toEqual(rulesDocument.guardrails);
     expect(data.projectQuickstart.rulesLoadError).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -58,7 +59,7 @@ describe('project layout quickstart data', () => {
 
     const data = await invokeLayoutLoad(fetch);
 
-    expect(data.projectQuickstart.initialEnforcement).toBeNull();
+    expect(data.projectQuickstart.initialGuardrails).toBeNull();
     expect(data.projectQuickstart.rulesLoadError).toContain('Could not load');
   });
 });

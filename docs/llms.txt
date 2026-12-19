@@ -1,102 +1,110 @@
 # Provon Documentation
 
-> Provon is the decision layer for agents: guard every model call and tool action with rules,
-> decision models, or any LLM. Connect through Agent Hooks, the Guard API & SDK (HTTP plus
-> TypeScript/Python/Go), or the DeepSeek Harness plugin; add one rule to block a call; blocks are
-> recorded as traces by default and recurring same-kind issues cluster into Findings that you review,
-> hand off, and verify against new evidence.
+> Provon is the decision layer for AI agents: synchronous allow/deny/ask decisions for model
+> calls and tool actions via Agent Hooks, the Guard API & SDKs (TypeScript/Python/Go), or the
+> DeepSeek Harness plugin. Decisions and sessions become causal Traces; recurring failures cluster
+> into reviewable Findings; settled conversations yield cited Memories that are injected into the
+> next session or searched through MCP. Self-host on Node.js or Cloudflare.
 
 ## Get Started
 
-- [Documentation home](./README.md): task-first map from a goal to connect, guard, trace, and repair.
-- [What Provon does](./get-started/index.md): the decision-layer guard loop, boundaries, and capabilities.
-- [Quickstart](./get-started/quickstart.md): connect one path, add one rule, block a call, and follow it to Traces and Findings.
+- [Documentation home](./README.md): goal-based map to connect, guard, trace, diagnose, remember, and self-host.
+- [What Provon does](./get-started/index.md): the enforce → learn → improve loop, three rule families, and integration boundaries.
+- [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Traces, Findings, and Memory.
 - [Workbench onboarding](./get-started/workbench-onboarding.md): the built-in Workspace, Connect, Rule, and Discover flow.
-- [Core concepts](./get-started/core-concepts.md): projects, traces, Rules, Findings, and the decision surfaces.
-- [Install Provon](./get-started/install.md): managed, self-hosted installer, and source development.
-- [Troubleshooting](./get-started/troubleshooting.md): common setup, hook, key, and trace failures.
+- [Core concepts](./get-started/core-concepts.md): project, conversation, trace, span, decision, rule, Finding, and Memory object model.
+- [Install Provon](./get-started/install.md): managed instance, installer script, Docker Compose, and source development.
+- [Troubleshooting](./get-started/troubleshooting.md): setup, hook, key, trace, and onboarding failures with fixes.
 
 ## Connect your agent
 
-- [Connect your agent](./connect/index.md): compare Agent Hooks, Guard API & SDK, and the DSH plugin.
-- [Agent hooks](./connect/agent-hooks.md): PreToolUse guard decisions plus PostToolUse/Stop trace capture for Claude Code, Codex, Cursor, OpenCode, and Pi.
-- [Guard API](./connect/guard-api.md): `POST /v1/guard` decisions (project derived from the API key), base URLs, fail modes, and curl example.
-- [SDK overview](./connect/sdks.md): the TypeScript, Python, and Go typed clients for the guard decision endpoint.
-- [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `evaluateToolCall` and raw `evaluate`, decisions, errors, and timeouts.
-- [Python SDK](./connect/python-sdk.md): install `provon`, `evaluate_tool_call` and raw `evaluate`, decisions, errors, and timeouts.
-- [Go SDK](./connect/go-sdk.md): install `github.com/provon/provon/sdk/go`, `EvaluateToolCall` and raw `Evaluate`, decisions, contexts, errors, and timeouts.
-- [DeepSeek Harness plugin](./connect/dsh.md): native `@provon/dsh` cordis bundle for in-process guard decisions and per-turn traces.
-- [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio MCP for agent investigation of one project's traces, conversations, Findings, and Rules/guardrail summaries, with opt-in write tools.
+- [Connect your agent](./connect/index.md): decision tree and comparison of hooks, Guard API/SDK, DSH, OTLP, and MCP.
+- [Agent hooks](./connect/agent-hooks.md): PreToolUse blocking plus evidence capture for Claude Code, Codex, Cursor, OpenCode, and Pi; fail modes and memory injection.
+- [Guard API](./connect/guard-api.md): `POST /v1/guard` envelope, synchronous decisions, base URLs, timeouts, and curl.
+- [SDK overview](./connect/sdks.md): the TypeScript, Python, and Go typed clients for the guard endpoint.
+- [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `evaluateToolCall`/`evaluate`, decisions, errors, timeouts.
+- [Python SDK](./connect/python-sdk.md): install `provon`, `evaluate_tool_call`/`evaluate`, decisions, errors, timeouts.
+- [Go SDK](./connect/go-sdk.md): install the Go module, `EvaluateToolCall`/`Evaluate`, contexts, errors, timeouts.
+- [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and query-aware memory.
+- [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio access to traces, Findings, rules, and `search_memories`; opt-in write tools.
 
 ## Guardrails
 
-> Rule configuration for both guardrails and diagnostic Rules lives in the unified Workbench **Rules** page (`/rules`) and the `/v1/projects/:projectId/rules` API; the pages below cover guardrail detection, tuning, and contracts.
+> Guardrails, diagnosis, and memory rules share the unified Rules surface (`/rules`) and the
+> `/v1/projects/:projectId/rules` API. These pages cover guardrail detection, tuning, and contracts.
 
-- [Guardrails overview](./guardrails/index.md): insertion points, modes and actions, layered evaluation, rule families, the Rules → Guardrails configuration surface, and the first rule.
-- [Rule catalog](./guardrails/rules.md): the built-in guardrail rules with plugin ids, directions, actions, configuration shape, unified Rules API, and validation.
-- [Sensitive data](./guardrails/sensitive-data.md): PII and secret detectors, redaction modes, pseudonymization, client unmasking, and streaming behavior.
-- [Prompt injection and content policy](./guardrails/prompt-safety.md): layered injection defense, the optional content-policy classifier, custom policy terms, and system prompt leakage.
-- [Tool governance](./guardrails/tool-governance.md): tool denylists, duplicate calls and error loops, argument validation, and untrusted tool results.
-- [Semantic and output rules](./guardrails/semantic-and-output.md): natural-language policies, structured output contracts, and context budgets.
-- [Testing and observability](./guardrails/testing-and-observability.md): dry run and preview, trace evidence, the block contract, rewrite signals, and rollout layering.
+- [Guardrails overview](./guardrails/index.md): insertion points, actions, layered evaluation order, and the first rule.
+- [Rule catalog](./guardrails/rules.md): built-in plugin ids, directions, actions, configuration shapes, and validation.
+- [Sensitive data](./guardrails/sensitive-data.md): PII/secret detectors, redaction, pseudonymization, unmasking, streaming.
+- [Prompt injection and content policy](./guardrails/prompt-safety.md): layered injection defense, content classifier, custom terms, leakage.
+- [Tool governance](./guardrails/tool-governance.md): denylists, loops, argument validation, untrusted results.
+- [Semantic and output rules](./guardrails/semantic-and-output.md): natural-language policies, output contracts, context budgets.
+- [Testing and observability](./guardrails/testing-and-observability.md): dry run/preview, trace evidence, block contract, rollout.
 
 ## Traces
 
-- [Tracing overview](./tracing/index.md): evidence preserved per run, trace boundaries, and diagnosis-ready context.
-- [Trace model](./tracing/trace-model.md): boundaries, identity, spans, and causality.
+- [Tracing overview](./tracing/index.md): evidence captured per run and where it flows.
+- [Trace model](./tracing/trace-model.md): conversations, traces, spans, identity, and causality.
 - [Explore traces](./tracing/explore.md): Workbench investigation workflow.
-- [Diagnosis-ready tracing](./tracing/best-practices.md): evidence quality guidance.
+- [Diagnosis-ready tracing](./tracing/best-practices.md): evidence quality for reliable diagnosis.
 - [Multi-agent tracing](./tracing/multi-agent.md): participants, handoffs, and distributed context.
 - [Production tracing](./tracing/production.md): sampling, batching, privacy, and retention.
-- [Telemetry ingestion boundaries](./tracing/telemetry-architecture.md): OTLP and CLI intake boundaries; accepted signals and retention.
-- [OpenTelemetry for agent traces](./tracing/opentelemetry.md): SDK, Collector, and OTLP/HTTP configuration.
+- [Telemetry architecture](./tracing/telemetry-architecture.md): intake boundaries, accepted signals, storage, and downstream analysis.
+- [OpenTelemetry](./tracing/opentelemetry.md): SDK, Collector, and OTLP/HTTP configuration.
 - [Claude Code native telemetry](./tracing/claude-code.md): native Claude Code trace export.
 - [Codex native telemetry](./tracing/codex.md): native Codex trace export.
 
 ## Findings
 
-- [Findings](./findings/index.md): Rules, Leads, Findings, occurrences, and review resolution from conversation evidence; configuration lives in Rules → Diagnostics.
-- [Diagnostic rules](./findings/rules.md): five built-in Rules, thresholds (minSignalScore 0.25, minDiagnosticConfidence 0.5), signal overrides, review policy, and the unified Rules PATCH API.
-- [Repair handoff](./findings/repair-handoff.md): the repair loop plus issue-tracker work items and resolution sync.
-- [Findings troubleshooting](./findings/troubleshooting.md): no findings, false positives, and work-item errors.
+- [Findings](./findings/index.md): signals, candidates, Findings, occurrences, review states, and evidence.
+- [Diagnostic rules](./findings/rules.md): built-in rules, thresholds, overrides, review policy, and Rules API.
+- [Repair handoff](./findings/repair-handoff.md): GitHub/GitLab/Linear/Jira work items and resolution sync.
+- [Findings troubleshooting](./findings/troubleshooting.md): missing findings, false positives, and handoff errors.
+
+## Memory
+
+- [Memory](./memory/index.md): rule-driven durable facts from settled conversations — kinds, citations, lifecycle, boundaries.
+- [Memory rules](./memory/rules.md): five built-in rules, configuration fields/defaults, gating, and Rules PATCH API.
+- [Memory injection](./memory/injection.md): session-start context for Claude Code/Cursor, query-aware DSH context, MCP search; modes off/mcp/inject/both.
 
 ## Self-Hosting
 
-- [Self-hosting overview](./self-hosting/index.md): runtime choice and production gate.
-- [Architecture](./self-hosting/architecture.md): logical planes, storage, networks, and failures.
-- [Node](./self-hosting/node.md): Docker and source deployment.
-- [Cloudflare](./self-hosting/cloudflare.md): split Worker deployment.
-- [Configuration](./self-hosting/configuration.md): runtime settings and bindings.
-- [Security](./self-hosting/security.md): trust, credentials, privacy, and release checks.
-- [Operations](./self-hosting/operations.md): health, backup, upgrades, capacity, and incidents.
-- [Upgrading](./self-hosting/upgrading.md): upgrade guide, compatibility policy, and matrix.
+- [Self-hosting overview](./self-hosting/index.md): choose Node.js or Cloudflare and the production checklist.
+- [Architecture](./self-hosting/architecture.md): planes, storage, networks, queues, and failure behavior.
+- [Node.js](./self-hosting/node.md): Docker Compose and source deployment with libSQL/DuckDB.
+- [Cloudflare](./self-hosting/cloudflare.md): split Workers, D1, R2, Queues, and bindings.
+- [Configuration](./self-hosting/configuration.md): environment variables, secrets, bindings, and settings reference.
+- [Security](./self-hosting/security.md): trust boundaries, credentials, privacy, OIDC, and release checks.
+- [Operations](./self-hosting/operations.md): health, backups, capacity, incidents, and maintenance.
+- [Upgrading](./self-hosting/upgrading.md): upgrade procedure, compatibility policy, and notes.
 
 ## CLI
 
-- [CLI overview](./cli/index.md): installation, command groups, and output contract.
-- [Hook CLI](./cli/install-hooks.md): `provon hook install` manages the integrated decision + evidence Agent Hook; `provon plugin install dsh` manages the DeepSeek Harness plugin; command reference.
+- [CLI overview](./cli/index.md): command groups, task map, and output contract.
+- [Hook setup](./cli/install-hooks.md): `provon hook install/status/uninstall`, memory mode, and `provon plugin install dsh`.
 - [CLI authentication](./cli/authentication.md): profiles, credentials, projects, and origins.
-- [Workspace CLI](./cli/workspace.md): organizations, projects, members, and invitations.
-- [API keys CLI](./cli/api-keys.md): project API keys and usage policies.
-- [Tracing CLI](./cli/traces.md): query, inspect, summarize, and export traces.
-- [CLI diagnosis](./cli/diagnose.md): diagnose local evidence without persistence.
-- [Findings CLI](./cli/findings.md): review, hand off, and manage Findings.
-- [Connectors CLI](./cli/connectors.md): project connector integrations.
+- [API keys CLI](./cli/api-keys.md): project keys, capabilities, and usage policies.
+- [Workspace CLI](./cli/workspace.md): organizations, projects, members, invitations.
+- [Trace commands](./cli/traces.md): query, inspect, summarize, and export traces.
+- [Local diagnosis](./cli/diagnose.md): diagnose local evidence without persistence.
+- [Findings commands](./cli/findings.md): review, hand off, sync, and manage Findings.
+- [Connectors CLI](./cli/connectors.md): project connector management.
 
 ## API Reference
 
-- [API overview](./api/index.md): route groups, base URLs, capabilities, and conventions.
-- [Guardrail Evaluation API](./api/guardrail-evaluation.md): `POST /v1/guard` synchronous decisions used by hooks and SDKs.
-- [Authentication](./api/authentication.md): project API keys with capabilities and browser sessions.
-- [OTLP/HTTP API](./api/otlp.md): telemetry ingest and retry semantics.
-- [Trace Read API](./api/traces.md): Traces, spans, conversations, users, and attachments.
-- [Telemetry Read API](./api/telemetry.md): logs and metrics.
+- [API overview](./api/index.md): route groups, base URLs, capabilities, limits, conventions.
+- [Guardrail Evaluation API](./api/guardrail-evaluation.md): `POST /v1/guard` synchronous decisions and error contract.
+- [Authentication](./api/authentication.md): project API keys/capabilities and browser sessions.
+- [Workspace API](./api/workspace.md): organizations, projects, keys, model settings, unified Rules, integrations.
+- [OTLP/HTTP API](./api/otlp.md): telemetry ingest, batches, and retry semantics.
+- [Trace Read API](./api/traces.md): traces, spans, conversations, users, attachments.
+- [Telemetry Read API](./api/telemetry.md): logs and metrics hot projections.
 - [Tracing attributes](./api/tracing-attributes.md): normalized OTel and GenAI evidence fields.
-- [Findings API](./api/findings.md): Rules, Runs, Findings, backfills, and handoff.
+- [Findings API](./api/findings.md): rules, runs, findings, dry-run, backfills, handoff.
+- [Memory API](./api/memories.md): list, context, get, revise, and delete project memories.
 - [Dashboards API](./api/dashboards.md): dashboard definitions and streaming queries.
-- [Workspace API](./api/workspace.md): organizations, projects, API keys, model settings, the unified Rules API, guardrail profile endpoints, and integrations.
-- [Model Pricing API](./api/model-pricing.md): price matching, tiers, and overrides.
-- [Playground API](./api/playground.md): comparison canvases where Agents are columns and Executions are immutable runs.
+- [Model Pricing API](./api/model-pricing.md): price matching, tiers, units, overrides.
+- [Playground API](./api/playground.md): comparison runs and immutable executions.
 
 ## Repository
 

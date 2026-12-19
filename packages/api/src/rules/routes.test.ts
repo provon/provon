@@ -153,15 +153,15 @@ async function diagnosisRuleId(app: ReturnType<typeof createRulesRoutes>): Promi
 }
 
 describe('rules routes', () => {
-  it('returns the unified document with 17 enforcement and 5 diagnosis rules', async () => {
+  it('returns the unified document with 17 guardrail and 5 diagnosis rules', async () => {
     const { app } = await setupApp();
     const res = await app.request(`/v1/projects/${PROJECT}/rules`);
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.enforcement.rules).toHaveLength(17);
+    expect(body.guardrails.rules).toHaveLength(17);
     expect(body.diagnosis.rules).toHaveLength(5);
     // The project-wide mode was removed; family settings start empty.
-    expect(body.enforcement.settings).toEqual({});
+    expect(body.guardrails.settings).toEqual({});
   });
 
   it('patches by the full plugin id and reports revision', async () => {
@@ -178,7 +178,7 @@ describe('rules routes', () => {
     expect(body.revision).toBe(2);
 
     const doc = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
-    const pii = doc.enforcement.rules.find((r: { id: string }) => r.id === 'provon.guard.pii');
+    const pii = doc.guardrails.rules.find((r: { id: string }) => r.id === 'provon.guard.pii');
     expect(pii.enabled).toBe(true);
   });
 
@@ -279,9 +279,9 @@ describe('rules routes', () => {
     expect(res.status).toBe(409);
   });
 
-  it('updates enforcement family settings and resets to defaults', async () => {
+  it('updates guardrails family settings and resets to defaults', async () => {
     const { app } = await setupApp();
-    const put = await app.request(`/v1/projects/${PROJECT}/rules/family-settings/enforcement`, {
+    const put = await app.request(`/v1/projects/${PROJECT}/rules/family-settings/guardrails`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ parallelChecks: true }),
@@ -292,8 +292,8 @@ describe('rules routes', () => {
     const reset = await app.request(`/v1/projects/${PROJECT}/rules/reset`, { method: 'POST' });
     expect(reset.status).toBe(200);
     const body = await reset.json();
-    expect(body.enforcement.settings).toEqual({});
-    const pii = body.enforcement.rules.find((r: { id: string }) => r.id === 'provon.guard.pii');
+    expect(body.guardrails.settings).toEqual({});
+    const pii = body.guardrails.rules.find((r: { id: string }) => r.id === 'provon.guard.pii');
     expect(pii.enabled).toBe(false);
   });
 
@@ -401,7 +401,7 @@ describe('rules routes', () => {
 
     it('returns 403 for an API key without rules:write on family settings PUT', async () => {
       const { app } = await setupAppWithAuth(apiKeyResolver(['rules:read']));
-      const res = await app.request(`/v1/projects/${PROJECT}/rules/family-settings/enforcement`, {
+      const res = await app.request(`/v1/projects/${PROJECT}/rules/family-settings/guardrails`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ mode: 'audit' }),

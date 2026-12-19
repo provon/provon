@@ -204,6 +204,34 @@ export class ProvonClient {
     };
   }
 
+  /**
+   * Fetch the bounded, already-framed project-memory context block for the
+   * current prompt. Returns null when unconfigured, unauthorized, or unreachable;
+   * memory injection is best-effort and must never block the agent.
+   */
+  async fetchMemoryContext(query: string, timeoutMs = 4_000): Promise<string | null> {
+    if (!this.projectId) return null;
+    const params = new URLSearchParams({ limit: '8' });
+    const trimmed = query.trim();
+    if (trimmed) params.set('q', trimmed.slice(0, 200));
+    const url = `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(
+      this.projectId,
+    )}/memories/context?${params.toString()}`;
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: this.headers(),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) return null;
+      const body = asRecord(await response.json());
+      const context = body?.context;
+      return typeof context === 'string' && context.trim() ? context : null;
+    } catch {
+      return null;
+    }
+  }
+
   async exportSpans(spans: readonly OTelSpan[]): Promise<void> {
     if (spans.length === 0) return;
     const payload = encodeOtlpTraceExport(spans);

@@ -25,6 +25,7 @@ import {
 } from './install-targets.js';
 import type { HookConfigOptions, UninstallResult } from './merge.js';
 import { resolveReportingConfig } from './reporting-config.js';
+import { normalizeMemoryMode } from './memory-mode.js';
 
 /** Supported hook agent ids (`claude-code`, `codex`, `cursor`, …). */
 export { HOOK_AGENT_IDS } from './install-targets.js';
@@ -45,6 +46,7 @@ export interface HookInstallOptions {
   mcp?: string[];
   keyword?: string[];
   cli?: string[];
+  memoryMode?: string;
 }
 
 function collectAgent(value: string, previous: string[] = []): string[] {
@@ -110,6 +112,7 @@ function buildHookConfigOptions(
     mcp: stringArray(options.mcp),
     keyword: stringArray(options.keyword),
     cli: stringArray(options.cli),
+    memoryMode: normalizeMemoryMode(options.memoryMode),
   };
 }
 

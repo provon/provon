@@ -163,6 +163,12 @@ export interface TelemetryPipelineEnv
   /** Optional deployed DLQ binding; absent falls back to the R2 exhaustion manifest sink. */
   PROVON_GATEWAY_TELEMETRY_DLQ?: CloudflareQueueBinding<GatewayTelemetryExhaustionRecord>;
   PROVON_DIAGNOSTICS_COORDINATOR: DiagnosticsCoordinatorNamespace;
+  /**
+   * Optional Gateway service binding used by inline post-materialization model
+   * work (memory extraction). Absent deploys keep trace/diagnostic/guardrail
+   * materialization without model calls; the memory recorder stays unwired.
+   */
+  PROVON_GATEWAY_RUNTIME?: GatewayRuntimeBinding;
   /** JSON mapping of consumer roles to deployment-owned physical queue names. */
   PROVON_TELEMETRY_QUEUE_NAMES?: string;
   PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_BATCH_SIZE?: string;

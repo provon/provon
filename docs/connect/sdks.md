@@ -1,37 +1,49 @@
 ---
-description: 'Official Provon SDKs for the guard decision API: TypeScript (@provon/sdk), Python (provon), and Go (github.com/provon/provon/sdk/go).'
-updated: 2026-12-12
+description: Official Provon SDKs for the guard decision API — TypeScript (@provon/sdk), Python (provon), and Go (github.com/provon/provon/sdk/go).
+updated: 2026-12-19
 ---
 
 # SDKs
 
-The Provon SDKs are typed clients for the guard decision endpoint
-`POST /v1/guard`. They authenticate with a project API key, and the project is derived from that
-key's scope, so constructors take only the API key (and optional base URL). They let your own
-application or agent runtime ask Provon for an
-`allow`, `deny`, or `ask` decision before a tool call executes, without hand-building the wire
-envelope.
+The SDKs are typed clients for `POST /v1/guard`. Construct one with a project API key (and optional base URL); the project is derived from the key. Call `evaluateToolCall` before a tool runs and enforce `allow`, `deny`, or `ask`.
 
-| SDK               | Package                           | Guide                                   | Runtime                         |
-| ----------------- | --------------------------------- | --------------------------------------- | ------------------------------- |
-| TypeScript / Node | `@provon/sdk`                     | [TypeScript guide](./typescript-sdk.md) | Node 18+, browsers with `fetch` |
-| Python            | `provon`                          | [Python guide](./python-sdk.md)         | Python 3.9+                     |
-| Go                | `github.com/provon/provon/sdk/go` | [Go guide](./go-sdk.md)                 | Go 1.22+                        |
+```mermaid
+flowchart LR
+  A["Your app"] --> B["evaluateToolCall()"]
+  A --> C["evaluate(envelope)"]
+  B --> E["POST /v1/guard"]
+  C --> E
+  E --> D{"allow / deny / ask"}
+```
 
-All three SDKs expose the same two methods:
+## Pick your language
 
-- `evaluateToolCall(...)` — the friendly workflow: stable `conversationId`, tool name, kind,
-  arguments, and an incremental `delta` of simple `{ role, content }` entries; echo the returned
-  `cursor` on the next call.
-- `evaluate(envelope)` — the raw, fully assembled camelCase request envelope for host adapters that
-  already speak the [Guardrail Evaluation API](../api/guardrail-evaluation.md) wire contract.
+<CardGrid columns="3">
+  <Card title="TypeScript" icon="plug" href="./typescript-sdk.md" desc="@provon/sdk · Node 18+ and browsers with fetch · npm install @provon/sdk"/>
+  <Card title="Python" icon="terminal" href="./python-sdk.md" desc="provon · Python 3.9+, synchronous httpx · pip install provon"/>
+  <Card title="Go" icon="cpu" href="./go-sdk.md" desc="github.com/provon/provon/sdk/go · Go 1.22+, standard library only"/>
+</CardGrid>
 
-All authenticate with `Authorization: Bearer <project_api_key>` and default the base URL to
-`https://api.provon.dev`; point the base URL at a self-hosted origin when needed. The SDKs cover the
-**tool-execution boundary** and are guard-decision clients; they do not proxy model traffic.
+| SDK               | Package                           | Install                                         | Runtime                         |
+| ----------------- | --------------------------------- | ----------------------------------------------- | ------------------------------- |
+| TypeScript / Node | `@provon/sdk`                     | `npm install @provon/sdk`                       | Node 18+, browsers with `fetch` |
+| Python            | `provon`                          | `pip install provon`                            | Python 3.9+                     |
+| Go                | `github.com/provon/provon/sdk/go` | `go get github.com/provon/provon/sdk/go@latest` | Go 1.22+                        |
 
-## Which integration entry is this?
+## Two methods, one endpoint
 
-The SDKs are the typed usage of the **API & SDK** entry in
-[Choose an integration](./index.md). Installed coding-agent hooks use the
-same endpoint automatically — see [Agent Hooks](./agent-hooks.md).
+| Method                  | Use when                                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `evaluateToolCall(...)` | Friendly workflow: stable `conversationId`, tool `name` / `kind` / `arguments`, and incremental `delta` of simple `{ role, content }` entries. Echo the returned `cursor` next call. |
+| `evaluate(envelope)`    | Raw, fully assembled camelCase envelope for host adapters that already speak the [Guardrail Evaluation API](../api/guardrail-evaluation.md) contract.                                |
+
+All three SDKs authenticate with `Authorization: Bearer <project_api_key>` and default the base URL to `https://api.provon.dev`; point it at a self-hosted origin otherwise. They cover the **tool-execution boundary** only and do not proxy model traffic.
+
+> [!NOTE]
+> The SDKs do not include memory methods. Search and manage memories through the [Memory REST API](../api/memories.md), or let agents retrieve them with the MCP `search_memories` tool — see [Memory injection](../memory/injection.md).
+
+## Not writing code?
+
+- curl and raw HTTP: [Guard API](./guard-api.md).
+- Installed coding agents call the same endpoint automatically: [Agent Hooks](./agent-hooks.md).
+- Choosing an integration: [Connect your agent](./index.md).

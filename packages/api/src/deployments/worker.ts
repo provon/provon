@@ -43,6 +43,7 @@ const WORKER_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
   'playground',
   'mcpManagement',
   'webhooks',
+  'memory',
 ] as const);
 const WORKER_DEPLOYMENT_REQUIRED_ROUTES = [
   'traces',

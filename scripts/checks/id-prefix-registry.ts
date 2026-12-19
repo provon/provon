@@ -164,4 +164,13 @@ export const ID_PREFIX_DOMAINS: readonly IdPrefixDomain[] = [
       { entity: 'webhook event', prefix: 'whev', kind: 'random' },
     ],
   },
+  {
+    code: 'mm',
+    domain: 'Memory',
+    entities: [
+      { entity: 'memory record', prefix: 'mmem', kind: 'hash' },
+      { entity: 'memory rule definition', prefix: 'mmrl', kind: 'hash' },
+      { entity: 'memory extraction run', prefix: 'mmrn', kind: 'hash' },
+    ],
+  },
 ];

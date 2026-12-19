@@ -1,95 +1,88 @@
-# Core Concepts
+---
+description: The vocabulary of Provon — project, trace, conversation, rule, decision, Finding, and memory — and how they relate.
+updated: 2026-12-19
+---
 
-Provon turns evidence from real agent runs into reviewable artifacts that support
-repair and evaluation.
+# Core concepts
 
-## The Improvement Loop
+Provon turns evidence from real agent runs into decisions and reviewable artifacts. This page is
+the vocabulary; each concept links to its detailed guide.
+
+## The object model
 
 ```mermaid
 flowchart LR
-  agent["Agent"] --> capture["HTTP API, SDK, or agent hooks"]
-  capture --> traces["Trace evidence"]
-  traces --> findings["Findings"]
-  findings --> repair["Repair workflow"]
-  repair --> agent
+  P["Project"] --> K["API keys"]
+  P --> R["Rules<br/>guardrails · diagnosis · memory"]
+  C["Conversation"] --> T1["Trace"]
+  C --> T2["Trace"]
+  T1 --> S["Spans: model · tool · guard decision"]
+  T2 --> S
+  S --> E["Evidence"]
+  E --> F["Finding"]
+  E --> M["Memory"]
+  R -->|"evaluated against"| S
+  F --> I["Issue tracker work item"]
+  M -->|"injected into"| C
 ```
 
-The repair workflow is the core loop: evidence → Findings → repair handoff → verification against
-the next traces.
+One project owns its keys, rules, traces, findings, and memories. A **conversation** groups many
+**traces** through a stable conversation id; a trace holds causally ordered **spans** for model
+calls, tool calls, and guard decisions.
 
-Every derived artifact keeps a path back to the evidence that motivated it. This makes improvements
-reviewable instead of treating model output or automated diagnosis as unquestioned truth.
+## Decision
 
-## Traces
+A **decision** is the synchronous answer to one pending action: `allow`, `deny`, or `ask`. It is
+produced by the enforcement rules and returned by hooks, the Guard API/SDK, or the DSH plugin.
 
-A Trace records one causally connected execution. For an agent, that can include model calls, tool
-calls, retrieval, handoffs, latency, token usage, cost, errors, and the final response.
+- Off / Log records what _would_ happen without stopping anything.
+- Block stops the action and returns a bounded reason.
+- Redact / Limit transforms or bounds content where the boundary supports it.
 
-Multiple traces can belong to one conversation. Stable conversation identity lets Provon evaluate a
-multi-turn outcome instead of judging isolated requests.
+See [Agent hooks](../connect/agent-hooks.md) and the [Guardrail Evaluation API](../api/guardrail-evaluation.md).
 
-See [Tracing](../tracing/index.md) and the [Trace model](../tracing/trace-model.md).
+## Rule
 
-## Findings
+A **Rule** is a typed statement: when it triggers, what it matches, how it is evaluated, and what
+action it produces. The same rule kernel backs three families, all managed in **Rules**:
 
-A Finding is a supported, actionable problem distilled from one or more conversation occurrences.
-It combines a cause assessment, severity, confidence, remediation direction, and evidence
-references.
+| Family                         | Timing                                   | Produces                    | Guide                                    |
+| ------------------------------ | ---------------------------------------- | --------------------------- | ---------------------------------------- |
+| Guardrails (enforcement point) | Synchronous, before the action           | allow / deny / ask / redact | [Guardrails](../guardrails/index.md)     |
+| Diagnosis                      | Asynchronous, after traces settle        | Candidates → Findings       | [Diagnostic rules](../findings/rules.md) |
+| Memory                         | Asynchronous, after conversations settle | Durable memory records      | [Memory rules](../memory/rules.md)       |
 
-Findings are intended for review and repair. They can be confirmed, dismissed, resolved, or handed
-off to an issue tracker.
+## Trace
 
-See [Findings](../findings/index.md).
+A **Trace** is one causally connected execution — model calls, tool calls, retrieval, handoffs,
+latency, tokens, cost, and errors. Stable conversation identity lets Provon judge multi-turn
+outcomes rather than isolated requests. See the [trace model](../tracing/trace-model.md).
 
-## HTTP API and guard decisions
+## Finding
 
-Provon's HTTP API is the API & SDK integration entry. Its guard decision endpoint
-`POST /v1/guard` returns synchronous `allow`, `deny`, or `ask` decisions for a
-pending tool call and the surrounding evidence. Model-backed checks (semantic policies, content
-review, and diagnosis) run server-side through the same model configuration in Workbench
-**Settings → Models**; they resolve the configured model, apply the project's guardrail policy,
-and emit trace evidence.
+A **Finding** is a supported, actionable problem clustered from one or more occurrences. It carries
+a cause assessment, severity, confidence, remediation direction, and evidence citations. Findings
+are reviewed — confirmed, dismissed, resolved — or handed to an issue tracker. A healthy
+conversation may produce none. See [Findings](../findings/index.md).
 
-Guardrails protect the model-call and tool-execution boundaries you connect; passing a guardrail
-is not proof that the agent completed the user's goal, and application authorization and tool
-execution remain your responsibility.
+## Memory
 
-Applications can call providers directly and export OpenTelemetry for passive evidence, but that
-path cannot block a call. For tool-call decisions from your own runtime, use the guard API or the
-[TypeScript](../connect/typescript-sdk.md)/[Python](../connect/python-sdk.md)/[Go](../connect/go-sdk.md) SDKs.
+A **Memory** is a durable, project-scoped fact extracted from settled conversations: a convention,
+preference, architecture decision, environment fact, or workflow. Memories are **derived data, not
+instructions**, never feed the synchronous guard decision, and can be edited or forgotten in the
+Memory library. They reach later sessions through hook injection, the DSH plugin, or the MCP
+`search_memories` tool. See [Memory](../memory/index.md).
 
-See the [HTTP API overview](../connect/guard-api.md).
+## Evidence and provenance
 
-## Agent hooks
+Every Finding and memory keeps a path back to the spans that motivated it. Automated output is a
+candidate until thresholds pass and a human reviews it; nothing is published without a grounded
+citation. This is what makes the improvement loop auditable instead of treating model output as
+truth.
 
-Agent hooks are the tool-execution boundary for local coding agents. A synchronous `PreToolUse` hook
-asks Provon for an allow/deny decision before a tool runs; asynchronous trace hooks upload the
-session. A rule with the **Log** action records a would-be block; a rule with the **Block** action
-denies the tool call.
+## Check your understanding
 
-See [Agent hooks](../connect/agent-hooks.md).
-
-## Success Check
-
-After your first setup, confirm that:
-
-- **Traces** shows a causally ordered execution for one agent run;
-- one conversation groups related multi-turn traces;
-- **Findings** review states and evidence links resolve back to the originating traces;
-- model-backed checks, when configured, record their model attempts alongside the spans.
-
-## Troubleshooting
-
-Conceptual mismatches usually map to one of the concrete failure stages below:
-
-- No trace reaches the project: [integration guidance](../connect/index.md) and
-  [Troubleshooting](./troubleshooting.md).
-- Traces exist but produce no Findings: [repair loop](../findings/repair-handoff.md) and
-  [Troubleshooting](./troubleshooting.md#no-findings-appear-from-automatic-diagnosis).
-- Guardrail action confusion: each enforcement rule is Off, Log, Block, or Redact/Limit.
-
-## Next Steps
-
-- Capture evidence: [Choose an integration](../connect/index.md).
-- Walk the end-to-end flow: [Quickstart](./quickstart.md).
-- Turn Findings into repairs: [Repair loop](../findings/repair-handoff.md).
+<CardGrid columns="2">
+  <Card title="Run the loop" icon="rocket" href="./quickstart.md" desc="Connect, block a call, inspect the trace, produce a Finding."/>
+  <Card title="Read the trace model" icon="route" href="../tracing/trace-model.md" desc="Identity, spans, and causality in depth."/>
+</CardGrid>

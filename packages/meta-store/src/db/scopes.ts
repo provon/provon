@@ -16,6 +16,7 @@ import * as playgroundSchema from '../schema/playground.js';
 import * as projectConnectorsSchema from '../schema/connectors.js';
 import * as projectGatewaySettingsSchema from '../schema/project-gateway-settings.js';
 import * as rulesSchema from '../schema/rules.js';
+import * as memorySchema from '../schema/memory.js';
 import * as tenancySchema from '../schema/tenancy.js';
 import * as webhooksSchema from '../schema/webhooks.js';
 
@@ -74,6 +75,7 @@ export const observabilityScope = {
 };
 export const playgroundScope = { ...playgroundSchema };
 export const rulesScope = { ...rulesSchema };
+export const memoryScope = { ...memorySchema };
 export const webhooksScope = { ...webhooksSchema, ...tenancyScope };
 export const workspaceScope = { ...tenancyScope };
 
@@ -88,5 +90,6 @@ export type ModelPricingDb = SqliteDatabase<typeof modelPricingScope>;
 export type ObservabilityDb = SqliteDatabase<typeof observabilityScope>;
 export type PlaygroundDb = SqliteDatabase<typeof playgroundScope>;
 export type RulesDb = SqliteDatabase<typeof rulesScope>;
+export type MemoryDb = SqliteDatabase<typeof memoryScope>;
 export type WebhooksDb = SqliteDatabase<typeof webhooksScope>;
 export type WorkspaceDb = SqliteDatabase<typeof workspaceScope>;

@@ -30,6 +30,7 @@ export default defineConfig({
     './dist/schema/finding-review-history.js',
     './dist/schema/finding-work-items.js',
     './dist/schema/rules.js',
+    './dist/schema/memory.js',
     './dist/schema/observability.js',
     './dist/schema/gateway-usage-limits.js',
     './dist/schema/gateway-provider-keys.js',

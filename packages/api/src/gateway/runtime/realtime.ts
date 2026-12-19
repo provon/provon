@@ -1,7 +1,7 @@
 import {
   semanticGuardrailEnforced,
   semanticUnprotectableDecision,
-} from '@provon/guardrails/rules/semantic/enforcement';
+} from '@provon/guardrails/rules/semantic/gate';
 import { isApiKeyAccessRestricted } from '@provon/auth/request-context';
 import type { AuthResolver } from '@provon/auth/resolver';
 import {

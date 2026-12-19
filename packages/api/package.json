@@ -37,6 +37,7 @@
     "@provon/gateway": "workspace:*",
     "@provon/guardrails": "workspace:*",
     "@provon/mcp": "workspace:*",
+    "@provon/memory": "workspace:*",
     "@provon/meta-store": "workspace:*",
     "@provon/metering-store": "workspace:*",
     "@provon/model-pricing": "workspace:*",

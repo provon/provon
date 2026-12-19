@@ -25,6 +25,8 @@
       "@provon/tenancy/*": ["packages/tenancy/src/*"],
       "@provon/observability/*": ["packages/observability/src/*"],
       "@provon/diagnostics/*": ["packages/diagnostics/src/*"],
+      "@provon/memory": ["packages/memory/src/index.ts"],
+      "@provon/memory/*": ["packages/memory/src/*"],
       "@provon/gateway/*": ["packages/gateway/src/*"],
       "@provon/mcp/*": ["packages/mcp/src/*"],
       "@provon/playground/*": ["packages/playground/src/*"],
@@ -46,9 +48,7 @@
       "@provon/guardrails/model-call": ["packages/guardrails/src/model-call.ts"],
       "@provon/guardrails/output-review": ["packages/guardrails/src/output-review.ts"],
       "@provon/guardrails/output-scanner": ["packages/guardrails/src/output-scanner.ts"],
-      "@provon/guardrails/rules/semantic/enforcement": [
-        "packages/guardrails/src/rules/semantic/enforcement.ts"
-      ],
+      "@provon/guardrails/rules/semantic/gate": ["packages/guardrails/src/rules/semantic/gate.ts"],
       "@provon/guardrails/sensitive/config": ["packages/guardrails/src/sensitive/config.ts"],
       "@provon/guardrails/sensitive/pseudonym": ["packages/guardrails/src/sensitive/pseudonym.ts"],
       "@provon/guardrails/sensitive/redaction-mode": [

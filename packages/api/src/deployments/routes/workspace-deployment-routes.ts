@@ -11,6 +11,7 @@ import { createWorkspaceRoutes } from './workspace.js';
 import { createPlaygroundRoutes } from '../../playground/routes.js';
 import { createMcpManagementRoutes } from '../../mcp/management/routes.js';
 import { createWebhookRoutes } from '../../webhooks/routes.js';
+import { createMemoryRoutes } from '../../memory/memory-routes.js';
 import type { ApiRouteModules } from '../route-modules.js';
 
 /**
@@ -41,6 +42,9 @@ export function createWorkspaceDeploymentRoutes(routes: ApiRouteModules): Hono {
   }
   if (routes.webhooks) {
     app.route('/', createWebhookRoutes(routes.webhooks));
+  }
+  if (routes.memory) {
+    app.route('/', createMemoryRoutes(routes.memory));
   }
 
   return app;

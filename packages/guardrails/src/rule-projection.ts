@@ -21,8 +21,15 @@ import type {
  * so no tunable is lost.
  */
 
-export const ENFORCEMENT_OWNER = 'enforcement';
-export const ENFORCEMENT_BINDING_ID = 'guard-enforcement';
+/**
+ * Family/owner label for the guardrails rule family in the unified Rules
+ * store. This names the product capability (Guardrails); the synchronous
+ * request-path mechanism that executes these rules is the guardrail gate,
+ * whose capability binding is {@link GUARDRAILS_BINDING_ID}.
+ */
+export const GUARDRAILS_OWNER = 'guardrails';
+/** Capability binding of the synchronous guardrail gate (the on-path PEP). */
+export const GUARDRAILS_BINDING_ID = 'guardrail-gate';
 const CHECK_RECORD_TARGET = 'check_record';
 const FINDINGS_TARGET = 'findings';
 

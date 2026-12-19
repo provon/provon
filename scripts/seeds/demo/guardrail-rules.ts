@@ -1,7 +1,7 @@
 import { GUARDRAIL_CATALOG } from '@provon/guardrails/catalog';
 import {
-  ENFORCEMENT_BINDING_ID,
-  ENFORCEMENT_OWNER,
+  GUARDRAILS_BINDING_ID,
+  GUARDRAILS_OWNER,
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
 import type { GuardrailRule } from '@provon/guardrails/types';
@@ -160,8 +160,8 @@ export async function seedGuardrailRules(db: MetaDb, projectId: string): Promise
   const now = Date.now();
 
   const defaults = GUARDRAIL_CATALOG.map((descriptor) => ({
-    owner: ENFORCEMENT_OWNER,
-    bindingId: ENFORCEMENT_BINDING_ID,
+    owner: GUARDRAILS_OWNER,
+    bindingId: GUARDRAILS_BINDING_ID,
     rule: guardrailRuleToCanonical({
       id: descriptor.id,
       enabled: false,
@@ -173,7 +173,7 @@ export async function seedGuardrailRules(db: MetaDb, projectId: string): Promise
   }));
   await store.ensureRules(projectId, defaults);
   await store.ensureFamilySettings(projectId, {
-    [ENFORCEMENT_OWNER]: {},
+    [GUARDRAILS_OWNER]: {},
   });
 
   for (const plugin of demoGuardrailPlugins) {

@@ -1,109 +1,137 @@
+---
+description: How Provon authenticates API clients and Workbench sessions — project API keys, the full capability vocabulary and defaults, key rotation, and self-hosted auth secrets.
+updated: 2026-12-19
+---
+
 # Authentication
 
-Provon uses two authentication paths:
+Provon has two authentication paths. Machine workloads use a **project API key**; humans use a
+**signed-in Workbench session**. Provider credentials, connector tokens, and upstream model keys are
+not Provon credentials — keep them in provider/connector configuration and never send them as API or
+OTLP credentials.
 
-| Path            | Used by                                                   | Credential                               |
-| --------------- | --------------------------------------------------------- | ---------------------------------------- |
-| Project API key | Agents, exporters, CLIs, automation, and server workloads | `Authorization: Bearer <PROVON_API_KEY>` |
-| Browser session | Signed-in Workbench users                                 | AuthJS session cookie                    |
+| Path            | Used by                                               | Credential                               | Scope                                        |
+| --------------- | ----------------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
+| Project API key | Agents, exporters, CLIs, automation, server workloads | `Authorization: Bearer <PROVON_API_KEY>` | Exactly one project; capability list         |
+| Browser session | Signed-in Workbench users                             | AuthJS session cookie                    | Project-qualified routes per role permission |
 
-Provider credentials, connector tokens, and upstream model keys are not Provon API credentials.
-They remain attached to provider or connector configuration and must not be sent as OTLP or API
-client credentials.
-
-## Project API Keys
-
-Use project API keys for machine traffic:
-
-- OTLP ingest;
-- Trace, log, metric, conversation, and user reads;
-- Guard decisions (`guard:invoke`) and model-settings discovery;
-- Diagnostics reads and writes;
-- CLI commands such as `provon traces` and API-backed diagnostics.
-
-Each key carries capabilities. Grant only the capabilities required by the workload:
-
-| Capability            | Default | Typical use                                               |
-| --------------------- | ------- | --------------------------------------------------------- |
-| `telemetry:ingest`    | Yes     | OTLP exporters and agent-hook uploads                     |
-| `telemetry:read`      | Yes     | Trace, log, metric, conversation, and user queries        |
-| `guard:invoke`        | Yes     | Synchronous guard decisions for pending tool calls        |
-| `rules:read`          | Yes     | Read the unified Rules document (enforcement + diagnosis) |
-| `rules:write`         | No      | Create, update, reset, or configure Rules                 |
-| `gateway:manage`      | No      | Provider Key and model mapping writes (Settings → Models) |
-| `model-pricing:read`  | Yes     | Resolved model prices and match checks                    |
-| `model-pricing:write` | No      | Project price overrides                                   |
-| `diagnostics:read`    | Yes     | Finding, Rule, and settings inspection                    |
-| `diagnostics:write`   | No      | Runs, backfills, review updates, and repair handoff       |
-| `workspace:read`      | Yes     | Project and model-settings discovery                      |
-| `workspace:write`     | No      | Supported project configuration writes                    |
-| `models:manage`       | No      | Playground canvas, Agent column, and execution writes     |
-
-When a key is created without an explicit `capabilities` list, the deployer grants only the
-default set (`telemetry:ingest`, `telemetry:read`, `diagnostics:read`, `rules:read`,
-`gateway:invoke`, `guard:invoke`, `model-pricing:read`, `workspace:read`). Every other
-capability above must be requested explicitly.
-
-Do not expose project API keys in browser code.
-
-### Create And Rotate Keys
-
-In the Workbench, open **API keys** in the project, create a key, and copy its secret immediately.
-The complete secret is shown once.
-
-Use separate keys for independent workloads:
-
-- one ingest key for each exporter or environment;
-- one Guard decision key for each application boundary;
-- one read key for CI or analysis;
-- one narrowly scoped write key for controlled automation.
-
-To rotate a key:
-
-1. create a replacement with the same minimum capabilities;
-2. deploy it to the client;
-3. verify a real request;
-4. revoke the old key.
-
-Revocation is immediate for new requests. Never put a key in trace attributes, connector
-configuration fields, or GitHub Issue bodies.
-
-### Public And Project-Qualified Paths
-
-Project API keys can use public paths such as:
-
-```text
-GET /v1/traces
-GET /v1/model-prices
+```mermaid
+flowchart TD
+  R["Request"] --> A{"Credential?"}
+  A -->|"Bearer sk_provon_..."| K["Project API key"]
+  A -->|"Session cookie"| S["Workbench session"]
+  K --> C{"Has capability?"}
+  S --> P{"Has project permission?"}
+  C -->|"yes"| OK["Route handler"]
+  C -->|"no"| F403["403 FORBIDDEN"]
+  P -->|"yes"| OK
+  P -->|"no"| F403
+  A -->|"none / invalid"| U401["401 UNAUTHORIZED"]
 ```
 
-The key selects the project. Signed-in Workbench clients use project-qualified paths such as
-`/v1/projects/:projectId/traces`. Service integrations should prefer public paths where the domain
-provides them.
+## Project API keys
 
-## Browser Sessions
+Use keys for OTLP ingest, trace/log/metric/conversation reads, guard decisions, memory access,
+diagnostics, model settings discovery, and CLI commands such as `provon traces`. Every key carries an
+explicit capability set; grant only what the workload needs.
 
-Workbench sign-in uses AuthJS-backed browser sessions. Browser sessions are for human UI access and
-project-qualified application routes. They are not OTLP credentials and should not be used by
-exporters or agent workloads.
+| Capability            | Default | Typical use                                                       |
+| --------------------- | ------- | ----------------------------------------------------------------- |
+| `telemetry:ingest`    | Yes     | OTLP exporters and agent-hook uploads                             |
+| `telemetry:read`      | Yes     | Trace, log, metric, conversation, and observed-user queries       |
+| `guard:invoke`        | Yes     | Synchronous guard decisions; guardrail profile/dry-run reads      |
+| `rules:read`          | Yes     | Read the unified Rules document (guardrails + diagnosis + memory) |
+| `memory:read`         | Yes     | Memory list, bounded context, and record reads                    |
+| `gateway:invoke`      | Yes     | LLM Gateway proxy and real-time model invocations                 |
+| `model-pricing:read`  | Yes     | Resolved model prices and match checks                            |
+| `diagnostics:read`    | Yes     | Finding, diagnostic Rule, and settings inspection                 |
+| `workspace:read`      | Yes     | Organization/project discovery and model-settings reads           |
+| `rules:write`         | No      | Create, update, reset, or configure Rules                         |
+| `memory:write`        | No      | Revise and delete memories                                        |
+| `gateway:manage`      | No      | Provider key and model mapping writes (Settings → Models)         |
+| `model-pricing:write` | No      | Project price overrides                                           |
+| `diagnostics:write`   | No      | Runs, backfills, review updates, repair handoff                   |
+| `workspace:write`     | No      | Supported project configuration writes                            |
+| `models:manage`       | No      | Playground canvas, Agent column, and Execution writes             |
+| `mcp:invoke`          | No      | MCP proxy tool invocation                                         |
+| `mcp:manage`          | No      | MCP server/tool catalog and access-policy management              |
 
-## Self-Hosted Secrets
+When a key is created without `capabilities`, the deployer grants exactly the nine default
+capabilities: `telemetry:ingest`, `telemetry:read`, `diagnostics:read`, `rules:read`,
+`memory:read`, `gateway:invoke`, `guard:invoke`, `model-pricing:read`, and `workspace:read`. Every
+other capability — including `memory:write`, `rules:write`, and `diagnostics:write` — must be
+requested explicitly. An unknown capability string is rejected at key creation.
 
-Production self-hosted deployments need a stable `PROVON_AUTH_SECRET`. `PROVON_AUTH_SECRET` is an
-equivalent fallback, but use one name per deployment. All runtimes that read the same
-metadata store must use the same secret because sessions and stored credentials depend on it.
+> [!WARNING]
+> Never expose project API keys in browser code, trace attributes, connector configuration fields,
+> or GitHub Issue bodies. Keep keys in server-side secret storage.
 
-Configure the exact OAuth callback origin with `PROVON_AUTH_ORIGIN` and exact browser origins with
-`PROVON_WORKBENCH_ORIGINS`. When splitting API and Workbench origins across subdomains, set
-`PROVON_AUTH_COOKIE_DOMAIN` to the shared parent domain and set `PROVON_AUTH_TRUST_HOST=true` only
-behind a trusted ingress that overwrites forwarded headers.
+### Create and rotate keys
 
-## Identity Providers
+1. **Create** — in Workbench **API keys**, create a key with the minimum capabilities and copy the
+   secret immediately; only a masked prefix is stored.
+2. **Separate workloads** — one ingest key per exporter/environment, one guard key per boundary, one
+   read key for CI, and a narrow write key for automation.
+3. **Rotate** — create the replacement with the same capabilities, deploy it, verify a real request,
+   then revoke the old key. Revocation is immediate for new requests.
 
-Self-hosted deployments can configure AuthJS providers through environment variables:
+Key management routes (`GET/POST/PATCH/DELETE /v1/projects/:projectId/api-keys`) are session-only:
+a project key cannot manage itself. See [Workspace API](./workspace.md#project-api-keys).
 
-- GitHub, Google, and Apple OAuth;
-- generic OIDC through `AUTH_OIDC_*`.
+### Public vs project-qualified paths
 
-See [Self-hosting configuration](../self-hosting/configuration.md#sign-in-providers) for the exact
-environment variables and callback URLs.
+```text
+Project key:   GET /v1/traces            GET /v1/model-prices
+Session:       GET /v1/projects/:projectId/traces
+```
+
+The key selects the project on public paths. Prefer public paths where the domain provides them;
+project-qualified paths additionally check the requested `:projectId`. The key-derived
+`POST /v1/guard` rejects session callers — sessions use `POST /v1/projects/:projectId/guard`.
+
+## Browser sessions
+
+Workbench sign-in uses AuthJS-backed session cookies for human UI access and project-qualified
+application routes. Sessions are **not** OTLP credentials and must not be used by exporters or agent
+workloads. Route authorization uses membership roles (`OWNER`, `ADMIN`, `MEMBER`, `VIEWER`) and the
+permissions in [Workspace](./workspace.md#authorization-matrix).
+
+## Errors
+
+| Status | Code           | Meaning                                                                                          |
+| ------ | -------------- | ------------------------------------------------------------------------------------------------ |
+| `401`  | `UNAUTHORIZED` | Missing/invalid key, or a session-only route called with a bearer key                            |
+| `403`  | `FORBIDDEN`    | Key valid but missing the required capability, e.g. `API key missing capability: telemetry:read` |
+| `403`  | `FORBIDDEN`    | Session lacks the required project permission                                                    |
+
+The error body uses the common envelope `{ "error": { "code", "message", "details" } }`. Use the HTTP
+status as the primary retry/control signal.
+
+## Self-hosted secrets and origins
+
+Set a stable `PROVON_AUTH_SECRET` (32+ random bytes) in production. It signs sessions and seals
+stored OAuth/connector credentials; every runtime sharing the metadata store must use the same value
+or sessions and sealed credentials become unreadable. The Node runtime reads only
+`PROVON_AUTH_SECRET` — unset outside development fails configuration; in development it persists a
+generated secret at `<runtimeDataDir>/secrets/runtime-auth-secret`.
+
+| Variable                    | Purpose                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------- |
+| `PROVON_AUTH_SECRET`        | Session signing and stored-secret encryption; stable and identical across runtimes                |
+| `PROVON_AUTH_ORIGIN`        | Exact API/auth callback origin(s); comma-separated, falls back to `AUTH_URL`                      |
+| `PROVON_WORKBENCH_ORIGINS`  | Exact browser origins allowed for the Workbench                                                   |
+| `PROVON_AUTH_COOKIE_DOMAIN` | Shared parent domain for split subdomains; a leading dot is added when absent                     |
+| `PROVON_AUTH_TRUST_HOST`    | Set `true` only behind a trusted ingress that overwrites forwarded headers (or `AUTH_TRUST_HOST`) |
+
+## Identity providers
+
+Self-hosted deployments configure AuthJS providers through environment variables: GitHub, Google,
+and Apple OAuth, plus generic OIDC via `AUTH_OIDC_*`. See
+[Self-hosting configuration](../self-hosting/configuration.md#sign-in-providers) for the exact
+variables and callback URLs.
+
+## Related
+
+- [API overview](./index.md) · [Guardrail Evaluation](./guardrail-evaluation.md) ·
+  [OTLP ingest](./otlp.md) · [Workspace API](./workspace.md)
+- [Memory API](./memories.md)

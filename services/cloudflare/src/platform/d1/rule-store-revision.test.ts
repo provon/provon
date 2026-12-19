@@ -37,8 +37,8 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
 
 function makeStored(rule: Rule = makeRule()): StoredRule {
   return {
-    owner: 'enforcement',
-    bindingId: 'guard-enforcement',
+    owner: 'guardrails',
+    bindingId: 'guardrail-gate',
     rule,
     revision: 1,
     createdAt: NOW,

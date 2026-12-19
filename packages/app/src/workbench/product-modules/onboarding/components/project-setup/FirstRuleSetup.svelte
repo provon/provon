@@ -24,7 +24,7 @@
     parsePolicyTerms,
   } from './first-rule';
 
-  type EnforcementView = RulesDocument['enforcement'];
+  type GuardrailsView = RulesDocument['guardrails'];
   type TestOutcome = 'blocked' | 'allowed' | 'error';
 
   const LOAD_ERROR_MESSAGE = 'Could not load the current rules.';
@@ -32,13 +32,13 @@
   let {
     projectId,
     compact = false,
-    initialEnforcement,
+    initialGuardrails,
     initialLoadError = null,
   }: {
     projectId: string;
     compact?: boolean;
-    /** Initial enforcement view owned by the route/layout load; refetch only on retry. */
-    initialEnforcement: EnforcementView | null;
+    /** Initial guardrails view owned by the route/layout load; refetch only on retry. */
+    initialGuardrails: GuardrailsView | null;
     initialLoadError?: string | null;
   } = $props();
 
@@ -47,12 +47,12 @@
   // svelte-ignore state_referenced_locally
   let loadError = $state<string | null>(initialLoadError);
   // svelte-ignore state_referenced_locally
-  let enforcement = $state<EnforcementView | null>(initialEnforcement);
+  let guardrails = $state<GuardrailsView | null>(initialGuardrails);
   let termsInput = $state(FIRST_RULE_TERM);
   let configured = $state(false);
 
   // svelte-ignore state_referenced_locally
-  hydrateFromEnforcement(initialEnforcement);
+  hydrateFromGuardrails(initialGuardrails);
 
   let saving = $state(false);
   let saveError = $state<string | null>(null);
@@ -65,7 +65,7 @@
   const parsedTerms = $derived(parsePolicyTerms(termsInput));
   const termCount = $derived(parsedTerms.length);
 
-  function hydrateFromEnforcement(current: EnforcementView | null): void {
+  function hydrateFromGuardrails(current: GuardrailsView | null): void {
     if (!current) return;
     const wordRule = firstWordListRule(current.rules);
     const terms = existingWordTerms(wordRule);
@@ -75,13 +75,13 @@
     }
   }
 
-  async function loadEnforcement(): Promise<void> {
+  async function loadGuardrails(): Promise<void> {
     loading = true;
     loadError = null;
     try {
       const document = await getRulesDocument(apiClient.withProject(projectId));
-      enforcement = document.enforcement;
-      hydrateFromEnforcement(document.enforcement);
+      guardrails = document.guardrails;
+      hydrateFromGuardrails(document.guardrails);
     } catch {
       loadError = LOAD_ERROR_MESSAGE;
     } finally {
@@ -95,7 +95,7 @@
       saveError = 'Enter at least one term to block.';
       return;
     }
-    if (!enforcement) {
+    if (!guardrails) {
       saveError = LOAD_ERROR_MESSAGE;
       return;
     }
@@ -104,7 +104,7 @@
     testOutcome = null;
     testMessage = null;
     const terms = parsedTerms;
-    const wordRule = firstWordListRule(enforcement.rules);
+    const wordRule = firstWordListRule(guardrails.rules);
     const maxEditDistance = configuredMaxEditDistance(wordRule);
     try {
       const config = firstWordListConfig(wordRule, terms);
@@ -112,9 +112,9 @@
         enabled: true,
         config,
       });
-      enforcement = {
-        ...enforcement,
-        rules: enforcement.rules.map((rule) =>
+      guardrails = {
+        ...guardrails,
+        rules: guardrails.rules.map((rule) =>
           rule.id === result.rule.id ? (result.rule as typeof rule) : rule,
         ),
       };
@@ -162,8 +162,8 @@
   }
 
   function retest(): void {
-    if (!enforcement || parsedTerms.length === 0 || testing) return;
-    const wordRule = firstWordListRule(enforcement.rules);
+    if (!guardrails || parsedTerms.length === 0 || testing) return;
+    const wordRule = firstWordListRule(guardrails.rules);
     void runTest(parsedTerms[0]!, configuredMaxEditDistance(wordRule));
   }
 </script>
@@ -200,7 +200,7 @@
   {:else if loadError}
     <div class="mt-3 flex items-center justify-between gap-3 rounded-md bg-destructive/10 px-3 py-2 text-caption text-destructive">
       <span class="flex items-center gap-1.5"><CircleAlert class="size-3.5" />{loadError}</span>
-      <Button variant="ghost" size="sm" class="h-7 px-2 text-caption" onclick={() => void loadEnforcement()}>
+      <Button variant="ghost" size="sm" class="h-7 px-2 text-caption" onclick={() => void loadGuardrails()}>
         Retry
       </Button>
     </div>
@@ -248,7 +248,7 @@
             Create &amp; enable rule
           {/if}
         </Button>
-        {#if configured && enforcement}
+        {#if configured && guardrails}
           <Button
             type="button"
             variant="outline"

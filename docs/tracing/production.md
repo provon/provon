@@ -1,37 +1,65 @@
-# Production Tracing
+---
+description: Run tracing under real traffic — conversation-safe sampling, batching and retry, capture modes, payload retention, privacy bounds, and read budgets.
+updated: 2026-12-19
+---
 
-Production tracing must preserve enough evidence for diagnosis without treating prompts, tool
-results, and raw payloads as harmless logs. Make sampling, content capture, and retention explicit
-deployment decisions.
+# Production tracing
 
-## Sampling Strategy
+Keep enough evidence to diagnose without treating prompts and tool results as harmless logs.
+Sampling, content capture, and retention are explicit deployment decisions; Provon **accepts** the
+source sampling decision and cannot reconstruct dropped spans.
 
-Provon accepts the sampling decision made by the model path, SDK, or Collector. It does not
-reconstruct dropped spans.
+```mermaid
+flowchart LR
+  A["Spans"] --> R["Redact + bound"] --> S["Conversation sampler"]
+  S --> B["Batch processor"] -->|"OTLP/HTTP"| I["Staging + queue"]
+  I --> V["Validate/project"] --> D["Store + summaries"]
+```
 
-### Preserve Complete Conversations
+## Sampling
 
-Provon diagnoses ordered conversation trajectories. Independently sampling each trace can retain one
-turn while dropping the earlier goal, failed tool result, or final answer.
+### Keep whole conversations, not random traces
 
-For projects that use diagnostic Rules:
+Diagnosis reads ordered conversation trajectories. Independent per-trace sampling can retain one
+turn while dropping the earlier goal, failed tool result, or final answer. For projects using
+diagnostic Rules:
 
 - prefer full capture while validating instrumentation;
-- make one deterministic keep or drop decision per conversation;
-- apply that decision to every trace in the conversation;
+- make one deterministic keep/drop decision per conversation and apply it to **every** trace;
 - preserve all spans in each sampled trace;
-- keep known failures, recoveries, expensive runs, and slow runs.
+- always keep known failures, recoveries, expensive runs, and slow runs.
 
-A standard trace-ID ratio sampler is useful for traffic control, but separate turns usually have
-different trace IDs. Use an application-level conversation decision when conversation completeness
-matters.
+A trace-ID ratio sampler is fine for traffic control, but separate turns have different trace IDs —
+use an application-level conversation decision when completeness matters.
 
-### Head Sampling
+### Model request capture rules
 
-Head sampling decides before the operation runs. It is cheap and predictable but cannot know whether
-the run will fail.
+Model request retention is composed from two owned settings slices:
 
-For distributed traces, use a parent-based sampler so child services honor the root decision:
+- **Global scope and diagnostic signals** live in `observability.traceCapture` — the master `mode`
+  plus generic diagnostic filters (recovery, latency, cost, tokens, status, error category), updated
+  through `POST /v1/projects/:projectId/gateway/observability`.
+- **Per-rule hits** always stay in the retained request/conversation trace; every enabled Guardrail or
+  diagnostic Rule additionally publishes confirmed hits as Findings. Rules are configured in Workbench
+  **Rules** and saved through `PATCH /v1/projects/:projectId/rules/:ruleId`. Supporting-evidence
+  toggles (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) are family settings
+  saved via `PUT /v1/projects/:projectId/rules/family-settings/guardrails` (the compatible
+  `PUT /v1/projects/:projectId/gateway/guardrails` profile endpoint writes the same store).
+
+The API resolver projects both slices into one decision; the master mode is the single global switch.
+There is no separate allowlist; demo seed projects explicitly select `all`. This controls model
+request traces, not service-owned diagnostic spans or Cloudflare platform observability. Hook/SDK/DSH
+integrations upload their own traces (the gateway retention gate does not drop them), but per-rule
+recording is evaluated server-side after materialization.
+
+### Choose a sampler
+
+<Tabs group="sampling">
+
+<Tab label="Head sampling (SDK)">
+
+Decides before the run; cheap and predictable, but cannot know it will fail. Use a parent-based
+sampler so children honor the root decision:
 
 ```ts
 import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-base';
@@ -45,237 +73,164 @@ const sdk = new NodeSDK({
 });
 ```
 
-This retains approximately 20 percent of root traces. It does not by itself keep all traces in a
-multi-trace conversation.
+Retains ~20% of root traces; it does not keep every trace in a multi-trace conversation.
 
-### Collector Tail Sampling
+</Tab>
 
-Tail sampling can inspect status, latency, and attributes before deciding. It is useful for keeping
-errors and high-value traces while reducing healthy traffic.
+<Tab label="Collector tail sampling">
 
-Tail sampling still operates on individual OTel traces. If one conversation spans many traces,
-combine it with an application-level conversation decision or accept that conversation diagnosis
-will be incomplete.
+Tail sampling inspects status, latency, and attributes before deciding — useful to keep errors and
+high-value traces while shedding healthy traffic. It still operates on individual OTel traces; for
+multi-trace conversations combine it with an application-level conversation decision or accept
+incomplete diagnosis.
 
-### Model request capture rules
+</Tab>
 
-Model request retention is composed from two owned settings slices:
+<Tab label="Model-path modes">
 
-- **Global scope and diagnostic signals** live in `observability.traceCapture` — the master
-  `mode` plus generic diagnostic filters (recovery, latency, cost, tokens, status, error
-  category). This is the trace capability's capture contract, updated through
-  `POST /v1/projects/:projectId/gateway/observability`.
-- **Per-rule hits** always stay in the retained request/conversation trace, and every enabled
-  Guardrail or diagnostic Rule additionally publishes its confirmed hits as Findings. Rules are
-  configured in Workbench **Rules** (enable/disable, action, thresholds and policies) and saved
-  through `PATCH /v1/projects/:projectId/rules/:ruleId`. The supporting-evidence toggles
-  (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) remain family settings
-  saved with the enforcement settings through
-  `PUT /v1/projects/:projectId/rules/family-settings/enforcement` (the compatible
-  `PUT /v1/projects/:projectId/gateway/guardrails` profile endpoint writes the same store).
+| Mode                 | Meaning                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| `all`                | Capture every model request                                                         |
+| `filtered` (default) | Capture only requests matching a diagnostic filter **or** an enabled guardrail Rule |
+| `off`                | Capture no request traces; stops both slices                                        |
 
-At runtime the API resolver projects both slices into one capture decision. The master mode is the
-single global switch; in `filtered` mode a request is retained when it matches a diagnostic filter
-**or** an enabled guardrail Rule. Deployments do not maintain a separate project allowlist or
-override the selected mode. Demo seed projects explicitly select `all`. This controls model request
-traces, not service-owned diagnostic spans or Cloudflare platform observability. Agent-hook, SDK and
-DSH integrations upload their own traces (so the gateway retention gate does not drop them), but
-the per-rule recording policy is evaluated server-side after those traces materialize.
+In `filtered`, a request is retained when it matches a diagnostic filter or an enabled guardrail
+Rule. With neither filter nor Rule firing, nothing is retained; `filtered` is request-level
+investigation, not conversation-consistent sampling and can drop healthy/earlier turns.
 
-| Mode                 | Meaning                                                                         |
-| -------------------- | ------------------------------------------------------------------------------- |
-| `all`                | Capture every model request                                                     |
-| `filtered` (default) | Capture only requests matching a diagnostic filter or an enabled guardrail Rule |
-| `off`                | Capture no request traces; stops both slices                                    |
+</Tab>
 
-**Per-rule recording.** Every enabled Rule retains its matches in the trace and creates a Finding:
+</Tabs>
 
-- Guardrail Rules produce a deterministic `safety-policy-block` Finding from the structured
-  `provon.guard.match` event after trace materialization, tagged
-  `metadata.source = "guardrail-rule"` with the rule id, action and evidence location. The policy
-  applies to every decision that Rule emits — `block`, `ask`, `audit`, and `transform` — rather
-  than to a global action list. A request carrying a decision from any enabled guardrail Rule is
-  retained; the runtime projects the enabled Rule ids into a generic `decision_rule` filter matched
-  against the decision's `provon.guard.plugin.id`. This projection is entry-point agnostic:
-  gateway, agent-hook, SDK and DSH traces emit the same match events.
-- Diagnostic Rules publish their reviewed detections as Findings; the analysis run itself is
-  recorded in trace telemetry. Candidates on traces already owned by a guardrail Rule are
-  suppressed so the same decision is not reported twice.
+### What `filtered` keeps
 
-`includeFailed` also retains failed exchanges (response status `>= 400` or an upstream error) as
-supporting evidence. `includeModelReviews` attaches model-review calls to the retained trace. Both
-default to enabled. The supporting flags are projected at runtime into a `failed_response` filter
-and the model-review span switch; those runtime filters are not stored in the observability slice.
+- **Per-rule hits always stay and publish Findings.** Guardrail Rules emit a deterministic
+  `safety-policy-block` Finding from the structured `provon.guard.match` event after materialization,
+  tagged `metadata.source = "guardrail-rule"` with rule id, action, evidence location — for every
+  decision (`block`, `ask`, `audit`, `transform`), entry-point agnostic (gateway/hook/SDK/DSH emit the
+  same events). The runtime projects enabled rule ids into a `decision_rule` filter matched against
+  `provon.guard.plugin.id`.
+- **Diagnostic Rules** publish reviewed detections; the analysis run is itself trace telemetry.
+  Candidates on traces already owned by a guardrail Rule are suppressed to avoid double reporting.
+- **Supporting flags** (defaults on, endpoints above): `includeFailed` keeps failed exchanges
+  (`>= 400` or upstream error); `includeModelReviews` attaches semantic-checker, action-authorization,
+  and output-guardrail reviews as child spans of the retained request. Both project at runtime into a
+  `failed_response` filter and the review-span switch, not the stored slice. Set
+  `includeModelReviews: false` to omit reviewers; reviews with no retained source request aren't
+  written as traces (background diagnostics reviews live on diagnostic-run telemetry).
 
-**Model review calls.** When a request trace is retained, model-review calls made while serving it
-(the semantic checker, action-authorization, and output guardrail reviews) are attached as child
-spans of that request instead of becoming standalone traces. Set
-`includeModelReviews: false` on the enforcement family settings to keep the request trace without
-reviewer spans. Review calls with no retained source request are not written as traces; this includes
-background diagnostics findings reviews, which are recorded on the diagnostic run telemetry rather
-than a request trace.
+### Generic diagnostic filters
 
-The generic diagnostic rules stored in `observability.traceCapture.filters` are:
+| Label                   | Rule type                 | Match condition                                       |
+| ----------------------- | ------------------------- | ----------------------------------------------------- |
+| Recovered               | `recovered_request`       | Final status `< 400` but an attempt span errored      |
+| Slow                    | `duration_ms gte`         | Latency at/above threshold                            |
+| Costly                  | `cost_usd gte`            | Cost at/above threshold                               |
+| Large                   | `tokens gte`              | Token usage at/above threshold                        |
+| Status codes            | `status_code`             | Exact codes or inclusive ranges (`4xx`, `5xx`, `429`) |
+| Provider error category | `provider_error_category` | Classified upstream error category                    |
 
-| Rule label              | Rule type                 | Match condition                                                   |
-| ----------------------- | ------------------------- | ----------------------------------------------------------------- |
-| Recovered               | `recovered_request`       | Final status `< 400` but an attempt span errored                  |
-| Slow                    | `duration_ms gte`         | Response latency at or above the threshold                        |
-| Costly                  | `cost_usd gte`            | Recorded cost at or above the threshold                           |
-| Large                   | `tokens gte`              | Recorded token usage at or above the threshold                    |
-| Status codes            | `status_code`             | Exact codes or inclusive ranges (for example `4xx`, `5xx`, `429`) |
-| Provider error category | `provider_error_category` | One of the classified upstream error categories                   |
+A `filtered` config with no filters adds no diagnostic signal; enabled guardrail Rules still retain
+their hits. With neither filter nor Rule firing, nothing is retained. `filtered` is request-level
+investigation, not conversation-consistent sampling.
 
-A `filtered` observability config with no diagnostic rules adds no diagnostic signal; enabled
-guardrail Rules still retain their hits through the per-rule `decision_rule` filter. When no
-diagnostic filter matches and no guardrail Rule fires, `filtered` retains no model requests.
-`filtered` supports request-level model investigation; it is not conversation-consistent sampling
-and can drop the healthy or earlier turns that diagnostic Rules need.
+> [!NOTE]
+> A blocked exchange returns HTTP `409`, so its trace has error status and counts as a failed session
+> — deliberate, since the caller's request did fail. Use the Guardrails issue filter or
+> `GET /v1/traces/guardrail-stats` to separate policy blocks from runtime failures.
 
-A blocked exchange returns HTTP `409`, so its trace has an error status and the conversation counts
-as a failed session. That is deliberate: the caller's request did fail. Use the Guardrails issue
-filter or `GET /v1/traces/guardrail-stats` to separate policy blocks from runtime failures when
-reviewing the dashboard.
+## Context propagation
 
-## Context Propagation
+Propagate W3C `traceparent` across synchronous HTTP/RPC boundaries; use baggage only for bounded,
+non-sensitive values. At queues and durable workflows, keep one trace only when context stays valid
+and the producer waits on the work; otherwise start a new trace for resumed/delayed/retried/separately
+terminated work and carry `gen_ai.conversation.id` and `gen_ai.agent.id`. Never set a parent span id
+from another trace. Patterns: [Multi-agent](./multi-agent.md).
 
-Propagate W3C `traceparent` across synchronous HTTP and RPC boundaries so downstream work joins the
-active trace. Use W3C baggage only for bounded, non-sensitive correlation values.
+## Batching and delivery
 
-At queue and durable workflow boundaries, decide whether the consumer is a child operation in the
-same bounded execution or a new independently scheduled run:
+Use a batch span processor in long-running services; in short-lived commands, jobs, and serverless
+invocations, flush or shut down the provider before exit. An OTLP `200` means the decoded payload was
+staged and the ingest job queued — summaries appear asynchronously.
 
-- keep the same trace only when trace context remains valid and the producer waits on that causal
-  work;
-- start a new trace for resumed, delayed, independently retried, or separately terminated work;
-- preserve `gen_ai.conversation.id` and `gen_ai.agent.id` across the new run;
-- do not set a parent span ID that belongs to another trace.
+| Status        | Meaning                                                    | Client action                           |
+| ------------- | ---------------------------------------------------------- | --------------------------------------- |
+| `200`         | Staged and queued                                          | Do not resend the same batch            |
+| `401` / `403` | Invalid key or missing capability                          | Fix authentication                      |
+| `402`         | Project ingest suspended                                   | Resolve suspension                      |
+| `413`         | Decoded payload too large                                  | Reduce exporter batch size              |
+| `422`         | Unsupported content type, encoding, or protobuf capability | Fix exporter config                     |
+| `501`         | Signal not enabled by this runtime                         | Enable it or stop exporting             |
+| `503`         | Staging unavailable / queue backpressure                   | Retry with backoff; honor `Retry-After` |
 
-See [Multi-agent and distributed tracing](./multi-agent.md) for participant and handoff
-topologies.
-
-## Batching And Delivery
-
-Use a batch span processor in long-running services. For short-lived commands, jobs, and serverless
-invocations, flush or shut down the provider before the process exits.
-
-An OTLP `200` response from Provon means the decoded payload was staged and the ingest job was
-queued. Trace summaries become visible asynchronously.
-
-Handle ingest responses as follows:
-
-| Status         | Meaning                                                    | Client action                              |
-| -------------- | ---------------------------------------------------------- | ------------------------------------------ |
-| `200`          | Staged and queued                                          | Do not resend the same batch               |
-| `401` or `403` | Invalid key or missing capability                          | Fix authentication                         |
-| `402`          | Project ingest suspended                                   | Resolve the suspension                     |
-| `413`          | Decoded payload too large                                  | Reduce exporter batch size                 |
-| `422`          | Unsupported content type, encoding, or protobuf capability | Fix exporter configuration                 |
-| `501`          | Signal is not enabled by this runtime                      | Enable it or stop exporting that signal    |
-| `503`          | Staging unavailable or queue backpressure                  | Retry with backoff and honor `Retry-After` |
-
-The default decoded OTLP request limit is 10 MiB. Runtime configuration can lower or raise it.
-Prefer smaller bounded batches over requests close to the limit.
-
-An ingest `200` is asynchronous acceptance, not record-level validation or query readiness. See the
-[OTLP/HTTP API](../api/otlp.md) for the exact response, background validation boundary, and retry contract.
+Default decoded limit is **10 MiB** (`PROVON_OTLP_MAX_BYTES=10485760`); prefer smaller bounded
+batches. Full contract: [OTLP/HTTP API](../api/otlp.md).
 
 ### Read-side budgets
 
-Reads apply deterministic budgets so a pathological trace cannot exhaust query resources:
+| Budget                             | Limit                |
+| ---------------------------------- | -------------------- |
+| Spans per trace view               | 10,000               |
+| Events per trace view              | 10,000               |
+| Bytes materialized per trace read  | 16 MiB               |
+| Candidate traces per summary query | 10,000 rows / 16 MiB |
 
-| Budget                                       | Limit                |
-| -------------------------------------------- | -------------------- |
-| Spans read into one trace view               | 10,000               |
-| Events read into one trace view              | 10,000               |
-| Bytes materialized for one trace read        | 16 MiB               |
-| Candidate traces scanned for a summary query | 10,000 rows / 16 MiB |
+Large traces are paginated or trimmed rather than fully streamed; design sessions so one turn is the
+useful unit.
 
-Large traces are paginated or trimmed in the Workbench rather than fully streamed; design long sessions so a
-single turn remains the useful unit.
+## Content capture and retention
 
-## Content Capture
+Prompts, responses, system instructions, tool I/O, documents, and attachments can hold
+credentials, regulated data, source code, untrusted output, and binaries. Redact **before export**
+(Collector processors centralize policy; source-side keeps data out of every queue). Never put keys,
+credentials, tokens, or auth headers in attributes, events, logs, or baggage.
 
-Prompts, responses, system instructions, tool arguments, tool results, retrieved documents, and
-attachments can contain:
-
-- credentials and access tokens;
-- personal or regulated data;
-- source code and proprietary documents;
-- untrusted model output;
-- large binary or multimodal payloads.
-
-Redact before export whenever possible. Collector-side processors are useful for centralized
-policy, but source-side redaction prevents sensitive data from entering any telemetry queue.
-
-Do not put project API keys, provider credentials, connector tokens, or authentication headers in
-span attributes, events, log bodies, or OTel baggage.
-
-## Payload Retention
-
-Worker deployments expose:
+Worker deployments expose payload retention:
 
 ```text
 PROVON_TELEMETRY_PAYLOAD_RETENTION=all
 PROVON_TELEMETRY_PAYLOAD_RETENTION=projected-only
 ```
 
-`all` retains projected query fields and raw payload evidence. `projected-only` retains projected
-fields used for lists, search, summaries, dashboards, and usage queries without full raw payload
-bodies.
+| Mode                                     | Retains                                                | Trade-off                                                         |
+| ---------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------- |
+| `all` (default; unset defaults to `all`) | Projected query fields **and** raw payload evidence    | Full diagnosis and inspection                                     |
+| `projected-only`                         | Fields for lists, search, summaries, dashboards, usage | Loses exact messages/tool results/bodies; cannot be upgraded back |
 
-Projected-only retention reduces exposure and storage, but it can remove the exact message, tool
-result, or provider body needed for span inspection and diagnosis. Test the enabled Rules against
-the chosen mode before production rollout.
+An invalid value fails startup. Node deployments keep raw bodies with no `projected-only` toggle
+regardless of the variable. Data retention (how long rows stay queryable, expired by UTC
+`event_date` per plan/config) and payload retention (whether raw bodies exist) are independent —
+configure both deliberately; deleting old rows doesn't replace source minimization. Test enabled
+Rules against the chosen mode before rollout.
 
-Telemetry data retention and payload retention answer different questions:
+## Cardinality and isolation
 
-- **Data retention** controls how long telemetry rows remain available.
-- **Payload retention** controls whether complete raw evidence is stored.
+Keep span names low-cardinality/stable and request ids in attributes; bound tool outputs/documents;
+store large media as attachments; don't copy prompts/responses onto every child; use opaque ids.
+Separate projects and keys per environment and emit a stable environment attribute; never reuse a
+production key in examples or browser code; rotate project keys independently of provider keys.
 
-Configure both deliberately. Deleting old projected rows does not replace source-side minimization,
-and dropping raw payloads does not remove all identity or usage fields.
+## Release checklist
 
-## Cardinality And Payload Bounds
-
-- Keep span names low-cardinality and stable.
-- Put request-specific IDs in attributes.
-- Bound tool outputs and retrieved documents before export.
-- Store large supported media as attachments rather than repeated inline values.
-- Avoid copying the same prompt or response onto every child span.
-- Use opaque user and conversation IDs.
-
-High-cardinality values are valid evidence attributes, but poor operation names and repeated large
-payloads make search, storage, and review less useful.
-
-## Environment Isolation
-
-Use separate Provon projects and API keys for production, staging, and development when access,
-retention, or diagnostics policy differs. Also emit a stable environment attribute for filtering.
-
-Never reuse a production project API key in local examples or client-side browser code. Rotate
-project keys independently from model-provider credentials.
-
-## Release Checklist
-
-- One agent run or turn maps to one bounded trace.
-- Conversation sampling keeps all required turns.
-- Parent-child context survives service and queue boundaries.
-- Every agent-owned span has an explicit participant ID.
-- Exporters batch, retry, and flush correctly.
-- Errors set span status and `error.type`.
-- Private content is redacted before export.
-- Tool and message payload sizes are bounded.
-- Payload and data retention are configured.
-- One known failure remains diagnosable end to end.
-- One healthy run produces no false Finding.
+- [ ] One run/turn maps to one bounded trace; conversation sampling keeps required turns.
+- [ ] Context survives service and queue boundaries; every agent span has a participant id.
+- [ ] Exporters batch, retry with `Retry-After`, and flush on exit.
+- [ ] Errors set status + `error.type`; private content redacted; payload sizes bounded.
+- [ ] Payload and data retention configured; one known failure stays diagnosable end to end.
+- [ ] One healthy run produces no false Finding.
 
 ## Limitations
 
-- Sampling decisions happen at the source; Provon cannot reconstruct dropped spans or turns.
-- Filtered model-request capture controls request evidence on the model path only; SDK and transcript
-  paths have their own retention settings.
-- Payload retention `projected-only` cannot be upgraded back to raw bodies after intake; minimization must be
-  decided before traffic.
-- Acceptance `200` never guarantees record-level validation passed; validation failures surface in background
-  processing and read views.
+- Sampling is decided at the source; Provon cannot reconstruct dropped spans or turns.
+- Filtered model-request capture controls the model path only; SDK and transcript paths have their own
+  retention settings.
+- `projected-only` cannot be restored to raw bodies after intake.
+- `200` never guarantees record-level validation; failures surface in background processing and reads.
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Telemetry architecture" icon="server" href="./telemetry-architecture.md" desc="Endpoints, boundaries, size limits, readiness stages."/>
+  <Card title="OpenTelemetry setup" icon="route" href="./opentelemetry.md" desc="SDK and Collector configuration."/>
+  <Card title="Troubleshooting" icon="stethoscope" href="../get-started/troubleshooting.md" desc="Status codes, missing traces, weak diagnosis."/>
+</CardGrid>

@@ -75,6 +75,8 @@ export function createBackgroundServices(
         })
       : undefined;
 
+  const memoryRecorder = opts.runtime.memoryExtractionRecorder;
+
   let dataRetentionLoop: PeriodicTaskHandle | null = null;
   let ingestWorkerLoop: PeriodicTaskHandle | null = null;
   let ingestCleanupLoop: PeriodicTaskHandle | null = null;
@@ -161,6 +163,7 @@ export function createBackgroundServices(
             : {}),
           ...diagnostics,
           ...(guardrailFindingRecorder ? { guardrailFindingRecorder } : {}),
+          ...(memoryRecorder ? { memoryExtractionRecorder: memoryRecorder } : {}),
         },
         opts.config.background.traceSummaryMaterialization,
       );

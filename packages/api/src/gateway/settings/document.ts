@@ -8,7 +8,7 @@ import type { GatewayObservabilitySettings } from '@provon/gateway/telemetry/typ
 
 /**
  * The persisted gateway settings document: the gateway-owned slice only
- * (`project_gateway_settings.config_json`). Guardrail enforcement config and
+ * (`project_gateway_settings.config_json`). Guardrail config and
  * rule lists live in the unified `rules` / `rule_family_settings` tables and
  * are never read from or written back to this document.
  *
@@ -32,7 +32,7 @@ export function normalizeGatewaySettingsDocument(
 }
 
 /**
- * Runtime composition of the persisted gateway slice with the enforcement
+ * Runtime composition of the persisted gateway slice with the guardrails
  * config projected from the unified rule store. The project resolver fills
  * `guardrails`; it never comes from `config_json`.
  */

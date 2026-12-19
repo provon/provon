@@ -1,93 +1,94 @@
+---
+description: What Provon is, how the guard–trace–finding–memory loop works, and where it enforces versus observes.
+updated: 2026-12-19
+---
+
 # What Provon does
 
-Provon is the **decision layer for agents**. Connect an agent through Agent Hooks, the Guard API &
-SDKs, or the DeepSeek Harness plugin, configure a rule, and every tool call or model request gets an
-`allow`, `deny`, or `ask` decision. Blocks are recorded as traces by default; diagnosis clusters
-recurring, same-kind issues into reviewable Findings your team can hand off and verify.
-
-<CardGrid columns="2">
-  <Card title="Run the Quickstart" icon="rocket" href="./quickstart.md">
-    Connect one path, add one rule, block a call, and follow it into Traces and Findings.
-  </Card>
-  <Card title="Install or access Provon" icon="key" href="./install.md">
-    Choose an existing instance or deploy your own.
-  </Card>
-</CardGrid>
-
-## Choose an integration
-
-| Your boundary                                             | Use                                          | What changes                                                      |
-| --------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
-| Tool calls in Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](../connect/agent-hooks.md)     | Install PreToolUse guard hooks plus bundled trace capture.        |
-| Guard decisions from your own app or runtime              | [Guard API & SDK](../connect/guard-api.md)   | Call the guard API directly or use the TypeScript/Python/Go SDKs. |
-| Tool calls and turns in DeepSeek Harness                  | [DeepSeek Harness plugin](../connect/dsh.md) | Install the native bundle; guard and trace run in-process.        |
-
-These entries can block in real time. Application instrumentation via
-[OpenTelemetry](../tracing/opentelemetry.md) remains available as passive evidence; it observes but
-cannot block.
-
-[Connect your agent](../connect/index.md) compares the paths before changing an existing setup.
-
-## How the guard loop fits together
+Provon is the **decision layer for AI agents**. It sits between your agent and the actions it
+takes, evaluates rules in milliseconds, and turns the resulting evidence into improvements your
+team can review.
 
 ```mermaid
-flowchart LR
-  agent["Your agent"] --> rule["Rule / decision model"]
-  rule -->|allow / deny / ask| action["Tool or model action"]
-  action --> capture["Trace evidence"]
-  capture --> finding["Finding cluster"]
-  finding --> repair["Repair in your workflow"]
-  repair --> verify["Verify with new traces"]
-  verify --> rule
+flowchart TB
+  subgraph enforce["1 · Enforce (synchronous)"]
+    A["Tool call / model request"] --> D{"Rule decision"}
+    D -->|"allow"| R["Runs"]
+    D -->|"deny / ask"| S["Stopped"]
+  end
+  R --> T["Trace evidence"]
+  S --> T
+  T --> subgraph learn["2 · Learn (asynchronous)"]
+    F["Findings: clustered failures"]
+    M["Memories: durable project context"]
+  end
+  learn --> H["3 · Improve"]
+  H -->|"new rules"| D
+  H -->|"next session context"| A
 ```
 
-| Step     | What you do                                                               | Check before continuing                                            |
-| -------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Connect  | Pick hooks, Guard API/SDK, or the DSH plugin and a project key.           | A test decision returns `allow`/`deny`.                            |
-| Guard    | Add a deterministic rule or model-backed check in **Rules → Guardrails**. | The inline test blocks the sample.                                 |
-| Observe  | Run the agent; hooks/DSH record the decision and session in **Traces**.   | The trace includes the goal and the guard decision.                |
-| Diagnose | Enable diagnostic **Rules** or analyze existing evidence.                 | Review any Finding against its cited evidence; none may be needed. |
-| Repair   | Hand a supported Finding to your issue tracker.                           | The owner has a scoped problem and verification context.           |
-| Verify   | Run the agent again after the change.                                     | New traces show whether the behavior improved or regressed.        |
-
-## What Provon controls
-
-| Capability         | Scope                                                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Guard API and SDKs | `POST /v1/guard` and the TypeScript/Python/Go SDKs return synchronous allow/deny/ask decisions for tool calls; the project is derived from the API key. |
-| Agent hooks        | Guards local tool calls before execution and uploads the surrounding session as trace evidence.                                                         |
-| Tracing            | Collects and displays evidence from hook and OTLP capture; traces are the underlying store for guard decisions and diagnostics.                         |
-| Findings           | Presents supported diagnostic problems for review, confirmation, dismissal, and repair handoff.                                                         |
-| Playground         | Compares model selections, prompts, messages, and generation parameters using the models configured in Workbench Settings → Models.                     |
-
-> Guardrails only apply at the boundary you connect. The guard API/SDK and hooks control tool
-> execution; model-backed checks run server-side with a model configured in Workbench
-> Settings → Models. OTLP and transcript uploads do not intercept either boundary. Traces from
-> SDK or hook integrations may not include tool execution outside the instrumented path; add
-> hooks, the SDK, or application instrumentation when that evidence matters.
-
-Provon does not edit your repository, apply repairs, or treat a generated diagnosis as proof.
-Your team reviews Findings and owns changes in its existing development workflow.
-
-## Continue
+## Three jobs, one rule system
 
 <CardGrid columns="3">
-  <Card title="Workbench onboarding" icon="square-terminal" href="./workbench-onboarding.md">
-    Follow the built-in setup flow.
-  </Card>
-  <Card title="Core concepts" icon="book-open" href="./core-concepts.md">
-    Understand projects, traces, Rules, and Findings.
-  </Card>
-  <Card title="Repair workflow" icon="stethoscope" href="../findings/repair-handoff.md">
-    Hand off a problem and verify the change.
-  </Card>
-  <Card title="Self-hosting" icon="server" href="../self-hosting/index.md">
-    Deploy and operate your own instance.
-  </Card>
-  <Card title="CLI" icon="terminal" href="../cli/index.md">
-    Capture and inspect evidence from the terminal.
-  </Card>
-  <Card title="API reference" icon="book-marked" href="../api/index.md">
-    Automate supported workflows.
-  </Card>
+  <Card title="Guard" icon="shield-check" href="../guardrails/index.md" desc="Synchronous allow / deny / ask on tool calls and model requests. Deterministic rules need no model key."/>
+  <Card title="Diagnose" icon="stethoscope" href="../findings/index.md" desc="Cluster recurring failures from settled traces into reviewable Findings with cited evidence."/>
+  <Card title="Remember" icon="database" href="../memory/index.md" desc="Extract durable conventions, decisions, and preferences, then inject them into later sessions."/>
+</CardGrid>
+
+All three are configured on the same **Rules** surface (`/rules`) and stored as one rule document
+with three owners: `guardrails`, `diagnosis`, `memory`.
+
+## Where Provon sits
+
+| Your boundary                                                  | Integration                                  | Blocks in real time?      |
+| -------------------------------------------------------------- | -------------------------------------------- | ------------------------- |
+| Local coding agents — Claude Code, Codex, Cursor, OpenCode, Pi | [Agent hooks](../connect/agent-hooks.md)     | Yes, `PreToolUse`         |
+| Your own app or runtime                                        | [Guard API / SDK](../connect/guard-api.md)   | Yes, `POST /v1/guard`     |
+| DeepSeek Harness                                               | [DSH plugin](../connect/dsh.md)              | Yes, in process           |
+| Existing instrumentation                                       | [OpenTelemetry](../tracing/opentelemetry.md) | No — evidence only        |
+| Agent investigation                                            | [MCP server](../connect/mcp-server.md)       | No — read-only by default |
+
+## The loop in six steps
+
+<Steps>
+  <Step title="Connect one path">
+    Install hooks, call the Guard API, or add the DSH plugin. Authenticate with a project API key.
+  </Step>
+  <Step title="Add one rule">
+    Enable a deterministic term-block rule in **Rules → Guardrails** — no model provider key needed.
+  </Step>
+  <Step title="Enforce and capture">
+    A matching call is denied before it runs; every decision is recorded as a trace span.
+  </Step>
+  <Step title="Diagnose and remember">
+    After a conversation settles, diagnostic rules cluster repeated problems into Findings and
+    memory rules extract durable facts.
+  </Step>
+  <Step title="Repair and review">
+    Confirm or dismiss Findings, hand them to GitHub / GitLab / Linear / Jira, and edit memories
+    in the Memory library.
+  </Step>
+  <Step title="Verify on new traces">
+    Run the agent again. New evidence shows whether the change worked; rules and context improve
+    the next session.
+  </Step>
+</Steps>
+
+## What Provon does not do
+
+> [!WARNING]
+> Guardrails only apply at the boundary you connect. Passing a guard is not proof the agent
+> completed the user's goal; application authorization and tool execution remain your
+> responsibility. OTLP and transcript uploads observe only — they cannot stop a call.
+
+Provon does **not** edit your repository, apply patches, or treat model-generated diagnosis as
+ground truth. Every Finding and memory carries a citation back to the evidence that produced it,
+and your team owns the change.
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Quickstart" icon="rocket" href="./quickstart.md" desc="A working guard loop in about 10 minutes."/>
+  <Card title="Core concepts" icon="book-open" href="./core-concepts.md" desc="Projects, traces, rules, findings, memories."/>
+  <Card title="Connect your agent" icon="plug" href="../connect/index.md" desc="Compare every integration path."/>
 </CardGrid>

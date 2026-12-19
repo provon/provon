@@ -1,82 +1,60 @@
 ---
-description: 'Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Traces and Findings.'
-updated: 2026-12-12
+description: Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Traces, Findings, and Memory.
+updated: 2026-12-19
 ---
 
 # Quickstart
 
-This is the shortest path to a working guard loop with Provon:
+The shortest path to a working guard loop: **connect → rule → block → trace → improve**.
+Expect about 10 minutes. The built-in [Workbench onboarding](./workbench-onboarding.md) walks the
+same steps inside the UI.
 
-1. Connect one integration — agent hooks are fastest for coding agents; the Guard API or SDK works
-   for your own runtime.
-2. Add **one** deterministic rule (block a term) — no model provider key required.
-3. Trigger the rule and confirm the call is blocked.
-4. Open the resulting **Trace**, then let diagnosis cluster recurring issues into a **Finding**.
-
-The built-in [Workbench onboarding](./workbench-onboarding.md) walks the same steps inside the UI.
-For the full integration comparison see [Connect your agent](../connect/index.md).
+```mermaid
+flowchart LR
+  A["1 · Connect"] --> B["2 · Rule"] --> C["3 · Block"] --> D["4 · Trace"] --> E["5 · Finding / Memory"]
+```
 
 ## Prerequisites
 
-- A Provon project in the managed Workbench or a self-hosted deployment. See
-  [Install Provon](./install.md).
+- A Provon project — managed Workbench or a [self-hosted](./install.md) instance.
 - A project API key with `guard:invoke` (the default project key includes it).
-- For the hooks path: the `provon` CLI and a local coding agent (Claude Code, Codex, Cursor,
-  OpenCode, dsh, or Pi).
-- A model-provider key only if you use model-backed checks; configure it under Workbench
-  **Settings → Models**. The rule in this guide is deterministic and needs none.
+- For hooks: the `provon` CLI and a local coding agent (Claude Code, Codex, Cursor, OpenCode, dsh, or Pi).
+- A model-provider key only for model-backed checks; the rule below is deterministic and needs none.
 
-## Step 1: Create a project API key
+## 1. Create an API key
 
-Onboarding creates a project and shows the key once. If you skipped it:
-
-1. Open **API keys** in the project sidebar.
-2. Select **Create API key** and copy the secret — it cannot be shown again.
-
-Export it for the examples:
+Onboarding creates a project and shows the key once. If you skipped it, create one under
+**API keys** in the project sidebar and export it:
 
 ```bash
 export PROVON_API_KEY="your_project_api_key"
-# Managed Guard API origin:
-export PROVON_API_URL="https://api.provon.dev"
-# Local source dev (split ports): http://127.0.0.1:3001
-# Local installer (single origin): http://127.0.0.1:3000
+export PROVON_API_URL="https://api.provon.dev"   # managed origin
+# Local installer: http://127.0.0.1:3000 · source dev split ports: http://127.0.0.1:3001
 ```
 
-The CLI appends `/v1` itself; do not add a `/v1` suffix to `PROVON_API_URL`.
+The CLI appends `/v1` itself — do not add `/v1` to `PROVON_API_URL`.
 
-## Step 2: Connect one path
+## 2. Connect one path
 
-Choose the path that matches your agent. The three blocking integrations call the same
-`POST /v1/guard` contract.
+All three blocking paths call the same `POST /v1/guard` contract. Pick one.
 
-<Tabs group="connect">
+<Tabs group="quickstart-connect">
 
 <Tab label="Agent hooks (recommended)">
 
-Install the guard hook together with its trace evidence capture for a coding agent:
-
 ```bash
 provon auth login
-provon hook install
-```
-
-Omit agent flags to install for every detected tool, or target one:
-
-```bash
+provon hook install                 # every detected agent
 provon hook install --agent claude-code
 ```
 
-`provon hook install` writes a `PreToolUse` decision hook that asks Provon before a tool runs, plus
-`PostToolUse`/`Stop` evidence capture that uploads the session as trace evidence. Configure the
-rules it enforces in **Workbench → Rules**. See
-[Agent hooks](../connect/agent-hooks.md) for supported tools, event mapping, and fail modes.
+Writes a synchronous `PreToolUse` decision hook plus `PostToolUse`/`Stop` evidence capture.
+Configure enforced rules in **Workbench → Rules**. See [Agent hooks](../connect/agent-hooks.md)
+for host events, memory injection, and fail modes.
 
 </Tab>
 
 <Tab label="Guard API / curl">
-
-Call the decision endpoint directly with the pending tool call as an evidence envelope:
 
 ```bash
 curl -sS "$PROVON_API_URL/v1/guard" \
@@ -96,102 +74,96 @@ curl -sS "$PROVON_API_URL/v1/guard" \
   }'
 ```
 
-The typed [TypeScript](../connect/typescript-sdk.md), [Python](../connect/python-sdk.md), and [Go](../connect/go-sdk.md) SDKs
-wrap the same call. See the [Guard API](../connect/guard-api.md) guide.
+Typed wrappers exist for [TypeScript](../connect/typescript-sdk.md),
+[Python](../connect/python-sdk.md), and [Go](../connect/go-sdk.md).
 
 </Tab>
 
 <Tab label="DeepSeek Harness">
-
-Install the `@provon/dsh` bundle into the dsh profile you run and set `PROVON_API_KEY`:
 
 ```bash
 dsh plugin --profile web add @provon/dsh
 export PROVON_API_KEY="your_project_api_key"
 ```
 
-Restart dsh and run `/provon` to verify the connection. See the
-[DSH plugin](../connect/dsh.md) guide.
+Restart dsh and run `/provon` to verify. See the [DSH plugin](../connect/dsh.md) guide.
 
 </Tab>
 
 </Tabs>
 
-## Step 3: Add one deterministic rule
+## 3. Add one deterministic rule
 
-In the Workbench open **Rules → Guardrails** (or use the onboarding **Rule** step) and enable the
-**Custom policy terms** rule:
+In **Rules → Guardrails**, enable **Custom policy terms** and set:
 
-- Terms: `confidential`
-- Action: **Block**
-- Mode: **Enforce**
+| Field  | Value          |
+| ------ | -------------- |
+| Terms  | `confidential` |
+| Action | **Block**      |
+| Mode   | **Enforce**    |
 
-This rule matches the term in tool arguments and messages using local word matching, so it needs no
-provider key. Save it, then use **Test a call** with a `send_email` sample containing the term; the
-result should read **blocked**. The full rule catalog and parameter reference are in
-[Guardrails](../guardrails/index.md) and the [rule catalog](../guardrails/rules.md).
+Local word matching needs no provider key. Save, then use **Test a call** with a `send_email`
+sample containing the term — the result must read **blocked**. Full parameters:
+[rule catalog](../guardrails/rules.md).
 
-## Step 4: Trigger a block
+## 4. Trigger a block
 
-- **Hooks:** run a real agent task that causes a tool call containing the term. The hook returns a
-  deny reason and the tool does not execute.
-- **Guard API:** re-run the curl above; the response contains `"decision": "deny"` with
+- **Hooks:** run a real task whose tool call contains the term; the hook returns a deny reason and
+  the tool never executes.
+- **Guard API:** re-run the curl; the response contains `"decision": "deny"` and
   `"rule": { "pluginId": "provon.guard.word-list" }`.
-- **Log action** records the would-be block but allows the call; set the rule's action to
-  **Block** to actually stop it.
+- **Log** action records the would-be block but allows the call — switch to **Block** to stop it.
 
-If the decision API is unreachable, hooks follow the configured fail mode (`open` by default;
-reinstall with `provon hook install --fail-mode closed` to deny).
+> [!NOTE]
+> If the decision API is unreachable, hooks use the baked fail mode (`open` by default).
+> Reinstall with `provon hook install --fail-mode closed` to deny during outages. Missing keys and
+> `401/403` always deny.
 
-## Step 5: Confirm the trace
+## 5. Confirm the trace
 
 Open **Traces** and select the new run. Hook and DSH runs record a `provon.guard.tool_call` span
-(or `provon.guard.match` events on the span) with the rule that fired. Verify the tool/model spans
-keep their order and that a stable conversation id is present for multi-turn diagnosis.
+(or `provon.guard.match` events) with the rule that fired, and the stable conversation id groups
+multi-turn work. Raw HTTP/SDK callers get the decision directly; to see it in Traces, upload the
+matching OTLP span — see [OpenTelemetry](../tracing/opentelemetry.md).
 
-A raw HTTP/SDK integration receives the decision directly; to surface it in Traces, upload the
-matching OTLP span — see [OpenTelemetry](../tracing/opentelemetry.md). Passive OTLP ingestion
-observes but never blocks.
+## 6. Turn repetition into Findings and Memory
 
-## Step 6: Turn recurring blocks into Findings
+- Enable a diagnostic rule under **Rules → Diagnostics**. After a conversation settles, diagnosis
+  clusters repeated same-kind issues into one **Finding** with an occurrence count. Healthy
+  traffic producing no Finding is expected.
+- Enable a memory rule under **Rules → Memory** to extract durable conventions and preferences.
+  Review them in **Memory**, then inject them into future sessions.
 
-Enable at least one diagnostic Rule on **Rules → Diagnostics** (`/rules?family=diagnostics`, or
-**Configure rules** on the Findings page). Automatic diagnosis runs after a conversation is idle;
-for existing traces, run a Rule through the Historical scan dialog. Provon publishes only candidates
-that pass the signal and confidence thresholds, and clusters repeated same-kind issues into **one
-Finding** with an occurrence count. A healthy conversation producing no Finding is expected.
-
-Review the Finding against its cited evidence, then optionally create a repair work item in
-GitHub, GitLab, Linear, or Jira. See [Findings](../findings/index.md) and
-[Repair handoff](../findings/repair-handoff.md).
+See [Findings](../findings/index.md), [Memory](../memory/index.md), and
+[repair handoff](../findings/repair-handoff.md).
 
 ## Success check
 
-- The first rule is active and the inline test returns **blocked**.
-- One representative run shows a `deny` decision (or an audited `would_block`).
-- **Traces** contains the run with the guard decision and a stable conversation id.
-- Repeated failures cluster into a Finding once a diagnostic Rule runs; an empty result on healthy
-  traffic is not a failure.
+<CardGrid columns="2">
+  <Card title="Rule blocks" icon="shield-check" desc="Inline test returns blocked; a real run returns deny or an audited would_block."/>
+  <Card title="Evidence lands" icon="radar" desc="Traces contains the run with the guard decision and a stable conversation id."/>
+  <Card title="Improvement starts" icon="stethoscope" desc="Repeated failures cluster into a Finding after diagnosis runs."/>
+  <Card title="Context persists" icon="database" desc="Settled conversations produce cited memories you can review and inject."/>
+</CardGrid>
 
 ## Troubleshooting
 
-| Symptom                   | Fix                                                                                                                                  |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Hook or API returns `403` | Key lacks `guard:invoke`; create a default-capability key and re-run `provon hook install`                                           |
-| The test is allowed       | Use an exact term and confirm the rule is enabled with action **Block**; check the spelling and fuzzy distance in the rule catalog   |
-| Hook denies everything    | A broad rule with a Block action or fail `closed` during an outage; set the rule to **Log** and review it                            |
-| No trace appears          | Re-run `provon hook install` to install the trace companion, verify the key/project, and see [Troubleshooting](./troubleshooting.md) |
-| No Finding appears        | Wait for the idle run, run a Rule backfill, or adjust thresholds; see [Findings troubleshooting](../findings/troubleshooting.md)     |
+| Symptom                      | Fix                                                                                                                          |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Hook or API returns `403`    | Key lacks `guard:invoke`; create a default-capability key and re-run `provon hook install`.                                  |
+| The test is allowed          | Use an exact term; confirm the rule is enabled with action **Block**; check spelling/fuzzy distance in the catalog.          |
+| Hook denies everything       | A broad Block rule or fail `closed` during an outage; set the rule to **Log** and review it.                                 |
+| No trace appears             | Re-run `provon hook install` for the trace companion; verify key/project; see [setup troubleshooting](./troubleshooting.md). |
+| No Finding or Memory appears | Wait for the idle run or trigger a historical scan; check thresholds and model configuration.                                |
 
-## Optional: seed a demo tour
+## Optional: demo tour
 
-To inspect the Workbench without generating your own workload, seed an empty database before starting
-the server:
+Seed an empty database to explore the Workbench without real workloads:
 
 ```bash
 pnpm seed:demo
 pnpm dev
 ```
 
-The seed prints the demo account, project API key, and record counts, and refuses to write into
-non-empty databases. Sign in with `demo@provon.dev` / `provon123`.
+The seed prints the demo account and key and refuses to write into a non-empty database. Sign in
+with `demo@provon.dev` / `provon123`.

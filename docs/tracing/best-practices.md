@@ -1,112 +1,74 @@
-# Diagnosis-Ready Tracing
+---
+description: How to instrument traces that survive diagnosis — boundaries, stable names, causality, participant identity, content bounds, and a review checklist.
+updated: 2026-12-19
+---
 
-A trace can be valid OpenTelemetry and still be too weak for diagnosis. Provon needs enough
-structured evidence to reconstruct the goal, execution path, failure, recovery, and terminal
-outcome without guessing from raw logs.
+# Diagnosis-ready tracing
 
-Use this guide after [sending your first trace](../get-started/quickstart.md). For boundaries, see
-[Trace model and instrumentation](./trace-model.md). For the field-level contract, use the
-[Tracing attribute reference](../api/tracing-attributes.md).
+A valid OTel trace can still be too weak for diagnosis. Provon needs enough structured evidence to
+reconstruct goal, path, failure, recovery, and outcome without guessing from raw logs.
 
-## What "good evidence" does and does not mean
-
-- A complete, healthy run can legitimately produce **no Finding**; absence of a Finding is expected, not a
-  misconfiguration.
-- Rules only run when at least one Rule is enabled and the conversation has settled past the inactivity delay.
-- A confirmed Finding is a review decision supported by evidence; it is not a mathematical proof.
-- Repair closure or a closed issue does not itself prove the fix; see [repair semantics](../findings/repair-handoff.md).
-- Guardrail outcomes exist only on real model calls that passed through a connected boundary;
-  locally built traces cannot demonstrate them.
-
-## Start With One Representative Run
-
-Instrument one real workflow before broadening coverage:
-
-1. Choose a run with a clear user goal, at least one model call, and one tool or retrieval step.
-2. Capture the complete run, including a failure or negative result when possible.
-3. Open the trace in the Workbench and compare it with the application's execution.
-4. Fix missing boundaries, ownership, inputs, results, and errors.
-5. Confirm that the conversation view tells the same story across turns.
-6. Run the relevant diagnostic Rule and inspect the evidence it can support.
-
-Volume does not compensate for weak structure. One complete trace is a better integration test than
-thousands of model-call records without tool results or a terminal answer.
-
-## Define Stable Boundaries
-
-Use one trace for one bounded unit of work:
-
-- one agent run;
-- one conversation turn;
-- one request from user input to terminal answer;
-- one workflow execution with a defined end.
-
-Use a new trace for each later turn or independent run. Keep `gen_ai.conversation.id` stable when
-those traces belong to the same user goal or interaction.
-
-Do not keep an OTel trace open for an unbounded conversation. Long-lived traces are difficult to
-flush, sample, inspect, and retry, and they obscure which turn introduced a failure.
-
-## Make The Root Span Reviewable
-
-The root span should answer these questions at a glance:
-
-1. What goal or constraint entered the system?
-2. What terminal answer or action left the system?
-3. Did the bounded run complete successfully?
-
-Use `gen_ai.input.messages` and `gen_ai.output.messages` for readable user and assistant content.
-Use child spans for model, retrieval, tool, delegation, and verification work.
-
-Do not use an HTTP server span as the only root-level explanation when the important unit of work is
-an agent run. Infrastructure spans can remain in the trace, but the agent operation must be
-identifiable.
-
-## Treat Names As A Query Contract
-
-Use stable, verb-first names:
-
-```text
-invoke-support-agent
-classify-intent
-retrieve-policy
-execute-refund-check
-generate-answer
-verify-answer
+```mermaid
+flowchart LR
+  R["One real run"] --> C["Capture complete"]
+  C --> V["Compare in Workbench"]
+  V --> F["Fix boundaries & evidence"]
+  F --> D["Run diagnostic Rule"]
+  D --> R
 ```
 
-Keep request IDs, users, models, retry numbers, and timestamps out of span names. Put dynamic values
-in attributes instead.
+Start after your [first trace](../get-started/quickstart.md). Boundaries: [Trace model](./trace-model.md);
+fields: [Attribute reference](../api/tracing-attributes.md).
 
-| Avoid                     | Prefer                                         |
-| ------------------------- | ---------------------------------------------- |
-| `request-01J7...`         | `invoke-support-agent`                         |
-| `gpt-5-mini-call`         | `generate-answer` plus `gen_ai.request.model`  |
-| `search-retry-2`          | `search-knowledge-base` plus `retry.number=2`  |
-| `tool-user-123-order-456` | `execute-order-lookup` plus bounded attributes |
+## What good evidence means
 
-Stable names keep searches, dashboards, and diagnostic targeting meaningful across releases.
+- A healthy run can legitimately produce **no Finding** — expected, not a fault.
+- Rules run only when enabled and the conversation has settled past the idle delay.
+- A confirmed Finding is an evidence-backed review decision, not mathematical proof.
+- Closing a repair does not prove the fix — see [repair semantics](../findings/repair-handoff.md).
+- Guardrail outcomes exist only on real calls through a connected boundary; local traces cannot show them.
 
-## Capture Execution Facts, Not Conclusions
+## Instrument one run first
 
-Record objective evidence on the span where it happened:
+1. Pick a run with a clear goal, at least one model call, and one tool/retrieval step — include a
+   failure or negative result if possible.
+2. Capture it completely, open it in the Workbench, and compare against the real execution.
+3. Fix missing boundaries, ownership, inputs, results, and errors.
+4. Confirm the Trajectory view tells the same story across turns.
+5. Run the relevant diagnostic Rule and inspect the evidence it can support.
 
-- the model and provider used;
-- the messages or input that drove the operation;
-- tool arguments and the result actually returned;
-- retrieved documents or bounded evidence references;
-- token, cost, and latency data when available;
-- span status and `error.type`;
-- retry and recovery attempts as separate spans;
-- the final answer or explicit non-completion.
+One complete trace is a better integration test than thousands of model-only records.
 
-Do not write derived labels such as `hallucinated=true` or `root_cause=bad_prompt` into execution
-spans as if they were observed facts. Provon Rules derive diagnostic conclusions from the evidence
-and publish them as Findings.
+## Boundaries and root span
 
-## Preserve Causality
+- One trace per agent run, turn, user-to-answer request, or defined workflow; new trace per later
+  turn with a stable `gen_ai.conversation.id`. Long-lived traces are hard to flush, sample, inspect,
+  and retry, and obscure which turn failed.
+- The root must answer at a glance: what goal entered, what answer/action left, did the run complete.
+  Put user/assistant content in `gen_ai.input.messages` / `gen_ai.output.messages`.
+- Don't let an HTTP server span be the only root — the agent operation must be identifiable.
 
-Parent-child structure should match execution ownership:
+## Names are a query contract
+
+Use stable verb-first names: `invoke-support-agent`, `classify-intent`, `retrieve-policy`,
+`execute-refund-check`, `generate-answer`, `verify-answer`.
+
+| Avoid                     | Prefer                                      |
+| ------------------------- | ------------------------------------------- |
+| `request-01J7...`         | `invoke-support-agent`                      |
+| `gpt-5-mini-call`         | `generate-answer` + `gen_ai.request.model`  |
+| `search-retry-2`          | `search-knowledge-base` + `retry.number=2`  |
+| `tool-user-123-order-456` | `execute-order-lookup` + bounded attributes |
+
+## Capture facts, not conclusions
+
+Record objective evidence on the owning span: model/provider, driving messages, tool arguments and
+actual results, retrieved documents or bounded references, token/cost/latency, status and
+`error.type`, retry/recovery spans, final answer or explicit non-completion. Never write derived
+labels like `hallucinated=true` or `root_cause=bad_prompt` as observed facts — Rules derive those and
+publish Findings.
+
+## Preserve causality
 
 ```text
 invoke-agent
@@ -117,103 +79,82 @@ invoke-agent
 `-- verify-answer
 ```
 
-- Propagate W3C trace context across service and queue boundaries.
-- Keep each failed attempt; do not replace it with the successful retry.
-- Use the same `gen_ai.tool.call.id` to correlate a requested tool call with its result.
-- Set the failed span status to `ERROR` and include a stable `error.type`.
-- Keep verification after the action it verifies.
+- Propagate W3C trace context across services and queues.
+- Keep every failed attempt; never replace it with the success.
+- Correlate a call with its result via the same `gen_ai.tool.call.id`.
+- Failed spans get `ERROR` + stable `error.type`; verification stays after the action.
+- Timestamps order events; parent ids, call ids, and participant identity carry causality.
 
-Timestamps help order events, but they do not replace parent span IDs, tool call IDs, and explicit
-participant identity.
+## Attribute every participant
 
-## Attribute Every Participant
+Set `gen_ai.agent.id` (plus `.name` / `.version` when available) on every agent-owned span. Do not
+flatten agents into one anonymous orchestration span — diagnosis must distinguish delegator, actor,
+and final answerer. Patterns: [Multi-agent](./multi-agent.md).
 
-For multi-agent systems, set `gen_ai.agent.id` on every agent-owned span. Add
-`gen_ai.agent.name` and `gen_ai.agent.version` when available.
+## Keep useful evidence, cut noise
 
-Do not flatten several agents into one anonymous orchestration span. A diagnosis must be able to
-distinguish the participant that delegated work, the participant that acted, and the participant
-that produced the terminal answer.
+Keep spans that change understanding: agent/workflow boundaries, inference, retrieval, tools, side
+effects, verification, retry/fallback/recovery, errors, policy decisions. Filter repetitive
+framework/DB/HTTP internals unless they establish latency, ownership, or a failure boundary. Don't
+duplicate the same prompt/response on every child — put evidence on the owning span and user-facing
+I/O on the root.
 
-See [Multi-agent and distributed tracing](./multi-agent.md) for topology and handoff
-patterns.
+## Bound and protect content
 
-## Keep Useful Evidence, Remove Noise
+Prompts, tool results, documents, and payloads can hold credentials, personal/regulated data, source
+code, untrusted output, and binaries.
 
-Keep a span when it changes how a reviewer understands the run:
+- Redact credentials and personal data **before export** — post-ingestion redaction cannot stop
+  data entering the pipeline.
+- Truncate/unbounded tool output; keep stable references for full documents; avoid inline binaries.
+- Choose payload retention before production; test that retained projections still support enabled Rules.
 
-- agent and workflow boundaries;
-- model inference;
-- retrieval;
-- tool execution;
-- external side effects;
-- validation and verification;
-- retry, fallback, and recovery;
-- errors and policy decisions.
+## Quality levels
 
-Consider filtering repetitive framework, database, and HTTP internals when they do not explain
-agent behavior. Preserve them when they establish latency, ownership, or a failure boundary.
+| Level       | Evidence                                                         | Result                            |
+| ----------- | ---------------------------------------------------------------- | --------------------------------- |
+| Visible     | IDs, timestamps, names, parents                                  | Tree and timing                   |
+| Searchable  | Service, operation, conversation, user, agent, model, status     | Filters, summaries, conversations |
+| Diagnosable | Goal, ordered messages, tool I/O, failures, retries, final state | Rules and Findings                |
 
-Do not duplicate the same prompt or response across every child span. Put evidence on the operation
-that owns it and use the root span for the bounded run's user-facing input and output.
+Feed diagnosable traces to workflows behind Findings; infrastructure-only telemetry may stay
+visible/searchable without private content.
 
-## Bound Structured Content
+## Common failure patterns
 
-Prompts, tool results, retrieved documents, and raw payloads can be both large and sensitive:
+| Pattern                               | Why it fails                                         |
+| ------------------------------------- | ---------------------------------------------------- |
+| One span per model request only       | Tools, retrieval, orchestration, verification absent |
+| One trace for a long-lived chat       | Boundaries, flushing, per-turn causality unclear     |
+| New conversation id every turn        | Cross-turn evidence lost                             |
+| One identity for all agents           | Ownership and handoffs ambiguous                     |
+| Success overwrites failed retry       | Recovery evidence disappears                         |
+| Error text without `ERROR` status     | Error filters/signals miss it                        |
+| Request-specific span names           | Searches and aggregates fragment                     |
+| Full raw payload on every span        | Cost, noise, privacy exposure                        |
+| Model path + app both record one call | Duplicate evidence distorts counts                   |
 
-- redact credentials and personal data before export;
-- truncate or summarize unbounded tool output;
-- retain stable references when full documents live elsewhere;
-- avoid inline binary content;
-- choose payload retention before production traffic;
-- test whether the retained projection still supports the enabled Rules.
+## Review checklist
 
-Redaction after ingestion cannot prevent sensitive data from entering the telemetry pipeline.
-
-## Quality Levels
-
-| Level       | Evidence                                                                    | Result                                     |
-| ----------- | --------------------------------------------------------------------------- | ------------------------------------------ |
-| Visible     | IDs, timestamps, names, parent relationships                                | Trace tree and timing                      |
-| Searchable  | Service, operation, conversation, user, agent, model, status                | Filters, summaries, and conversation views |
-| Diagnosable | Goal, ordered messages, tool inputs/results, failures, retries, final state | Supported diagnostic Rules and Findings    |
-
-Aim for diagnosable traces on workflows that feed Findings. Infrastructure-only telemetry can
-remain visible or searchable without carrying private model content.
-
-## Common Failure Patterns
-
-| Pattern                                         | Why it fails                                                |
-| ----------------------------------------------- | ----------------------------------------------------------- |
-| One span per model request only                 | Tool, retrieval, orchestration, and verification are absent |
-| One trace for an entire long-lived chat         | Boundaries, flushing, and per-turn causality become unclear |
-| New conversation ID on every turn               | Cross-turn evidence cannot be reconstructed                 |
-| One participant identity for all agents         | Ownership and handoff failures become ambiguous             |
-| Successful retry overwrites the failed span     | Recovery evidence disappears                                |
-| Error text without error span status            | Error filters and deterministic signals can miss it         |
-| Request-specific span names                     | Searches and aggregates fragment                            |
-| Full raw payload copied to every span           | Cost, noise, and privacy exposure increase                  |
-| Model path and application both record one call | Duplicate evidence can distort counts and diagnosis         |
-
-## Review Checklist
-
-- The trace covers one bounded run or turn.
-- The root input states the real user goal.
-- The root output records the terminal answer or explicit failure.
-- Span names are stable and low-cardinality.
-- Model, retrieval, tool, and verification work appear in causal order.
-- Every agent-owned span has an explicit participant ID.
-- Tool calls, results, failures, and retries remain distinct.
-- Errors use span status `ERROR` and `error.type`.
-- Related traces share one `gen_ai.conversation.id`.
-- Sensitive and unbounded content is removed before export.
-- The Workbench trace and conversation views match the application's execution.
-- A known failure can support a Finding without relying on unstated assumptions.
+- [ ] One bounded run/turn per trace; root input states the real goal; root output records the answer or explicit failure.
+- [ ] Stable low-cardinality names; model/retrieval/tool/verification in causal order.
+- [ ] Every agent span has an explicit participant id; related traces share one conversation id.
+- [ ] Tool calls, results, failures, and retries stay distinct; errors set `ERROR` + `error.type`.
+- [ ] Sensitive and unbounded content removed before export.
+- [ ] Workbench trace and conversation views match the real execution.
+- [ ] One known failure supports a Finding without unstated assumptions.
 
 ## Limitations
 
-- Evidence quality cannot be recovered after ingestion; redaction and projection choices must be made at the
-  source or intake configuration.
-- Infrastructure-only telemetry may stay visible/searchable but will not satisfy Rule evidence floors.
-- Sampling that drops failed attempts or terminal answers breaks causality for diagnosis; sample at the
-  conversation or run level, not randomly inside a trace.
+- Quality cannot be recovered after ingestion; redaction/projection must be chosen at source or intake.
+- Infrastructure-only telemetry won't meet Rule evidence floors.
+- Random in-trace sampling that drops failures or terminal answers breaks causality — sample at the
+  conversation/run level.
+
+## Next
+
+<CardGrid columns="3">
+  <Card title="Trace model" icon="book-open" href="./trace-model.md" desc="Exact boundaries and attributes."/>
+  <Card title="Production tracing" icon="server" href="./production.md" desc="Sampling, batching, retention, privacy."/>
+  <Card title="Multi-agent" icon="route" href="./multi-agent.md" desc="Context propagation across participants."/>
+</CardGrid>

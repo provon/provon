@@ -12,11 +12,11 @@ export const load = (async ({ fetch, params, parent, url }) => {
 
   // The quickstart's first-rule card owns its initial read here so the
   // component stays route-data driven; failure is retried inside the card.
-  let initialEnforcement: RulesDocument['enforcement'] | null = null;
+  let initialGuardrails: RulesDocument['guardrails'] | null = null;
   let rulesLoadError: string | null = null;
   try {
     const document = await getRulesDocument(new ApiClient({ fetch }).withProject(projectId));
-    initialEnforcement = document.enforcement;
+    initialGuardrails = document.guardrails;
   } catch {
     rulesLoadError = 'Could not load the current rules configuration.';
   }
@@ -29,7 +29,7 @@ export const load = (async ({ fetch, params, parent, url }) => {
       projectId,
       activatedAt: project.activatedAt,
       apiBaseUrl: resolveGuardApiBaseUrl(url),
-      initialEnforcement,
+      initialGuardrails,
       rulesLoadError,
     },
   };

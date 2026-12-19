@@ -8,10 +8,10 @@
   import Cpu from '@lucide/svelte/icons/cpu';
   import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
-  import type { EnforcementController } from './enforcement-rules-controller.svelte';
-  import EnforcementMenuItems from './EnforcementMenuItems.svelte';
+  import type { GuardrailRulesController } from './guardrail-rules-controller.svelte';
+  import GuardrailMenuItems from './GuardrailMenuItems.svelte';
 
-  let { c }: { c: EnforcementController } = $props();
+  let { c }: { c: GuardrailRulesController } = $props();
 </script>
 
 <Tooltip.Provider delayDuration={200}>
@@ -96,7 +96,7 @@
         {/snippet}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" class="z-(--z-popover) w-52">
-        <EnforcementMenuItems {c} />
+        <GuardrailMenuItems {c} />
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   </div>

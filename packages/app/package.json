@@ -50,6 +50,7 @@
     "@provon/gateway": "workspace:*",
     "@provon/model-pricing": "workspace:*",
     "@provon/mcp": "workspace:*",
+    "@provon/memory": "workspace:*",
     "@provon/observability": "workspace:*",
     "@provon/playground": "workspace:*",
     "@provon/telemetry-schema": "workspace:*",

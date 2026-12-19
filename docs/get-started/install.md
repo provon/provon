@@ -1,39 +1,54 @@
+---
+description: Install Provon managed, via the one-line installer, Docker Compose, or from source — options, layout, ports, services, and verification.
+updated: 2026-12-19
+---
+
 # Install Provon
 
-Choose a path:
+Managed needs no infrastructure; the installer and Docker run the full Node stack; source is for
+contributors.
 
-| Path                                                                 | Best for                                              |
-| -------------------------------------------------------------------- | ----------------------------------------------------- |
-| [Managed Provon](#managed-provon)                                    | Fastest start, no infrastructure                      |
-| [Docker Compose](../self-hosting/node.md#docker-compose-recommended) | One-command self-hosted stack with a persisted volume |
-| [Self-hosted installer](#self-hosted-installer)                      | Running the server on your own machine or Linux host  |
-| [Source development](#source-development)                            | Contributing to or customizing Provon                 |
+```mermaid
+flowchart TD
+  Q{"Where do you want Provon?"}
+  Q -->|"No infrastructure"| M["Managed Workbench"]
+  Q -->|"One command"| I["install.sh / install.ps1"]
+  Q -->|"Docker + volume"| D["Docker Compose"]
+  Q -->|"Contribute"| S["Source · pnpm dev"]
+  I --> R["127.0.0.1:3000"]
+  D --> R
+  S --> R2["Workbench 3000 · API 3001"]
+```
+
+| Path                                                                 | Best for                                |
+| -------------------------------------------------------------------- | --------------------------------------- |
+| [Managed](#managed-provon)                                           | Fastest start, no infrastructure        |
+| [Docker Compose](../self-hosting/node.md#docker-compose-recommended) | One-command stack with persisted volume |
+| [Self-hosted installer](#self-hosted-installer)                      | Own machine or Linux host               |
+| [Source development](#source-development)                            | Contributing or customizing             |
 
 ## Managed Provon
 
-Fastest start:
-
-1. Open your Provon Workbench and sign in. For the public demo, use the **Open demo** link on
-   provon.dev.
-2. Complete the [Workbench onboarding](./workbench-onboarding.md).
-3. Copy the project API key shown during onboarding; it is displayed only once.
-
-No local installation is required.
+<Steps>
+  <Step title="Open the Workbench">
+    Sign in at your Workbench; the public demo uses **Open demo** on provon.dev.
+  </Step>
+  <Step title="Complete onboarding">
+    Follow [Workbench onboarding](./workbench-onboarding.md): workspace, connect, rule, discover.
+  </Step>
+  <Step title="Copy the key">
+    The project API key is shown once.
+  </Step>
+</Steps>
 
 ## Self-hosted installer
 
-Two installers download a release archive, place the CLI and Node server under an install prefix,
-create the data directories, and generate a ready-to-source `env` file.
+Downloads a release archive, places CLI and Node server under a prefix, creates data directories,
+and generates a ready-to-source `env` file.
 
-### Prerequisites
-
-- macOS or Linux for `install.sh`; Windows for `install.ps1`. The shell installer rejects other
-  operating systems.
-- Node.js major version 22 or newer. If no suitable Node is found, the installer downloads
-  Node 22.11.0 into `<prefix>/node` automatically.
-- `curl`, `tar`, and `openssl` on macOS/Linux; PowerShell 5.1 or newer on Windows.
-
-### Install
+**Prerequisites:** macOS/Linux for `install.sh` (other OSes rejected), Windows for `install.ps1`;
+Node 22+ (installer downloads Node **22.11.0** into `<prefix>/node` if needed); `curl`, `tar`,
+`openssl` (macOS/Linux); PowerShell 5.1+ (Windows).
 
 <Tabs group="os">
 
@@ -55,24 +70,20 @@ irm https://provon.dev/install.ps1 | iex
 
 </Tabs>
 
-### What the installer does
+### What it does
 
-1. Resolves the latest release (or the pinned `--version` / `-Version`), unless `--tarball` /
-   `-Tarball` points to a local archive. Before the first GitHub Release exists, it falls back to a
-   source build from `main` (or `--source-ref` / `-SourceRef`); `--source-dir` / `-SourceDir`
-   builds a local checkout.
-2. For release installs, downloads the platform archive from GitHub Releases and verifies its
-   SHA256 checksum unless `--skip-checksum` / `-SkipChecksum` is set. Source installs run the
-   pnpm build and assemble the same prefix layout instead.
-3. Extracts `provon` and `provon-server` into `<prefix>/bin`.
-4. Ensures Node 22+ is available, downloading Node 22.11.0 to `<prefix>/node` when needed.
-5. Generates `<prefix>/env` (`<prefix>/env.ps1` on Windows) with a random auth secret and local
-   paths; the shell `env` file is written with mode `600`.
-6. Creates `<data-dir>/logs` and `<data-dir>/blobs`.
-7. Prompts to append `<prefix>/bin` to your shell startup file (macOS/Linux) or user `PATH`
-   (Windows); `--yes` / `-Yes` accepts automatically.
+1. Resolves the latest release, pinned `--version`/`-Version`, or `--tarball`/`-Tarball`; before the
+   first GitHub Release it builds from `main` (`--source-ref`/`-SourceRef`), and
+   `--source-dir`/`-SourceDir` builds a local checkout.
+2. Release installs download the GitHub archive and verify SHA256 unless `--skip-checksum`/
+   `-SkipChecksum`; source installs run pnpm build and assemble the same prefix.
+3. Extracts `provon` and `provon-server` into `<prefix>/bin`; ensures Node 22+ (22.11.0 into
+   `<prefix>/node`); generates `<prefix>/env` (`env.ps1` on Windows, shell mode `600`) with a random
+   auth secret and local paths; creates `<data-dir>/logs` and `<data-dir>/blobs`.
+4. Prompts to add `<prefix>/bin` to shell startup (macOS/Linux) or user `PATH` (Windows);
+   `--yes`/`-Yes` accepts.
 
-### Installer options
+### Options
 
 | `install.sh`          | `install.ps1`       | Environment variable     | Default                               |
 | --------------------- | ------------------- | ------------------------ | ------------------------------------- |
@@ -80,7 +91,7 @@ irm https://provon.dev/install.ps1 | iex
 | `--prefix <path>`     | `-Prefix <path>`    | `PROVON_PREFIX`          | `~/.provon` / `%USERPROFILE%\.provon` |
 | `--data-dir <path>`   | `-DataDir <path>`   | `PROVON_DATA_DIR`        | `<prefix>/data`                       |
 | `--tarball <path>`    | `-Tarball <path>`   | `PROVON_TARBALL`         | Download from GitHub                  |
-| `--from-source`       | `-FromSource`       | `PROVON_FROM_SOURCE=1`   | Auto source fallback when no release  |
+| `--from-source`       | `-FromSource`       | `PROVON_FROM_SOURCE=1`   | Auto source fallback                  |
 | `--source-ref <ref>`  | `-SourceRef <ref>`  | `PROVON_SOURCE_REF`      | `main`                                |
 | `--source-dir <path>` | `-SourceDir <path>` | `PROVON_SOURCE_DIR`      | Download source archive               |
 | `--skip-checksum`     | `-SkipChecksum`     | `PROVON_SKIP_CHECKSUM=1` | Checksum verified                     |
@@ -88,24 +99,18 @@ irm https://provon.dev/install.ps1 | iex
 | `-y`, `--yes`         | `-Yes`              | `PROVON_YES=1`           | Interactive confirmation              |
 | `--daemon`            | —                   | `PROVON_DAEMON=1`        | Off (manual start)                    |
 
-`--daemon` exists only on macOS/Linux: it registers and starts a service. The Windows installer
-has no daemon option.
+`--daemon` is macOS/Linux only; Windows has no daemon option.
 
-### Installed layout
+### Layout and start
 
-| Item             | Path                                                          |
-| ---------------- | ------------------------------------------------------------- |
-| CLI binary       | `<prefix>/bin/provon`                                         |
-| Server binary    | `<prefix>/bin/provon-server` (`provon-server.cmd` on Windows) |
-| Environment file | `<prefix>/env`; Windows also writes `<prefix>/env.ps1`        |
-| Data directory   | `<data-dir>`; logs in `logs/`, blobs in `blobs/`              |
-| Bundled Node     | `<prefix>/node` (when downloaded by the installer)            |
+| Item         | Path                                                                     |
+| ------------ | ------------------------------------------------------------------------ |
+| CLI / server | `<prefix>/bin/provon` · `provon-server` (`provon-server.cmd` on Windows) |
+| Env          | `<prefix>/env`; Windows also `<prefix>/env.ps1`                          |
+| Data         | `<data-dir>` with `logs/`, `blobs/`                                      |
+| Bundled Node | `<prefix>/node` (when downloaded)                                        |
 
-### Start the server
-
-**Manual foreground start (default).**
-
-<Tabs group="os">
+<Tabs group="os-start">
 
 <Tab label="macOS / Linux">
 
@@ -127,121 +132,76 @@ source ~/.provon/env
 
 </Tabs>
 
-**Background service (`--daemon`, macOS/Linux only).**
+**Background service (`--daemon`, macOS/Linux only):** launchd agent `dev.provon.provon-server`
+(`launchctl`) on macOS; `provon-server.service` (`systemctl --user`) on Linux — run
+`loginctl enable-linger <user>` to survive logout. There is no `provon-server stop`: use `Ctrl+C`,
+`launchctl unload`, or `systemctl --user stop`. The production installer binds
+`http://127.0.0.1:3000` by default (`PROVON_HTTP_PORT`); open the Workbench URL printed in logs.
+Operations: [Self-hosting overview](../self-hosting/index.md).
 
-- macOS: a launchd agent `dev.provon.provon-server`; manage it with `launchctl`.
-- Linux: a systemd user unit `provon-server.service`; manage it with
-  `systemctl --user`. Run `loginctl enable-linger <user>` so the unit survives logout.
-
-The installer registers no `provon-server stop` subcommand; stop the manual process with
-`Ctrl+C`, or stop the service with `launchctl unload` / `systemctl --user stop`.
-
-The production installer binds a single origin on `http://127.0.0.1:3000` by default
-(`PROVON_HTTP_PORT`); open the Workbench URL printed in the logs.
-
-See [Self-hosting overview](../self-hosting/index.md) for architecture, configuration, and
-operations.
-
-### Success Check
+### Verify
 
 ```bash
 ~/.provon/bin/provon --version
 curl -fsS http://127.0.0.1:3000/ >/dev/null && echo "Workbench reachable"
 ```
 
-The Workbench loads at the logged URL and you can create an organization and project.
-
-### Troubleshooting
-
-| Symptom                                    | Likely cause                           | Fix                                                                                |
-| ------------------------------------------ | -------------------------------------- | ---------------------------------------------------------------------------------- |
-| `provon: command not found` after install  | PATH not updated in this shell         | Reopen the shell, or `source ~/.provon/env` and use `<prefix>/bin/provon`          |
-| Node major version below 22                | System Node too old                    | Re-run the installer so it provisions `<prefix>/node`; or upgrade Node 22+         |
-| Installer exits on an unsupported OS       | `install.sh` only supports macOS/Linux | Use `install.ps1` on Windows                                                       |
-| Port 3000 already in use                   | Another process occupies the port      | Set `PROVON_HTTP_PORT` to another free port in the env file before starting        |
-| `systemctl --user` unit stops after logout | Linger not enabled                     | Run `loginctl enable-linger <user>`                                                |
-| Checksum failure on manual tarball         | Archive incomplete or tampered         | Re-download without `--skip-checksum`; never bypass checksum on untrusted tarballs |
-
 ## Source development
 
-Use this path when contributing to Provon or customizing the source.
-
-### Prerequisites
-
-- Node.js 22 or newer.
-- pnpm 10.33.0 (the repository pins `packageManager: pnpm@10.33.0`; `corepack` provisions it).
-
-### Clone and install
+Prerequisites: Node 22+ and pnpm **10.33.0** (the repo pins `packageManager: pnpm@10.33.0`;
+`corepack` provisions it).
 
 ```bash
 git clone https://github.com/provon/provon
-cd provon
-pnpm install
+cd provon && pnpm install && pnpm dev
 ```
 
-### Start the development server
+| Component  | Default port           | Override                                        |
+| ---------- | ---------------------- | ----------------------------------------------- |
+| Workbench  | `3000`                 | `pnpm dev -- --port 3100` or `PROVON_HTTP_PORT` |
+| API server | `3001` (Workbench + 1) | `PROVON_DEV_API_PORT`                           |
+
+Data lives under `.provon/data/` (metadata/SQLite), DuckDB (telemetry), `.provon/blobs/`;
+`.env.local` is read automatically.
+
+**Demo tour (empty databases only):** `pnpm seed:demo` (refuses non-empty metadata/metering/
+telemetry DBs), then `pnpm dev`; sign in `demo@provon.dev` / `provon123`.
+
+## CLI against a deployment
+
+The installer includes the CLI. CLI-only:
 
 ```bash
-pnpm dev
-```
-
-Default ports:
-
-| Component            | Default port                     | Override                                        |
-| -------------------- | -------------------------------- | ----------------------------------------------- |
-| Workbench dev server | `3000`                           | `pnpm dev -- --port 3100` or `PROVON_HTTP_PORT` |
-| API server           | `3001` (Workbench port plus one) | `PROVON_DEV_API_PORT`                           |
-
-Local data under the repository root: metadata and related SQLite databases in
-`.provon/data/`, telemetry in DuckDB, blobs in `.provon/blobs/`. Read `.env.local` automatically
-when present.
-
-### Seed a demo product tour
-
-Inspect the Workbench without generating your own workload by seeding an empty database before
-starting the server:
-
-```bash
-pnpm seed:demo
-pnpm dev
-```
-
-The seed command refuses to write into non-empty metadata, metering, or telemetry databases.
-Sign in with `demo@provon.dev` and password `provon123`.
-
-## Use The CLI Against A Deployment
-
-The self-hosted installer already includes the CLI. If you only need the CLI:
-
-```bash
-# macOS / Linux
-curl -fsSL https://provon.dev/install.sh | sh
-
-# Or build from the repository
-pnpm --filter @provon/cli build
+curl -fsSL https://provon.dev/install.sh | sh          # macOS / Linux
+pnpm --filter @provon/cli build                       # or build from repo
 node cli/dist/bin.js --help
 ```
 
-Authenticate with user delegation or a project API key:
-
 ```bash
-# Project API key (environment variables)
 export PROVON_API_KEY="your_project_api_key"
-export PROVON_API_URL="https://<your-provon-api-origin>"   # no /v1 suffix; the CLI adds it
-
-# Or open a browser sign-in flow
-provon auth login
+export PROVON_API_URL="https://<your-provon-api-origin>"   # no /v1; CLI adds it
+provon auth login                                          # or browser sign-in
 ```
 
 See [CLI authentication](../cli/authentication.md) and [CLI overview](../cli/index.md).
 
-## Verify The Installation
+## Troubleshooting
 
-Run:
+| Symptom                     | Cause                         | Fix                                                                    |
+| --------------------------- | ----------------------------- | ---------------------------------------------------------------------- |
+| `provon: command not found` | PATH not updated              | Reopen shell; `source ~/.provon/env`; use `<prefix>/bin/provon`        |
+| Node below 22               | System Node old               | Re-run installer for `<prefix>/node`, or upgrade                       |
+| Unsupported OS exit         | `install.sh` macOS/Linux only | Use `install.ps1` on Windows                                           |
+| Port 3000 in use            | Another process               | Set `PROVON_HTTP_PORT` in the env file                                 |
+| Service stops at logout     | Linger off                    | `loginctl enable-linger <user>`                                        |
+| Checksum failure            | Bad/tampered tarball          | Re-download without `--skip-checksum`; never bypass on untrusted files |
 
-```bash
-provon --version
-```
+More: [full troubleshooting](./troubleshooting.md).
 
-For a self-hosted or source install, confirm the Workbench loads and you can create a project.
-The next step is the [Quickstart](./quickstart.md).
+## Next
+
+<CardGrid columns="3">
+  <Card title="Quickstart" icon="rocket" href="./quickstart.md" desc="Working guard loop in ~10 minutes."/>
+  <Card title="Onboarding" icon="sparkles" href="./workbench-onboarding.md" desc="The four-step in-product tour."/>
+  <Card title="Core concepts" icon="book-open" href="./core-concepts.md" desc="Projects, traces, rules, findings, memories."/>
+</CardGrid>

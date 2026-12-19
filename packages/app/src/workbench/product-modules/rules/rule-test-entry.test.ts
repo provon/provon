@@ -8,9 +8,9 @@ const read = (name: string): string => readFileSync(resolve(here, name), 'utf8')
 
 const workspace = read('./RulesWorkspace.svelte');
 const ruleCard = read('./RuleCard.svelte');
-const toolbar = read('./enforcement/EnforcementToolbar.svelte');
-const menuItems = read('./enforcement/EnforcementMenuItems.svelte');
-const enforcementController = read('./enforcement/enforcement-rules-controller.svelte.ts');
+const toolbar = read('./guardrails/GuardrailToolbar.svelte');
+const menuItems = read('./guardrails/GuardrailMenuItems.svelte');
+const guardrailController = read('./guardrails/guardrail-rules-controller.svelte.ts');
 const diagnosisPanel = read('./diagnosis/DiagnosisTestPanel.svelte');
 
 describe('per-rule test entry contract', () => {
@@ -20,8 +20,8 @@ describe('per-rule test entry contract', () => {
     expect(ruleCard).toContain('onclick={onTest}');
   });
 
-  it('wires a focused test for every enforcement and diagnosis card', () => {
-    expect(workspace).toContain('onTest={() => ec.openRuleTest(def)}');
+  it('wires a focused test for every guardrail and diagnosis card', () => {
+    expect(workspace).toContain('onTest={() => gc.openRuleTest(def)}');
     expect(workspace).toContain('onTest={() => (diagnosisTestRule = rule)}');
     expect(workspace).toContain('<DiagnosisTestPanel');
   });
@@ -31,7 +31,7 @@ describe('per-rule test entry contract', () => {
     expect(toolbar).not.toContain('toggleTestDrawer');
     expect(menuItems).not.toContain('Test all rules');
     expect(menuItems).not.toContain('toggleTestDrawer');
-    expect(enforcementController).not.toContain('toggleTestDrawer');
+    expect(guardrailController).not.toContain('toggleTestDrawer');
   });
 
   it('diagnosis test panel calls the synchronous dry-run API', () => {
