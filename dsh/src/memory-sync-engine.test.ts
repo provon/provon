@@ -279,11 +279,46 @@ describe('MemorySyncEngine', () => {
     // The engine does not rewrite the peer/local file on its own.
     expect(file.remember).not.toHaveBeenCalled();
 
-    // The server tombstone is persisted so a later reconcile stops pushing it.
-    const saved = await state.load();
-    expect(saved.tombstones).toContain('fp-deleted');
-    await engine.reconcile();
+    // The confirmed global tombstone is cached for this long-lived engine: a
+    // second reconcile does not push the same rejected fingerprint again, but
+    // still reports it so an explicit `remember` can roll the bullet back.
+    const second = await engine.reconcile();
     expect(syncMemories).toHaveBeenCalledTimes(1);
+    expect(second.tombstoned).toEqual(['fp-deleted']);
+  });
+
+  it('relearns a global tombstone with a fresh engine (process restart)', async () => {
+    const dir = await workspace();
+    const state = new JsonMemorySyncStateStore(join(dir, 'state.json'));
+    const entries = [
+      documentEntry({ fingerprint: 'fp-deleted', content: 'A statement the server tombstoned.' }),
+    ];
+    const makeFile = (): MemoryFileSyncPort => ({
+      listEntries: vi.fn(async () => entries),
+      remember: vi.fn(async () => undefined),
+    });
+    const makeRemote = (): MemoryRemotePort => ({
+      listMemories: vi.fn(async () => []),
+      syncMemories: vi.fn(async () => ({
+        upserted: 0,
+        tombstonedFingerprints: ['fp-deleted'],
+      })),
+    });
+
+    await new MemorySyncEngine({ file: makeFile(), remote: makeRemote(), state }).reconcile();
+
+    // A new engine has no in-memory cache: it tries once more and relearns.
+    const remote2 = makeRemote();
+    const outcome = await new MemorySyncEngine({
+      file: makeFile(),
+      remote: remote2,
+      state,
+    }).reconcile();
+    expect(remote2.syncMemories).toHaveBeenCalledTimes(1);
+    expect(outcome.tombstoned).toEqual(['fp-deleted']);
+    // No client-side persisted global-tombstone list is introduced.
+    const saved = await state.load();
+    expect(saved).not.toHaveProperty('globalTombstones');
   });
 
   it('distinguishes 401 (invalid key) from 403 (missing write scope) and signals auth', async () => {

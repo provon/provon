@@ -2,7 +2,6 @@ import {
   planMemorySync,
   validateMemoryContent,
   isMemoryKind,
-  MEMORY_TOMBSTONE_MAX,
   type MemoryDocumentEntry,
   type MemoryEntryInput,
   type MemoryRecord,
@@ -43,7 +42,7 @@ export interface MemorySyncOutcome {
   remoteReachable: boolean;
   /** File entries that failed the wire contract and were not pushed. */
   skippedInvalid: number;
-  /** Fingerprints the server rejected because a global deletion tombstone exists. */
+  /** Fingerprints known to be globally tombstoned (server rejection or in-process cache). */
   tombstoned: string[];
   /** Anchored entries where both the file and server diverged from the anchor. */
   conflicts: number;
@@ -70,6 +69,15 @@ const SKIPPED: MemorySyncOutcome = {
  */
 export class MemorySyncEngine {
   private chain: Promise<MemorySyncOutcome> = Promise.resolve(SKIPPED);
+  /**
+   * Fingerprints the server has confirmed as globally deleted this process.
+   * This is a short-lived cache of server-owned truth (the server keeps the
+   * durable tombstone and rejects revival): it stops the long-lived plugin
+   * from re-pushing the same rejected bullet on every session sync. A process
+   * restart relearns at most one rejected push; local-removal intent lives in
+   * the persisted sync state and is a different concern.
+   */
+  private readonly globallyTombstoned = new Set<string>();
 
   constructor(
     private readonly deps: {
@@ -148,13 +156,22 @@ export class MemorySyncEngine {
     }
 
     // Build the push set: new statements plus anchored file edits (by id).
-    const pushOperations: Array<{ entry: MemoryDocumentEntry; memoryId?: string }> = [
+    const plannedOperations: Array<{ entry: MemoryDocumentEntry; memoryId?: string }> = [
       ...plan.pushNew.map((entry) => ({ entry: entry as MemoryDocumentEntry })),
       ...plan.pushUpdates.map((update) => ({
         entry: update.entry as MemoryDocumentEntry,
         memoryId: update.memoryId,
       })),
     ];
+    // Skip fingerprints already confirmed globally deleted in this process.
+    // They stay in the local file but are not re-pushed; report them so an
+    // explicit `remember` of the same wording can roll its bullet back.
+    const knownSkippedTombstones: string[] = [];
+    const pushOperations = plannedOperations.filter((op) => {
+      if (!this.globallyTombstoned.has(op.entry.fingerprint)) return true;
+      knownSkippedTombstones.push(op.entry.fingerprint);
+      return false;
+    });
 
     let pushed = 0;
     let skippedInvalid = 0;
@@ -189,6 +206,7 @@ export class MemorySyncEngine {
           pushed += result.upserted;
           for (const fp of result.tombstonedFingerprints ?? []) {
             if (!tombstoned.includes(fp)) tombstoned.push(fp);
+            this.globallyTombstoned.add(fp);
           }
           for (const fp of result.conflictedFingerprints ?? []) {
             if (!conflicted.includes(fp)) conflicted.push(fp);
@@ -234,16 +252,10 @@ export class MemorySyncEngine {
 
     const finalEntries = await this.deps.file.listEntries();
     const pushAttempted = pushOperations.length > 0;
-    // Server-reported tombstones are authoritative global deletions: persist
-    // them so later plans stop pushing the same rejected fingerprint. Merge
-    // with planner tombstones (local removals) and keep the bounded tail.
-    const tombstones = [...new Set([...plan.tombstones, ...tombstoned])].slice(
-      -MEMORY_TOMBSTONE_MAX,
-    );
     const nextState: MemorySyncState = {
       ...emptyMemorySyncState(),
       lastFileFingerprints: finalEntries.map((entry) => entry.fingerprint),
-      tombstones,
+      tombstones: plan.tombstones,
       lastSyncAt: now,
       // Keep the last-known grant when this run had nothing to push; a fresh
       // attempt overwrites it (including clearing it on success).
@@ -254,6 +266,10 @@ export class MemorySyncEngine {
       this.deps.logger?.warn?.(`provon memory sync: state save failed: ${errorMessage(error)}`);
     });
 
+    // Report both server-rejected fingerprints and ones skipped from the
+    // in-process cache so an explicit `remember` of the same wording rolls back.
+    const tombstonedOutcome = [...new Set([...tombstoned, ...knownSkippedTombstones])];
+
     return {
       synced: true,
       pulled,
@@ -262,7 +278,7 @@ export class MemorySyncEngine {
       unauthorized,
       remoteReachable: true,
       skippedInvalid,
-      tombstoned,
+      tombstoned: tombstonedOutcome,
       conflicts: plan.conflicts.length + conflicted.length,
       error: syncError,
     };

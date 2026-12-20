@@ -54,28 +54,6 @@ describe('planMemorySync', () => {
     expect(plan.tombstones).toEqual(['fp-old']);
   });
 
-  it('does not push a locally retained entry whose fingerprint is tombstoned', () => {
-    const plan = planMemorySync({
-      // The bullet stays in the file after a global delete, but its fp is a
-      // tombstone and the remote row is gone.
-      fileEntries: [file('fp-deleted', { source: 'provon:mmem_gone' })],
-      remoteEntries: [],
-      tombstones: ['fp-deleted'],
-    });
-    expect(plan.pushNew).toHaveLength(0);
-    expect(plan.pushUpdates).toHaveLength(0);
-    expect(plan.pull).toHaveLength(0);
-  });
-
-  it('still pushes a reworded entry whose new fingerprint is not tombstoned', () => {
-    const plan = planMemorySync({
-      fileEntries: [file('fp-new', { source: 'provon:mmem_gone', anchorFingerprint: 'fp-old' })],
-      remoteEntries: [],
-      tombstones: ['fp-old'],
-    });
-    expect(plan.pushNew.map((e) => e.fingerprint)).toEqual(['fp-new']);
-  });
-
   it('deduplicates repeated fingerprints on both sides', () => {
     const plan = planMemorySync({
       fileEntries: [file('fp-a'), file('fp-a')],

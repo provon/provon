@@ -183,4 +183,36 @@ describe('ProvonRuntime global memory delete', () => {
     const onDisk = await readFile(join(dir, 'MEMORY.md'), 'utf8');
     expect(onDisk).not.toContain(content);
   });
+
+  it('keeps blocking the same wording on later remembers without re-pushing', async () => {
+    const dir = await tempDir();
+    const content = 'A statement that stays globally deleted.';
+    const fingerprint = memoryFingerprint('workflow', content);
+    const state: MockState = {
+      rows: [],
+      deletedIds: [],
+      tombstonedFps: [fingerprint],
+      syncBodies: [],
+    };
+    const { origin } = await startMock(state);
+    const runtime = runtimeFor(dir, origin);
+    runtime.observeSessionEvent({ id: 's4', header: { cwd: dir } } as never, {
+      type: 'session/start',
+      seq: 1,
+      time: 1,
+      data: {},
+    });
+
+    const first = await runtime.rememberMemory('s4', { kind: 'workflow', content });
+    expect(first.blockedByTombstone).toBe(true);
+    expect(state.syncBodies).toHaveLength(1);
+
+    // The engine cached the global tombstone in-process: the second explicit
+    // remember is rolled back locally but does not hit the server again.
+    const second = await runtime.rememberMemory('s4', { kind: 'workflow', content });
+    expect(second.blockedByTombstone).toBe(true);
+    expect(state.syncBodies).toHaveLength(1);
+    const onDisk = await readFile(join(dir, 'MEMORY.md'), 'utf8');
+    expect(onDisk).not.toContain(content);
+  });
 });

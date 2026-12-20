@@ -102,12 +102,6 @@ export function planMemorySync(input: {
       continue;
     }
 
-    // A deletion tombstone forbids revival. The local bullet is retained (the
-    // user's workspace copy) but it must not be pushed again: the server
-    // rejects the fingerprint deterministically. A reworded statement gets a
-    // new fingerprint and is therefore not skipped.
-    if (tombstoned.has(entry.fingerprint)) continue;
-
     const memoryId = provonMemoryIdFromSource(entry.source);
     const row = memoryId ? remoteById.get(memoryId) : undefined;
 
