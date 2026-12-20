@@ -54,14 +54,14 @@ Re-running is idempotent: Provon-owned entries are replaced; other tools' hooks 
 
 ## Events installed
 
-| Tool        | Decision event (synchronous)                         | Evidence triggers                                                                                       |
-| ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Claude Code | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `SessionEnd`                       |
-| Codex       | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`        |
-| Cursor      | `preToolUse`                                         | `postToolUse`, `postToolUseFailure`, `stop`, `subagentStop`, `preCompact`, `sessionStart`, `sessionEnd` |
-| OpenCode    | `tool.execute.before`                                | `tool.execute.after`, `session.idle`, compaction event                                                  |
-| Pi          | `tool_call`                                          | `tool_result`, `tool_execution_end`, `turn_end`, `agent_settled`, `session_shutdown`                    |
-| dsh         | Use the [DSH plugin](./dsh.md) (`tools/pre-execute`) | Plugin session events                                                                                   |
+| Tool        | Decision event (synchronous)                         | Evidence triggers                                                                                                                             |
+| ----------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `UserPromptSubmit` (memory recall), `SessionEnd`                         |
+| Codex       | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`                                              |
+| Cursor      | `preToolUse`                                         | `postToolUse`, `postToolUseFailure`, `stop`, `subagentStop`, `preCompact`, `sessionStart`, `beforeSubmitPrompt` (memory recall), `sessionEnd` |
+| OpenCode    | `tool.execute.before`                                | `tool.execute.after`, `session.idle`, compaction event                                                                                        |
+| Pi          | `tool_call`                                          | `tool_result`, `tool_execution_end`, `turn_end`, `agent_settled`, `session_shutdown`                                                          |
+| dsh         | Use the [DSH plugin](./dsh.md) (`tools/pre-execute`) | Plugin session events                                                                                                                         |
 
 > [!NOTE]
 > dsh is supported only through the native [DeepSeek Harness plugin](./dsh.md)
@@ -109,18 +109,20 @@ install time, so a minimal GUI `PATH` does not need a global `provon`.
 
 ## Memory injection
 
-At session start, Claude Code and Cursor hooks can attach bounded project memory as
-`hookSpecificOutput.additionalContext`. The install default is `--memory-mode mcp` (on-demand MCP
-retrieval); opt into automatic context with:
+With the default `--memory-mode inject`, Claude Code and Cursor attach bounded project memory through
+`hookSpecificOutput.additionalContext` on two events: a stable baseline at session start
+(`SessionStart` / `sessionStart`) and a query-ranked recall block on every prompt
+(`UserPromptSubmit` / `beforeSubmitPrompt`). Both are projected from the same store the DSH
+`MEMORY.md` loop syncs, and the per-turn recall excludes memories already in the baseline:
 
 ```bash
-provon hook install --memory-mode inject   # automatic session-start context
-provon hook install --memory-mode both     # plus MCP search_memories
+provon hook install --memory-mode inject   # session baseline + per-prompt recall (default)
+provon hook install --memory-mode off       # no memory context; removes the recall event
 ```
 
 Injection is best-effort with a 4-second timeout and never affects guarding. Codex, OpenCode, and
-Pi use the MCP `search_memories` tool instead. Full host matrix and modes:
-[Memory injection](../memory/injection.md).
+Pi have no verified stdout context contract; they can read `MEMORY.md` or the Memory REST API.
+Full host matrix and modes: [Memory injection](../memory/injection.md).
 
 ## Default protection for new projects
 

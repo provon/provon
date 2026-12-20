@@ -96,7 +96,7 @@ export interface GatewayInvokeInput {
   trace?: {
     traceId: string;
     parentSpanId: string;
-    purpose: 'guardrail';
+    purpose: 'guardrail' | 'memory';
   };
   /**
    * Persist this execution as its own trace. Playground and other preview entry

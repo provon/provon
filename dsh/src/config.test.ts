@@ -15,6 +15,8 @@ const base: Config = {
   flushIntervalMs: 2000,
   spoolDir: '',
   workbenchUrl: '',
+  memoryMode: 'inject',
+  memoryFile: 'MEMORY.md',
 };
 
 describe('resolveConfig', () => {
@@ -62,5 +64,14 @@ describe('resolveConfig', () => {
     expect(plain.otelOrigin).toBe('https://otel.example/v1');
     const versioned = resolveConfig({ ...base, otelOrigin: 'https://otel.example/v1/' }, {});
     expect(versioned.otelOrigin).toBe('https://otel.example/v1');
+  });
+
+  it('defaults memory to inject and honors an explicit off', () => {
+    expect(
+      resolveConfig({ ...base, memoryMode: undefined } as unknown as Config, {}).memoryMode,
+    ).toBe('inject');
+    expect(resolveConfig({ ...base, memoryMode: 'inject' }, {}).memoryMode).toBe('inject');
+    expect(resolveConfig({ ...base, memoryMode: 'off' }, {}).memoryMode).toBe('off');
+    expect(resolveConfig({ ...base, memoryFile: '  ' }, {}).memoryFile).toBe('MEMORY.md');
   });
 });

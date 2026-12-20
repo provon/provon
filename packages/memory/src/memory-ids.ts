@@ -12,7 +12,6 @@
 
 export const MEMORY_RECORD_PREFIX = 'mmem';
 export const MEMORY_RULE_PREFIX = 'mmrl';
-export const MEMORY_RUN_PREFIX = 'mmrn';
 
 function fnv1a64BigInt(input: string): bigint {
   let hash = 0xcbf29ce484222325n;
@@ -31,6 +30,21 @@ function digest(parts: readonly string[]): string {
 /** Build a deterministic derived identity from a prefix and ordered parts. */
 export function hashMemoryId(prefix: string, parts: readonly string[]): string {
   return `${prefix}${digest(parts)}`;
+}
+
+/**
+ * Mint a stable physical id for a memory row. The body is random (still the
+ * fixed-width 13 base36 shape) because a memory's content fingerprint can
+ * change when the statement is edited; the fingerprint remains the unique
+ * natural dedup key while this id stays immutable for the row's lifetime.
+ */
+export function mintMemoryRecordId(): string {
+  const bytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(bytes);
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+  const body = value.toString(36).padStart(13, '0').slice(-13);
+  return `${MEMORY_RECORD_PREFIX}${body}`;
 }
 
 /** Stable natural identity for a built-in memory rule within a project. */

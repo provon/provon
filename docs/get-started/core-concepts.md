@@ -70,8 +70,8 @@ conversation may produce none. See [Findings](../findings/index.md).
 A **Memory** is a durable, project-scoped fact extracted from settled conversations: a convention,
 preference, architecture decision, environment fact, or workflow. Memories are **derived data, not
 instructions**, never feed the synchronous guard decision, and can be edited or forgotten in the
-Memory library. They reach later sessions through hook injection, the DSH plugin, or the MCP
-`search_memories` tool. See [Memory](../memory/index.md).
+Memory library. They reach later sessions through the file-first `MEMORY.md` loop in the DSH plugin
+(with automatic database sync) or Claude Code/Cursor hook injection. See [Memory](../memory/index.md).
 
 ## Evidence and provenance
 

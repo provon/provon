@@ -18,7 +18,7 @@ This is the read/investigation companion, not the server-side **MCP gateway** th
 
 ## Requirements and run
 
-- Node.js **22+** and a project API key. Default project keys include the read capabilities: `telemetry:read`, `diagnostics:read`, `rules:read`, `workspace:read`, and `memory:read`; `guard:invoke` is also accepted for guardrail profile reads.
+- Node.js **22+** and a project API key. Default project keys include the read capabilities: `telemetry:read`, `diagnostics:read`, `rules:read`, `workspace:read`, and `memory:read` (plus `memory:write` for the MEMORY.md sync); `guard:invoke` is also accepted for guardrail profile reads.
 - Set `PROVON_PROJECT_ID` only when the key reaches more than one project; a project-scoped key resolves its project automatically.
 
 ```bash
@@ -102,13 +102,10 @@ All default tools are project-scoped and never mutate data:
 | Observed users           | `list_observed_users`, `get_observed_user`                                                        |
 | Findings                 | `list_findings`, `get_finding`, `get_finding_counts`, `get_finding_stats`                         |
 | Diagnostics / guardrails | `list_diagnostic_rules`, `get_guardrails`, `get_guardrail_stats`                                  |
-| Memories                 | `search_memories`                                                                                 |
-
-`search_memories` takes `query` (title/content/topics), optional `kind` (`user_preference`, `project_convention`, `architecture_decision`, `environment_fact`, `workflow`), and `limit` (1–50, default 20); it returns cited memories.
 
 List/stats tools default to the last 7 days unless `range` is supplied: relative `1h`, `24h`, `7d`, or absolute `"<startMs>-<endMs>"`. List results carry `nextCursor` for pagination. Trace/conversation previews are capped; use `get_span` / `get_spans` for full payloads.
 
-The same evidence is in the [Trace Read API](../api/traces.md), [Findings API](../api/findings.md), and the [CLI trace](../cli/traces.md) / [Findings](../cli/findings.md) commands. Memory search maps to the [Memory API](../api/memories.md).
+The same evidence is in the [Trace Read API](../api/traces.md), [Findings API](../api/findings.md), and the [CLI trace](../cli/traces.md) / [Findings](../cli/findings.md) commands. Memories are delivered through the file-first `MEMORY.md` loop and the [Memory API](../api/memories.md); the MCP server does not expose memory search.
 
 ## Optional write tools
 
@@ -138,7 +135,6 @@ Write tools are annotated mutating (`readOnlyHint: false`); `handoff_finding` an
 | ------------------------------------------ | ----------------------------------- | ------------------------------------------------------------------ |
 | Server exits with `Missing PROVON_API_KEY` | Env not passed to the stdio process | Set the key in the client `env` block.                             |
 | Tools return `403`                         | Key lacks read capabilities         | Use a default project key or grant `telemetry:read` etc.           |
-| `search_memories` denied                   | Key lacks `memory:read`             | Add `memory:read`; default keys include it.                        |
 | Only read tools appear                     | Writes disabled by default          | Set `PROVON_MCP_ENABLE_WRITES=true` and a `diagnostics:write` key. |
 | Wrong project data                         | Key reaches multiple projects       | Set `PROVON_PROJECT_ID`.                                           |
 | Requests time out                          | Slow API or large payloads          | Raise `PROVON_MCP_TIMEOUT_MS`; page with cursors.                  |
@@ -146,7 +142,7 @@ Write tools are annotated mutating (`readOnlyHint: false`); `handoff_finding` an
 ## Next
 
 <CardGrid columns="3">
-  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="How search_memories fits hook and DSH injection."/>
+  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="How MEMORY.md syncs to the store and reaches hook/DSH sessions."/>
   <Card title="Agent hooks" icon="terminal" href="./agent-hooks.md" desc="Synchronous blocking decisions for coding agents."/>
   <Card title="Connect overview" icon="plug" href="./index.md" desc="Compare every integration path."/>
 </CardGrid>

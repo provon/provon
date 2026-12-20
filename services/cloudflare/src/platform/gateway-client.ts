@@ -53,6 +53,7 @@ export class CloudflareGatewayRuntimeClient
       ...(input.jsonMode !== undefined ? { jsonMode: input.jsonMode } : {}),
       ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+      ...(input.trace ? { trace: input.trace } : {}),
     };
     const response = await this.binding.fetch(
       new Request(`https://provon-gateway.internal${GATEWAY_MODEL_SERVICE_PATH}`, {
@@ -93,6 +94,7 @@ export class CloudflareGatewayRuntimeClient
       ...(input.jsonMode !== undefined ? { jsonMode: input.jsonMode } : {}),
       ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+      ...(input.trace ? { trace: input.trace } : {}),
     };
     const response = await this.binding.fetch(
       new Request(`https://provon-gateway.internal${GATEWAY_MODEL_DECISION_SERVICE_PATH}`, {

@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { installClaudeHooks, uninstallClaudeHooks } from './claude.js';
 import { installCodexHooks, uninstallCodexHooks } from './codex.js';
 import { installCursorHooks, uninstallCursorHooks } from './cursor.js';
-import { uninstallDshHooks } from './dsh.js';
 import { installOpencodeHooks, uninstallOpencodeHooks } from './opencode.js';
 import { installPiHooks, uninstallPiHooks } from './pi.js';
 import { stableNodeExecutable } from './merge.js';
@@ -196,6 +195,61 @@ describe('hook installers', () => {
     );
   });
 
+  it('registers per-turn recall events in inject mode and prunes them when memory is off', () => {
+    // Claude: UserPromptSubmit is a grouped matcher entry.
+    const claudeDir = tempDir();
+    const claudeInject = installClaudeHooks(
+      { ...options, projectDir: claudeDir, memoryMode: 'inject' },
+      'trace',
+    );
+    let settings = readJson(claudeInject.settingsPath);
+    const submit = firstHook(settings.hooks!, 'UserPromptSubmit');
+    expect(submit.command).toContain('hook invoke claude userPromptSubmit');
+    expect(submit.command).toContain('"memory_mode":"inject"');
+    expect(submit.timeout).toBe(10);
+
+    // A foreign hook on the same event must survive the memory-off switch.
+    settings.hooks!.UserPromptSubmit!.push({
+      matcher: '*',
+      hooks: [{ type: 'command', command: 'other-tool --prompt' }],
+    });
+    fs.writeFileSync(claudeInject.settingsPath, JSON.stringify(settings));
+
+    installClaudeHooks({ ...options, projectDir: claudeDir, memoryMode: 'off' }, 'trace');
+    settings = readJson(claudeInject.settingsPath);
+    expect(settings.hooks?.UserPromptSubmit).toHaveLength(1);
+    expect(settings.hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command).toBe('other-tool --prompt');
+    expect(settings.hooks?.SessionStart).toBeDefined();
+
+    // Cursor: beforeSubmitPrompt is a flat handler entry.
+    const cursorDir = tempDir();
+    const cursorInject = installCursorHooks(
+      { ...options, projectDir: cursorDir, memoryMode: 'inject' },
+      'trace',
+    );
+    const cursorConfig = readJson(cursorInject.hooksPath);
+    const cursorSubmit = firstHook(cursorConfig.hooks!, 'beforeSubmitPrompt');
+    expect(cursorSubmit.command).toContain('hook invoke cursor beforeSubmitPrompt');
+    expect(cursorSubmit.command).toContain('"memory_mode":"inject"');
+
+    installCursorHooks({ ...options, projectDir: cursorDir, memoryMode: 'off' }, 'trace');
+    expect(readJson(cursorInject.hooksPath).hooks?.beforeSubmitPrompt).toBeUndefined();
+    expect(readJson(cursorInject.hooksPath).hooks?.sessionStart).toBeDefined();
+  });
+
+  it('does not register per-turn recall when memory mode is omitted/off', () => {
+    const claudeDir = tempDir();
+    const result = installClaudeHooks({ ...options, projectDir: claudeDir }, 'trace');
+    expect(readJson(result.settingsPath).hooks?.UserPromptSubmit).toBeUndefined();
+
+    const cursorDir = tempDir();
+    const cursorResult = installCursorHooks(
+      { ...options, projectDir: cursorDir, memoryMode: 'off' },
+      'trace',
+    );
+    expect(readJson(cursorResult.hooksPath).hooks?.beforeSubmitPrompt).toBeUndefined();
+  });
+
   it('generates separate OpenCode guard and trace plugin files', () => {
     const projectDir = tempDir();
     const guard = installOpencodeHooks({ ...options, projectDir }, 'guard');
@@ -218,44 +272,6 @@ describe('hook installers', () => {
     uninstallOpencodeHooks({ projectDir }, 'guard');
     expect(fs.existsSync(guard.pluginPath)).toBe(false);
     expect(fs.existsSync(trace.pluginPath)).toBe(true);
-  });
-
-  it('removes both retired dsh plugin artifacts in one cleanup pass', () => {
-    const home = tempDir();
-    const previous = process.env.DSH_HOME;
-    process.env.DSH_HOME = home;
-    try {
-      const profilePatch = path.join(home, 'profiles', 'default', 'cordis.patch.yml');
-      fs.mkdirSync(path.dirname(profilePatch), { recursive: true });
-      fs.writeFileSync(path.join(home, 'provon-guard-plugin.mjs'), '// PROVON_TRACE_HOOK\n');
-      fs.writeFileSync(path.join(home, 'provon-trace-plugin.mjs'), '// PROVON_TRACE_HOOK\n');
-      fs.writeFileSync(
-        profilePatch,
-        [
-          '# >>> provon-guard hooks >>> (managed by `provon`; do not edit this block)',
-          '- id: provon-guard-hooks',
-          '  path: /x/provon-guard-plugin.mjs',
-          '# <<< provon-guard hooks <<<',
-          '# >>> provon-trace hooks >>> (managed by `provon`; do not edit this block)',
-          '- id: provon-trace-hooks',
-          '  path: /x/provon-trace-plugin.mjs',
-          '# <<< provon-trace hooks <<<',
-        ].join('\n'),
-      );
-
-      // One cleanup pass removes both retired components regardless of which
-      // component the uninstall command named.
-      const result = uninstallDshHooks();
-      expect(result.removed).toBeGreaterThan(0);
-      expect(fs.existsSync(path.join(home, 'provon-guard-plugin.mjs'))).toBe(false);
-      expect(fs.existsSync(path.join(home, 'provon-trace-plugin.mjs'))).toBe(false);
-      const patch = fs.readFileSync(profilePatch, 'utf8');
-      expect(patch).not.toContain('provon-guard-hooks');
-      expect(patch).not.toContain('provon-trace-hooks');
-    } finally {
-      if (previous === undefined) delete process.env.DSH_HOME;
-      else process.env.DSH_HOME = previous;
-    }
   });
 
   it('generates separate Pi guard and trace extensions', () => {

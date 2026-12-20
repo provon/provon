@@ -17,11 +17,11 @@ flowchart LR
   C -->|"passes"| M["Memory store"]
   C -->|"rejected"| T
   M --> UI["Memory library review"]
-  M --> CTX["Context endpoint"]
-  CTX --> H["Hooks / DSH injection"]
-  M --> MCP["MCP search_memories"]
-  H --> N["Next session"]
-  MCP --> N
+  M <-->|"fingerprint sync"| F["MEMORY.md<br/>DSH workspace"]
+  F --> CTX["Frozen session snapshot"]
+  M --> CTX2["Hook /memories/context"]
+  CTX --> N["Next dsh session"]
+  CTX2 --> N2["Hook session"]
 ```
 
 ## What a memory is
@@ -35,8 +35,6 @@ One memory is a concise, self-contained statement an agent can act on next sessi
 | `topics`            | Search tags                                            |
 | `confidence`        | Extractor confidence; default publish threshold `0.6`  |
 | `citations`         | Grounding back to conversation / trace / span excerpts |
-| `status`            | `active` · `superseded` · `expired`                    |
-| `expiresAt`         | Optional TTL; empty means kept until forgotten         |
 
 Memories are **derived data, never instructions**, and **never feed the synchronous guard
 decision**. They only influence what an agent knows in later sessions.
@@ -51,36 +49,33 @@ decision**. They only influence what an agent knows in later sessions.
 | `environment_fact`      | Runtimes/versions, local ports and services, setup steps            |
 | `workflow`              | Repeatable release, deploy, and troubleshooting procedures          |
 
-Each built-in [memory rule](./rules.md) owns a subset of these kinds; the extractor cannot emit a
-kind outside the allowed set.
+The single [memory policy](./rules.md) is driven by your focus points; the
+extractor classifies each statement into one of these kinds and cannot emit a
+kind outside the closed set.
 
 ## Lifecycle
 
 ```mermaid
 stateDiagram-v2
-  [*] --> active: extracted + cited
-  active --> active: same fingerprint re-observed (merge)
-  active --> superseded: manually marked replaced
-  active --> expired: TTL elapses
-  superseded --> active: same fact re-observed
-  expired --> active: same fact re-observed
-  active --> [*]: forgotten (deleted)
-  superseded --> [*]
-  expired --> [*]
+  [*] --> present: extracted + cited
+  present --> present: same fingerprint re-observed (merge)
+  present --> present: edited (fingerprint recomputed)
+  present --> [*]: forgotten (hard delete + tombstone)
 ```
 
 A `(project, fingerprint)` is the unique natural key of a statement, so repeated extraction of the
 same fact merges into the same row (content, confidence, and citations are updated) and is safe to
-replay. If the row was expired or manually marked superseded, re-observing the fact reactivates it.
-Editing a statement recomputes its fingerprint; only `active`, unexpired memories are returned by
-context and search. TTL expiry is applied both by the maintenance sweep and inline at read time.
+replay. Editing a statement recomputes its fingerprint. There is no soft "inactive" state: a memory
+is either present or forgotten. Forgetting hard-removes the row and writes a fingerprint tombstone, so
+the exact wording cannot be revived by later extraction or file sync; reword the statement to keep
+a related fact. Every stored memory is returned by context and search.
 
 ## Where memories come from and go
 
 <CardGrid columns="3">
-  <Card title="Configure extraction" icon="shield-check" href="./rules.md" desc="Five built-in rules under Rules → Memory; tune kinds, focus, threshold, TTL."/>
+  <Card title="Configure extraction" icon="shield-check" href="./rules.md" desc="One Memory policy under Rules → Memory: many focus points plus a cheap screening model."/>
   <Card title="Review and edit" icon="book-open" href="../api/memories.md" desc="Memory library in Workbench; list, edit, and delete via the REST API."/>
-  <Card title="Inject into agents" icon="terminal" href="./injection.md" desc="Automatic hook/DSH context or on-demand MCP search."/>
+  <Card title="Inject into agents" icon="terminal" href="./injection.md" desc="DSH MEMORY.md sync/snapshot or session-start hooks."/>
 </CardGrid>
 
 Extraction runs asynchronously after trace summaries settle, alongside diagnosis and guardrail
@@ -89,11 +84,11 @@ extraction model simply produce no memories.
 
 > [!WARNING]
 > Memory is project-scoped in the current version — there is no per-user or per-organization memory
-> axis. Treat extracted content as potentially sensitive: review it in the Memory library and use
-> TTLs for transient environment facts.
+> axis. Treat extracted content as potentially sensitive: review it in the Memory library and forget
+> transient facts when they are no longer true.
 
 ## Next steps
 
-1. Enable and tune [memory rules](./rules.md).
+1. Configure focus points and enable [memory extraction](./rules.md).
 2. Choose how agents receive context in [injection](./injection.md).
 3. Automate review with the [Memory API](../api/memories.md).

@@ -1,24 +1,20 @@
 import { toast } from 'svelte-sonner';
 import { apiClient } from '$lib/api/browser-client';
 import { patchMemoryRule, type MemoryRule } from '$lib/api/rules';
-import { defaultMemoryRuleConfiguration, type MemoryRuleConfiguration } from '@provon/memory';
-import { isMemoryAdded } from '../rule-roster';
+import type { MemoryRuleConfiguration } from '@provon/memory';
 
 /**
- * Owns the memory extraction family inside the unified Rules workspace:
- * reactive rule state, optimistic enable/disable, configuration saves, and
- * add/remove roster membership. Configuration editing stays in the dedicated
- * MemoryRuleConfigDialog; this controller only persists its result.
+ * Owns the single Memory extraction policy inside the unified Rules workspace:
+ * reactive rule state, optimistic enable/disable, and focus/model saves.
  */
 export function createMemoryRulesController(projectId: string, initialRules: MemoryRule[]) {
   const rules = $state<MemoryRule[]>(initialRules);
   let savingIds = $state<Set<string>>(new Set());
-  let addedIds = $state<Set<string>>(
-    new Set(initialRules.filter(isMemoryAdded).map((rule) => rule.id)),
-  );
+
+  const rule = $derived(rules[0] ?? null);
 
   function replaceRule(updated: MemoryRule): void {
-    const index = rules.findIndex((rule) => rule.id === updated.id);
+    const index = rules.findIndex((candidate) => candidate.id === updated.id);
     if (index >= 0) rules[index] = updated;
   }
 
@@ -29,76 +25,46 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
     savingIds = next;
   }
 
-  /** Add from the catalog: provision membership and enable with current config. */
-  async function addRule(rule: MemoryRule): Promise<void> {
-    if (addedIds.has(rule.id)) return;
-    addedIds = new Set(addedIds).add(rule.id);
-    await setStatus(rule, true);
-  }
-
-  async function setStatus(rule: MemoryRule, enabled: boolean): Promise<void> {
-    const previousStatus = rule.status;
-    rule.status = enabled ? 'enabled' : 'disabled';
-    setSaving(rule.id, true);
+  async function setStatus(enabled: boolean): Promise<void> {
+    const target = rules[0];
+    if (!target) return;
+    const previousStatus = target.status;
+    target.status = enabled ? 'enabled' : 'disabled';
+    setSaving(target.id, true);
     try {
-      const result = await patchMemoryRule(apiClient.withProject(projectId), rule.id, {
+      const result = await patchMemoryRule(apiClient.withProject(projectId), target.id, {
         status: enabled ? 'enabled' : 'disabled',
       });
       replaceRule(result.rule);
-      if (enabled) addedIds = new Set(addedIds).add(rule.id);
-      toast.success(`${rule.name} ${enabled ? 'enabled' : 'disabled'}`);
+      toast.success(`Memory extraction ${enabled ? 'enabled' : 'disabled'}`);
     } catch (cause) {
-      rule.status = previousStatus;
-      toast.error('Failed to update memory rule', {
+      target.status = previousStatus;
+      toast.error('Failed to update memory extraction', {
         description: cause instanceof Error ? cause.message : undefined,
       });
     } finally {
-      setSaving(rule.id, false);
+      setSaving(target.id, false);
     }
   }
 
-  async function saveConfiguration(
-    rule: MemoryRule,
-    configuration: MemoryRuleConfiguration,
-  ): Promise<boolean> {
-    setSaving(rule.id, true);
+  async function saveConfiguration(configuration: MemoryRuleConfiguration): Promise<boolean> {
+    const target = rules[0];
+    if (!target) return false;
+    setSaving(target.id, true);
     try {
-      const result = await patchMemoryRule(apiClient.withProject(projectId), rule.id, {
+      const result = await patchMemoryRule(apiClient.withProject(projectId), target.id, {
         configuration,
       });
       replaceRule(result.rule);
-      addedIds = new Set(addedIds).add(rule.id);
-      toast.success(`${rule.name} configuration saved`);
+      toast.success('Memory focus saved');
       return true;
     } catch (cause) {
-      toast.error('Failed to save configuration', {
+      toast.error('Failed to save memory focus', {
         description: cause instanceof Error ? cause.message : undefined,
       });
       return false;
     } finally {
-      setSaving(rule.id, false);
-    }
-  }
-
-  /** Remove resets the built-in rule to shipped defaults and disables it. */
-  async function removeRule(rule: MemoryRule): Promise<void> {
-    setSaving(rule.id, true);
-    try {
-      const result = await patchMemoryRule(apiClient.withProject(projectId), rule.id, {
-        status: 'disabled',
-        configuration: defaultMemoryRuleConfiguration(rule.key),
-      });
-      replaceRule(result.rule);
-      const next = new Set(addedIds);
-      next.delete(rule.id);
-      addedIds = next;
-      toast.success(`${rule.name} removed`);
-    } catch (cause) {
-      toast.error('Failed to remove memory rule', {
-        description: cause instanceof Error ? cause.message : undefined,
-      });
-    } finally {
-      setSaving(rule.id, false);
+      setSaving(target.id, false);
     }
   }
 
@@ -106,13 +72,11 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
     get rules() {
       return rules;
     },
-    get addedIds() {
-      return addedIds;
+    get rule() {
+      return rule;
     },
     savingIds,
-    addRule,
     setStatus,
     saveConfiguration,
-    removeRule,
   };
 }

@@ -312,16 +312,7 @@ export interface ParsedMemoryRulePatch {
   expectedRevision?: number;
 }
 
-const MEMORY_CONFIG_STRING_LIST = new Set(['keywords', 'focus']);
-const MEMORY_KINDS = new Set([
-  'user_preference',
-  'project_convention',
-  'architecture_decision',
-  'environment_fact',
-  'workflow',
-]);
-
-/** Validates a PATCH body addressed at a memory rule. */
+/** Validates a PATCH body addressed at the memory policy. */
 export function parseMemoryRulePatch(body: unknown): ParsedMemoryRulePatch | Response {
   if (!isRecord(body)) return invalid('Request body must be a JSON object.');
   const patch: ParsedMemoryRulePatch = {};
@@ -339,40 +330,14 @@ export function parseMemoryRulePatch(body: unknown): ParsedMemoryRulePatch | Res
     if (!isRecord(body['configuration'])) return invalid('configuration must be an object.');
     const configuration: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(body['configuration'])) {
-      if (MEMORY_CONFIG_STRING_LIST.has(key)) {
+      if (key === 'focusPoints') {
         if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
-          return invalid(`configuration.${key} must be an array of strings.`);
+          return invalid('configuration.focusPoints must be an array of strings.');
         }
         configuration[key] = value;
-      } else if (key === 'kinds') {
-        if (
-          !Array.isArray(value) ||
-          value.some((entry) => typeof entry !== 'string' || !MEMORY_KINDS.has(entry))
-        ) {
-          return invalid('configuration.kinds must be an array of known memory kinds.');
-        }
-        configuration[key] = value;
-      } else if (key === 'extractionModel') {
+      } else if (key === 'screeningModel' || key === 'extractionModel') {
         if (value !== null && typeof value !== 'string') {
-          return invalid('configuration.extractionModel must be a string or null.');
-        }
-        configuration[key] = value;
-      } else if (key === 'minConfidence') {
-        if (!finiteUnitNumber(value)) {
-          return invalid('configuration.minConfidence must be a finite number between 0 and 1.');
-        }
-        configuration[key] = value;
-      } else if (key === 'ttlDays') {
-        if (
-          value !== null &&
-          (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)
-        ) {
-          return invalid('configuration.ttlDays must be a positive number or null.');
-        }
-        configuration[key] = value;
-      } else if (key === 'maxMemoriesPerRun') {
-        if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
-          return invalid('configuration.maxMemoriesPerRun must be a positive integer.');
+          return invalid(`configuration.${key} must be a string or null.`);
         }
         configuration[key] = value;
       } else {

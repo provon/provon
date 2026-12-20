@@ -49,7 +49,7 @@ provon plugin install dsh
 provon plugin install dsh --profile web --api-key <project-key>
 ```
 
-Install flags: `--profile <name>`, `--api-key <key>`, `--api-origin <url>`, `--mode <protect|observe>` (default `protect`), `--fail-mode <open|closed>`, `--memory-mode <off|mcp|inject|both>` (default `mcp`). Restart dsh, verify with `/provon`, and inspect state with `provon plugin status dsh`.
+Install flags: `--profile <name>`, `--api-key <key>`, `--api-origin <url>`, `--mode <protect|observe>` (default `protect`), `--fail-mode <open|closed>`, `--memory-mode <off|inject>` (default `inject`). Restart dsh, verify with `/provon`, and inspect state with `provon plugin status dsh`.
 
 Manual / checkout installs:
 
@@ -66,25 +66,26 @@ The dump should contain a `# == @provon/dsh` section with a `provon` row. Restar
 
 Open **Settings → Plugins → Provon**; the form is generated from the plugin Config schema. Changes apply on plugin reload when live patch reload is enabled, otherwise restart dsh. A key from `apiKeyEnv` is never written to the patch.
 
-| Setting           | Default                  | Purpose                                                            |
-| ----------------- | ------------------------ | ------------------------------------------------------------------ |
-| `apiOrigin`       | `https://api.provon.dev` | Provon API and Workbench origin.                                   |
-| `otelOrigin`      | derived from `apiOrigin` | OTLP/HTTP origin; set when API and OTLP hosts differ.              |
-| `apiKey`          | empty                    | Project key; prefer `apiKeyEnv` to keep it out of the patch.       |
-| `apiKeyEnv`       | `PROVON_API_KEY`         | Env var read when `apiKey` is empty.                               |
-| `projectId`       | discovered               | Override when discovery is unavailable.                            |
-| `mode`            | `protect`                | `protect` enforces deny; `observe` records without blocking.       |
-| `guardEnabled`    | `true`                   | Evaluate `tools/pre-execute` calls.                                |
-| `traceEnabled`    | `true`                   | Project dsh session events into traces.                            |
-| `traceContent`    | `full`                   | `full` includes message text and tool I/O; `summary` omits it.     |
-| `guardFailMode`   | `open`                   | API unreachable in `protect` mode: `open` allows, `closed` denies. |
-| `guardTimeoutMs`  | `8000`                   | Decision budget for protect and background observe evaluations.    |
-| `flushIntervalMs` | `2000`                   | Batch and spool-drain interval.                                    |
-| `spoolDir`        | `$DSH_HOME/provon/spool` | Local queue for undeliverable batches.                             |
-| `workbenchUrl`    | `apiOrigin`              | Origin used by `/provon link`; set for split domains.              |
-| `memoryMode`      | `mcp`                    | `off` · `mcp` (`search_memories`) · `inject` · `both`.             |
+| Setting           | Default                  | Purpose                                                                                                                                                               |
+| ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiOrigin`       | `https://api.provon.dev` | Provon API and Workbench origin.                                                                                                                                      |
+| `otelOrigin`      | derived from `apiOrigin` | OTLP/HTTP origin; set when API and OTLP hosts differ.                                                                                                                 |
+| `apiKey`          | empty                    | Project key; prefer `apiKeyEnv` to keep it out of the patch.                                                                                                          |
+| `apiKeyEnv`       | `PROVON_API_KEY`         | Env var read when `apiKey` is empty.                                                                                                                                  |
+| `projectId`       | discovered               | Override when discovery is unavailable.                                                                                                                               |
+| `mode`            | `protect`                | `protect` enforces deny; `observe` records without blocking.                                                                                                          |
+| `guardEnabled`    | `true`                   | Evaluate `tools/pre-execute` calls.                                                                                                                                   |
+| `traceEnabled`    | `true`                   | Project dsh session events into traces.                                                                                                                               |
+| `traceContent`    | `full`                   | `full` includes message text and tool I/O; `summary` omits it.                                                                                                        |
+| `guardFailMode`   | `open`                   | API unreachable in `protect` mode: `open` allows, `closed` denies.                                                                                                    |
+| `guardTimeoutMs`  | `8000`                   | Decision budget for protect and background observe evaluations.                                                                                                       |
+| `flushIntervalMs` | `2000`                   | Batch and spool-drain interval.                                                                                                                                       |
+| `spoolDir`        | `$DSH_HOME/provon/spool` | Local queue for undeliverable batches.                                                                                                                                |
+| `workbenchUrl`    | `apiOrigin`              | Origin used by `/provon link`; set for split domains.                                                                                                                 |
+| `memoryMode`      | `inject`                 | `off` · `inject`. `inject` loads the workspace `MEMORY.md` baseline, runs per-turn recall, and reconciles it with the project store; `off` disables memory injection. |
+| `memoryFile`      | `MEMORY.md`              | Memory document path; relative to the session workspace or absolute.                                                                                                  |
 
-Memory delivery is query-aware injection on `agent/pre-step` plus optional MCP search. See [Memory injection](../memory/injection.md).
+Memory delivery has two layers. A stable `MEMORY.md` baseline is frozen after a bounded file↔DB sync on the first `agent/pre-step` (the local file is injected even if the remote is slow), and a lean query-ranked recall block is recomputed locally on each turn from the full entry set, excluding baseline entries. Use `/provon remember [kind] <statement>` to add an entry, `/provon memories` to list numbered entries, `/provon forget <n>` to remove one locally, and `/provon forget <n> --global` to delete the shared project row with a server tombstone (it cannot be revived by sync or extraction). `/provon status` shows the last sync result. See [Memory injection](../memory/injection.md).
 
 ## Modes and decision budget
 
@@ -153,37 +154,43 @@ The command is optional; headless/custom profiles without the command service st
 
 ## Migrate from retired CLI hooks and remove
 
-Earlier releases wrote `provon-guard-plugin.mjs` / `provon-trace-plugin.mjs` under `$DSH_HOME` and patched profiles; that path reviewed calls without dsh context, used a different conversation identity, and could not record session traces. Remove it with:
+Earlier releases wrote `provon-guard-plugin.mjs` / `provon-trace-plugin.mjs` under `$DSH_HOME` and patched profiles; that path reviewed calls without dsh context, used a different conversation identity, and could not record session traces. The retired artifacts are no longer removed automatically, so delete them by hand (default `$DSH_HOME` is `~/.dsh`):
 
 ```bash
-provon plugin uninstall dsh            # removes dsh dependency, bundle layer, legacy files and patch rows
+rm -f "$DSH_HOME/provon-guard-plugin.mjs" "$DSH_HOME/provon-trace-plugin.mjs"
+```
+
+Then remove the `provon-guard-hooks` / `provon-trace-hooks` rows (and their `# >>> provon-* hooks >>>` marker blocks) from every `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, and remove the current bundle with:
+
+```bash
+provon plugin uninstall dsh            # removes the @provon/dsh dependency for the sole profile
 provon plugin uninstall dsh --profile web
-dsh plugin --profile web remove @provon/dsh   # manual; leaves legacy files untouched
+dsh plugin --profile web remove @provon/dsh   # manual dsh CLI removal
 ```
 
 Then install the bundle above and restart dsh.
 
 ## Troubleshooting
 
-| Symptom                      | Cause                                                         | Fix                                                                                                 |
-| ---------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Plugin absent from Settings  | Not in this profile or no restart                             | Check `dsh --profile <name> --dump-config` for `# == @provon/dsh`; reinstall and restart.           |
-| `/provon` says not connected | No `apiKey` and empty `apiKeyEnv`                             | Set the secret or export the env var before starting dsh.                                           |
-| `workspace:read` warning     | Key lacks project discovery                                   | Guard/trace still work; set `projectId` or use a default key.                                       |
-| No trace appears             | `traceEnabled` off, no `telemetry:ingest`, or turn still open | Check `/provon`; traces write at turn end; inspect `spoolDir`.                                      |
-| No guard decision            | `guardEnabled` off, no `guard:invoke`, or Audit rule          | Use a default key; inspect the governed `execute_tool` span.                                        |
-| Session link missing/404     | Discovery failed or Workbench on another origin               | Set `projectId`; set `workbenchUrl` for split domains.                                              |
-| Traces stay in spool         | Split API/OTLP domains or revoked key                         | Set `otelOrigin`; check `/provon` invalid-key state.                                                |
-| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                | Review **Rules → Guardrails**; use `observe`/`open` while diagnosing.                               |
-| Duplicate decisions/spans    | Retired generated hooks remain                                | Run `provon plugin uninstall dsh`; keep only the bundle.                                            |
-| Guard adds latency           | Round-trip exceeds budget                                     | Move Provon closer; keep `guardTimeoutMs` within network budget (≥6000 semantic); or use `observe`. |
+| Symptom                      | Cause                                                         | Fix                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Plugin absent from Settings  | Not in this profile or no restart                             | Check `dsh --profile <name> --dump-config` for `# == @provon/dsh`; reinstall and restart.                |
+| `/provon` says not connected | No `apiKey` and empty `apiKeyEnv`                             | Set the secret or export the env var before starting dsh.                                                |
+| `workspace:read` warning     | Key lacks project discovery                                   | Guard/trace still work; set `projectId` or use a default key.                                            |
+| No trace appears             | `traceEnabled` off, no `telemetry:ingest`, or turn still open | Check `/provon`; traces write at turn end; inspect `spoolDir`.                                           |
+| No guard decision            | `guardEnabled` off, no `guard:invoke`, or Audit rule          | Use a default key; inspect the governed `execute_tool` span.                                             |
+| Session link missing/404     | Discovery failed or Workbench on another origin               | Set `projectId`; set `workbenchUrl` for split domains.                                                   |
+| Traces stay in spool         | Split API/OTLP domains or revoked key                         | Set `otelOrigin`; check `/provon` invalid-key state.                                                     |
+| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                | Review **Rules → Guardrails**; use `observe`/`open` while diagnosing.                                    |
+| Duplicate decisions/spans    | Retired generated hooks remain                                | Delete the legacy `provon-*-plugin.mjs` files and patch rows described in Migrate; keep only the bundle. |
+| Guard adds latency           | Round-trip exceeds budget                                     | Move Provon closer; keep `guardTimeoutMs` within network budget (≥6000 semantic); or use `observe`.      |
 
 Rotate a leaked key in **API keys**, then update the plugin secret or env var. The plugin never logs the key.
 
 ## Next
 
 <CardGrid columns="3">
-  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Inject query-aware memories into each dsh step."/>
+  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Inject the workspace MEMORY.md snapshot into dsh sessions with file↔DB sync."/>
   <Card title="Guard API" icon="plug" href="./guard-api.md" desc="The same decision endpoint the plugin calls."/>
   <Card title="Agent hooks" icon="terminal" href="./agent-hooks.md" desc="Hooks for Claude Code, Codex, Cursor, and more."/>
 </CardGrid>

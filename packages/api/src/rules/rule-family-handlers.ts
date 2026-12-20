@@ -148,10 +148,7 @@ export async function applyMemoryPatch(
 
   const existing = canonicalToMemoryRule(current.rule);
   const configuration = patch.configuration
-    ? normalizeMemoryRuleConfiguration(
-        { ...existing.configuration, ...patch.configuration },
-        existing.configuration.kinds,
-      )
+    ? normalizeMemoryRuleConfiguration({ ...existing.configuration, ...patch.configuration })
     : existing.configuration;
   const status = patch.status ?? existing.status;
 

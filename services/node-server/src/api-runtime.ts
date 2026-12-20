@@ -12,6 +12,7 @@ import {
   type MemoryExtractionRecorder,
 } from '@provon/api/memory/memory-extraction-recorder';
 import { GatewayMemoryModel } from '@provon/api/memory/gateway-memory-model';
+import { TraceStoreMemoryExtractionSpanSink } from '@provon/api/memory/memory-extraction-span';
 import { DrizzleMemoryStore } from '@provon/meta-store/memory/memory-store';
 import {
   createApiHostAssembly,
@@ -196,6 +197,9 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
               projectOrganizations,
             }),
           }),
+          {
+            spanSink: new TraceStoreMemoryExtractionSpanSink(runtime.observability.traceStore),
+          },
         )
       : undefined;
 

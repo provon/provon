@@ -122,8 +122,12 @@ export interface AgentPreStepMessage {
 export interface AgentPreStepPayload {
   readonly agent?: {
     readonly id?: string;
-    readonly session?: { readonly id?: string };
+    readonly session?: {
+      readonly id?: string;
+      readonly header?: { readonly cwd?: string };
+    };
   };
+  readonly cwd?: string;
   readonly messages: readonly AgentPreStepMessage[];
   readonly turn?: number;
   readonly step?: number;

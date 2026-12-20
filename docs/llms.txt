@@ -25,8 +25,8 @@
 - [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `evaluateToolCall`/`evaluate`, decisions, errors, timeouts.
 - [Python SDK](./connect/python-sdk.md): install `provon`, `evaluate_tool_call`/`evaluate`, decisions, errors, timeouts.
 - [Go SDK](./connect/go-sdk.md): install the Go module, `EvaluateToolCall`/`Evaluate`, contexts, errors, timeouts.
-- [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and query-aware memory.
-- [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio access to traces, Findings, rules, and `search_memories`; opt-in write tools.
+- [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and file-first MEMORY.md memory with DB sync.
+- [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio access to traces, Findings, and rules; opt-in write tools.
 
 ## Guardrails
 
@@ -65,7 +65,7 @@
 
 - [Memory](./memory/index.md): rule-driven durable facts from settled conversations — kinds, citations, lifecycle, boundaries.
 - [Memory rules](./memory/rules.md): five built-in rules, configuration fields/defaults, gating, and Rules PATCH API.
-- [Memory injection](./memory/injection.md): session-start context for Claude Code/Cursor, query-aware DSH context, MCP search; modes off/mcp/inject/both.
+- [Memory injection](./memory/injection.md): two-layer baseline + per-turn recall for Claude Code/Cursor hooks and the DSH file loop; modes off/inject.
 
 ## Self-Hosting
 

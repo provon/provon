@@ -126,6 +126,18 @@ describe('installDshPlugin', () => {
     ).toContain('sk_test');
   });
 
+  it('persists the selected memoryMode through the install path', () => {
+    const home = tempHome();
+    process.env.DSH_HOME = home;
+    profileDir(home, 'web');
+    const run = runnerWith(() => ({ status: 0 }));
+
+    installDshPlugin({ profile: 'web', memoryMode: 'inject', runner: run });
+
+    const patch = fs.readFileSync(path.join(home, 'profiles', 'web', 'cordis.patch.yml'), 'utf8');
+    expect(patch).toMatch(/memoryMode:\s*inject/);
+  });
+
   it('requires an explicit profile when several exist', () => {
     const home = tempHome();
     process.env.DSH_HOME = home;
@@ -166,19 +178,17 @@ describe('installDshPlugin', () => {
 });
 
 describe('uninstallDshPlugin', () => {
-  it('runs remove and cleans retired generated plugins', () => {
+  it('runs the dsh plugin remove command for the profile', () => {
     const home = tempHome();
     process.env.DSH_HOME = home;
     profileDir(home, 'web');
-    fs.writeFileSync(path.join(home, 'provon-guard-plugin.mjs'), '// PROVON_TRACE_HOOK\n');
     const run = runnerWith(() => ({ status: 0 }));
 
     const result = uninstallDshPlugin({ profile: 'web', runner: run });
 
     expect(run).toHaveBeenCalledWith(['plugin', '--profile', 'web', 'remove', '@provon/dsh']);
     expect(result.removedFromDsh).toBe(true);
-    expect(result.legacyCleanup.removed).toBeGreaterThan(0);
-    expect(fs.existsSync(path.join(home, 'provon-guard-plugin.mjs'))).toBe(false);
+    expect(result).not.toHaveProperty('legacyCleanup');
   });
 });
 

@@ -448,38 +448,101 @@ describe('ProvonClient', () => {
   });
 });
 
-describe('ProvonClient.fetchMemoryContext', () => {
+describe('ProvonClient memory sync', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('requests the project context endpoint with query and auth headers', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ context: 'memory block', memories: [] }));
+  it('lists memories from the management endpoint', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonResponse({ memories: [{ id: 'mmem_1', content: 'x' }] }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const memories = await client().listMemories();
+    expect(memories).toHaveLength(1);
+    const [url] = fetchMock.mock.calls[0] as [string];
+    expect(url).toContain('/v1/projects/project-1/memories?limit=200');
+    expect(url).toContain('offset=0');
+  });
+
+  it('pages through every active memory instead of stopping at 200', async () => {
+    const firstPage = Array.from({ length: 200 }, (_, i) => ({ id: `mmem_old_${i}` }));
+    const secondPage = [{ id: 'mmem_last_1' }, { id: 'mmem_last_2' }, { id: 'mmem_last_3' }];
+    const fetchMock = vi.fn(async (url: string) => {
+      const offset = Number(new URL(url, 'https://example.com').searchParams.get('offset') ?? '0');
+      return jsonResponse({ memories: offset === 0 ? firstPage : secondPage });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
-    const context = await client().fetchMemoryContext('  pnpm setup  ');
-    expect(context).toBe('memory block');
+    const memories = await client().listMemories();
+
+    expect(memories).toHaveLength(203);
+    expect(memories.at(-1)?.id).toBe('mmem_last_3');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const secondUrl = String((fetchMock.mock.calls[1] as [string])[0]);
+    expect(secondUrl).toContain('offset=200');
+  });
+
+  it('stops paging when a server ignores offset and repeats the same page', async () => {
+    const page = Array.from({ length: 200 }, (_, i) => ({ id: `mmem_${i}` }));
+    const fetchMock = vi.fn(async () => jsonResponse({ memories: page }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const memories = await client().listMemories();
+
+    expect(memories).toHaveLength(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('posts file entries to the sync endpoint and returns upserted count', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonResponse({ created: 1, updated: 0, upserted: 1 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await client().syncMemories([
+      { kind: 'workflow', content: 'A sufficiently long workflow statement.' },
+    ]);
+    expect(result.upserted).toBe(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toContain('/v1/projects/project-1/memories/context?');
-    expect(url).toContain('q=pnpm+setup');
-    expect(url).toContain('limit=8');
-    expect((init.headers as Record<string, string>).authorization).toBe('Bearer test-key');
-    expect((init.headers as Record<string, string>)['x-provon-project-id']).toBe('project-1');
+    expect(url).toContain('/memories/sync');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body)).entries).toHaveLength(1);
   });
 
-  it('returns null on an error status or empty context', async () => {
+  it('parses tombstoned fingerprints from the sync response', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => jsonResponse({}, 500)),
+      vi.fn(async () =>
+        jsonResponse({ created: 0, updated: 0, upserted: 0, tombstonedFingerprints: ['fp-9'] }),
+      ),
     );
-    await expect(client().fetchMemoryContext('q')).resolves.toBeNull();
-
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => jsonResponse({ context: '   ' })),
-    );
-    await expect(client().fetchMemoryContext('q')).resolves.toBeNull();
+    const result = await client().syncMemories([
+      { kind: 'workflow', content: 'A sufficiently long workflow statement.' },
+    ]);
+    expect(result.tombstonedFingerprints).toEqual(['fp-9']);
   });
 
-  it('returns null without a resolved project id', async () => {
+  it('sends an authenticated DELETE for a memory id', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonResponse({ deleted: true }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await client().deleteMemory('mmem_1');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/v1/projects/project-1/memories/mmem_1');
+    expect(init.method).toBe('DELETE');
+    expect(String((init.headers as Record<string, string>)['authorization'])).toContain('Bearer');
+  });
+
+  it('throws a typed 403 when the key lacks memory:write', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({}, 403)),
+    );
+    await expect(
+      client().syncMemories([{ kind: 'workflow', content: 'A sufficiently long statement.' }]),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('returns an empty list without a resolved project id', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const noProject = new ProvonClient({
@@ -488,7 +551,7 @@ describe('ProvonClient.fetchMemoryContext', () => {
       apiKey: 'k',
       guardTimeoutMs: 1000,
     });
-    await expect(noProject.fetchMemoryContext('q')).resolves.toBeNull();
+    await expect(noProject.listMemories()).resolves.toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

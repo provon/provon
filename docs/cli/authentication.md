@@ -123,16 +123,18 @@ A key created without `--capabilities` receives the default set:
 | `telemetry:read`     | `traces` read commands          |
 | `diagnostics:read`   | `findings list/get`, rule reads |
 | `rules:read`         | Rules document reads            |
-| `memory:read`        | Memory search/context reads     |
+| `memory:read`        | Memory list/context reads       |
+| `memory:write`       | Memory `/sync`, revise, delete  |
 | `gateway:invoke`     | Gateway requests                |
 | `guard:invoke`       | Synchronous guard decisions     |
 | `model-pricing:read` | Pricing lookups                 |
 | `workspace:read`     | Organization/project reads      |
 
-Explicitly grantable beyond the default: `diagnostics:write`, `rules:write`, `memory:write`,
+Explicitly grantable beyond the default: `diagnostics:write`, `rules:write`,
 `gateway:manage`, `mcp:invoke`, `mcp:manage`, `model-pricing:write`, `workspace:write`,
-`models:manage`. Create and scope keys with [API keys](./api-keys.md); the HTTP contract is in
-[API authentication](../api/authentication.md).
+`models:manage`. (`memory:write` is already in the default set for the file-first MEMORY.md sync;
+pass an explicit read-only set to remove it.) Create and scope keys with [API keys](./api-keys.md);
+the HTTP contract is in [API authentication](../api/authentication.md).
 
 > [!WARNING]
 > API-key and connector management routes may answer a project key with `auth.session_required`

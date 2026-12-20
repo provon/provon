@@ -14,7 +14,7 @@ import {
   DIAGNOSIS_OWNER,
   diagnosticRuleToCanonical,
 } from '@provon/diagnostics/rules/projection';
-import { BUILTIN_MEMORY_RULES, hashMemoryRuleId } from '@provon/memory';
+import { MEMORY_RULE_DEFINITION, MEMORY_RULE_KEY, hashMemoryRuleId } from '@provon/memory';
 import { MEMORY_BINDING_ID, MEMORY_OWNER, memoryRuleToCanonical } from '@provon/memory/projection';
 import { guardrailSeedFor } from './default-guardrails.js';
 
@@ -71,21 +71,21 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
     ),
   );
 
-  // Memory extraction incurs model calls, so the built-in families ship
-  // disabled; a project opts in per family and tunes focus/TTL.
-  const memoryRules: StoredRule[] = BUILTIN_MEMORY_RULES.map((definition) =>
+  // Memory extraction incurs model calls (screening + extraction), so the
+  // single policy ships disabled; a project opts in and configures focus points.
+  const memoryRules: StoredRule[] = [
     envelope(
       MEMORY_OWNER,
       MEMORY_BINDING_ID,
       memoryRuleToCanonical({
-        id: hashMemoryRuleId(projectId, definition.key),
-        key: definition.key,
+        id: hashMemoryRuleId(projectId, MEMORY_RULE_KEY),
+        key: MEMORY_RULE_KEY,
         status: 'disabled',
-        configuration: definition.defaultConfiguration,
+        configuration: MEMORY_RULE_DEFINITION.defaultConfiguration,
       }),
       now,
     ),
-  );
+  ];
 
   return {
     rules: [...guardrailRules, ...diagnosisRules, ...memoryRules],

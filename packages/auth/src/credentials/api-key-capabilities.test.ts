@@ -27,6 +27,11 @@ describe('MCP API key capabilities', () => {
     expect(isApiKeyCapability('guardrails:evaluate')).toBe(false);
   });
 
+  it('grants memory:read and memory:write to default project keys (file sync)', () => {
+    expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).toContain('memory:read');
+    expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).toContain('memory:write');
+  });
+
   it('grants guard:invoke but not diagnostics:write to default project keys', () => {
     expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).toContain('guard:invoke');
     expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).not.toContain('diagnostics:write');

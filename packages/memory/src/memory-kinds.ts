@@ -20,6 +20,27 @@ export function isMemoryKind(value: unknown): value is MemoryKind {
   return typeof value === 'string' && (MEMORY_KINDS as readonly string[]).includes(value);
 }
 
+/**
+ * Resolve a user-typed category token to the closed-set kind. Accepts the
+ * canonical key, case/whitespace/hyphen variants (`Workflow`, `project-convention`)
+ * and the human label (`User preference`). Returns null when the token is not a
+ * category so callers can treat it as statement text.
+ */
+export function matchMemoryKindToken(raw: string): MemoryKind | null {
+  const token = raw.trim();
+  if (!token) return null;
+  if (isMemoryKind(token)) return token;
+
+  const keyish = token.toLowerCase().replace(/[\s-]+/g, '_');
+  if (isMemoryKind(keyish)) return keyish;
+
+  const label = token.toLowerCase().replace(/\s+/g, ' ');
+  for (const kind of MEMORY_KINDS) {
+    if (MEMORY_KIND_LABELS[kind].toLowerCase() === label) return kind;
+  }
+  return null;
+}
+
 export const MEMORY_KIND_LABELS: Record<MemoryKind, string> = {
   user_preference: 'User preference',
   project_convention: 'Project convention',

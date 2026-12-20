@@ -8,7 +8,7 @@ import {
 } from '@provon/diagnostics/rules/definitions';
 import {
   defaultMemoryRuleConfiguration,
-  MEMORY_RULE_KEYS,
+  MEMORY_RULE_KEY,
   type MemoryRule,
   type MemoryRuleKey,
 } from '@provon/memory';
@@ -19,7 +19,6 @@ import {
   familyToQueryValue,
   groupEntriesByCategory,
   isDiagnosisAdded,
-  isMemoryAdded,
   RULE_FAMILY_ICONS,
   RULE_FAMILY_LABELS,
   RULE_CATEGORIES,
@@ -66,7 +65,7 @@ function allDiagnosticRules(): DiagnosticRule[] {
 function memoryRule(
   key: MemoryRuleKey,
   status: 'enabled' | 'disabled',
-  configuration = defaultMemoryRuleConfiguration(key),
+  configuration = defaultMemoryRuleConfiguration(),
 ): MemoryRule {
   return {
     id: `memrl_${key}`,
@@ -79,23 +78,23 @@ function memoryRule(
 }
 
 function allMemoryRules(): MemoryRule[] {
-  return MEMORY_RULE_KEYS.map((key) => memoryRule(key, 'enabled'));
+  return [memoryRule(MEMORY_RULE_KEY, 'enabled')];
 }
 
 describe('rule roster mapping', () => {
-  it('maps all 17 guardrail plugins, 5 diagnosis families, and 5 memory rules', () => {
+  it('maps all 17 guardrail plugins, 5 diagnosis families, and the single memory policy', () => {
     const roster = buildRoster([], allDiagnosticRules(), allMemoryRules());
     expect(roster.filter((entry) => entry.family === 'guardrails')).toHaveLength(17);
     expect(roster.filter((entry) => entry.family === 'diagnosis')).toHaveLength(5);
-    expect(roster.filter((entry) => entry.family === 'memory')).toHaveLength(5);
-    expect(new Set(roster.map((entry) => entry.uid)).size).toBe(27);
+    expect(roster.filter((entry) => entry.family === 'memory')).toHaveLength(1);
+    expect(new Set(roster.map((entry) => entry.uid)).size).toBe(23);
   });
 
   it('assigns every rule to one of the six categories', () => {
     const roster = buildRoster([], allDiagnosticRules(), allMemoryRules());
     const groups = groupEntriesByCategory(roster);
     const categorized = groups.flatMap((group) => group.entries);
-    expect(categorized).toHaveLength(27);
+    expect(categorized).toHaveLength(23);
     expect(groups.map((group) => group.category.id)).toEqual([
       'data',
       'tooling',
@@ -172,22 +171,6 @@ describe('presence / add state', () => {
       true,
     );
   });
-
-  it('treats an enabled memory rule as added', () => {
-    expect(isMemoryAdded(memoryRule('user-preferences', 'enabled'))).toBe(true);
-  });
-
-  it('hides a disabled default memory rule', () => {
-    expect(isMemoryAdded(memoryRule('workflows', 'disabled'))).toBe(false);
-  });
-
-  it('keeps a disabled but tuned memory rule added', () => {
-    const configuration = {
-      ...defaultMemoryRuleConfiguration('workflows'),
-      minConfidence: 0.9,
-    };
-    expect(isMemoryAdded(memoryRule('workflows', 'disabled', configuration))).toBe(true);
-  });
 });
 
 describe('filters and search', () => {
@@ -197,7 +180,7 @@ describe('filters and search', () => {
       guardrailRule(guardrailPluginIds.content_safety, false),
     ],
     [diagnosticRule('safety', 'enabled'), diagnosticRule('answer-grounding', 'disabled')],
-    [memoryRule('user-preferences', 'enabled'), memoryRule('workflows', 'disabled')],
+    [memoryRule('memory', 'disabled')],
   );
 
   it('shows only added rules in the active list', () => {
@@ -205,10 +188,9 @@ describe('filters and search', () => {
     const keys = visible.map((entry) => entry.key);
     expect(keys).toContain('pii');
     expect(keys).toContain('safety');
-    expect(keys).toContain('user-preferences');
+    expect(keys).toContain('memory');
     expect(keys).not.toContain('content_safety');
     expect(keys).not.toContain('answer-grounding');
-    expect(keys).not.toContain('workflows');
   });
 
   it('filters by family', () => {

@@ -22,7 +22,6 @@
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
   import type { DiagnosticRule } from '@provon/diagnostics/rules/definitions';
   import type { MemoryRule } from '@provon/memory';
-  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import { guardrailRules, type GuardrailAction, type GuardrailRuleId } from '../guardrails/guardrail-rules';
   import { ruleActionChoices, ruleActionLabel } from '../guardrails/guardrail-rule-state';
   import type { GuardrailTemplate } from '../guardrails/guardrail-templates';
@@ -51,7 +50,7 @@
   import DiagnosticRuleEditor from './diagnosis/DiagnosticRuleEditor.svelte';
   import DiagnosisTestPanel from './diagnosis/DiagnosisTestPanel.svelte';
   import { createMemoryRulesController } from './memory/memory-rules-controller.svelte';
-  import MemoryRuleConfigDialog from '../memory/components/MemoryRuleConfigDialog.svelte';
+  import MemoryFocusSettings from '../memory/components/MemoryFocusSettings.svelte';
   import ResizableDetailDrawer from '$lib/components/shell/ResizableDetailDrawer.svelte';
   import { draftKeywords } from './diagnosis/rule-config-draft';
 
@@ -106,10 +105,6 @@
   let addOpen = $state(false);
   let diagnosisRemoveTarget = $state<DiagnosticRule | null>(null);
   let diagnosisTestRule = $state<DiagnosticRule | null>(null);
-  let memoryRemoveTarget = $state<MemoryRule | null>(null);
-  let memoryConfigTarget = $state<MemoryRule | null>(null);
-  let memoryDialogOpen = $state(false);
-  let memorySaving = $state(false);
   let backfillOpen = $state(false);
   let backfillTarget = $state<DiagnosticRule | null>(null);
   // Every card mounts collapsed by default; only a rule just added this
@@ -144,7 +139,8 @@
       return gc.configuredRules.has(entry.key as GuardrailRuleId);
     }
     if (entry.family === 'memory') {
-      return mc.addedIds.has(entry.id);
+      // The single memory policy is always present.
+      return true;
     }
     return dc.addedIds.has(entry.id);
   }
@@ -205,12 +201,8 @@
         void gc.addRule(def);
       }
     } else if (entry.family === 'memory') {
-      const rule = mc.rules.find((item) => item.id === entry.id);
-      if (!rule) return;
-      if (!mc.addedIds.has(rule.id)) {
-        justAdded = new Set(justAdded).add(entry.uid);
-        void mc.addRule(rule);
-      }
+      // The single memory policy is always provisioned; nothing to add.
+      return;
     } else {
       const rule = dc.rules.find((item) => item.id === entry.id);
       if (!rule) return;
@@ -248,27 +240,6 @@
     const target = diagnosisRemoveTarget;
     diagnosisRemoveTarget = null;
     if (target) void dc.removeRule(target);
-  }
-
-  function openMemoryConfig(rule: MemoryRule): void {
-    memoryConfigTarget = rule;
-    memoryDialogOpen = true;
-  }
-
-  async function handleMemorySave(
-    configuration: MemoryRule['configuration'],
-  ): Promise<void> {
-    if (!memoryConfigTarget) return;
-    memorySaving = true;
-    const saved = await mc.saveConfiguration(memoryConfigTarget, configuration);
-    memorySaving = false;
-    if (saved) memoryDialogOpen = false;
-  }
-
-  function confirmMemoryRemove(): void {
-    const target = memoryRemoveTarget;
-    memoryRemoveTarget = null;
-    if (target) void mc.removeRule(target);
   }
 </script>
 
@@ -483,69 +454,14 @@
                   </RuleCard>
                 {/if}
               {:else if entry.family === 'memory'}
-                {@const mrule = mc.rules.find((item) => item.id === entry.id)}
-                {@const memoryStatus = mrule
-                  ? deriveRuleStatus({ family: 'memory', enabled: mrule.status === 'enabled' })
-                  : undefined}
-                {#if mrule && memoryStatus}
-                  <RuleCard
-                    title={mrule.name}
-                    family="memory"
-                    subtitle={`${mrule.configuration.kinds.length} memory type${mrule.configuration.kinds.length === 1 ? '' : 's'} · confidence ≥ ${Math.round(mrule.configuration.minConfidence * 100)}%`}
-                    enabled={mrule.status === 'enabled'}
-                    switchLabel={`${mrule.status === 'enabled' ? 'Disable' : 'Enable'} ${mrule.name}`}
-                    saving={mc.savingIds.has(mrule.id)}
-                    switchDisabled={mc.savingIds.has(mrule.id)}
-                    statusTone={memoryStatus.tone}
-                    initialExpanded={justAdded.has(entry.uid)}
-                    bodyId={`memory-card-${mrule.id}`}
-                    onEnabledChange={(enabled) => void mc.setStatus(mrule, enabled)}
-                  >
-                    {#snippet status()}
-                      <RuleStatusBadge status={memoryStatus} />
-                    {/snippet}
-                    {#snippet menu()}
-                      <DropdownMenu.Item
-                        class="cursor-pointer gap-2 text-label"
-                        onclick={() => openMemoryConfig(mrule)}
-                      >
-                        <SlidersHorizontal class="size-3.5" />
-                        Configure
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Separator />
-                      <DropdownMenu.Item
-                        class="cursor-pointer text-label text-destructive"
-                        onclick={() => (memoryRemoveTarget = mrule)}
-                      >
-                        Remove
-                      </DropdownMenu.Item>
-                    {/snippet}
-                    <div class="flex flex-wrap items-center gap-1.5 rounded-xl bg-muted/40 p-3">
-                      {#each mrule.configuration.kinds as kind (kind)}
-                        <span
-                          class="inline-flex items-center rounded-md border border-border bg-card px-1.5 py-px text-micro font-medium leading-4 text-muted-foreground"
-                        >
-                          {kind.replaceAll('_', ' ')}
-                        </span>
-                      {/each}
-                      {#if mrule.configuration.keywords.length > 0}
-                        <span
-                          class="inline-flex items-center rounded-md border border-border bg-card px-1.5 py-px text-micro font-medium leading-4 text-muted-foreground"
-                        >
-                          {mrule.configuration.keywords.length} keyword{mrule.configuration.keywords.length === 1 ? '' : 's'}
-                        </span>
-                      {/if}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        class="ml-auto"
-                        onclick={() => openMemoryConfig(mrule)}
-                      >
-                        <SlidersHorizontal class="size-3.5" />
-                        Configure extraction
-                      </Button>
-                    </div>
-                  </RuleCard>
+                {#if mc.rule}
+                  <MemoryFocusSettings
+                    rule={mc.rule}
+                    modelOptions={data.modelOptions}
+                    saving={mc.savingIds.has(mc.rule.id)}
+                    onToggleEnabled={(enabled) => void mc.setStatus(enabled)}
+                    onSave={(configuration) => mc.saveConfiguration(configuration)}
+                  />
                 {/if}
               {:else}
                 {@const rule = dc.rules.find((item) => item.id === entry.id)}
@@ -696,30 +612,3 @@
   </AlertDialog.Content>
 </AlertDialog.Root>
 
-<MemoryRuleConfigDialog
-  bind:open={memoryDialogOpen}
-  rule={memoryConfigTarget}
-  saving={memorySaving}
-  onSave={handleMemorySave}
-/>
-
-<AlertDialog.Root
-  open={memoryRemoveTarget !== null}
-  onOpenChange={(open) => {
-    if (!open) memoryRemoveTarget = null;
-  }}
->
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Remove “{memoryRemoveTarget?.name}”?</AlertDialog.Title>
-      <AlertDialog.Description>
-        Its extraction configuration will reset to the shipped defaults and the rule will stop
-        extracting memories. Existing memories stay in the library.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <Button variant="destructive" onclick={confirmMemoryRemove}>Remove</Button>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>

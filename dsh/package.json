@@ -47,6 +47,7 @@
   },
   "devDependencies": {
     "@provon/guardrails": "workspace:*",
+    "@provon/memory": "workspace:*",
     "@provon/observability": "workspace:*",
     "@provon/telemetry-schema": "workspace:*",
     "@types/node": "^22.19.17",

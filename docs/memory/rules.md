@@ -1,94 +1,112 @@
 ---
-description: The five built-in memory rules, their configuration fields, defaults, and the unified Rules API for enabling and tuning extraction.
-updated: 2026-12-19
+description: Configure what memory should remember with focus points, and how the screening model filters irrelevant conversations before extraction.
+updated: 2026-12-20
 ---
 
 # Memory rules
 
-Memory rules answer **what this project should remember and under which policy**. They are the
-third family in the unified Rules surface — alongside guardrails and diagnosis — and are managed
-at **Rules → Memory** (`/rules?family=memories`).
+Memory extraction answers one question: **what should this project remember?**
+That is configured as a list of **focus points** in **Rules → Memory**
+(`/rules?family=memories`). There is a single Memory policy per project; the
+five categories are assigned automatically by the extractor and can be changed
+on a memory in the library.
 
-## The five built-in rules
+## Focus points
 
-| Rule key                 | Remembers                                                        | Default kinds                    |
-| ------------------------ | ---------------------------------------------------------------- | -------------------------------- |
-| `project-conventions`    | Coding conventions, build/test commands, layout, review workflow | `project_convention`, `workflow` |
-| `user-preferences`       | Durable user preferences and working style                       | `user_preference`                |
-| `architecture-decisions` | Stable technical decisions, rationale, trade-offs                | `architecture_decision`          |
-| `environment-facts`      | Runtimes, versions, endpoints, local services                    | `environment_fact`               |
-| `workflows`              | Successful repeatable procedures and runbooks                    | `workflow`                       |
+A focus point is a short natural-language statement of a concern worth
+remembering, for example:
 
-Rules are seeded per project and start disabled except where your onboarding enables them.
-Enabling a rule only permits extraction; nothing is written without a cited, threshold-passing
-candidate.
+- `build, test, typecheck and lint commands`
+- `coding conventions and naming rules`
+- `release and deploy procedures`
+- `durable user preferences: language and delivery format`
+- `required runtimes, versions and local services`
 
-## Configuration reference
+You can configure up to 200 focus points (each up to 200 characters). Add them
+with Enter/comma, paste a comma/new-line separated list, or remove individual
+chips. The policy ships with a recommended starter set that you can edit or
+delete.
 
-| Field               | Type             | Default      | Meaning                                                                    |
-| ------------------- | ---------------- | ------------ | -------------------------------------------------------------------------- |
-| `keywords`          | `string[]`       | `[]`         | When non-empty, only conversations containing a keyword are considered.    |
-| `kinds`             | `MemoryKind[]`   | rule default | Categories this rule may write; extractor cannot invent others.            |
-| `focus`             | `string[]`       | rule default | Free-text focus areas handed to the extractor.                             |
-| `extractionModel`   | `string \| null` | `null`       | Override the deployment extraction model; `null` uses the project default. |
-| `minConfidence`     | `number` `0–1`   | `0.6`        | Minimum candidate confidence before publication.                           |
-| `ttlDays`           | `number \| null` | `null`       | Lifetime in days (max `3650`); `null` keeps the memory until forgotten.    |
-| `maxMemoriesPerRun` | `number` `1–100` | `20`         | Upper bound of memories one extraction run may publish.                    |
+## Two-stage extraction
 
-Every rule merges identical statements by fingerprint: a re-observed fact updates the same
-memory (confidence and citations are merged) and reactivates it if it had expired or been marked
-superseded. There is no separate append/revision mode; edit or forget a memory when it is wrong.
-
-String lists are normalized: up to 64 keywords / 32 focus entries, each trimmed and capped at
-200 characters; duplicates are removed.
-
-## How a run is gated
+After a conversation settles, extraction runs in two stages:
 
 ```mermaid
 flowchart LR
-  A["Conversation settled"] --> B{"keywords match?"}
-  B -->|"no keywords set / match"| C["Extract candidates"]
-  B -->|"configured but no match"| Z["Skip"]
-  C --> D{"kind allowed?<br/>confidence ≥ threshold?<br/>citation grounded?"}
-  D -->|"yes"| E["Fingerprint dedup + publish"]
-  D -->|"no"| Z
-  E --> F["Merge into the matching memory"]
+  A["Settled conversation"] --> B["Screening model<br/>(cheap, focus-aware)"]
+  B -->|"irrelevant"| Z["Skip extraction"]
+  B -->|"relevant"| C["Extractor model"]
+  C --> D["Grounding + confidence gate"]
+  D --> E["Fingerprint dedup + publish"]
 ```
 
-Extraction runs asynchronously after trace summaries become visible, using the model configured in
-**Settings → Models**. Failures are recorded and do not affect trace ingestion or the synchronous
-guard path.
+1. **Screening (decision model).** A lightweight model judges whether the
+   conversation matches any focus point. The screening prompt uses a bounded
+   excerpt and a small token budget, so irrelevant conversations cost only a
+   cheap classification call and never run the fuller extraction prompt.
+2. **Extraction.** Only relevant conversations call the extractor. It emits
+   self-contained statements, classifies each into one of the five kinds, and
+   must attach a grounded verbatim citation. Candidates below the confidence
+   floor (`0.6`) or without a matching citation are rejected.
+
+If the screening call fails or its output cannot be parsed, the pipeline fails
+open and runs extraction anyway, so a filter outage never silently suppresses
+memory.
+
+## Models
+
+The policy exposes two optional model overrides; both default to the project
+decision model when set to **Automatic**:
+
+- **Screening model** — choose a cheap/fast model to keep the pre-filter low
+  cost. Automatic uses the project default decision model.
+- **Extraction model** — the model that writes the memories. Automatic uses the
+  project default decision model.
+
+Extraction needs a configured model in **Settings → Models**. With no usable
+model the policy produces no memories and records `model_not_configured`.
+
+## Categories (automatic)
+
+The extractor classifies each memory into one closed category; you do not
+configure categories per rule:
+
+| Kind                    | Remembered examples                                                 |
+| ----------------------- | ------------------------------------------------------------------- |
+| `project_convention`    | Coding conventions, build/test commands, directory and naming rules |
+| `user_preference`       | Language/tone, tooling choices, preferred delivery format           |
+| `architecture_decision` | Framework choices, boundaries, accepted trade-offs and rationale    |
+| `environment_fact`      | Runtimes/versions, local ports and services, setup steps            |
+| `workflow`              | Repeatable release, deploy and troubleshooting procedures           |
+
+Identical statements merge by fingerprint: a re-observed fact updates the same
+memory instead of creating a duplicate. Forgetting a memory writes a tombstone
+that blocks the exact wording from being revived.
 
 ## Configure via API
 
-The unified Rules endpoint addresses the family from the stored rule; the PATCH body accepts
-`status` and/or `configuration`:
+The memory family is a single rule (`key: "memory"`):
 
 ```bash
-curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/rules/$RULE_ID" \
+curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/rules/$MEMORY_RULE_ID" \
   -H "Authorization: Bearer $PROVON_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "status": "enabled",
     "configuration": {
-      "minConfidence": 0.75,
-      "keywords": ["release", "deploy"],
-      "ttlDays": 90
+      "focusPoints": ["release process", "testing conventions"],
+      "screeningModel": null,
+      "extractionModel": null
     }
   }'
 ```
 
-- `GET /v1/projects/:projectId/rules` returns all three families, including `memory.rules`.
-- `GET /v1/projects/:projectId/rules/:ruleId` returns one rule view.
-- `POST /v1/projects/:projectId/rules/reset` restores built-in defaults.
+`GET /v1/projects/:projectId/rules` returns the memory policy under
+`memory.rules`; `POST /v1/projects/:projectId/rules/reset` restores built-in
+defaults.
 
 > [!TIP]
-> Start with the defaults and raise `minConfidence` if the library fills with weak or duplicate
-> facts. Use `ttlDays` for fast-changing environment details; keep conventions and decisions
-> non-expiring.
-
-## Next
-
-- [Memory overview](./index.md) — records, citations, and lifecycle.
-- [Agent injection](./injection.md) — put memories in front of the next session.
-- [Memory API](../api/memories.md) — list, edit, search, and delete records.
+> Keep focus points specific and numerous rather than relying on keyword
+> gates: the screening model understands paraphrase and context, while
+> keywords only match literal substrings. Raise precision by narrowing focus
+> points if the library fills with weak or duplicate facts.

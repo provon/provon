@@ -83,7 +83,7 @@ The complete key capability vocabulary (single source of truth in `@provon/auth`
 | `diagnostics:read`    | Finding, diagnostic Rule, and settings reads                    | Yes         |
 | `workspace:read`      | Organization/project discovery and model-settings reads         | Yes         |
 | `rules:write`         | Configure, reset, and revise Rules                              | No          |
-| `memory:write`        | Revise and delete memories                                      | No          |
+| `memory:write`        | Upsert (`/sync`), revise, and delete memories                   | Yes         |
 | `gateway:manage`      | Provider key and model-binding writes (Settings → Models)       | No          |
 | `model-pricing:write` | Project model price overrides                                   | No          |
 | `diagnostics:write`   | Runs, backfills, Finding review, repair handoff                 | No          |
@@ -92,8 +92,9 @@ The complete key capability vocabulary (single source of truth in `@provon/auth`
 | `mcp:invoke`          | MCP proxy tool invocation                                       | No          |
 | `mcp:manage`          | MCP server/tool catalog and policy management                   | No          |
 
-Keys created without an explicit `capabilities` list receive the nine default capabilities marked
-**Yes**. Grant only what the workload needs; mutation capabilities must be requested explicitly.
+Keys created without an explicit `capabilities` list receive the ten default capabilities marked
+**Yes** (including `memory:write` for the MEMORY.md sync). Grant only what the workload needs;
+the other mutation capabilities must be requested explicitly.
 
 ## Public and project-qualified paths
 

@@ -27,7 +27,7 @@ export interface ResolvedTraceTarget {
   /** PreToolUse decision when the guard API cannot answer. */
   guardFailMode: 'open' | 'closed';
   /** Memory integration mode baked at install time. */
-  memoryMode?: 'off' | 'mcp' | 'inject' | 'both';
+  memoryMode?: 'off' | 'inject';
   /** Disable switch. */
   disable?: boolean;
   /** Custom tags. */

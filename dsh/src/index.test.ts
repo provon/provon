@@ -18,6 +18,7 @@ const config: Config = {
   spoolDir: '/tmp/provon-dsh-index-test',
   workbenchUrl: '',
   memoryMode: 'off',
+  memoryFile: 'MEMORY.md',
 };
 
 function mockContext(systemPrompt?: { context: ReturnType<typeof vi.fn> }) {
@@ -50,32 +51,59 @@ describe('apply', () => {
     expect(listeners.has('llm-pi-ai/request-headers')).toBe(true);
   });
 
-  it('registers memory context injection only in inject/both mode', () => {
+  it('registers baseline and recall memory context injection in inject mode', () => {
     const context = { context: vi.fn(() => () => undefined) };
     const { ctx, listeners } = mockContext(context);
 
     apply(ctx, { ...config, memoryMode: 'inject' });
 
-    expect(context.context).toHaveBeenCalledOnce();
-    const contribution = context.context.mock.calls[0]?.[0] as { name: string };
-    expect(contribution.name).toBe('provon:memory');
+    expect(context.context).toHaveBeenCalledTimes(2);
+    const names = context.context.mock.calls.map((call) => (call[0] as { name: string }).name);
+    expect(names).toEqual(['provon:memory', 'provon:memory-recall']);
     expect(listeners.has('agent/pre-step')).toBe(true);
   });
 
-  it('does not register injection when memoryMode is mcp', () => {
+  it('does not register injection when memoryMode is off', () => {
     const context = { context: vi.fn(() => () => undefined) };
     const { ctx, listeners } = mockContext(context);
 
-    apply(ctx, { ...config, memoryMode: 'mcp' });
+    apply(ctx, { ...config, memoryMode: 'off' });
 
     expect(context.context).not.toHaveBeenCalled();
     expect(listeners.has('agent/pre-step')).toBe(false);
   });
 
+  it('keeps session events for cwd when only memory is enabled (guard/trace off)', () => {
+    const { ctx, listeners } = mockContext();
+
+    apply(ctx, {
+      ...config,
+      guardEnabled: false,
+      traceEnabled: false,
+      memoryMode: 'inject',
+    });
+
+    expect(listeners.has('session/event')).toBe(true);
+    expect(listeners.has('session/disposed')).toBe(true);
+  });
+
+  it('registers no session events when guard, trace and memory are all off', () => {
+    const { ctx, listeners } = mockContext();
+
+    apply(ctx, {
+      ...config,
+      guardEnabled: false,
+      traceEnabled: false,
+      memoryMode: 'off',
+    });
+
+    expect(listeners.has('session/event')).toBe(false);
+  });
+
   it('skips injection gracefully when the host lacks systemPrompt', () => {
     const { ctx, listeners } = mockContext(undefined);
 
-    expect(() => apply(ctx, { ...config, memoryMode: 'both' })).not.toThrow();
+    expect(() => apply(ctx, { ...config, memoryMode: 'inject' })).not.toThrow();
     expect(listeners.has('agent/pre-step')).toBe(false);
   });
 });

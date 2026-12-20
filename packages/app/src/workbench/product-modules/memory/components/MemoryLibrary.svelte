@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { apiClient } from '$lib/api/browser-client';
-  import { deleteMemory, listMemories, type MemoryRecord } from '$lib/api/memories';
+  import { deleteMemory, listAllMemories, type MemoryRecord } from '$lib/api/memories';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -20,14 +20,11 @@
   import { toast } from 'svelte-sonner';
   import {
     EMPTY_MEMORY_FILTERS,
-    effectiveMemoryStatus,
     filterMemories,
     formatConfidence,
     memoryKindBadgeVariant,
     memoryKindLabel,
     memoryPreview,
-    memoryStatusBadgeVariant,
-    memoryStatusLabel,
     summarizeMemories,
     type MemoryFilters,
   } from './memory-view-model';
@@ -62,7 +59,7 @@
   async function refresh(): Promise<void> {
     refreshing = true;
     try {
-      memories = await listMemories(apiClient.withProject(projectId), { limit: 200 });
+      memories = await listAllMemories(apiClient.withProject(projectId));
       loadError = null;
     } catch (cause) {
       loadError = cause instanceof Error ? cause.message : 'Failed to reload memories.';
@@ -95,9 +92,11 @@
 
   const statTiles = $derived([
     { label: 'Total', value: summary.total, tone: 'text-foreground' },
-    { label: 'Active', value: summary.active, tone: 'text-success' },
-    { label: 'Superseded', value: summary.superseded, tone: 'text-muted-foreground' },
-    { label: 'Expired', value: summary.expired, tone: 'text-warning' },
+    ...MEMORY_KINDS.map((kind) => ({
+      label: memoryKindLabel(kind),
+      value: summary.byKind[kind],
+      tone: 'text-muted-foreground',
+    })),
   ]);
 </script>
 
@@ -133,10 +132,10 @@
     </div>
   {/if}
 
-  <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+  <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       {#each statTiles as tile (tile.label)}
         <div class="rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
-          <div class="text-caption text-muted-foreground">{tile.label}</div>
+          <div class="truncate text-caption text-muted-foreground">{tile.label}</div>
           <div class="mt-1 text-metric font-semibold tabular-nums {tile.tone}">{tile.value}</div>
         </div>
       {/each}
@@ -166,21 +165,6 @@
           {/each}
         </Select.Content>
       </Select.Root>
-      <Select.Root
-        type="single"
-        value={filters.status}
-        onValueChange={(value: string) => (filters.status = value as MemoryFilters['status'])}
-      >
-        <Select.Trigger class="w-40">
-          {filters.status === 'all' ? 'All statuses' : memoryStatusLabel(filters.status)}
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value="all">All statuses</Select.Item>
-          <Select.Item value="active">Active</Select.Item>
-          <Select.Item value="superseded">Superseded</Select.Item>
-          <Select.Item value="expired">Expired</Select.Item>
-        </Select.Content>
-      </Select.Root>
     </div>
 
     <div class="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
@@ -200,7 +184,6 @@
                 <th class="px-4 py-2.5 font-medium">Memory</th>
                 <th class="w-40 px-4 py-2.5 font-medium">Kind</th>
                 <th class="w-24 px-4 py-2.5 font-medium">Confidence</th>
-                <th class="w-28 px-4 py-2.5 font-medium">Status</th>
                 <th class="w-32 px-4 py-2.5 font-medium">Updated</th>
                 <th class="w-14 px-2 py-2.5" aria-label="Actions"></th>
               </tr>
@@ -245,11 +228,6 @@
                   <td class="px-4 py-3 tabular-nums text-muted-foreground">
                     {formatConfidence(memory.confidence)}
                   </td>
-                  <td class="px-4 py-3">
-                    <Badge variant={memoryStatusBadgeVariant(effectiveMemoryStatus(memory))}>
-                      {memoryStatusLabel(effectiveMemoryStatus(memory))}
-                    </Badge>
-                  </td>
                   <td class="px-4 py-3 text-caption text-muted-foreground">
                     {formatDate(memory.updatedAt)}
                   </td>
@@ -284,8 +262,9 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Forget this memory?</AlertDialog.Title>
       <AlertDialog.Description>
-        This permanently deletes “{pendingDeleteLabel}”. Future extraction will not restore it
-        unless the same fact is observed again.
+        This permanently deletes “{pendingDeleteLabel}” and records a deletion tombstone, so the exact
+        wording cannot be revived by extraction or another workspace sync. Reword the statement to keep
+        a related fact.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

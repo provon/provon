@@ -9,13 +9,14 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
-import type { MemoryCitation, MemoryKind, MemoryStatus } from '@provon/memory';
+import type { MemoryCitation, MemoryKind } from '@provon/memory';
 import { projects } from './tenancy.js';
 
 /**
  * Current project memories. Extraction run history belongs in telemetry, not
- * here (same split as Findings). One row is one active/superseded/expired
- * statement; fingerprint backs idempotent dedup within a project.
+ * here (same split as Findings). One row is one present statement; deletion is
+ * a hard remove plus a fingerprint tombstone. Fingerprint backs idempotent
+ * dedup within a project.
  */
 export const memories = sqliteTable(
   'memories',
@@ -30,34 +31,50 @@ export const memories = sqliteTable(
     content: text('content').notNull(),
     topicsJson: text('topics_json', { mode: 'json' }).$type<string[]>().notNull().default([]),
     confidence: real('confidence').notNull().default(0),
-    status: text('status').$type<MemoryStatus>().notNull().default('active'),
     fingerprint: text('fingerprint').notNull(),
     citationsJson: text('citations_json', { mode: 'json' })
       .$type<MemoryCitation[]>()
       .notNull()
       .default([]),
-    expiresAt: integer('expires_at'),
     revision: integer('revision').notNull().default(1),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => ({
     pk: primaryKey({ columns: [table.projectId, table.id] }),
-    statusIdx: index('idx_memories_project_status').on(table.projectId, table.status),
     // Fingerprint is the unique natural key of a statement within a project:
-    // re-observing a fact reactivates the same row instead of duplicating it.
+    // re-observing a fact merges into the same row instead of duplicating it.
     fingerprintUnique: uniqueIndex('memories_project_fingerprint_unique').on(
       table.projectId,
       table.fingerprint,
     ),
-    expiryIdx: index('idx_memories_expiry').on(table.status, table.expiresAt),
     kindCheck: check(
       'memories_kind_check',
       sql`${table.kind} in ('user_preference', 'project_convention', 'architecture_decision', 'environment_fact', 'workflow')`,
     ),
-    statusCheck: check(
-      'memories_status_check',
-      sql`${table.status} in ('active', 'superseded', 'expired')`,
-    ),
+  }),
+);
+
+/**
+ * Project-scoped deletion tombstones keyed by the same `(project, fingerprint)`
+ * natural key as {@link memories}. A hard delete records a tombstone first so a
+ * later file sync or extraction re-observation cannot re-insert/reactivate the
+ * statement. The row is deliberately separate from `memories`: tombstones are
+ * the durable "never revive" fact and must survive the row deletion.
+ */
+export const memoryTombstones = sqliteTable(
+  'memory_tombstones',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    fingerprint: text('fingerprint').notNull(),
+    /** Deleted memory row id for provenance; null when no row existed. */
+    memoryId: text('memory_id'),
+    deletedAt: integer('deleted_at').notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.projectId, table.fingerprint] }),
+    projectIdx: index('idx_memory_tombstones_project').on(table.projectId),
   }),
 );

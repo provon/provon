@@ -2,7 +2,7 @@
   "name": "provon",
   "version": "0.0.0",
   "private": true,
-  "description": "The decision layer for agents: guard model calls and tool actions with rules, decision models, or any LLM.",
+  "description": "The decision layer for agents: every agent action, decided by rules, decision models, or LLMs.",
   "license": "MIT",
   "type": "module",
   "engines": {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type {
   MemoryRecord,
   MemoryStore,
@@ -6,7 +6,7 @@ import type {
   MemorySearchFilter,
 } from '@provon/memory';
 import type { MemoryDb } from '../db/scopes.js';
-import { memories } from '../schema/memory.js';
+import { memories, memoryTombstones } from '../schema/memory.js';
 
 type MemoryRow = typeof memories.$inferSelect;
 
@@ -38,14 +38,11 @@ export class DrizzleMemoryStore implements MemoryStore {
   }
 
   async findByFingerprint(projectId: string, fingerprint: string): Promise<MemoryRecord | null> {
-    // Fingerprint is the unique natural key: match any lifecycle state so a
-    // re-observed fact reactivates the existing row instead of inserting a
-    // colliding primary key.
+    // Fingerprint is the unique natural key, so at most one row matches.
     const row = await this.db
       .select()
       .from(memories)
       .where(and(eq(memories.projectId, projectId), eq(memories.fingerprint, fingerprint)))
-      .orderBy(desc(memories.updatedAt))
       .limit(1)
       .get();
     return row ? rowToRecord(row) : null;
@@ -54,7 +51,6 @@ export class DrizzleMemoryStore implements MemoryStore {
   async listMemories(projectId: string, filter: MemoryListFilter = {}): Promise<MemoryRecord[]> {
     const conditions = [eq(memories.projectId, projectId)];
     if (filter.kind) conditions.push(eq(memories.kind, filter.kind));
-    if (filter.status) conditions.push(eq(memories.status, filter.status));
     if (filter.query?.trim()) {
       conditions.push(memoryTextCondition(filter.query.trim()));
     }
@@ -72,26 +68,25 @@ export class DrizzleMemoryStore implements MemoryStore {
 
   async searchMemories(projectId: string, filter: MemorySearchFilter): Promise<MemoryRecord[]> {
     const limit = clamp(filter.limit ?? 20, 1, 100);
-    const conditions = [
-      eq(memories.projectId, projectId),
-      eq(memories.status, 'active'),
-      // Read-time freshness guard so a row whose sweep has not run yet is
-      // still never returned after its TTL elapses.
-      or(isNull(memories.expiresAt), gt(memories.expiresAt, filter.nowMs))!,
-    ];
+    const conditions = [eq(memories.projectId, projectId)];
     if (filter.kind) conditions.push(eq(memories.kind, filter.kind));
     const term = filter.query?.trim();
     if (term) conditions.push(memoryTextCondition(term.slice(0, 200)));
+
+    const order =
+      filter.sort === 'confidence'
+        ? [desc(memories.confidence), desc(memories.updatedAt)]
+        : filter.sort === 'recent'
+          ? [desc(memories.updatedAt)]
+          : term
+            ? [desc(memories.confidence), desc(memories.updatedAt)]
+            : [desc(memories.updatedAt)];
 
     const rows = await this.db
       .select()
       .from(memories)
       .where(and(...conditions))
-      .orderBy(
-        ...(term
-          ? [desc(memories.confidence), desc(memories.updatedAt)]
-          : [desc(memories.updatedAt)]),
-      )
+      .orderBy(...order)
       .limit(limit);
     return rows.map(rowToRecord);
   }
@@ -102,13 +97,12 @@ export class DrizzleMemoryStore implements MemoryStore {
     patch: Parameters<MemoryStore['updateMemory']>[2],
   ): Promise<MemoryRecord | null> {
     const set: Record<string, unknown> = { updatedAt: patch.updatedAt };
+    if (patch.kind !== undefined) set['kind'] = patch.kind;
     if (patch.content !== undefined) set['content'] = patch.content;
     if (patch.title !== undefined) set['title'] = patch.title;
     if (patch.topics !== undefined) set['topicsJson'] = patch.topics;
     if (patch.citations !== undefined) set['citationsJson'] = patch.citations;
     if (patch.confidence !== undefined) set['confidence'] = patch.confidence;
-    if (patch.status !== undefined) set['status'] = patch.status;
-    if (patch.expiresAt !== undefined) set['expiresAt'] = patch.expiresAt;
     if (patch.fingerprint !== undefined) set['fingerprint'] = patch.fingerprint;
     set['revision'] = sql`revision + 1`;
 
@@ -121,40 +115,47 @@ export class DrizzleMemoryStore implements MemoryStore {
   }
 
   async deleteMemory(projectId: string, memoryId: string): Promise<boolean> {
+    const existing = await this.db
+      .select({ fingerprint: memories.fingerprint })
+      .from(memories)
+      .where(and(eq(memories.projectId, projectId), eq(memories.id, memoryId)))
+      .limit(1)
+      .get();
+    if (!existing) return false;
+
+    // Durable "never revive" marker first. The insert is idempotent on the
+    // (project, fingerprint) primary key so retries and repeated deletes converge.
+    await this.db
+      .insert(memoryTombstones)
+      .values({
+        projectId,
+        fingerprint: existing.fingerprint,
+        memoryId,
+        deletedAt: Date.now(),
+      })
+      .onConflictDoNothing();
+
     const result = await this.db
       .delete(memories)
       .where(and(eq(memories.projectId, projectId), eq(memories.id, memoryId)));
     return affectedRowCount(result) > 0;
   }
 
-  async expireMemories(nowMs: number, limit = 500): Promise<number> {
-    const due = await this.db
-      .select({ id: memories.id, projectId: memories.projectId })
-      .from(memories)
+  async findTombstonedFingerprints(
+    projectId: string,
+    fingerprints: readonly string[],
+  ): Promise<string[]> {
+    if (fingerprints.length === 0) return [];
+    const rows = await this.db
+      .select({ fingerprint: memoryTombstones.fingerprint })
+      .from(memoryTombstones)
       .where(
         and(
-          eq(memories.status, 'active'),
-          sql`${memories.expiresAt} is not null and ${memories.expiresAt} <= ${nowMs}`,
-        ),
-      )
-      .orderBy(asc(memories.expiresAt))
-      .limit(clamp(limit, 1, 2000));
-    if (due.length === 0) return 0;
-    await this.db
-      .update(memories)
-      .set({ status: 'expired', updatedAt: nowMs })
-      .where(
-        and(
-          eq(memories.status, 'active'),
-          inArray(
-            memories.id,
-            due.map((row) => row.id),
-          ),
+          eq(memoryTombstones.projectId, projectId),
+          inArray(memoryTombstones.fingerprint, [...fingerprints]),
         ),
       );
-    // Composite primary key includes project; ids are globally hash-unique, so
-    // the id list is sufficient for the expiry sweep.
-    return due.length;
+    return rows.map((row) => row.fingerprint);
   }
 }
 
@@ -183,10 +184,8 @@ function recordToRow(record: MemoryRecord): typeof memories.$inferInsert {
     content: record.content,
     topicsJson: record.topics,
     confidence: record.confidence,
-    status: record.status,
     fingerprint: record.fingerprint,
     citationsJson: record.citations,
-    expiresAt: record.expiresAt,
     revision: record.revision,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -203,12 +202,10 @@ function rowToRecord(row: MemoryRow): MemoryRecord {
     content: row.content,
     topics: row.topicsJson ?? [],
     confidence: row.confidence,
-    status: row.status,
     fingerprint: row.fingerprint,
     citations: row.citationsJson ?? [],
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    expiresAt: row.expiresAt ?? null,
     revision: row.revision,
   };
 }

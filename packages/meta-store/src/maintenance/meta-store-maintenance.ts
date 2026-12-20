@@ -20,7 +20,6 @@ import {
   projects,
   webhookDeliveries,
 } from '../schema/index.js';
-import { DrizzleMemoryStore } from '../memory/memory-store.js';
 
 export interface MetaStoreMaintenanceResult {
   authEmailTokens: number;
@@ -35,7 +34,6 @@ export interface MetaStoreMaintenanceResult {
   webhookDeliveries: number;
   projectChildRows: number;
   projects: number;
-  memoriesExpired: number;
 }
 
 export interface MetaStoreMaintenanceOptions {
@@ -200,10 +198,6 @@ export async function runMetaStoreMaintenance(
     batchSize,
   );
 
-  // TTL memories transition active -> expired. Read paths also enforce expiry
-  // inline, so this sweep only keeps persisted status and library counts honest.
-  const memoriesExpired = await new DrizzleMemoryStore(db).expireMemories(now, batchSize);
-
   return {
     authEmailTokens: expiredAuthEmailTokenCount + consumedAuthEmailTokenCount,
     userAccessGrants: userAccessGrantCount,
@@ -217,7 +211,6 @@ export async function runMetaStoreMaintenance(
     webhookDeliveries: webhookDeliveryCount,
     projectChildRows,
     projects: projectCount,
-    memoriesExpired,
   };
 }
 

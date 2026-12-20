@@ -26,6 +26,10 @@
       "types": "./dist/agent-tool-evidence.d.ts",
       "import": "./dist/agent-tool-evidence.js"
     },
+    "./agent-tool-review": {
+      "types": "./dist/agent-tool-review.d.ts",
+      "import": "./dist/agent-tool-review.js"
+    },
     "./tool-action": {
       "types": "./dist/tool-action.d.ts",
       "import": "./dist/tool-action.js"

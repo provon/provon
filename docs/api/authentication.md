@@ -47,7 +47,7 @@ explicit capability set; grant only what the workload needs.
 | `diagnostics:read`    | Yes     | Finding, diagnostic Rule, and settings inspection                 |
 | `workspace:read`      | Yes     | Organization/project discovery and model-settings reads           |
 | `rules:write`         | No      | Create, update, reset, or configure Rules                         |
-| `memory:write`        | No      | Revise and delete memories                                        |
+| `memory:write`        | Yes     | Upsert (`/sync`), revise, and delete memories                     |
 | `gateway:manage`      | No      | Provider key and model mapping writes (Settings → Models)         |
 | `model-pricing:write` | No      | Project price overrides                                           |
 | `diagnostics:write`   | No      | Runs, backfills, review updates, repair handoff                   |
@@ -56,11 +56,13 @@ explicit capability set; grant only what the workload needs.
 | `mcp:invoke`          | No      | MCP proxy tool invocation                                         |
 | `mcp:manage`          | No      | MCP server/tool catalog and access-policy management              |
 
-When a key is created without `capabilities`, the deployer grants exactly the nine default
+When a key is created without `capabilities`, the deployer grants exactly the ten default
 capabilities: `telemetry:ingest`, `telemetry:read`, `diagnostics:read`, `rules:read`,
-`memory:read`, `gateway:invoke`, `guard:invoke`, `model-pricing:read`, and `workspace:read`. Every
-other capability — including `memory:write`, `rules:write`, and `diagnostics:write` — must be
-requested explicitly. An unknown capability string is rejected at key creation.
+`memory:read`, `memory:write`, `gateway:invoke`, `guard:invoke`, `model-pricing:read`, and
+`workspace:read`. `memory:write` is included so the file-first `MEMORY.md` sync can upsert entries
+with the default project key; create an explicit read-only key set to remove it. Every other
+capability — including `rules:write` and `diagnostics:write` — must be requested explicitly. An
+unknown capability string is rejected at key creation.
 
 > [!WARNING]
 > Never expose project API keys in browser code, trace attributes, connector configuration fields,

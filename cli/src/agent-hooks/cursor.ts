@@ -98,6 +98,19 @@ export function installCursorHooks(
   const env =
     component === 'guard' ? guardHookConfigEnv(opts) : traceHookConfigEnv(existingHooks, opts);
 
+  // Per-turn memory recall maps to Cursor's native beforeSubmitPrompt event.
+  // Empty in off mode so the merge prunes a previously installed recall hook.
+  const beforeSubmitPrompt: HookEntry[] =
+    component === 'trace' && opts.memoryMode === 'inject'
+      ? [
+          {
+            type: 'command',
+            command: buildHookInvokeCommand(env, 'cursor', 'beforeSubmitPrompt'),
+            timeout: 10,
+          } as unknown as HookEntry,
+        ]
+      : [];
+
   const additions: Record<string, HookEntry[]> =
     component === 'guard'
       ? {
@@ -152,6 +165,8 @@ export function installCursorHooks(
               timeout: 10,
             } as unknown as HookEntry,
           ],
+          // Empty when memory is off; the merge then prunes a prior recall hook.
+          beforeSubmitPrompt,
           sessionEnd: [
             {
               type: 'command',
@@ -161,7 +176,16 @@ export function installCursorHooks(
           ],
         };
 
-  config.hooks = mergeHookEvents(existingHooks, additions, componentReplacePredicate(component));
+  const mergedHooks = mergeHookEvents(
+    existingHooks,
+    additions,
+    componentReplacePredicate(component),
+  );
+  // Drop the empty recall event key after a memory-off mode switch.
+  if (mergedHooks.beforeSubmitPrompt && mergedHooks.beforeSubmitPrompt.length === 0) {
+    delete mergedHooks.beforeSubmitPrompt;
+  }
+  config.hooks = mergedHooks;
   config.version = config.version ?? 1;
   const configBackup = writeJsonAndTouch(hooksPath, config);
 

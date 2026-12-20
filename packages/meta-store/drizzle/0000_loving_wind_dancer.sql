@@ -496,22 +496,27 @@ CREATE TABLE `memories` (
 	`content` text NOT NULL,
 	`topics_json` text DEFAULT '[]' NOT NULL,
 	`confidence` real DEFAULT 0 NOT NULL,
-	`status` text DEFAULT 'active' NOT NULL,
 	`fingerprint` text NOT NULL,
 	`citations_json` text DEFAULT '[]' NOT NULL,
-	`expires_at` integer,
 	`revision` integer DEFAULT 1 NOT NULL,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	PRIMARY KEY(`project_id`, `id`),
 	FOREIGN KEY (`project_id`) REFERENCES `projects`(`id`) ON UPDATE cascade ON DELETE cascade,
-	CONSTRAINT "memories_kind_check" CHECK("memories"."kind" in ('user_preference', 'project_convention', 'architecture_decision', 'environment_fact', 'workflow')),
-	CONSTRAINT "memories_status_check" CHECK("memories"."status" in ('active', 'superseded', 'expired'))
+	CONSTRAINT "memories_kind_check" CHECK("memories"."kind" in ('user_preference', 'project_convention', 'architecture_decision', 'environment_fact', 'workflow'))
 );
 --> statement-breakpoint
-CREATE INDEX `idx_memories_project_status` ON `memories` (`project_id`,`status`);--> statement-breakpoint
 CREATE UNIQUE INDEX `memories_project_fingerprint_unique` ON `memories` (`project_id`,`fingerprint`);--> statement-breakpoint
-CREATE INDEX `idx_memories_expiry` ON `memories` (`status`,`expires_at`);--> statement-breakpoint
+CREATE TABLE `memory_tombstones` (
+	`project_id` text NOT NULL,
+	`fingerprint` text NOT NULL,
+	`memory_id` text,
+	`deleted_at` integer NOT NULL,
+	PRIMARY KEY(`project_id`, `fingerprint`),
+	FOREIGN KEY (`project_id`) REFERENCES `projects`(`id`) ON UPDATE cascade ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_memory_tombstones_project` ON `memory_tombstones` (`project_id`);--> statement-breakpoint
 CREATE TABLE `organization_telemetry_retention_states` (
 	`organization_id` text PRIMARY KEY NOT NULL,
 	`mutation_version` integer DEFAULT 0 NOT NULL,

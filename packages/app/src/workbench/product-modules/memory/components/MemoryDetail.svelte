@@ -8,31 +8,27 @@
     deleteMemory,
     updateMemory,
     type MemoryRecord,
-    type MemoryStatus,
   } from '$lib/api/memories';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
   import { Textarea } from '$lib/components/ui/textarea';
-  import * as Select from '$lib/components/ui/select';
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import { formatDate } from '$lib/utils/format';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Brain from '@lucide/svelte/icons/brain';
   import ExternalLink from '@lucide/svelte/icons/external-link';
+  import FileText from '@lucide/svelte/icons/file-text';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Quote from '@lucide/svelte/icons/quote';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { toast } from 'svelte-sonner';
   import {
-    effectiveMemoryStatus,
     formatConfidence,
     memoryKindBadgeVariant,
     memoryKindLabel,
-    memoryStatusBadgeVariant,
-    memoryStatusLabel,
   } from './memory-view-model';
 
   let { projectId, initialMemory }: { projectId: string; initialMemory: MemoryRecord } = $props();
@@ -45,7 +41,6 @@
 
   let titleDraft = $state(untrack(() => memory.title ?? ''));
   let contentDraft = $state(untrack(() => memory.content));
-  let statusDraft = $state<MemoryStatus>(untrack(() => memory.status));
   let formError = $state('');
 
   // SvelteKit reuses this component across /memories/:id navigations; reset
@@ -58,7 +53,6 @@
     editing = false;
     titleDraft = initialMemory.title ?? '';
     contentDraft = initialMemory.content;
-    statusDraft = initialMemory.status;
     formError = '';
   });
 
@@ -71,7 +65,6 @@
   function startEdit(): void {
     titleDraft = memory.title ?? '';
     contentDraft = memory.content;
-    statusDraft = memory.status;
     formError = '';
     editing = true;
   }
@@ -92,7 +85,6 @@
       memory = await updateMemory(apiClient.withProject(projectId), memory.id, {
         title: titleDraft.trim() ? titleDraft.trim() : null,
         content,
-        status: statusDraft,
       });
       editing = false;
       toast.success('Memory updated');
@@ -115,6 +107,10 @@
       });
       deleting = false;
     }
+  }
+
+  function isLocalCitation(citation: MemoryRecord['citations'][number]): boolean {
+    return citation.conversationId.startsWith('local:');
   }
 
   function citationHref(citation: MemoryRecord['citations'][number]): string {
@@ -167,9 +163,6 @@
         <Badge variant={memoryKindBadgeVariant(memory.kind)}>
           {memoryKindLabel(memory.kind)}
         </Badge>
-        <Badge variant={memoryStatusBadgeVariant(effectiveMemoryStatus(memory))}>
-          {memoryStatusLabel(effectiveMemoryStatus(memory))}
-        </Badge>
         <Badge variant="outline">Confidence {formatConfidence(memory.confidence)}</Badge>
         {#if memory.revision > 1}
           <Badge variant="secondary">Revision {memory.revision}</Badge>
@@ -185,23 +178,6 @@
           <div class="grid gap-2">
             <Label for="memory-content">Memory statement</Label>
             <Textarea id="memory-content" rows={6} maxlength={1000} bind:value={contentDraft} />
-          </div>
-          <div class="grid max-w-xs gap-2">
-            <Label for="memory-status">Status</Label>
-            <Select.Root
-              type="single"
-              value={statusDraft}
-              onValueChange={(value: string) => (statusDraft = value as MemoryStatus)}
-            >
-              <Select.Trigger id="memory-status">
-                {memoryStatusLabel(statusDraft)}
-              </Select.Trigger>
-              <Select.Content>
-                <Select.Item value="active">Active</Select.Item>
-                <Select.Item value="superseded">Superseded</Select.Item>
-                <Select.Item value="expired">Expired</Select.Item>
-              </Select.Content>
-            </Select.Root>
           </div>
           {#if formError}
             <p class="text-body text-destructive">{formError}</p>
@@ -247,10 +223,6 @@
             <dt class="text-muted-foreground">Updated</dt>
             <dd>{formatDate(memory.updatedAt)}</dd>
           </div>
-          <div class="flex justify-between gap-3">
-            <dt class="text-muted-foreground">Expires</dt>
-            <dd>{memory.expiresAt === null ? 'Never' : formatDate(memory.expiresAt)}</dd>
-          </div>
         </dl>
       </div>
 
@@ -270,13 +242,22 @@
                     <span class="line-clamp-3 text-muted-foreground">{citation.excerpt}</span>
                   </p>
                 {/if}
-                <a
-                  href={citationHref(citation)}
-                  class="mt-2 inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline"
-                >
-                  {citation.traceId ? 'View trace' : 'View conversation'}
-                  <ExternalLink class="size-3" />
-                </a>
+                {#if isLocalCitation(citation)}
+                  <span
+                    class="mt-2 inline-flex items-center gap-1 text-caption font-medium text-muted-foreground"
+                  >
+                    <FileText class="size-3" />
+                    From workspace MEMORY.md
+                  </span>
+                {:else}
+                  <a
+                    href={citationHref(citation)}
+                    class="mt-2 inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline"
+                  >
+                    {citation.traceId ? 'View trace' : 'View conversation'}
+                    <ExternalLink class="size-3" />
+                  </a>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -291,7 +272,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Forget this memory?</AlertDialog.Title>
       <AlertDialog.Description>
-        This permanently deletes the memory and its citations. This cannot be undone.
+        This permanently deletes the memory and records a deletion tombstone; the exact wording cannot
+        be revived by extraction or sync. Reword it to keep a related fact.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

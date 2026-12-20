@@ -40,7 +40,7 @@ flowchart LR
 All three SDKs authenticate with `Authorization: Bearer <project_api_key>` and default the base URL to `https://api.provon.dev`; point it at a self-hosted origin otherwise. They cover the **tool-execution boundary** only and do not proxy model traffic.
 
 > [!NOTE]
-> The SDKs do not include memory methods. Search and manage memories through the [Memory REST API](../api/memories.md), or let agents retrieve them with the MCP `search_memories` tool — see [Memory injection](../memory/injection.md).
+> The SDKs do not include memory methods. Manage and sync memories through the [Memory REST API](../api/memories.md) and the file-first `MEMORY.md` loop — see [Memory injection](../memory/injection.md).
 
 ## Not writing code?
 

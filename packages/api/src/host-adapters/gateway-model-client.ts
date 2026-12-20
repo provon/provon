@@ -20,7 +20,7 @@ export interface GatewayModelTraceContext {
   traceId: string;
   parentSpanId: string;
   /** Stable purpose recorded on the collected spans. */
-  purpose: 'guardrail';
+  purpose: 'guardrail' | 'memory';
 }
 
 export interface GatewayModelChatInput {

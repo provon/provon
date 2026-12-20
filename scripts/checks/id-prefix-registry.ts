@@ -170,7 +170,6 @@ export const ID_PREFIX_DOMAINS: readonly IdPrefixDomain[] = [
     entities: [
       { entity: 'memory record', prefix: 'mmem', kind: 'hash' },
       { entity: 'memory rule definition', prefix: 'mmrl', kind: 'hash' },
-      { entity: 'memory extraction run', prefix: 'mmrn', kind: 'hash' },
     ],
   },
 ];

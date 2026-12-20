@@ -36,6 +36,30 @@ export class TraceManager {
   constructor(private readonly options: TraceManagerOptions) {}
 
   handle(session: Session, event: SessionEvent): void {
+    this.captureCwd(session, event);
+    this.conversation.handle(session, event);
+    this.traceFor(session).handle(event);
+  }
+
+  /**
+   * Feeds the review window without projecting spans. Guards need conversation
+   * evidence even when trace capture is disabled. Workspace cwd is session
+   * metadata, not trace content, so it is captured on this path too: the
+   * `/provon remember` command resolves MEMORY.md from it regardless of the
+   * traceEnabled setting.
+   */
+  observe(session: Session, event: SessionEvent): void {
+    this.captureCwd(session, event);
+    this.conversation.handle(session, event);
+  }
+
+  /** Remember a cwd supplied directly by a pre-step payload (no event needed). */
+  rememberCwd(sessionId: string | undefined, cwd: string | undefined): void {
+    const trimmed = cwd?.trim();
+    if (sessionId && trimmed) this.cwdBySession.set(sessionId, trimmed);
+  }
+
+  private captureCwd(session: Session, event: SessionEvent): void {
     if (session.header?.cwd && !this.cwdBySession.has(session.id)) {
       this.cwdBySession.set(session.id, session.header.cwd);
     }
@@ -43,16 +67,6 @@ export class TraceManager {
       const cwd = stringField(event.data, 'cwd');
       if (cwd) this.cwdBySession.set(session.id, cwd);
     }
-    this.conversation.handle(session, event);
-    this.traceFor(session).handle(event);
-  }
-
-  /**
-   * Feeds the review window without projecting spans. Guards need conversation
-   * evidence even when trace capture is disabled.
-   */
-  observe(session: Session, event: SessionEvent): void {
-    this.conversation.handle(session, event);
   }
 
   conversationDelta(sessionId: string | undefined): ConversationDelta | null {

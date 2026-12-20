@@ -20,11 +20,7 @@ import {
   type DiagnosticRule,
   type DiagnosticRuleKey,
 } from '@provon/diagnostics/rules/definitions';
-import {
-  defaultMemoryRuleConfiguration,
-  type MemoryRule,
-  type MemoryRuleKey,
-} from '@provon/memory';
+import { type MemoryRule } from '@provon/memory';
 
 /**
  * One roster across all rule families. The Rules page renders every rule as a
@@ -120,15 +116,6 @@ const DIAGNOSTIC_CATEGORY: Record<DiagnosticRuleKey, RuleCategoryId> = {
   'runtime-reliability': 'tooling',
   'task-fulfillment': 'quality',
   'answer-grounding': 'quality',
-};
-
-/** Every built-in memory rule belongs to the memory & context category. */
-const MEMORY_CATEGORY: Record<MemoryRuleKey, RuleCategoryId> = {
-  'project-conventions': 'memory',
-  'user-preferences': 'memory',
-  'architecture-decisions': 'memory',
-  'environment-facts': 'memory',
-  workflows: 'memory',
 };
 
 export interface UnifiedRuleEntry {
@@ -268,12 +255,7 @@ export function buildDiagnosisEntries(rules: readonly DiagnosticRule[]): Unified
   }));
 }
 
-/** A memory family is added when active or carrying non-default configuration. */
-export function isMemoryAdded(rule: MemoryRule): boolean {
-  if (rule.status === 'enabled') return true;
-  return !jsonDeepEqual(rule.configuration, defaultMemoryRuleConfiguration(rule.key));
-}
-
+/** The single memory policy is always present; its enabled flag controls runs. */
 export function buildMemoryEntries(rules: readonly MemoryRule[]): UnifiedRuleEntry[] {
   return rules.map((rule) => ({
     uid: `memory:${rule.id}`,
@@ -282,8 +264,8 @@ export function buildMemoryEntries(rules: readonly MemoryRule[]): UnifiedRuleEnt
     id: rule.id,
     label: rule.name,
     summary: rule.description,
-    category: MEMORY_CATEGORY[rule.key],
-    added: isMemoryAdded(rule),
+    category: 'memory',
+    added: true,
     enabled: rule.status === 'enabled',
   }));
 }

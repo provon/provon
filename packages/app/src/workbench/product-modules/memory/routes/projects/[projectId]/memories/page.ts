@@ -1,5 +1,5 @@
 import { ApiClient } from '$lib/api/client';
-import { listMemories } from '$lib/api/memories';
+import { listAllMemories } from '$lib/api/memories';
 import type { Load } from '@sveltejs/kit';
 
 export const load = (async ({ parent, fetch }) => {
@@ -9,7 +9,7 @@ export const load = (async ({ parent, fetch }) => {
   };
   const client = new ApiClient({ fetch }).withProject(projectId);
 
-  const memoriesResult = await listMemories(client, { limit: 200 })
+  const memoriesResult = await listAllMemories(client)
     .then((memories) => ({ memories, error: null }))
     .catch((cause: unknown) => ({
       memories: [],

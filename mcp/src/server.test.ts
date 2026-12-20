@@ -362,7 +362,6 @@ describe('createProvonMcpServer', () => {
       'get_finding_counts',
       'get_finding_stats',
       'list_diagnostic_rules',
-      'search_memories',
       'get_guardrails',
       'get_guardrail_stats',
       'get_project',

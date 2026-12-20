@@ -19,6 +19,7 @@ import {
   type GatewayModelDecisionServiceRequest,
   type GatewayModelServiceErrorResponse,
   type GatewayModelServiceRequest,
+  type GatewayModelTraceWire,
   type GatewayUsageStateServiceRequest,
 } from '@provon/api/gateway/runtime/internal-api';
 
@@ -66,6 +67,7 @@ export async function handleGatewayRuntimeRequest(
         ...(input.jsonMode !== undefined ? { jsonMode: input.jsonMode } : {}),
         ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
         ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+        ...(input.trace ? { trace: normalizeModelTrace(input.trace) } : {}),
         signal: request.signal,
       }),
     );
@@ -107,6 +109,7 @@ async function handleGatewayModelDecisionRequest(
         ...(input.jsonMode !== undefined ? { jsonMode: input.jsonMode } : {}),
         ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
         ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+        ...(input.trace ? { trace: normalizeModelTrace(input.trace) } : {}),
         signal: request.signal,
       }),
     );
@@ -309,6 +312,7 @@ function parseGatewayModelServiceRequest(value: unknown): GatewayModelServiceReq
   }
   const messages = input.messages.filter(isGatewayModelMessage);
   if (messages.length !== input.messages.length) return null;
+  const trace = parseModelTrace(input.trace);
   return {
     organizationId: input.organizationId,
     projectId: input.projectId,
@@ -321,6 +325,7 @@ function parseGatewayModelServiceRequest(value: unknown): GatewayModelServiceReq
     ...(typeof input.maxTokens === 'number' && Number.isFinite(input.maxTokens)
       ? { maxTokens: input.maxTokens }
       : {}),
+    ...(trace ? { trace } : {}),
   };
 }
 
@@ -360,6 +365,7 @@ function parseGatewayModelDecisionServiceRequest(
   ) {
     return null;
   }
+  const trace = parseModelTrace(input.trace);
   return {
     organizationId: input.organizationId,
     projectId: input.projectId,
@@ -374,6 +380,39 @@ function parseGatewayModelDecisionServiceRequest(
     ...(typeof input.maxTokens === 'number' && Number.isFinite(input.maxTokens)
       ? { maxTokens: input.maxTokens }
       : {}),
+    ...(trace ? { trace } : {}),
+  };
+}
+
+function parseModelTrace(value: unknown): GatewayModelTraceWire | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const trace = value as Partial<GatewayModelTraceWire>;
+  if (
+    typeof trace.traceId !== 'string' ||
+    !trace.traceId ||
+    typeof trace.parentSpanId !== 'string' ||
+    !trace.parentSpanId
+  ) {
+    return undefined;
+  }
+  const purpose =
+    trace.purpose === 'memory' || trace.purpose === 'guardrail' ? trace.purpose : undefined;
+  return {
+    traceId: trace.traceId,
+    parentSpanId: trace.parentSpanId,
+    ...(purpose ? { purpose } : {}),
+  };
+}
+
+function normalizeModelTrace(trace: GatewayModelTraceWire): {
+  traceId: string;
+  parentSpanId: string;
+  purpose: 'guardrail' | 'memory';
+} {
+  return {
+    traceId: trace.traceId,
+    parentSpanId: trace.parentSpanId,
+    purpose: trace.purpose ?? 'guardrail',
   };
 }
 

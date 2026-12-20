@@ -67,10 +67,10 @@ Omitting `--agent` installs only **detected** agents; skipped targets and reason
 
 ## Decision and memory flags
 
-| Flag            | Values                         | Default | Meaning                                                                                                                       |
-| --------------- | ------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `--fail-mode`   | `open`, `closed`               | `open`  | `open` allows on API outage and records the failure; `closed` denies. Missing key and `401`/`403` always deny.                |
-| `--memory-mode` | `off`, `mcp`, `inject`, `both` | `mcp`   | `inject`/`both` bake session-start context; `mcp` relies on on-demand MCP `search_memories`; `off` configures no memory path. |
+| Flag            | Values           | Default  | Meaning                                                                                                                                                                                                                                        |
+| --------------- | ---------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--fail-mode`   | `open`, `closed` | `open`   | `open` allows on API outage and records the failure; `closed` denies. Missing key and `401`/`403` always deny.                                                                                                                                 |
+| `--memory-mode` | `off`, `inject`  | `inject` | `inject` bakes session-start baseline context plus per-prompt recall (Claude `UserPromptSubmit` / Cursor `beforeSubmitPrompt`) from the DB projection of the `MEMORY.md` loop; `off` registers no memory path and prunes a prior recall event. |
 
 ```bash
 provon hook install --fail-mode closed --memory-mode inject
@@ -144,5 +144,5 @@ stderr.
 <CardGrid columns="3">
   <Card title="Agent hooks guide" icon="plug" href="../connect/agent-hooks.md" desc="Events, decision semantics, fail modes, and host support."/>
   <Card title="Authenticate" icon="key" href="./authentication.md" desc="Profiles, keys, and resolution order."/>
-  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Choose off, mcp, inject, or both."/>
+  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Baseline + per-turn recall for Claude/Cursor, and the file-first DSH loop."/>
 </CardGrid>

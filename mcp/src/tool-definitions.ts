@@ -610,38 +610,6 @@ export const LIST_DIAGNOSTIC_RULES_TOOL: ProvonToolDefinition = {
   } as JsonSchemaType,
 };
 
-export const SEARCH_MEMORIES_TOOL: ProvonToolDefinition = {
-  name: 'search_memories',
-  title: 'Search project memories',
-  description:
-    'Search durable project memories extracted from settled conversations: user preferences, ' +
-    'project conventions, architecture decisions, environment facts, and reusable workflows. ' +
-    'Use this before answering to reuse remembered context. Read-only.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      query: {
-        type: 'string',
-        maxLength: 200,
-        description: 'Keyword search over memory title, content, and topics.',
-      },
-      kind: {
-        type: 'string',
-        enum: [
-          'user_preference',
-          'project_convention',
-          'architecture_decision',
-          'environment_fact',
-          'workflow',
-        ],
-        description: 'Restrict to one memory category.',
-      },
-      limit: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
-    },
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
 export const GET_GUARDRAILS_TOOL: ProvonToolDefinition = {
   name: 'get_guardrails',
   title: 'Get guardrails',
@@ -832,7 +800,6 @@ export const PROVON_TOOLS: readonly ProvonToolDefinition[] = [
   GET_FINDING_COUNTS_TOOL,
   GET_FINDING_STATS_TOOL,
   LIST_DIAGNOSTIC_RULES_TOOL,
-  SEARCH_MEMORIES_TOOL,
   GET_GUARDRAILS_TOOL,
   GET_GUARDRAIL_STATS_TOOL,
   GET_PROJECT_TOOL,

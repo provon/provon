@@ -184,6 +184,9 @@ importers:
       '@provon/guardrails':
         specifier: workspace:*
         version: link:../packages/guardrails
+      '@provon/memory':
+        specifier: workspace:*
+        version: link:../packages/memory
       '@provon/observability':
         specifier: workspace:*
         version: link:../packages/observability

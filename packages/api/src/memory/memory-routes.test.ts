@@ -15,19 +15,20 @@ function record(overrides: Partial<MemoryRecord>): MemoryRecord {
     content: 'Prefer concise replies.',
     topics: [],
     confidence: 0.9,
-    status: 'active',
     fingerprint: memoryFingerprint('user_preference', 'Prefer concise replies.'),
     citations: [],
     createdAt: 1,
     updatedAt: 1,
-    expiresAt: null,
     revision: 1,
     ...overrides,
   };
 }
 
-function inMemoryStore(rows: MemoryRecord[]): MemoryStore {
+function inMemoryStore(rows: MemoryRecord[]): MemoryStore & { tombstones: Set<string> } {
+  const tombstones = new Set<string>();
   return {
+    rows,
+    tombstones,
     async ensureProject() {},
     async insertMemory(r) {
       rows.push(r);
@@ -40,23 +41,18 @@ function inMemoryStore(rows: MemoryRecord[]): MemoryStore {
       return rows.find((r) => r.fingerprint === fp) ?? null;
     },
     async listMemories(p, filter = {}) {
-      return rows
-        .filter((r) => r.projectId === p)
-        .filter((r) => !filter.status || r.status === filter.status);
+      const limit = filter.limit ?? 100;
+      const offset = filter.offset ?? 0;
+      return rows.filter((r) => r.projectId === p).slice(offset, offset + limit);
     },
     async searchMemories(p, filter) {
-      return rows
-        .filter((r) => r.projectId === p)
-        .filter((r) => r.status === 'active')
-        .filter((r) => r.expiresAt === null || r.expiresAt > filter.nowMs)
-        .slice(0, filter.limit ?? 20);
+      return rows.filter((r) => r.projectId === p).slice(0, filter.limit ?? 20);
     },
     async updateMemory(_p, id, patch) {
       const row = rows.find((r) => r.id === id);
       if (!row) return null;
       if (patch.content !== undefined) row.content = patch.content;
       if (patch.title !== undefined) row.title = patch.title ?? undefined;
-      if (patch.status !== undefined) row.status = patch.status;
       if (patch.fingerprint !== undefined) row.fingerprint = patch.fingerprint;
       row.updatedAt = patch.updatedAt;
       row.revision += 1;
@@ -65,11 +61,12 @@ function inMemoryStore(rows: MemoryRecord[]): MemoryStore {
     async deleteMemory(_p, id) {
       const i = rows.findIndex((r) => r.id === id);
       if (i < 0) return false;
+      tombstones.add(rows[i]!.fingerprint);
       rows.splice(i, 1);
       return true;
     },
-    async expireMemories() {
-      return 0;
+    async findTombstonedFingerprints(_p, fingerprints) {
+      return fingerprints.filter((fp) => tombstones.has(fp));
     },
   };
 }
@@ -83,22 +80,29 @@ function appWith(rows: MemoryRecord[]) {
 }
 
 describe('memory routes retrieval contract', () => {
-  it('search only returns active unexpired rows while list keeps every status', async () => {
-    const app = appWith([
-      record({ id: 'mmem_active' }),
-      record({ id: 'mmem_superseded', status: 'superseded' }),
-      record({ id: 'mmem_expired_status', status: 'expired' }),
-      record({ id: 'mmem_ttl', expiresAt: 1 }),
-    ]);
+  it('search and list both return stored rows', async () => {
+    const app = appWith([record({ id: 'mmem_a' }), record({ id: 'mmem_b' })]);
 
     const search = await app.request(`/v1/projects/${PROJECT}/memories/search`);
-    // The route uses real Date.now(); the TTL fixture (expiresAt=1) is long past.
     const searchBody = await search.json();
-    expect(searchBody.memories.map((m: MemoryRecord) => m.id)).toEqual(['mmem_active']);
+    expect(searchBody.memories.map((m: MemoryRecord) => m.id)).toEqual(['mmem_a', 'mmem_b']);
 
     const list = await app.request(`/v1/projects/${PROJECT}/memories`);
     const listBody = await list.json();
-    expect(listBody.memories).toHaveLength(4);
+    expect(listBody.memories).toHaveLength(2);
+  });
+
+  it('pages the management list with limit and offset', async () => {
+    const app = appWith(
+      Array.from({ length: 5 }, (_, i) =>
+        record({ id: `mmem_${i}`, content: `Distinct statement number ${i} long enough.` }),
+      ),
+    );
+
+    const res = await app.request(`/v1/projects/${PROJECT}/memories?limit=2&offset=2`);
+    const body = await res.json();
+
+    expect(body.memories.map((m: MemoryRecord) => m.id)).toEqual(['mmem_2', 'mmem_3']);
   });
 
   it('rejects over-length content and title with 400', async () => {
@@ -130,5 +134,48 @@ describe('memory routes retrieval contract', () => {
     });
     expect(res.status).toBe(409);
     expect((await res.json()).error.code).toBe('MEMORY_CONFLICT');
+  });
+
+  it('syncs file entries idempotently via POST /sync', async () => {
+    const rows: MemoryRecord[] = [];
+    const app = appWith(rows);
+    const body = {
+      entries: [{ kind: 'workflow', content: 'Run the release steps in dependency order now.' }],
+    };
+
+    const first = await app.request(`/v1/projects/${PROJECT}/memories/sync`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ created: 1, updated: 0, upserted: 1 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.citations[0]!.conversationId).toBe('local:MEMORY.md');
+
+    const second = await app.request(`/v1/projects/${PROJECT}/memories/sync`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect(await second.json()).toMatchObject({ created: 0, updated: 1, upserted: 1 });
+    expect(rows).toHaveLength(1);
+  });
+
+  it('rejects invalid sync payloads with 400', async () => {
+    const app = appWith([]);
+    const post = (payload: unknown) =>
+      app.request(`/v1/projects/${PROJECT}/memories/sync`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+    expect((await post({})).status).toBe(400);
+    expect(
+      (await post({ entries: [{ kind: 'nope', content: 'a valid enough statement.' }] })).status,
+    ).toBe(400);
+    expect((await post({ entries: [{ kind: 'workflow', content: 'short' }] })).status).toBe(400);
+    expect((await post({ entries: 'nope' })).status).toBe(400);
   });
 });

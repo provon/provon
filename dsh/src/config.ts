@@ -1,12 +1,17 @@
 import os from 'node:os';
 import path from 'node:path';
 import Schema from '@deepseek-ai/schemastery';
+import { MEMORY_DOCUMENT_FILENAME } from '@provon/memory';
 import { normalizeApiOrigin, resolveOtelOrigin } from './endpoints.js';
 
 export type ProtectionMode = 'observe' | 'protect';
 export type TraceContent = 'full' | 'summary';
 export type GuardFailMode = 'open' | 'closed';
-export type MemoryMode = 'off' | 'mcp' | 'inject' | 'both';
+/**
+ * Memory delivery. `inject` loads and reconciles the workspace MEMORY.md and
+ * enables baseline + per-turn recall; `off` disables all memory injection.
+ */
+export type MemoryMode = 'off' | 'inject';
 
 /**
  * Plugin configuration. Every deployment-varying value is a field so it can be
@@ -38,8 +43,10 @@ export interface Config {
   spoolDir?: string;
   /** Workbench origin used for session links; defaults to `apiOrigin`. */
   workbenchUrl?: string;
-  /** Memory read integration chosen at install: MCP search and/or injection. */
+  /** Memory delivery: file-first MEMORY.md baseline + per-turn recall, or off. */
   memoryMode: MemoryMode;
+  /** Workspace memory document relative to the session cwd or an absolute path. */
+  memoryFile: string;
 }
 
 export const Config: Schema<Config> = Schema.object({
@@ -73,9 +80,12 @@ export const Config: Schema<Config> = Schema.object({
   flushIntervalMs: Schema.number().min(250).max(60_000).step(1).default(2_000),
   spoolDir: Schema.string().description('Offline trace queue; defaults to $DSH_HOME/provon/spool.'),
   workbenchUrl: Schema.string().description('Workbench origin for session links.'),
-  memoryMode: Schema.union(['off', 'mcp', 'inject', 'both'] as const)
-    .description('Memory integration: MCP search_memories and/or context injection.')
-    .default('mcp'),
+  memoryMode: Schema.union(['off', 'inject'] as const)
+    .description('Memory delivery: inject the workspace MEMORY.md snapshot (with DB sync), or off.')
+    .default('inject'),
+  memoryFile: Schema.string()
+    .description('Memory document path; relative to the session workspace, or absolute.')
+    .default(MEMORY_DOCUMENT_FILENAME),
 });
 
 /** Config with environment fallbacks and derived paths applied. */
@@ -106,13 +116,14 @@ export function resolveConfig(
     traceContent: config.traceContent === 'summary' ? 'summary' : 'full',
     guardFailMode: config.guardFailMode === 'closed' ? 'closed' : 'open',
     memoryMode: normalizeMemoryMode(config.memoryMode),
+    memoryFile: config.memoryFile?.trim() || MEMORY_DOCUMENT_FILENAME,
     spoolDir: config.spoolDir?.trim() || path.join(dshHome(env), 'provon', 'spool'),
     workbenchUrl: config.workbenchUrl?.trim() || apiOrigin,
   };
 }
 
 function normalizeMemoryMode(value: unknown): MemoryMode {
-  return value === 'off' || value === 'inject' || value === 'both' ? value : 'mcp';
+  return value === 'off' ? 'off' : 'inject';
 }
 
 function firstNonEmpty(...values: Array<string | undefined>): string | undefined {

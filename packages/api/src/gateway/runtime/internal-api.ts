@@ -24,6 +24,12 @@ export interface GatewayRuntimeBinding {
   fetch(request: Request): Promise<Response>;
 }
 
+export interface GatewayModelTraceWire {
+  traceId: string;
+  parentSpanId: string;
+  purpose?: 'guardrail' | 'memory';
+}
+
 export interface GatewayModelServiceRequest {
   organizationId: string;
   projectId: string;
@@ -32,6 +38,7 @@ export interface GatewayModelServiceRequest {
   jsonMode?: boolean;
   temperature?: number;
   maxTokens?: number;
+  trace?: GatewayModelTraceWire;
 }
 
 export interface GatewayModelDecisionServiceRequest {
@@ -44,6 +51,7 @@ export interface GatewayModelDecisionServiceRequest {
   jsonMode?: boolean;
   temperature?: number;
   maxTokens?: number;
+  trace?: GatewayModelTraceWire;
 }
 
 export interface GatewayDefaultDecisionModelServiceResponse {

@@ -36,6 +36,7 @@
       "@provon/guardrails/profile": ["packages/guardrails/src/profile.ts"],
       "@provon/guardrails/tool-checks": ["packages/guardrails/src/tool-checks.ts"],
       "@provon/guardrails/agent-tool-evidence": ["packages/guardrails/src/agent-tool-evidence.ts"],
+      "@provon/guardrails/agent-tool-review": ["packages/guardrails/src/agent-tool-review.ts"],
       "@provon/guardrails/evidence-capture": ["packages/guardrails/src/evidence-capture.ts"],
       "@provon/guardrails/evaluation-order": ["packages/guardrails/src/evaluation-order.ts"],
       "@provon/guardrails/rule-projection": ["packages/guardrails/src/rule-projection.ts"],

@@ -1,4 +1,6 @@
 import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
+import type { MemoryKind } from '@provon/memory';
+import path from 'node:path';
 import type {
   Context,
   Logger,
@@ -15,7 +17,10 @@ import { traceLink } from './endpoints.js';
 import { SpanExporter } from './exporter.js';
 import { ToolGuard, buildGuardFallbackSpan, type LastGuardDecision } from './guard.js';
 import type { GuardDecisionRecord } from './guard-record.js';
-import { MemoryContextCache } from './memory-injection.js';
+import { MemoryFileStore, resolveMemoryFilePath } from './memory-file.js';
+import { SessionMemoryContext } from './memory-session-context.js';
+import { MemorySyncEngine, type MemorySyncOutcome } from './memory-sync-engine.js';
+import { JsonMemorySyncStateStore, memorySyncStatePath } from './memory-sync-state.js';
 import { SpanSpool } from './spool.js';
 import { TraceManager } from './trace-manager.js';
 
@@ -37,13 +42,15 @@ export class ProvonRuntime {
   readonly exporter: SpanExporter | null;
   readonly guard: ToolGuard;
   readonly trace: TraceManager;
-  readonly memoryContext: MemoryContextCache;
+  readonly memoryContext: SessionMemoryContext;
   readonly state: RuntimeState = { ready: false, invalidKey: false };
 
   private timer: ReturnType<typeof setInterval> | undefined;
   private lastDecision: LastGuardDecision | undefined;
   private readonly lastTraceBySession = new Map<string, string>();
   private latestTraceId: string | undefined;
+  private readonly syncEngines = new Map<string, MemorySyncEngine>();
+  private readyPromise: Promise<void> | undefined;
 
   constructor(ctx: Context, config: Config) {
     this.config = resolveConfig(config);
@@ -81,10 +88,210 @@ export class ProvonRuntime {
         this.logger.warn(`Provon session projection failed: ${errorMessage(error)}`),
     });
     this.guard = new ToolGuard(this);
-    this.memoryContext = new MemoryContextCache(
-      (query) => (this.client ? this.client.fetchMemoryContext(query) : Promise.resolve(null)),
-      this.logger,
-    );
+    this.memoryContext = new SessionMemoryContext(async (sessionId, cwdHint) => {
+      await this.waitForProjectReady();
+      const hintedCwd = cwdHint?.trim();
+      if (hintedCwd) this.trace.rememberCwd(sessionId, hintedCwd);
+      const cwd = hintedCwd || this.sessionCwd(sessionId);
+      const filePath = resolveMemoryFilePath(cwd, this.config.memoryFile);
+      if (!filePath) return [];
+      // Reconcile file ↔ DB once per session before freezing the baseline, but
+      // never let a slow API hold the first turn beyond the warm budget: the
+      // local file is the authoritative injection layer and the reconciliation
+      // keeps running in the background after the deadline.
+      await this.boundedMemoryReconcile(filePath);
+      return new MemoryFileStore(filePath, this.logger).listEntries();
+    }, this.logger);
+  }
+
+  /** Maximum time the first-turn snapshot waits for the remote reconciliation. */
+  private static readonly MEMORY_WARM_BUDGET_MS = 3_000;
+
+  private async boundedMemoryReconcile(filePath: string): Promise<void> {
+    const engine = this.memorySyncEngineFor(filePath);
+    await Promise.race([
+      engine.reconcile().catch((error) => {
+        this.logger.debug?.(`provon memory warm sync failed: ${errorMessage(error)}`);
+      }),
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ProvonRuntime.MEMORY_WARM_BUDGET_MS);
+        timer.unref?.();
+      }),
+    ]);
+  }
+
+  /** Start background discovery and keep its promise for first-turn sync. */
+  kickOff(): void {
+    this.readyPromise = this.start().catch(() => undefined);
+  }
+
+  private async waitForProjectReady(timeoutMs = 2_500): Promise<void> {
+    if (!this.readyPromise) return;
+    await Promise.race([
+      this.readyPromise,
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+
+  /** Resolve the MEMORY.md path for a session (used by injection and /provon remember). */
+  memoryFilePathFor(sessionId?: string): string | undefined {
+    return resolveMemoryFilePath(this.sessionCwd(sessionId), this.config.memoryFile);
+  }
+
+  /** One reconciler per absolute MEMORY.md path, serializing its syncs. */
+  private memorySyncEngineFor(filePath: string): MemorySyncEngine {
+    const existing = this.syncEngines.get(filePath);
+    if (existing) return existing;
+    const engine = new MemorySyncEngine({
+      file: new MemoryFileStore(filePath, this.logger),
+      remote: this.client,
+      state: new JsonMemorySyncStateStore(this.memoryStatePathFor(filePath)),
+      logger: this.logger,
+      onUnauthorized: () => this.markInvalidKey(),
+    });
+    this.syncEngines.set(filePath, engine);
+    return engine;
+  }
+
+  private memoryStatePathFor(filePath: string): string {
+    const dataDir = path.dirname(this.config.spoolDir);
+    return memorySyncStatePath(dataDir, filePath);
+  }
+
+  /** Structured explicit-write entry point for `/provon remember`. */
+  async rememberMemory(
+    sessionId: string | undefined,
+    input: { kind: MemoryKind; content: string },
+  ) {
+    const filePath = this.memoryFilePathFor(sessionId);
+    if (!filePath) throw new Error('No workspace directory is known for this session.');
+    const store = new MemoryFileStore(filePath, this.logger);
+    const saved = await store.remember(input);
+    const sync = await this.reconcileAfterWrite(filePath);
+
+    // The server holds a global deletion tombstone for this exact statement:
+    // roll back the just-written local bullet so the deletion stays sticky and
+    // no zombie memory is injected on this machine.
+    const blockedByTombstone = sync.tombstoned.includes(saved.fingerprint);
+    if (blockedByTombstone) {
+      await store.forget(saved.fingerprint).catch((error) => {
+        this.logger.warn?.(`Provon memory tombstone rollback failed: ${errorMessage(error)}`);
+      });
+    }
+    return { ...saved, sync, blockedByTombstone };
+  }
+
+  /** List the entries currently parseable from the session MEMORY.md. */
+  async listMemories(sessionId: string | undefined) {
+    const filePath = this.memoryFilePathFor(sessionId);
+    if (!filePath) throw new Error('No workspace directory is known for this session.');
+    const entries = await new MemoryFileStore(filePath, this.logger).listEntries();
+    return { filePath, entries };
+  }
+
+  /**
+   * Remove one entry by fingerprint and reconcile tombstones with the remote.
+   * With `global`, the shared project row is deleted first (which records a
+   * server tombstone); a remote auth/network failure aborts before the local
+   * file is touched so the two scopes never silently diverge.
+   */
+  async forgetMemory(
+    sessionId: string | undefined,
+    fingerprint: string,
+    options: { global?: boolean } = {},
+  ) {
+    const filePath = this.memoryFilePathFor(sessionId);
+    if (!filePath) throw new Error('No workspace directory is known for this session.');
+
+    let globalDelete: { attempted: boolean; resolved: boolean } = {
+      attempted: false,
+      resolved: false,
+    };
+    if (options.global) {
+      globalDelete = await this.deleteGlobalMemory(filePath, fingerprint);
+    }
+
+    const store = new MemoryFileStore(filePath, this.logger);
+    const removed = await store.forget(fingerprint);
+    if (!removed.removed) return { ...removed, sync: null, globalDelete };
+    const sync = await this.reconcileAfterWrite(filePath);
+    return { ...removed, sync, globalDelete };
+  }
+
+  /** Resolve the shared memory id for a fingerprint and DELETE it. */
+  private async deleteGlobalMemory(
+    filePath: string,
+    fingerprint: string,
+  ): Promise<{ attempted: boolean; resolved: boolean }> {
+    if (!this.client) {
+      throw new Error('Global delete needs a connected Provon project key (set apiKey/apiKeyEnv).');
+    }
+    // Pulled entries carry the server id in their provenance anchor.
+    const entries = await new MemoryFileStore(filePath, this.logger).listEntries();
+    const anchorSource = entries.find((entry) => entry.fingerprint === fingerprint)?.source;
+    const anchorId = anchorSource?.startsWith('provon:')
+      ? anchorSource.slice('provon:'.length)
+      : undefined;
+
+    let memoryId = anchorId;
+    if (!memoryId) {
+      const remote = await this.client.listMemories();
+      memoryId = remote.find((record) => record.fingerprint === fingerprint)?.id;
+    }
+    if (!memoryId) {
+      // Already absent from the store (deleted/never pushed). The local
+      // removal still proceeds; there is no row to tombstone.
+      return { attempted: true, resolved: false };
+    }
+    try {
+      await this.client.deleteMemory(memoryId);
+    } catch (error) {
+      // DELETE is idempotent for this use case: the row was already removed
+      // (Workbench/another workspace), so the deletion intent is satisfied
+      // and the local bullet can still be removed. Other statuses (401/403/
+      // network) propagate so the local file is left untouched.
+      if ((error as { status?: unknown } | null)?.status !== 404) throw error;
+      this.logger.debug?.(`Provon memory global delete: ${memoryId} already absent (404).`);
+    }
+    return { attempted: true, resolved: true };
+  }
+
+  /** Reconcile after a local mutation; a sync failure never undoes the write. */
+  private async reconcileAfterWrite(filePath: string): Promise<MemorySyncOutcome> {
+    try {
+      return await this.memorySyncEngineFor(filePath).reconcile();
+    } catch (error) {
+      const message = errorMessage(error);
+      this.logger.warn(`Provon memory sync failed after write: ${message}`);
+      return {
+        synced: false,
+        pulled: 0,
+        pushed: 0,
+        pushForbidden: false,
+        unauthorized: false,
+        remoteReachable: false,
+        skippedInvalid: 0,
+        tombstoned: [],
+        conflicts: 0,
+        error: message,
+      };
+    }
+  }
+
+  /** One-line last-sync health for `/provon status`; null when nothing to show. */
+  async memoryStatusLine(sessionId?: string): Promise<string | null> {
+    if (this.config.memoryMode !== 'inject') return null;
+    const filePath = this.memoryFilePathFor(sessionId);
+    if (!filePath) return null;
+    const state = await new JsonMemorySyncStateStore(this.memoryStatePathFor(filePath)).load();
+    // A missing write scope is a durable mode, not a transient failure: present
+    // it as pull-only even though the failed attempt also recorded lastError.
+    if (state.pushForbidden) return 'Memory sync: pull only (project key lacks memory:write).';
+    if (state.lastError) return `Memory sync: last error — ${state.lastError}`;
+    if (state.lastSyncAt) {
+      return `Memory sync: last reconciled ${ageLabel(Date.now() - state.lastSyncAt)}.`;
+    }
+    return null;
   }
 
   get canSend(): boolean {
@@ -275,9 +482,7 @@ export class ProvonRuntime {
         this.config.guardEnabled ? `on (fail ${this.config.guardFailMode})` : 'off'
       }`,
       `Memory: ${this.config.memoryMode}${
-        this.config.memoryMode === 'inject' || this.config.memoryMode === 'both'
-          ? ' (project context auto-injected)'
-          : ''
+        this.config.memoryMode === 'inject' ? ` (${this.config.memoryFile} + DB sync)` : ''
       }`,
     );
     if (this.lastDecision) {
@@ -302,6 +507,7 @@ export class ProvonRuntime {
   }
 
   async disposeSession(session: Session): Promise<void> {
+    this.memoryContext.forgetSession(session.id);
     try {
       await this.trace.dispose(session);
       await this.exporter?.flush();

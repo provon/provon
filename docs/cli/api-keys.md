@@ -45,14 +45,15 @@ flowchart LR
 
 ### Capabilities
 
-Omitting `--capabilities` grants the nine default capabilities: `telemetry:ingest`,
-`telemetry:read`, `diagnostics:read`, `rules:read`, `memory:read`, `gateway:invoke`,
-`guard:invoke`, `model-pricing:read`, `workspace:read`.
+Omitting `--capabilities` grants the ten default capabilities: `telemetry:ingest`,
+`telemetry:read`, `diagnostics:read`, `rules:read`, `memory:read`, `memory:write`,
+`gateway:invoke`, `guard:invoke`, `model-pricing:read`, `workspace:read`.
 
-Any of these may be named explicitly too: `diagnostics:write`, `rules:write`, `memory:write`,
+Any of these may be named explicitly too: `diagnostics:write`, `rules:write`,
 `gateway:manage`, `mcp:invoke`, `mcp:manage`, `model-pricing:write`, `workspace:write`,
-`models:manage`. Invalid values fail argument parsing and print the full allowed list. The
-capability contract is documented in [API authentication](../api/authentication.md).
+`models:manage` (and an explicit capability set can omit `memory:write` for a read-only key).
+Invalid values fail argument parsing and print the full allowed list. The capability contract is
+documented in [API authentication](../api/authentication.md).
 
 ## Usage policies
 

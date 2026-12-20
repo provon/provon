@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "dac12e81-a659-4680-80ee-0baf680bd580",
+  "id": "01428e0e-2b09-4301-9bd4-b67f77504d19",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "background_coordinator_leases": {
@@ -3166,14 +3166,6 @@
           "autoincrement": false,
           "default": 0
         },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'active'"
-        },
         "fingerprint": {
           "name": "fingerprint",
           "type": "text",
@@ -3188,13 +3180,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'[]'"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "revision": {
           "name": "revision",
@@ -3220,20 +3205,10 @@
         }
       },
       "indexes": {
-        "idx_memories_project_status": {
-          "name": "idx_memories_project_status",
-          "columns": ["project_id", "status"],
-          "isUnique": false
-        },
         "memories_project_fingerprint_unique": {
           "name": "memories_project_fingerprint_unique",
           "columns": ["project_id", "fingerprint"],
           "isUnique": true
-        },
-        "idx_memories_expiry": {
-          "name": "idx_memories_expiry",
-          "columns": ["status", "expires_at"],
-          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -3258,12 +3233,67 @@
         "memories_kind_check": {
           "name": "memories_kind_check",
           "value": "\"memories\".\"kind\" in ('user_preference', 'project_convention', 'architecture_decision', 'environment_fact', 'workflow')"
-        },
-        "memories_status_check": {
-          "name": "memories_status_check",
-          "value": "\"memories\".\"status\" in ('active', 'superseded', 'expired')"
         }
       }
+    },
+    "memory_tombstones": {
+      "name": "memory_tombstones",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "memory_id": {
+          "name": "memory_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_memory_tombstones_project": {
+          "name": "idx_memory_tombstones_project",
+          "columns": ["project_id"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "memory_tombstones_project_id_projects_id_fk": {
+          "name": "memory_tombstones_project_id_projects_id_fk",
+          "tableFrom": "memory_tombstones",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "memory_tombstones_project_id_fingerprint_pk": {
+          "columns": ["project_id", "fingerprint"],
+          "name": "memory_tombstones_project_id_fingerprint_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
     },
     "organization_telemetry_retention_states": {
       "name": "organization_telemetry_retention_states",

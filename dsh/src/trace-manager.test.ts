@@ -57,4 +57,26 @@ describe('TraceManager', () => {
     expect(childRoot?.attributes['gen_ai.agent.name']).toBe('Independent review');
     expect(childRoot?.conversation_id).toBe('parent');
   });
+
+  it('captures cwd on the trace-disabled observe path and from pre-step hints', () => {
+    const manager = new TraceManager({
+      content: 'full',
+      resourceAttributes: () => ({}),
+      sink: () => undefined,
+      onTrace: () => undefined,
+    });
+
+    // traceEnabled=false routes events through observe(); cwd must still be known.
+    manager.observe(
+      { id: 's1', header: { cwd: '/ws-from-header' } },
+      event('session/start', 1, {}),
+    );
+    expect(manager.cwdFor('s1')).toBe('/ws-from-header');
+
+    manager.observe({ id: 's2' }, event('working-directory/change', 2, { cwd: '/ws-changed' }));
+    expect(manager.cwdFor('s2')).toBe('/ws-changed');
+
+    manager.rememberCwd('s3', '/ws-prestep');
+    expect(manager.cwdFor('s3')).toBe('/ws-prestep');
+  });
 });

@@ -57,19 +57,15 @@ const document = {
   memory: {
     rules: [
       {
-        id: 'memrl_user_preferences',
-        key: 'user-preferences',
-        name: 'User preferences',
+        id: 'memrl_memory',
+        key: 'memory',
+        name: 'Memory extraction',
         description: '',
         status: 'disabled',
         configuration: {
-          keywords: [],
-          kinds: ['user_preference'],
-          focus: [],
+          focusPoints: ['build and test commands'],
+          screeningModel: null,
           extractionModel: null,
-          minConfidence: 0.6,
-          ttlDays: null,
-          maxMemoriesPerRun: 20,
         },
       },
     ],

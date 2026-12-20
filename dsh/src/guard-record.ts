@@ -11,7 +11,7 @@ export interface GuardDecisionRecord {
   at: number;
   startedAt: number;
   decision: 'allow' | 'deny' | 'ask' | 'error';
-  mode: 'off' | 'audit' | 'enforce' | null;
+  mode: 'off' | 'enforce' | null;
   matched: boolean;
   wouldBlock: boolean;
   wouldAsk: boolean;

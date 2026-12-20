@@ -5,13 +5,12 @@ import { isMemoryKind, type MemoryKind } from './memory-kinds.js';
  * may reuse in later agent sessions. Memories are project-scoped in phase one:
  * there is no user or organization axis.
  *
- * `status` is the current-state lifecycle; extraction run history stays in
- * telemetry and is never duplicated here (same split as Findings).
+ * There is deliberately no soft lifecycle status: a memory is either present
+ * or deleted. Deletion is a hard row remove plus a fingerprint tombstone that
+ * blocks revival, so an explicit delete stays durable while edits keep the same
+ * row and fingerprint. Extraction run history stays in telemetry and is never
+ * duplicated here (same split as Findings).
  */
-
-export type MemoryStatus = 'active' | 'superseded' | 'expired';
-
-export const MEMORY_STATUSES = ['active', 'superseded', 'expired'] as const;
 
 export interface MemoryCitation {
   conversationId: string;
@@ -35,14 +34,11 @@ export interface MemoryRecord {
   title?: string;
   topics: string[];
   confidence: number;
-  status: MemoryStatus;
   /** Content+kind fingerprint used for idempotent dedup. */
   fingerprint: string;
   citations: MemoryCitation[];
   createdAt: number;
   updatedAt: number;
-  /** Epoch ms; null means the memory does not expire. */
-  expiresAt: number | null;
   revision: number;
 }
 
@@ -57,7 +53,6 @@ export interface MemoryRecordInput {
   fingerprint: string;
   citations: readonly MemoryCitation[];
   now: number;
-  expiresAt?: number | null;
 }
 
 export const MEMORY_CONTENT_MAX_LENGTH = 1_000;
@@ -76,25 +71,12 @@ export function createMemoryRecord(input: MemoryRecordInput): MemoryRecord {
     ...(input.title?.trim() ? { title: input.title.trim() } : {}),
     topics: [...(input.topics ?? [])].slice(0, MEMORY_TOPIC_MAX_COUNT),
     confidence: input.confidence,
-    status: 'active',
     fingerprint: input.fingerprint,
     citations: [...input.citations].slice(0, MEMORY_CITATION_MAX_COUNT),
     createdAt: now,
     updatedAt: now,
-    expiresAt: input.expiresAt ?? null,
     revision: 1,
   };
-}
-
-export function isMemoryStatus(value: unknown): value is MemoryStatus {
-  return typeof value === 'string' && (MEMORY_STATUSES as readonly string[]).includes(value);
-}
-
-/** A memory is retrievable when active and not past its expiry. */
-export function isMemoryRetrievable(record: MemoryRecord, nowMs: number): boolean {
-  if (record.status !== 'active') return false;
-  if (record.expiresAt !== null && record.expiresAt <= nowMs) return false;
-  return true;
 }
 
 /** Structural guard for rows crossing the persistence/API boundary. */
@@ -106,7 +88,6 @@ export function isMemoryRecord(value: unknown): value is MemoryRecord {
     typeof record.projectId === 'string' &&
     typeof record.content === 'string' &&
     isMemoryKind(record.kind) &&
-    isMemoryStatus(record.status) &&
     Array.isArray(record.citations)
   );
 }

@@ -40,9 +40,9 @@ export function registerPluginCommands(program: Command, runtime: CliRuntime): v
     .option('--mode <protect|observe>', 'plugin enforcement mode', 'protect')
     .option('--fail-mode <open|closed>', 'decision when the API cannot answer')
     .option(
-      '--memory-mode <off|mcp|inject|both>',
-      'memory read integration (mcp uses search_memories; inject needs a host context seam)',
-      'mcp',
+      '--memory-mode <off|inject>',
+      'memory delivery: inject the workspace MEMORY.md with DB sync, or off',
+      'inject',
     )
     .action(
       (
@@ -53,7 +53,7 @@ export function registerPluginCommands(program: Command, runtime: CliRuntime): v
           apiOrigin?: string;
           mode?: 'protect' | 'observe';
           failMode?: 'open' | 'closed';
-          memoryMode?: 'off' | 'mcp' | 'inject' | 'both';
+          memoryMode?: 'off' | 'inject';
         },
       ) =>
         runCommandAction(runtime, async () => {

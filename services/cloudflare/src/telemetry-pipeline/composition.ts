@@ -18,6 +18,7 @@ import {
   TraceConversationEvidenceReader,
 } from '@provon/api/memory/memory-extraction-recorder';
 import { GatewayMemoryModel } from '@provon/api/memory/gateway-memory-model';
+import { TraceStoreMemoryExtractionSpanSink } from '@provon/api/memory/memory-extraction-span';
 import { DrizzleMemoryStore } from '@provon/meta-store/memory/memory-store';
 import { CloudflareGatewayRuntimeClient } from '../platform/gateway-client.js';
 import type { IngestQueue } from '@provon/observability/ingest/queue';
@@ -216,6 +217,9 @@ export async function getTelemetryPipelineRuntime(
               projectOrganizations,
             }),
           }),
+          {
+            spanSink: new TraceStoreMemoryExtractionSpanSink(observability.traceStore),
+          },
         )
       : undefined;
 

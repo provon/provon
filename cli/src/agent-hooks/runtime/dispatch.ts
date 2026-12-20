@@ -538,9 +538,9 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
 
 /**
  * Best-effort automatic memory injection for hosts with a verified
- * additional-context stdout contract (Claude Code and Cursor). Other hosts
- * retrieve memories through the MCP `search_memories` tool. Never throws: a
- * memory outage must not affect trace capture or the agent.
+ * additional-context stdout contract (Claude Code and Cursor). Other hosts read
+ * the file-first MEMORY.md loop or the Memory REST API. Never throws: a memory
+ * outage must not affect trace capture or the agent.
  */
 async function maybeInjectMemoryContext(input: {
   targets: readonly ResolvedTraceTarget[];
@@ -556,7 +556,10 @@ async function maybeInjectMemoryContext(input: {
     const target = input.targets.find((candidate) => memoryInjectionEnabled(candidate.memoryMode));
     if (!target) return;
     const query = extractMemoryContextQuery(input.payload);
-    const context = await fetchMemoryContext(target, query);
+    // Session start delivers the stable core (baseline); each prompt delivers
+    // query-ranked recall. Both render through the same server injection contract.
+    const layer = eventKind === 'session_start' ? 'baseline' : 'recall';
+    const context = await fetchMemoryContext(target, query, 4_000, layer);
     if (!context) return;
     const output = renderMemoryContextOutput(host, eventKind, context);
     if (!output) return;

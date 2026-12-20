@@ -1,66 +1,63 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BUILTIN_MEMORY_RULES,
+  DEFAULT_MEMORY_FOCUS_POINTS,
+  MEMORY_RULE_DEFINITION,
+  MEMORY_RULE_KEY,
   defaultMemoryRuleConfiguration,
-  isMemoryRuleKey,
+  MAX_FOCUS_POINTS,
   normalizeMemoryRuleConfiguration,
+  resolveMemoryRuleConfiguration,
 } from './memory-rule.js';
 
-describe('memory rule definitions', () => {
-  it('ships a stable built-in catalog with valid keys', () => {
-    expect(BUILTIN_MEMORY_RULES.length).toBeGreaterThanOrEqual(4);
-    for (const definition of BUILTIN_MEMORY_RULES) {
-      expect(isMemoryRuleKey(definition.key)).toBe(true);
-      expect(definition.kinds.length).toBeGreaterThan(0);
-      expect(definition.defaultConfiguration.kinds).toEqual([...definition.kinds]);
-    }
+describe('memory policy definition', () => {
+  it('ships a single stable policy with recommended focus points', () => {
+    expect(MEMORY_RULE_KEY).toBe('memory');
+    expect(MEMORY_RULE_DEFINITION.key).toBe('memory');
+    expect(DEFAULT_MEMORY_FOCUS_POINTS.length).toBeGreaterThanOrEqual(10);
   });
 
   it('returns an independent default configuration copy', () => {
-    const a = defaultMemoryRuleConfiguration('user-preferences');
-    const b = defaultMemoryRuleConfiguration('user-preferences');
-    a.focus.push('mutated');
-    expect(b.focus).not.toContain('mutated');
+    const a = defaultMemoryRuleConfiguration();
+    const b = defaultMemoryRuleConfiguration();
+    a.focusPoints.push('mutated');
+    expect(b.focusPoints).not.toContain('mutated');
+    expect(a.screeningModel).toBeNull();
+    expect(a.extractionModel).toBeNull();
   });
 });
 
 describe('normalizeMemoryRuleConfiguration', () => {
-  it('normalizes keywords and focus (trim, dedupe, NFKC)', () => {
+  it('normalizes focus points (trim, collapse whitespace, dedupe case-insensitively)', () => {
     const config = normalizeMemoryRuleConfiguration({
-      keywords: ['  React  ', 'react', ''],
-      focus: ['  Tests ', 'Tests'],
+      focusPoints: ['  React  ', 'react', 'Build   commands', ''],
     });
-    expect(config.keywords).toEqual(['React']);
-    expect(config.focus).toEqual(['Tests']);
+    expect(config.focusPoints).toEqual(['React', 'Build commands']);
   });
 
-  it('rejects unknown kinds and falls back to the provided kinds', () => {
-    const config = normalizeMemoryRuleConfiguration({ kinds: ['not-a-kind', 'user_preference'] }, [
-      'project_convention',
-    ]);
-    expect(config.kinds).toEqual(['user_preference']);
+  it('caps the number and length of focus points', () => {
+    const many = Array.from({ length: MAX_FOCUS_POINTS + 50 }, (_, i) => `focus point number ${i}`);
+    const config = normalizeMemoryRuleConfiguration({ focusPoints: many });
+    expect(config.focusPoints).toHaveLength(MAX_FOCUS_POINTS);
 
-    const empty = normalizeMemoryRuleConfiguration({ kinds: [] }, ['workflow']);
-    expect(empty.kinds).toEqual(['workflow']);
+    const long = normalizeMemoryRuleConfiguration({ focusPoints: ['x'.repeat(300)] });
+    expect(long.focusPoints[0]).toHaveLength(200);
   });
 
-  it('clamps confidence, run size, and TTL', () => {
-    const config = normalizeMemoryRuleConfiguration({
-      minConfidence: 2,
-      maxMemoriesPerRun: 99999,
-      ttlDays: -5,
-    });
-    expect(config.minConfidence).toBe(1);
-    expect(config.maxMemoriesPerRun).toBe(100);
-    expect(config.ttlDays).toBeNull();
-  });
-
-  it('drops the removed merge policy from stale wire input and normalizes model ref', () => {
-    // Simulates an older stored/patched configuration that still carries mergeStrategy.
+  it('normalizes model refs and drops removed expert fields', () => {
     const config = normalizeMemoryRuleConfiguration(
-      JSON.parse('{"mergeStrategy":"append","extractionModel":"  model-x  "}'),
+      JSON.parse(
+        '{"screeningModel":"  cheap-model ","extractionModel":"","keywords":["x"],"kinds":["workflow"],"ttlDays":30}',
+      ),
     );
-    expect('mergeStrategy' in config).toBe(false);
-    expect(config.extractionModel).toBe('model-x');
+    expect(config.screeningModel).toBe('cheap-model');
+    expect(config.extractionModel).toBeNull();
+    expect('keywords' in config).toBe(false);
+    expect('kinds' in config).toBe(false);
+    expect('ttlDays' in config).toBe(false);
+  });
+
+  it('fills recommended focus points when the resolved list is empty', () => {
+    const resolved = resolveMemoryRuleConfiguration({ focusPoints: [] });
+    expect(resolved.focusPoints).toEqual([...DEFAULT_MEMORY_FOCUS_POINTS]);
   });
 });

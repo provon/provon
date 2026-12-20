@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>The decision layer for agents</b><br/>
-  <sub>Guard every model call and tool action with rules, decision models, or any LLM.</sub>
+  <sub>Every agent action, decided by rules, decision models, or LLMs.</sub>
 </p>
 
 <p align="center">
@@ -54,10 +54,10 @@ LLM checks stop bad actions before they run; every decision becomes evidence tha
   recurring failures into reviewable [Findings](./docs/findings/index.md) with citations and repair
   handoff to GitHub, GitLab, Linear, or Jira.
 - **Memory** — settled conversations yield cited [durable memories](./docs/memory/index.md)
-  (conventions, decisions, preferences) injected into the next session via
-  [hooks/DSH](./docs/memory/injection.md) or the MCP `search_memories` tool.
+  (conventions, decisions, preferences) that sync with the workspace `MEMORY.md` and reach the next
+  session via [hooks/DSH](./docs/memory/injection.md).
 - **Investigation MCP** — [`@provon/mcp-server`](./docs/connect/mcp-server.md) lets any MCP client
-  query one project's traces, Findings, and memories (read-only by default).
+  query one project's traces, Findings, and rules (read-only by default).
 - **Self-host anywhere** — [Node.js](./docs/self-hosting/node.md) (SQLite/libSQL + DuckDB) or
   [Cloudflare](./docs/self-hosting/cloudflare.md) (Workers + D1 + Queues).
 

@@ -1,39 +1,48 @@
-import { MEMORY_KINDS, isMemoryKind, type MemoryKind } from './memory-kinds.js';
 import { hashBuiltinMemoryRuleId } from './memory-ids.js';
 
 /**
- * Product-facing memory rule configuration. A rule answers "what should this
- * project remember from settled conversations and under which policy". The
- * neutral `@provon/rules` statement carries trigger/match/evaluator/action; this
- * configuration is the memory-owned vocabulary projected into evaluator params.
+ * Product-facing memory policy.
+ *
+ * Memory has exactly one extraction policy per project. The user expresses what
+ * is worth remembering as a list of free-text focus points; a cheap screening
+ * model decides whether a settled conversation is relevant before the more
+ * expensive extractor runs. The five memory kinds are output vocabulary only:
+ * the extractor classifies each statement and the user can reclassify it later.
+ *
+ * The neutral `@provon/rules` statement still carries trigger/match/evaluator;
+ * this configuration is the memory-owned vocabulary projected into evaluator
+ * params.
  */
 
-export const MEMORY_RULE_KEYS = [
-  'project-conventions',
-  'user-preferences',
-  'architecture-decisions',
-  'environment-facts',
-  'workflows',
-] as const;
+export const MEMORY_RULE_KEY = 'memory';
+export type MemoryRuleKey = typeof MEMORY_RULE_KEY;
 
-export type MemoryRuleKey = (typeof MEMORY_RULE_KEYS)[number];
 export type MemoryRuleStatus = 'enabled' | 'disabled';
 
+/** Publishing floor for extractor candidates; not exposed as a user control. */
+export const RECOMMENDED_MEMORY_CONFIDENCE = 0.6;
+/** Hard cap on memories one extraction run may publish. */
+export const DEFAULT_MAX_MEMORIES_PER_RUN = 20;
+export const MAX_MEMORIES_PER_RUN_CAP = 100;
+
+/** Focus-point list bounds: users may configure many, each a short phrase. */
+export const MAX_FOCUS_POINTS = 200;
+export const MAX_FOCUS_POINT_LENGTH = 200;
+
+/** Screening uses a smaller evidence window because it only judges relevance. */
+export const SCREENING_EVIDENCE_MAX_CHARS = 12_000;
+export const SCREENING_MAX_TOKENS = 256;
+
 export interface MemoryRuleConfiguration {
-  /** When non-empty, only conversations containing one of these keywords run. */
-  keywords: string[];
-  /** Memory kinds this rule is allowed to write. */
-  kinds: MemoryKind[];
-  /** Free-text focus areas handed to the extractor (what to look for). */
-  focus: string[];
-  /** Override the deployment extraction model; null uses the default. */
+  /** What this project wants remembered; the primary user-configured surface. */
+  focusPoints: string[];
+  /**
+   * Cheap relevance model ref. Configure a low-cost model to keep screening
+   * inexpensive; null falls back to the project default decision model.
+   */
+  screeningModel: string | null;
+  /** Extraction model ref; null uses the project default decision model. */
   extractionModel: string | null;
-  /** Minimum candidate confidence before a memory is published. */
-  minConfidence: number;
-  /** Lifetime in days; null keeps the memory until explicitly forgotten. */
-  ttlDays: number | null;
-  /** Upper bound on memories a single run may publish. */
-  maxMemoriesPerRun: number;
 }
 
 export interface MemoryRule {
@@ -49,190 +58,96 @@ export interface BuiltinMemoryRuleDefinition {
   key: MemoryRuleKey;
   name: string;
   description: string;
-  kinds: readonly MemoryKind[];
-  defaultFocus: readonly string[];
+  defaultFocusPoints: readonly string[];
   defaultConfiguration: MemoryRuleConfiguration;
 }
 
-export const RECOMMENDED_MEMORY_CONFIDENCE = 0.6;
-export const DEFAULT_MEMORY_TTL_DAYS: number | null = null;
-export const DEFAULT_MAX_MEMORIES_PER_RUN = 20;
-export const MAX_MEMORIES_PER_RUN_CAP = 100;
-export const MAX_TTL_DAYS = 3650;
-
-function defaultConfiguration(
-  kinds: readonly MemoryKind[],
-  focus: readonly string[],
-): MemoryRuleConfiguration {
-  return {
-    keywords: [],
-    kinds: [...kinds],
-    focus: [...focus],
-    extractionModel: null,
-    minConfidence: RECOMMENDED_MEMORY_CONFIDENCE,
-    ttlDays: DEFAULT_MEMORY_TTL_DAYS,
-    maxMemoriesPerRun: DEFAULT_MAX_MEMORIES_PER_RUN,
-  };
-}
-
-export const BUILTIN_MEMORY_RULES: readonly BuiltinMemoryRuleDefinition[] = [
-  builtinRule(
-    'project-conventions',
-    'Project conventions',
-    'Remember recurring coding conventions, commands, directory layout, and workflow rules the project enforces.',
-    ['project_convention', 'workflow'],
-    [
-      'coding conventions',
-      'build and test commands',
-      'directory and naming rules',
-      'review and commit workflow',
-    ],
-  ),
-  builtinRule(
-    'user-preferences',
-    'User preferences',
-    'Remember durable user preferences and working style expressed across conversations.',
-    ['user_preference'],
-    ['language and tone preferences', 'tooling choices', 'how the user wants work delivered'],
-  ),
-  builtinRule(
-    'architecture-decisions',
-    'Architecture decisions',
-    'Remember stable technical decisions, their rationale, and explicitly chosen trade-offs.',
-    ['architecture_decision'],
-    [
-      'framework and library choices',
-      'architecture boundaries',
-      'accepted trade-offs and rationale',
-    ],
-  ),
-  builtinRule(
-    'environment-facts',
-    'Environment facts',
-    'Remember stable local and deployment environment facts, endpoints, and required tooling.',
-    ['environment_fact'],
-    ['required runtimes and versions', 'local services and ports', 'environment setup steps'],
-  ),
-  builtinRule(
-    'workflows',
-    'Reusable workflows',
-    'Remember repeatable multi-step procedures that succeeded and can be reused.',
-    ['workflow'],
-    ['recurring operational procedures', 'release and deploy steps', 'troubleshooting runbooks'],
-  ),
+/**
+ * Recommended starting focus points, merged from the former five built-in
+ * families. They are prefilled but fully editable and removable.
+ */
+export const DEFAULT_MEMORY_FOCUS_POINTS: readonly string[] = [
+  'coding conventions and style rules',
+  'build, test, typecheck and lint commands',
+  'directory layout and naming rules',
+  'review, commit and pull-request workflow',
+  'durable user preferences: language, tone and delivery format',
+  'tooling choices and preferred libraries',
+  'framework and architecture choices with rationale',
+  'architecture boundaries and accepted trade-offs',
+  'required runtimes, versions and package managers',
+  'local services, ports and endpoints',
+  'environment setup and configuration steps',
+  'repeatable release and deploy procedures',
+  'troubleshooting runbooks and successful fixes',
 ];
 
-const RULE_DEFINITIONS = new Map(BUILTIN_MEMORY_RULES.map((rule) => [rule.key, rule]));
+export const MEMORY_RULE_DEFINITION: BuiltinMemoryRuleDefinition = {
+  key: MEMORY_RULE_KEY,
+  name: 'Memory extraction',
+  description:
+    'Extract durable, actionable facts from settled conversations that match the focus points below. A screening model filters irrelevant conversations first to reduce cost.',
+  defaultFocusPoints: DEFAULT_MEMORY_FOCUS_POINTS,
+  defaultConfiguration: {
+    focusPoints: [...DEFAULT_MEMORY_FOCUS_POINTS],
+    screeningModel: null,
+    extractionModel: null,
+  },
+};
 
-function builtinRule(
-  key: MemoryRuleKey,
-  name: string,
-  description: string,
-  kinds: readonly MemoryKind[],
-  focus: readonly string[],
-): BuiltinMemoryRuleDefinition {
-  return {
-    key,
-    name,
-    description,
-    kinds,
-    defaultFocus: focus,
-    defaultConfiguration: defaultConfiguration(kinds, focus),
-  };
-}
-
-export function memoryRuleDefinition(key: MemoryRuleKey): BuiltinMemoryRuleDefinition {
-  const definition = RULE_DEFINITIONS.get(key);
-  if (!definition) throw new Error(`Unknown memory rule definition: ${key}`);
-  return definition;
-}
-
-export function isMemoryRuleKey(value: string): value is MemoryRuleKey {
-  return (MEMORY_RULE_KEYS as readonly string[]).includes(value as MemoryRuleKey);
-}
-
-export function defaultMemoryRuleConfiguration(key: MemoryRuleKey): MemoryRuleConfiguration {
-  return structuredClone(memoryRuleDefinition(key).defaultConfiguration);
+export function defaultMemoryRuleConfiguration(): MemoryRuleConfiguration {
+  return structuredClone(MEMORY_RULE_DEFINITION.defaultConfiguration);
 }
 
 export function normalizeMemoryRuleConfiguration(
   input: Partial<MemoryRuleConfiguration> | undefined,
-  fallbackKinds?: readonly MemoryKind[],
 ): MemoryRuleConfiguration {
   const raw = input ?? {};
-  const keywords = normalizeStringList(raw.keywords, 64);
-  const focus = normalizeStringList(raw.focus, 32);
-  const kinds = normalizeKinds(raw.kinds, fallbackKinds);
-  const minConfidence = clampNumber(raw.minConfidence, 0, 1, RECOMMENDED_MEMORY_CONFIDENCE);
-  const maxMemoriesPerRun = clampInt(
-    raw.maxMemoriesPerRun,
-    1,
-    MAX_MEMORIES_PER_RUN_CAP,
-    DEFAULT_MAX_MEMORIES_PER_RUN,
-  );
-  const ttlDays = normalizeTtl(raw.ttlDays);
-  const extractionModel =
-    typeof raw.extractionModel === 'string' && raw.extractionModel.trim()
-      ? raw.extractionModel.trim()
-      : null;
   return {
-    keywords,
-    kinds,
-    focus,
-    extractionModel,
-    minConfidence,
-    ttlDays,
-    maxMemoriesPerRun,
+    focusPoints: normalizeFocusPoints(raw.focusPoints),
+    screeningModel: normalizeModelRef(raw.screeningModel),
+    extractionModel: normalizeModelRef(raw.extractionModel),
   };
 }
 
-function normalizeKinds(value: unknown, fallback: readonly MemoryKind[] | undefined): MemoryKind[] {
-  if (!Array.isArray(value)) return [...(fallback ?? MEMORY_KINDS)];
-  const seen = new Set<MemoryKind>();
-  const result: MemoryKind[] = [];
-  for (const entry of value) {
-    if (isMemoryKind(entry) && !seen.has(entry)) {
-      seen.add(entry);
-      result.push(entry);
-    }
+/**
+ * Merge a persisted/partial configuration over defaults. Missing focus points
+ * fall back to the recommended set so an empty/partial row never disables the
+ * policy silently.
+ */
+export function resolveMemoryRuleConfiguration(
+  input: Partial<MemoryRuleConfiguration> | undefined,
+): MemoryRuleConfiguration {
+  const normalized = normalizeMemoryRuleConfiguration(input);
+  if (normalized.focusPoints.length === 0) {
+    normalized.focusPoints = [...DEFAULT_MEMORY_FOCUS_POINTS];
   }
-  return result.length > 0 ? result : [...(fallback ?? MEMORY_KINDS)];
+  return normalized;
 }
 
-function normalizeStringList(value: unknown, max: number): string[] {
+function normalizeFocusPoints(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
   const result: string[] = [];
   for (const entry of value) {
     if (typeof entry !== 'string') continue;
-    const normalized = entry.normalize('NFKC').trim();
+    const normalized = entry.normalize('NFKC').replace(/\s+/g, ' ').trim();
+    if (!normalized) continue;
     const identity = normalized.toLowerCase();
-    if (!normalized || seen.has(identity)) continue;
+    if (seen.has(identity)) continue;
     seen.add(identity);
-    result.push(normalized.slice(0, 200));
-    if (result.length >= max) break;
+    result.push(normalized.slice(0, MAX_FOCUS_POINT_LENGTH));
+    if (result.length >= MAX_FOCUS_POINTS) break;
   }
   return result;
 }
 
-function normalizeTtl(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  const days = Math.floor(value);
-  if (days <= 0) return null;
-  return Math.min(days, MAX_TTL_DAYS);
+function normalizeModelRef(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, 200) : null;
 }
 
-function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, value));
-}
-
-function clampInt(value: unknown, min: number, max: number, fallback: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, Math.floor(value)));
-}
-
-export function hashMemoryRuleId(projectId: string, key: MemoryRuleKey): string {
+export function hashMemoryRuleId(projectId: string, key: string = MEMORY_RULE_KEY): string {
   return hashBuiltinMemoryRuleId(projectId, key);
 }

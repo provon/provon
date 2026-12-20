@@ -17,12 +17,10 @@ function memory(overrides: Partial<MemoryRecord> = {}): MemoryRecord {
     content: 'Use pnpm with frozen lockfiles in CI.',
     topics: ['pnpm', 'ci'],
     confidence: 0.91,
-    status: 'active',
     fingerprint: 'fp',
     citations: [],
     createdAt: 1,
     updatedAt: 2,
-    expiresAt: null,
     revision: 1,
     ...overrides,
   };
@@ -42,13 +40,12 @@ describe('memory view model', () => {
     expect(preview).toBe('a b…');
   });
 
-  it('filters by kind, status, and free text across title/content/topics', () => {
+  it('filters by kind and free text across title/content/topics', () => {
     const rows = [
       memory(),
       memory({
         id: 'mmem_2',
         kind: 'user_preference',
-        status: 'superseded',
         title: 'Tone',
         content: 'Prefer concise replies.',
         topics: ['tone'],
@@ -60,39 +57,21 @@ describe('memory view model', () => {
         topics: ['release'],
       }),
     ];
-    expect(filterMemories(rows, { query: '', kind: 'all', status: 'all' })).toHaveLength(3);
-    expect(filterMemories(rows, { query: 'pnpm', kind: 'all', status: 'all' })).toHaveLength(1);
-    expect(filterMemories(rows, { query: 'tone', kind: 'all', status: 'all' })).toHaveLength(1);
-    expect(filterMemories(rows, { query: '', kind: 'workflow', status: 'all' })).toHaveLength(1);
-    expect(filterMemories(rows, { query: '', kind: 'all', status: 'superseded' })).toHaveLength(1);
-    expect(filterMemories(rows, { query: 'pnpm', kind: 'workflow', status: 'all' })).toHaveLength(
-      0,
-    );
+    expect(filterMemories(rows, { query: '', kind: 'all' })).toHaveLength(3);
+    expect(filterMemories(rows, { query: 'pnpm', kind: 'all' })).toHaveLength(1);
+    expect(filterMemories(rows, { query: 'tone', kind: 'all' })).toHaveLength(1);
+    expect(filterMemories(rows, { query: '', kind: 'workflow' })).toHaveLength(1);
+    expect(filterMemories(rows, { query: 'pnpm', kind: 'workflow' })).toHaveLength(0);
   });
 
-  it('summarizes statuses and kinds', () => {
-    const summary = summarizeMemories(
-      [
-        memory(),
-        memory({ id: '2', kind: 'workflow', status: 'expired' }),
-        memory({ id: '3', kind: 'workflow', status: 'superseded' }),
-      ],
-      10_000,
-    );
-    expect(summary).toMatchObject({ total: 3, active: 1, expired: 1, superseded: 1 });
+  it('summarizes total and kinds', () => {
+    const summary = summarizeMemories([
+      memory(),
+      memory({ id: '2', kind: 'workflow' }),
+      memory({ id: '3', kind: 'workflow' }),
+    ]);
+    expect(summary).toMatchObject({ total: 3 });
     expect(summary.byKind.workflow).toBe(2);
     expect(summary.byKind.project_convention).toBe(1);
-  });
-
-  it('treats active rows past expiresAt as expired for display and filtering', () => {
-    const expired = memory({ id: '4', expiresAt: 1_000 });
-    const future = memory({ id: '5', expiresAt: 9_000_000 });
-    const now = 2_000;
-    expect(summarizeMemories([expired, future], now)).toMatchObject({
-      active: 1,
-      expired: 1,
-    });
-    const filters = { query: '', kind: 'all' as const, status: 'expired' as const };
-    expect(filterMemories([expired, future], filters, now)).toHaveLength(1);
   });
 });

@@ -6,7 +6,12 @@
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { actionHash } from '@provon/guardrails/agent-tool-evidence';
+import {
+  guardReviewActionHashMatches,
+  parseGuardReview,
+  type GuardReview,
+  type GuardReviewDecision,
+} from '@provon/guardrails/agent-tool-review';
 import type { PendingToolAction, PendingToolCallKind } from '@provon/guardrails/types';
 import {
   GUARDRAIL_MATCH_EVENT,
@@ -49,37 +54,12 @@ const REPORT_UPLOAD_TIMEOUT_MS = 10_000;
  */
 const PROBE_ENV = 'PROVON_GUARD_PROBE';
 
-type GuardAction = 'allow' | 'deny' | 'ask';
-
-interface GuardApiResponse {
-  evaluationId: string;
-  status: 'completed' | 'not_evaluated' | 'failed' | 'timed_out' | 'aborted';
-  decision: GuardAction;
-  mode: 'off' | 'enforce';
-  callId: string;
-  actionHash: string;
-  matched: boolean;
-  wouldBlock: boolean;
-  wouldAsk: boolean;
-  decisionSource: 'rule' | 'model' | 'fallback' | 'none';
-  assessment: {
-    outcome: GuardAction;
-    riskLevel: string;
-    userAuthorization: string;
-    pDeny: number;
-  } | null;
-  rule: { pluginId: string; action: string; category?: string } | null;
-  reason: string | null;
-  failure: { kind: string; retryable: boolean; message: string } | null;
-  durationMs: number;
-  /** Opaque incremental cursor to echo on the next delta request. */
-  cursor?: string | null;
-}
+type GuardAction = GuardReviewDecision;
 
 interface GuardDecision {
   decision: GuardAction;
   reason: string | null;
-  response: GuardApiResponse | null;
+  response: GuardReview | null;
   failed: boolean;
   /**
    * Trace the server review ran under. The uploaded guard span reuses it so the
@@ -318,7 +298,13 @@ async function evaluateTarget(
         spanId,
       );
     }
-    const body = (await response.json()) as GuardApiResponse;
+    const rawBody: unknown = await response.json();
+    const bodyRecord =
+      typeof rawBody === 'object' && rawBody !== null
+        ? (rawBody as Record<string, unknown>)
+        : undefined;
+    const cursor = typeof bodyRecord?.cursor === 'string' ? bodyRecord.cursor : null;
+    const review = parseGuardReview(rawBody);
     // The server accepted and merged the delta, so advance the durable
     // watermark even if the action-hash check below rejects the decision. A
     // persistence failure is non-fatal: the next hook re-sends the bounded
@@ -327,7 +313,7 @@ async function evaluateTarget(
       checkpointStore.recordGuardDelivered(
         context.conversation.conversationId,
         {
-          cursor: body.cursor ?? null,
+          cursor,
           ids: requestBody.delta.map((entry) => entry.id),
         },
         checkpointTargetKey,
@@ -339,21 +325,20 @@ async function evaluateTarget(
     }
     // The action hash is the server's echo of what it reviewed. A mismatch
     // means the decision was not made for this action, so it must not run.
-    if (body.actionHash !== (await actionHash(actionForHash(context)))) {
+    if (!(await guardReviewActionHashMatches(bodyRecord?.actionHash, actionForHash(context)))) {
       return {
         decision: 'deny',
         reason: 'Provon guard returned a decision for a different action.',
-        response: body,
+        response: review,
         failed: true,
         traceId,
         spanId,
       };
     }
-    const decision = parseGuardDecision(body.decision);
-    if (!decision) {
+    if (!review) {
       return failDecision(
         target,
-        `Provon guard returned an unrecognized decision: ${String(body.decision)}.`,
+        `Provon guard returned an unrecognized decision: ${String(bodyRecord?.decision)}.`,
         traceId,
         spanId,
       );
@@ -361,11 +346,11 @@ async function evaluateTarget(
     // A failed review carries the project's own failure policy, which is more
     // specific than the hook's transport-level fail mode.
     const failed =
-      body.status === 'failed' || body.status === 'timed_out' || body.status === 'aborted';
+      review.status === 'failed' || review.status === 'timed_out' || review.status === 'aborted';
     return {
-      decision,
-      reason: body.reason,
-      response: body,
+      decision: review.decision,
+      reason: review.reason,
+      response: review,
       failed,
       traceId,
       spanId,
@@ -394,10 +379,6 @@ function actionForHash(input: {
     arguments: payload.arguments,
     argumentsTruncated: false,
   };
-}
-
-function parseGuardDecision(value: unknown): GuardAction | null {
-  return value === 'allow' || value === 'deny' || value === 'ask' ? value : null;
 }
 
 /** Whether a 400 is specifically the server rejecting the opaque cursor. */

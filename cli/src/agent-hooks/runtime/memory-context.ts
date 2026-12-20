@@ -13,13 +13,19 @@ function apiBase(apiUrl: string): string {
   return apiUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
 }
 
+export type MemoryContextLayer = 'baseline' | 'recall';
+
 export async function fetchMemoryContext(
   target: ResolvedTraceTarget,
   query?: string,
   timeoutMs: number = CONTEXT_TIMEOUT_MS,
+  layer: MemoryContextLayer = 'recall',
 ): Promise<string | null> {
   if (!target.projectId || !target.apiKey) return null;
-  const params = new URLSearchParams({ limit: '8' });
+  const params = new URLSearchParams({ layer });
+  // The stable session-start baseline is budgeted server-side; per-turn recall
+  // stays lean and query biased.
+  if (layer === 'recall') params.set('limit', '8');
   if (query?.trim()) params.set('q', query.trim().slice(0, 200));
   const url = `${apiBase(target.apiUrl)}/v1/projects/${encodeURIComponent(
     target.projectId,

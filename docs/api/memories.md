@@ -9,42 +9,60 @@ Project-scoped memory records produced by [memory rules](../memory/rules.md). Al
 `/v1/projects/:projectId/memories` and authenticate with a project API key or session. The project
 is derived from the key for project keys; `:projectId` is required for session callers.
 
-| Method   | Path                  | Purpose                                    | Capability     |
-| -------- | --------------------- | ------------------------------------------ | -------------- |
-| `GET`    | `/memories`           | List/filter memories (all statuses)        | `memory:read`  |
-| `GET`    | `/memories/search`    | Agent retrieval: active, unexpired matches | `memory:read`  |
-| `GET`    | `/memories/context`   | Bounded framed context for injection       | `memory:read`  |
-| `GET`    | `/memories/:memoryId` | Fetch one record                           | `memory:read`  |
-| `PATCH`  | `/memories/:memoryId` | Revise content, title, or status           | `memory:write` |
-| `DELETE` | `/memories/:memoryId` | Forget a memory                            | `memory:write` |
+| Method   | Path                  | Purpose                                   | Capability     |
+| -------- | --------------------- | ----------------------------------------- | -------------- |
+| `GET`    | `/memories`           | List/filter memories                      | `memory:read`  |
+| `GET`    | `/memories/search`    | Agent retrieval matches                   | `memory:read`  |
+| `GET`    | `/memories/context`   | Bounded framed context for injection      | `memory:read`  |
+| `POST`   | `/memories/sync`      | Upsert `MEMORY.md` entries (file↔DB sync) | `memory:write` |
+| `GET`    | `/memories/:memoryId` | Fetch one record                          | `memory:read`  |
+| `PATCH`  | `/memories/:memoryId` | Revise content or title                   | `memory:write` |
+| `DELETE` | `/memories/:memoryId` | Forget a memory                           | `memory:write` |
 
-The default project API key includes `memory:read` but **not** `memory:write`; grant
-`memory:write` explicitly to a key for PATCH/DELETE (browser sessions with `project:update` are
-also allowed). There is no create endpoint: memories are published by the extraction pipeline,
-then edited or removed here.
+The default project API key includes both `memory:read` and `memory:write`, so the file-first
+`MEMORY.md` sync works with the default key. Create a key with an explicit capability set (for
+example `memory:read` only) to make it read-only; browser sessions with `project:update` are also
+allowed for PATCH/DELETE. Extraction publishes memories automatically; `/sync` is the
+file-first authoring path and is fingerprint-idempotent.
 
 ## List memories
 
 ```bash
-curl "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories?kind=workflow&status=active&q=release&limit=50" \
+curl "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories?kind=workflow&q=release&limit=50" \
   -H "Authorization: Bearer $PROVON_API_KEY"
 ```
 
 | Query param | Rules                                                                                                |
 | ----------- | ---------------------------------------------------------------------------------------------------- |
 | `kind`      | `user_preference` · `project_convention` · `architecture_decision` · `environment_fact` · `workflow` |
-| `status`    | `active` · `superseded` · `expired`                                                                  |
 | `q`         | Keyword search; trimmed, max 200 chars                                                               |
 | `limit`     | Default `100`, maximum `200`                                                                         |
 
-Response: `{ "memories": [ Memory, ... ] }`. Unknown `kind`/`status` returns `400
+Response: `{ "memories": [ Memory, ... ] }`. An unknown `kind` returns `400
 INVALID_MEMORY_REQUEST`.
 
 ## Search (agent retrieval)
 
-`GET /memories/search` accepts the same `q`/`kind`/`limit` parameters as the list but always
-restricts results to `status=active` and unexpired rows, enforcing freshness at read time. The MCP
-`search_memories` tool uses this endpoint. `limit` defaults to `20` and is capped at `100`.
+`GET /memories/search` accepts the same `q`/`kind`/`limit` parameters as the list.
+`limit` defaults to `20` and is capped at `100`.
+
+## File sync
+
+`POST /memories/sync` upserts statements authored in a local `MEMORY.md` (used by the DSH plugin's
+file↔database reconciliation). The default project key includes `memory:write`; a key created with
+an explicit read-only capability set cannot push (the plugin then stays pull-only).
+
+```json
+{ "entries": [{ "kind": "workflow", "content": "Run the release steps in order." }] }
+```
+
+An anchored edit may carry the stable row `id` (`mmem…`) together with its `provon:<id>` source;
+the server then updates that row and moves its fingerprint instead of inserting a duplicate.
+
+Response: `{ "created": 1, "updated": 0, "upserted": 1, "synced": [{ "id": "mmem…", "fingerprint": "…" }], "tombstonedFingerprints": [], "conflictedFingerprints": [] }`.
+Entries are deduped by `(kind, content)` fingerprint and merge into the matching row. A
+fingerprint blocked by a global deletion tombstone is returned in `tombstonedFingerprints`; wording
+already owned by another row is returned in `conflictedFingerprints` rather than failing the batch.
 
 ## Injection context
 
@@ -54,17 +72,36 @@ curl "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/context?q=deploy&limit=8"
 ```
 
 Returns `{ "memories": [...], "context": "..." }` where `context` is a pre-framed, bounded text
-block ready for `additionalContext` or a system-prompt slot. Only active, non-expired memories are
-included. `limit` defaults to `8` and is capped at `20`; the hook runtime uses `8`. An empty
-result yields `context: null`.
+block ready for `additionalContext` or a system-prompt slot. An empty result yields `context: null`.
+
+The block is rendered by one shared injection contract used by every host (the DSH `MEMORY.md`
+baseline and the Claude/Cursor hooks), so the frame, humanized kind labels, line shape and
+truncation note are identical. Two layers are selectable with `layer`:
+
+- `recall` (default): lean per-turn retrieval. `q` is scored by the shared
+  dependency-free lexical ranker (IDF-weighted token overlap with title/topics
+  field weights, coverage and an exact-phrase bonus; Latin words plus Han
+  unigrams/bigrams). The candidate pool is the most recently updated rows
+  (up to 500); `limit` defaults to `8` and is capped at `20`; the block is
+  bounded to the recall character budget. Fingerprints already rendered by the
+  baseline are excluded so the two blocks never repeat a memory. A recall call
+  without `q` returns an empty block: a query-less turn has no relevance signal
+  and the baseline already carries the stable core.
+- `baseline`: the stable session-start core. No `q` filter; rows order by confidence then recency
+  and up to `40` candidates are rendered within the baseline character budget (the same budget the
+  DSH frozen snapshot uses). The hook runtime sends `layer=baseline` on `SessionStart` and
+  `layer=recall` on `UserPromptSubmit`.
+
+When the budget is exhausted the renderer clips an oversized first entry or appends an
+`… N more memories omitted …` note, so truncation is observable rather than silent.
 
 ## Get, revise, forget
 
 ```bash
-# Revise (content must be ≥ 8 characters; title may be null; status is optional)
+# Revise (content must be ≥ 8 characters; title may be null)
 curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/$MEMORY_ID" \
   -H "Authorization: Bearer $PROVON_API_KEY" -H "Content-Type: application/json" \
-  -d '{ "content": "Deploy via pnpm release after CI is green.", "status": "active" }'
+  -d '{ "content": "Deploy via pnpm release after CI is green." }'
 
 # Forget
 curl -X DELETE "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/$MEMORY_ID" \
@@ -72,10 +109,11 @@ curl -X DELETE "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/$MEMORY_ID" \
 # { "deleted": true }
 ```
 
-`PATCH` accepts any subset of `content` (string, 8–1000 chars after trim), `title` (string ≤ 160
-or `null`), and `status`. Editing `content` recomputes the dedup fingerprint; if the new statement
-already exists as another memory the API returns `409 MEMORY_CONFLICT`. Unknown ids return `404
-MEMORY_NOT_FOUND`; invalid bodies return `400 INVALID_MEMORY_REQUEST`.
+`PATCH` accepts any subset of `content` (string, 8–1000 chars after trim) and `title` (string ≤ 160
+or `null`). Editing `content` recomputes the dedup fingerprint; if the new statement already exists
+as another memory the API returns `409 MEMORY_CONFLICT`. Unknown ids return `404
+MEMORY_NOT_FOUND`; invalid bodies return `400 INVALID_MEMORY_REQUEST`. Deletion is a hard remove
+recorded in a fingerprint tombstone, so the exact wording cannot be revived.
 
 ## Memory record shape
 
@@ -88,11 +126,9 @@ MEMORY_NOT_FOUND`; invalid bodies return `400 INVALID_MEMORY_REQUEST`.
 | `title`                   | string?  | Optional short title                                                     |
 | `topics`                  | string[] | Search tags (max 12)                                                     |
 | `confidence`              | number   | Extractor confidence `0–1`                                               |
-| `status`                  | enum     | `active` · `superseded` · `expired`                                      |
 | `fingerprint`             | string   | Content+kind dedup hash                                                  |
 | `citations`               | object[] | Up to 8 `{ conversationId, traceId?, spanId?, evidenceRef?, excerpt? }`  |
 | `createdAt` / `updatedAt` | number   | Epoch milliseconds                                                       |
-| `expiresAt`               | number?  | Expiry; `null` = no TTL                                                  |
 | `revision`                | number   | Revision counter                                                         |
 
 ## Related

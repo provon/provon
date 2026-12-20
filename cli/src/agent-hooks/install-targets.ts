@@ -7,7 +7,7 @@ import type { HookComponent, HookConfigOptions, UninstallResult } from './merge.
 import { claudeConfigPresent, installClaudeHooks, uninstallClaudeHooks } from './claude.js';
 import { codexConfigPresent, installCodexHooks, uninstallCodexHooks } from './codex.js';
 import { cursorConfigPresent, installCursorHooks, uninstallCursorHooks } from './cursor.js';
-import { dshConfigPresent, uninstallDshHooks } from './dsh.js';
+import { dshConfigPresent } from './dsh.js';
 import { installOpencodeHooks, opencodeConfigPresent, uninstallOpencodeHooks } from './opencode.js';
 import { installPiHooks, piConfigPresent, uninstallPiHooks } from './pi.js';
 
@@ -120,8 +120,8 @@ export function uninstallHookTarget(
     case 'opencode':
       return uninstallOpencodeHooks({ projectDir }, component);
     case 'dsh':
-      // The retired dsh path is removed wholesale (guard + trace artifacts).
-      return uninstallDshHooks();
+      // dsh has no generated Agent Hook; it is managed by `provon plugin`.
+      throw new Error('dsh is managed by `provon plugin uninstall dsh`, not Agent Hooks.');
     case 'cursor':
       return uninstallCursorHooks({ projectDir }, component);
     case 'pi':

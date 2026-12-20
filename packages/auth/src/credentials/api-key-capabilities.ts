@@ -37,6 +37,10 @@ export const DEFAULT_PROJECT_API_KEY_CAPABILITIES = [
   'diagnostics:read',
   'rules:read',
   'memory:read',
+  // The file-first MEMORY.md loop syncs workspace entries into the store, so
+  // the default project key may upsert memories. Keys that should be read-only
+  // can still be created with an explicit capability set.
+  'memory:write',
   'gateway:invoke',
   'guard:invoke',
   'model-pricing:read',

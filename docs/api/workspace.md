@@ -117,7 +117,7 @@ All key routes are session-only; a key cannot mint or manage itself.
 
 Create body: `name` (string or `null`) and optional `capabilities` — any subset of the
 [capability vocabulary](./authentication.md#project-api-keys); unknown strings return `400`. Omit
-`capabilities` for the nine-capability default set.
+`capabilities` for the ten-capability default set.
 
 ```bash
 curl -X POST "$PROVON_API_URL/projects/$PROJECT_ID/api-keys" \
@@ -219,14 +219,16 @@ Diagnosis `configuration` keys: `keywords` (string[]), `minSignalScore` /
 
 Memory `configuration` keys:
 
-| Key                 | Shape                                                                                                          |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `keywords`, `focus` | string arrays                                                                                                  |
-| `kinds`             | subset of `user_preference` · `project_convention` · `architecture_decision` · `environment_fact` · `workflow` |
-| `extractionModel`   | string or `null`                                                                                               |
-| `minConfidence`     | number 0–1                                                                                                     |
-| `ttlDays`           | positive number or `null`                                                                                      |
-| `maxMemoriesPerRun` | positive integer                                                                                               |
+| Key               | Shape                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `focusPoints`     | string array of what is worth remembering (up to 200 entries, each ≤ 200 chars); empty falls back to recommended defaults |
+| `screeningModel`  | cheap relevance-model ref, or `null` to use the project default decision model                                            |
+| `extractionModel` | extraction-model ref, or `null` to use the project default decision model                                                 |
+
+The five memory kinds (`user_preference`, `project_convention`, `architecture_decision`,
+`environment_fact`, `workflow`) are the extractor's output vocabulary, not configuration keys.
+An omitted/empty `focusPoints` list restores the recommended starting set rather than disabling
+extraction; disable the rule via `status: disabled` instead.
 
 Memory rules extract durable facts from settled conversations; the extracted records and their
 lifecycle are documented in [Memory API](./memories.md) and [memory rules](../memory/rules.md).

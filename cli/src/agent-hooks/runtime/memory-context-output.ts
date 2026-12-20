@@ -7,8 +7,8 @@
  * `hookSpecificOutput` compatibility and maps `SessionStart`/
  * `UserPromptSubmit` to its native `sessionStart`/`beforeSubmitPrompt`
  * events). Other hosts (Codex, OpenCode, Pi) do not expose a verified
- * synchronous context-output contract through these JSON hooks, so they stay
- * on the MCP `search_memories` path and return `null` here.
+ * synchronous context-output contract through these JSON hooks, so they read
+ * MEMORY.md or the Memory REST API and return `null` here.
  *
  * This module is pure and side-effect free so each host contract is unit
  * testable without spawning a process.

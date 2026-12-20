@@ -4,15 +4,14 @@
 // as an in-process cordis bundle. This module drives the official `dsh plugin`
 // CLI, verifies the bundle layer, and writes the non-secret/secret plugin
 // config into the profile's `cordis.patch.yml` using dsh's documented
-// `- id: provon` config-override shape. It also cleans the retired CLI-generated
-// dsh plugins via {@link uninstallDshHooks}.
+// `- id: provon` config-override shape.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { CliCommandInputError } from '../cli-errors.js';
-import { dshHome, listDshProfiles, legacyDshHooksPresent, uninstallDshHooks } from './dsh.js';
+import { dshHome, listDshProfiles } from './dsh.js';
 
 export const DSH_PLUGIN_PACKAGE = '@provon/dsh';
 
@@ -95,7 +94,7 @@ export interface DshPluginConfigOverrides {
   apiOrigin?: string;
   mode?: 'protect' | 'observe';
   guardFailMode?: 'open' | 'closed';
-  memoryMode?: 'off' | 'mcp' | 'inject' | 'both';
+  memoryMode?: 'off' | 'inject';
 }
 
 export interface DshConfigWrite {
@@ -236,6 +235,7 @@ export function installDshPlugin(options: InstallDshPluginOptions): DshPluginIns
       apiOrigin: options.apiOrigin,
       mode: options.mode,
       guardFailMode: options.guardFailMode,
+      memoryMode: options.memoryMode,
     });
     configPath = write.path;
     backup = write.backup;
@@ -272,7 +272,6 @@ export interface DshPluginUninstallResult {
   profile: string | null;
   removedFromDsh: boolean;
   outputTail: string;
-  legacyCleanup: { removed: number; existed: boolean };
 }
 
 export function uninstallDshPlugin(
@@ -290,8 +289,6 @@ export function uninstallDshPlugin(
 
   let removedFromDsh = false;
   let outputTailText = '';
-  // Only invoke the dsh CLI when it is available; the retired-artifact cleanup
-  // below still runs for filesystem-only installs/tests.
   if (options.runner || dshCliAvailable()) {
     const args = [
       'plugin',
@@ -304,12 +301,10 @@ export function uninstallDshPlugin(
     outputTailText = outputTail(result);
   }
 
-  const legacyCleanup = uninstallDshHooks();
   return {
     profile: resolved.profile,
     removedFromDsh,
     outputTail: outputTailText,
-    legacyCleanup: { removed: legacyCleanup.removed, existed: legacyCleanup.existed },
   };
 }
 
@@ -322,7 +317,6 @@ export interface DshPluginStatus {
   apiOrigin: string | null;
   mode: string | null;
   guardFailMode: string | null;
-  legacyHooksPresent: boolean;
 }
 
 export function dshPluginStatus(options: { profile?: string } = {}): DshPluginStatus {
@@ -353,6 +347,5 @@ export function dshPluginStatus(options: { profile?: string } = {}): DshPluginSt
     apiOrigin: typeof config.apiOrigin === 'string' ? config.apiOrigin : null,
     mode: typeof config.mode === 'string' ? config.mode : null,
     guardFailMode: typeof config.guardFailMode === 'string' ? config.guardFailMode : null,
-    legacyHooksPresent: legacyDshHooksPresent(),
   };
 }

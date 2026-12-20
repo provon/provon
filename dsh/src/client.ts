@@ -1,25 +1,29 @@
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
-import { actionHash } from '@provon/guardrails/agent-tool-evidence';
+import {
+  guardReviewActionHashMatches,
+  parseGuardReview,
+  parseGuardReviewMode,
+  type GuardReviewDecision,
+} from '@provon/guardrails/agent-tool-review';
 import { pendingToolCall as buildPendingToolCall } from '@provon/guardrails/tool-action';
 import type { PendingToolAction } from '@provon/guardrails/types';
 import type { OTelSpan } from '@provon/telemetry-schema';
+import type { MemoryKind, MemoryRecord } from '@provon/memory';
 import type { ReviewTranscriptEntry } from './conversation-window.js';
 import { asRecord, stringField } from './content.js';
 import { guardEndpoint, projectsEndpoint } from './endpoints.js';
 
-export type GuardAction = 'allow' | 'deny' | 'ask';
-
 export interface GuardAssessment {
-  outcome: GuardAction;
+  outcome: GuardReviewDecision;
   riskLevel: string;
   userAuthorization: string;
   pDeny: number;
 }
 
 export interface GuardEvaluation {
-  decision: GuardAction;
+  decision: GuardReviewDecision;
   status: string;
-  mode: 'off' | 'audit' | 'enforce';
+  mode: 'off' | 'enforce';
   matched: boolean;
   wouldBlock: boolean;
   wouldAsk: boolean;
@@ -75,6 +79,17 @@ export interface ProvonClientOptions {
   guardTimeoutMs: number;
 }
 
+/** Wire shape for the POST /memories/sync push. */
+export interface FileSyncEntryWire {
+  kind: MemoryKind;
+  content: string;
+  topics?: string[];
+  confidence?: number;
+  source?: string;
+  /** Stable server row id for an anchored file edit. */
+  id?: string;
+}
+
 /** Thin HTTP client for the three Provon boundaries this plugin uses. */
 export class ProvonClient {
   private projectId?: string;
@@ -85,6 +100,10 @@ export class ProvonClient {
 
   updateProjectId(projectId: string | undefined): void {
     if (projectId) this.projectId = projectId;
+  }
+
+  getProjectId(): string | undefined {
+    return this.projectId;
   }
 
   /** Validate the key and discover its project. */
@@ -142,18 +161,21 @@ export class ProvonClient {
       throw new ProvonHttpError(response.status, `Provon guard returned HTTP ${response.status}.`);
     }
 
-    const body = asRecord((await response.json()) as unknown);
+    const rawBody: unknown = await response.json();
+    const body = asRecord(rawBody);
     const cursor = stringField(body, 'cursor') ?? null;
     // The action hash is the server's echo of what it reviewed. A mismatch
     // means the decision was not made for this action, so it must not run.
-    if (body?.actionHash !== (await actionHash(actionForHash(pending, input.toolName)))) {
+    if (
+      !(await guardReviewActionHashMatches(
+        body?.actionHash,
+        actionForHash(pending, input.toolName),
+      ))
+    ) {
       return {
         decision: 'deny',
         status: 'failed',
-        mode:
-          body?.mode === 'enforce' || body?.mode === 'audit' || body?.mode === 'off'
-            ? body.mode
-            : 'off',
+        mode: parseGuardReviewMode(body?.mode),
         matched: false,
         wouldBlock: true,
         wouldAsk: false,
@@ -163,72 +185,150 @@ export class ProvonClient {
         cursor,
       };
     }
-    const status = stringField(body, 'status') ?? 'completed';
-    const rule = asRecord(body?.rule);
-    const assessment = asRecord(body?.assessment);
     // A decision the client cannot recognize is a protocol/integrity failure,
     // not an allow: let the guard map it through the configured fail mode.
-    const decision = parseGuardAction(body?.decision);
-    if (!decision) {
+    const review = parseGuardReview(rawBody);
+    if (!review) {
       throw new Error(`Provon returned an unrecognized guard decision: ${String(body?.decision)}`);
     }
     return {
-      decision,
-      status,
-      mode:
-        body?.mode === 'enforce' || body?.mode === 'audit' || body?.mode === 'off'
-          ? body.mode
-          : 'off',
-      matched: body?.matched === true,
-      wouldBlock: body?.wouldBlock === true,
-      wouldAsk: body?.wouldAsk === true,
-      assessment: assessment
+      decision: review.decision,
+      status: review.status,
+      mode: review.mode,
+      matched: review.matched,
+      wouldBlock: review.wouldBlock,
+      wouldAsk: review.wouldAsk,
+      assessment: review.assessment
         ? {
-            outcome: guardAction(assessment.outcome),
-            riskLevel: stringField(assessment, 'riskLevel') ?? 'unknown',
-            userAuthorization: stringField(assessment, 'userAuthorization') ?? 'unknown',
-            pDeny: typeof assessment.pDeny === 'number' ? assessment.pDeny : 0,
+            outcome: review.assessment.outcome,
+            riskLevel: review.assessment.riskLevel,
+            userAuthorization: review.assessment.userAuthorization,
+            pDeny: review.assessment.pDeny,
           }
         : null,
-      rule: rule
+      rule: review.rule
         ? {
-            pluginId: stringField(rule, 'pluginId') ?? 'unknown',
-            action: stringField(rule, 'action') ?? 'unknown',
-            ...(stringField(rule, 'category')
-              ? { category: stringField(rule, 'category') as string }
-              : {}),
+            pluginId: review.rule.pluginId,
+            action: review.rule.action,
+            ...(review.rule.category ? { category: review.rule.category } : {}),
           }
         : null,
-      reason: stringField(body, 'reason') ?? null,
-      cursor,
+      reason: review.reason,
+      cursor: review.cursor,
     };
   }
 
   /**
-   * Fetch the bounded, already-framed project-memory context block for the
-   * current prompt. Returns null when unconfigured, unauthorized, or unreachable;
-   * memory injection is best-effort and must never block the agent.
+   * All project memories for file ↔ DB reconciliation. The management
+   * endpoint caps each page at 200, so this pages through every offset: a
+   * truncated set would make an old anchored row unresolvable and turn an
+   * anchored file edit into a duplicate insert. Terminates on a short page or
+   * when a page contributes no new ids (defends against a server that ignores
+   * offset and would otherwise loop forever).
    */
-  async fetchMemoryContext(query: string, timeoutMs = 4_000): Promise<string | null> {
-    if (!this.projectId) return null;
-    const params = new URLSearchParams({ limit: '8' });
-    const trimmed = query.trim();
-    if (trimmed) params.set('q', trimmed.slice(0, 200));
-    const url = `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(
-      this.projectId,
-    )}/memories/context?${params.toString()}`;
-    try {
+  async listMemories(timeoutMs = 4_000): Promise<MemoryRecord[]> {
+    if (!this.projectId) return [];
+    const pageSize = 200;
+    const all: MemoryRecord[] = [];
+    const seenIds = new Set<string>();
+    let offset = 0;
+    for (;;) {
+      const url =
+        `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` +
+        `/memories?limit=${pageSize}&offset=${offset}`;
       const response = await fetch(url, {
         method: 'GET',
         headers: this.headers(),
         signal: AbortSignal.timeout(timeoutMs),
       });
-      if (!response.ok) return null;
+      if (!response.ok) {
+        throw new ProvonHttpError(
+          response.status,
+          `Provon memories returned HTTP ${response.status}.`,
+        );
+      }
       const body = asRecord(await response.json());
-      const context = body?.context;
-      return typeof context === 'string' && context.trim() ? context : null;
-    } catch {
-      return null;
+      const page = Array.isArray(body?.['memories']) ? (body!['memories'] as MemoryRecord[]) : [];
+      let fresh = 0;
+      for (const memory of page) {
+        const id = typeof memory?.id === 'string' ? memory.id : '';
+        if (id && seenIds.has(id)) continue;
+        if (id) seenIds.add(id);
+        all.push(memory);
+        fresh += 1;
+      }
+      if (page.length < pageSize || fresh === 0) break;
+      offset += pageSize;
+    }
+    return all;
+  }
+
+  /** Push MEMORY.md statements to the shared store; requires memory:write. */
+  async syncMemories(
+    entries: readonly FileSyncEntryWire[],
+    timeoutMs = 5_000,
+  ): Promise<{
+    upserted: number;
+    tombstonedFingerprints: string[];
+    conflictedFingerprints: string[];
+    synced: Array<{ id: string; fingerprint: string }>;
+  }> {
+    if (!this.projectId) throw new ProvonHttpError(0, 'Project id is not resolved.');
+    const url =
+      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` +
+      '/memories/sync';
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { ...this.headers(), 'content-type': 'application/json' },
+      body: JSON.stringify({ entries }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      throw new ProvonHttpError(
+        response.status,
+        `Provon memory sync returned HTTP ${response.status}.`,
+      );
+    }
+    const body = asRecord(await response.json());
+    const stringList = (key: string): string[] =>
+      Array.isArray(body?.[key])
+        ? (body![key] as unknown[]).filter((x): x is string => typeof x === 'string')
+        : [];
+    const synced = Array.isArray(body?.['synced'])
+      ? (body!['synced'] as unknown[])
+          .map((item) => asRecord(item))
+          .filter((item): item is Record<string, unknown> => item !== null)
+          .map((item) => ({
+            id: typeof item['id'] === 'string' ? (item['id'] as string) : '',
+            fingerprint:
+              typeof item['fingerprint'] === 'string' ? (item['fingerprint'] as string) : '',
+          }))
+          .filter((item) => item.id && item.fingerprint)
+      : [];
+    return {
+      upserted: typeof body?.['upserted'] === 'number' ? body['upserted'] : 0,
+      tombstonedFingerprints: stringList('tombstonedFingerprints'),
+      conflictedFingerprints: stringList('conflictedFingerprints'),
+      synced,
+    };
+  }
+
+  /** Globally delete one project memory (writes a server tombstone). */
+  async deleteMemory(memoryId: string, timeoutMs = 5_000): Promise<void> {
+    if (!this.projectId) throw new ProvonHttpError(0, 'Project id is not resolved.');
+    const url =
+      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` +
+      `/memories/${encodeURIComponent(memoryId)}`;
+    const response = await fetch(url, {
+      method: 'DELETE',
+      headers: this.headers(),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      throw new ProvonHttpError(
+        response.status,
+        `Provon memory delete returned HTTP ${response.status}.`,
+      );
     }
   }
 
@@ -286,13 +386,4 @@ function actionForHash(pending: Record<string, unknown>, toolName: string): Pend
     arguments: pending.arguments,
     argumentsTruncated: false,
   };
-}
-
-function guardAction(value: unknown): GuardAction {
-  return parseGuardAction(value) ?? 'allow';
-}
-
-/** Strict parser: an unrecognized decision must not be treated as allow. */
-function parseGuardAction(value: unknown): GuardAction | null {
-  return value === 'deny' || value === 'ask' || value === 'allow' ? value : null;
 }

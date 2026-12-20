@@ -10,7 +10,6 @@ import { readFileSync } from 'node:fs';
 import { claudeSettingsPath } from './claude.js';
 import { codexHooksPath } from './codex.js';
 import { cursorHooksPath } from './cursor.js';
-import { dshPluginPath } from './dsh.js';
 import { HOOK_TARGETS, hookAgentId, targetDetected, type TargetName } from './install-targets.js';
 import {
   entryHooks,
@@ -47,7 +46,15 @@ const SHARED_CONFIG_TARGETS: ReadonlySet<TargetName> = new Set(['claude', 'codex
 
 /** Evidence event tokens each shared-config host bakes into `hook invoke`. */
 const EVIDENCE_EVENTS: Partial<Record<TargetName, string[]>> = {
-  claude: ['postToolUse', 'stop', 'subagentStop', 'preCompact', 'sessionStart', 'sessionEnd'],
+  claude: [
+    'postToolUse',
+    'stop',
+    'subagentStop',
+    'preCompact',
+    'sessionStart',
+    'userPromptSubmit',
+    'sessionEnd',
+  ],
   codex: [
     'postToolUse',
     'stop',
@@ -64,6 +71,7 @@ const EVIDENCE_EVENTS: Partial<Record<TargetName, string[]>> = {
     'subagentStop',
     'preCompact',
     'sessionStart',
+    'beforeSubmitPrompt',
     'sessionEnd',
   ],
 };
@@ -158,7 +166,7 @@ function componentPath(
       return piExtensionPath(projectDir, component);
     case 'dsh':
       // dsh is managed by `provon plugin`, not the hook status surface.
-      return projectDir ? null : dshPluginPath(component);
+      return null;
   }
 }
 
