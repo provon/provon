@@ -12,6 +12,7 @@ function record(overrides: Partial<MemoryRecord>): MemoryRecord {
     projectId: PROJECT,
     ruleId: 'mmrl_1',
     kind: 'user_preference',
+    status: 'active',
     content: 'Prefer concise replies.',
     topics: [],
     confidence: 0.9,
@@ -43,14 +44,24 @@ function inMemoryStore(rows: MemoryRecord[]): MemoryStore & { tombstones: Set<st
     async listMemories(p, filter = {}) {
       const limit = filter.limit ?? 100;
       const offset = filter.offset ?? 0;
-      return rows.filter((r) => r.projectId === p).slice(offset, offset + limit);
+      const scope = filter.status ?? 'active';
+      return rows
+        .filter((r) => r.projectId === p)
+        .filter((r) => !filter.kind || r.kind === filter.kind)
+        .filter((r) => scope === 'all' || r.status === scope)
+        .slice(offset, offset + limit);
     },
     async searchMemories(p, filter) {
-      return rows.filter((r) => r.projectId === p).slice(0, filter.limit ?? 20);
+      const scope = filter.status ?? 'active';
+      return rows
+        .filter((r) => r.projectId === p)
+        .filter((r) => scope === 'all' || r.status === scope)
+        .slice(0, filter.limit ?? 20);
     },
     async updateMemory(_p, id, patch) {
       const row = rows.find((r) => r.id === id);
       if (!row) return null;
+      if (patch.status !== undefined) row.status = patch.status;
       if (patch.content !== undefined) row.content = patch.content;
       if (patch.title !== undefined) row.title = patch.title ?? undefined;
       if (patch.fingerprint !== undefined) row.fingerprint = patch.fingerprint;
@@ -134,6 +145,52 @@ describe('memory routes retrieval contract', () => {
     });
     expect(res.status).toBe(409);
     expect((await res.json()).error.code).toBe('MEMORY_CONFLICT');
+  });
+
+  it('patches lifecycle status and scopes the management list by status', async () => {
+    const app = appWith([record()]);
+
+    const patch = await app.request(`/v1/projects/${PROJECT}/memories/mmem_1`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'invalid' }),
+    });
+    expect(patch.status).toBe(200);
+    expect((await patch.json()).memory.status).toBe('invalid');
+
+    const invalidList = await app.request(`/v1/projects/${PROJECT}/memories?status=invalid`);
+    expect((await invalidList.json()).memories.map((m: MemoryRecord) => m.id)).toEqual(['mmem_1']);
+
+    const activeList = await app.request(`/v1/projects/${PROJECT}/memories?status=active`);
+    expect((await activeList.json()).memories).toHaveLength(0);
+
+    // The agent search surface stays active-only.
+    const search = await app.request(`/v1/projects/${PROJECT}/memories/search`);
+    expect((await search.json()).memories).toHaveLength(0);
+
+    // The management default returns every lifecycle state.
+    const all = await app.request(`/v1/projects/${PROJECT}/memories`);
+    expect((await all.json()).memories).toHaveLength(1);
+
+    const reactivate = await app.request(`/v1/projects/${PROJECT}/memories/mmem_1`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'active' }),
+    });
+    expect((await reactivate.json()).memory.status).toBe('active');
+  });
+
+  it('rejects unknown status values on patch and query with 400', async () => {
+    const app = appWith([record()]);
+    const badPatch = await app.request(`/v1/projects/${PROJECT}/memories/mmem_1`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'archived' }),
+    });
+    expect(badPatch.status).toBe(400);
+
+    const badQuery = await app.request(`/v1/projects/${PROJECT}/memories?status=archived`);
+    expect(badQuery.status).toBe(400);
   });
 
   it('syncs file entries idempotently via POST /sync', async () => {

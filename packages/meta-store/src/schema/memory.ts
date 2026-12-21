@@ -9,14 +9,15 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
-import type { MemoryCitation, MemoryKind } from '@provon/memory';
+import type { MemoryCitation, MemoryKind, MemoryStatus } from '@provon/memory';
 import { projects } from './tenancy.js';
 
 /**
  * Current project memories. Extraction run history belongs in telemetry, not
  * here (same split as Findings). One row is one present statement; deletion is
  * a hard remove plus a fingerprint tombstone. Fingerprint backs idempotent
- * dedup within a project.
+ * dedup within a project. `status` is the soft lifecycle: `invalid` rows stay
+ * for review but are excluded from agent retrieval.
  */
 export const memories = sqliteTable(
   'memories',
@@ -27,6 +28,7 @@ export const memories = sqliteTable(
     id: text('id').notNull(),
     ruleId: text('rule_id').notNull(),
     kind: text('kind').$type<MemoryKind>().notNull(),
+    status: text('status').$type<MemoryStatus>().notNull().default('active'),
     title: text('title'),
     content: text('content').notNull(),
     topicsJson: text('topics_json', { mode: 'json' }).$type<string[]>().notNull().default([]),
@@ -52,6 +54,7 @@ export const memories = sqliteTable(
       'memories_kind_check',
       sql`${table.kind} in ('user_preference', 'project_convention', 'architecture_decision', 'environment_fact', 'workflow')`,
     ),
+    statusCheck: check('memories_status_check', sql`${table.status} in ('active', 'invalid')`),
   }),
 );
 

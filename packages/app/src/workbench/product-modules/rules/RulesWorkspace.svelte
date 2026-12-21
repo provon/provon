@@ -50,7 +50,7 @@
   import DiagnosticRuleEditor from './diagnosis/DiagnosticRuleEditor.svelte';
   import DiagnosisTestPanel from './diagnosis/DiagnosisTestPanel.svelte';
   import { createMemoryRulesController } from './memory/memory-rules-controller.svelte';
-  import MemoryFocusSettings from '../memory/components/MemoryFocusSettings.svelte';
+  import MemoryRuleEditor from './memory/MemoryRuleEditor.svelte';
   import ResizableDetailDrawer from '$lib/components/shell/ResizableDetailDrawer.svelte';
   import { draftKeywords } from './diagnosis/rule-config-draft';
 
@@ -455,13 +455,48 @@
                 {/if}
               {:else if entry.family === 'memory'}
                 {#if mc.rule}
-                  <MemoryFocusSettings
-                    rule={mc.rule}
-                    modelOptions={data.modelOptions}
+                  {@const memoryStatus = deriveRuleStatus({
+                    family: 'memory',
+                    enabled: mc.rule.status === 'enabled',
+                  })}
+                  <RuleCard
+                    title={mc.rule.name}
+                    family="memory"
+                    subtitle="Learns conventions and preferences from settled conversations"
+                    enabled={mc.rule.status === 'enabled'}
+                    switchLabel={`${mc.rule.name} enabled`}
                     saving={mc.savingIds.has(mc.rule.id)}
-                    onToggleEnabled={(enabled) => void mc.setStatus(enabled)}
-                    onSave={(configuration) => mc.saveConfiguration(configuration)}
-                  />
+                    statusTone={memoryStatus.tone}
+                    bodyId={`memory-card-${mc.rule.id}`}
+                    onEnabledChange={(enabled) => void mc.setStatus(enabled)}
+                    saveState={mc.saveState}
+                    onRevert={() => mc.revert()}
+                    onRetry={() => mc.retry()}
+                  >
+                    {#snippet status()}
+                      <RuleStatusBadge status={memoryStatus} />
+                    {/snippet}
+                    {#snippet chips()}
+                      {#if mc.saveState.phase === 'error'}
+                        <span
+                          class="inline-flex shrink-0 items-center gap-1 text-caption text-destructive"
+                          title={mc.saveState.error ?? 'Could not save changes.'}
+                        >
+                          <CircleAlert class="size-3" />
+                          Save failed
+                        </span>
+                      {/if}
+                    {/snippet}
+                    <MemoryRuleEditor
+                      rule={mc.rule}
+                      draft={mc.editor}
+                      modelOptions={data.modelOptions}
+                      saving={mc.savingIds.has(mc.rule.id)}
+                      onFocusPointsChange={mc.setFocusPoints}
+                      onScreeningModelChange={mc.setScreeningModel}
+                      onExtractionModelChange={mc.setExtractionModel}
+                    />
+                  </RuleCard>
                 {/if}
               {:else}
                 {@const rule = dc.rules.find((item) => item.id === entry.id)}

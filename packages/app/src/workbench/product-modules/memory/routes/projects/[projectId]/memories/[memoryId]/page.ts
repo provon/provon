@@ -22,5 +22,6 @@ export const load = (async ({ params, parent, fetch }) => {
     projectId,
     projectSlug,
     memory,
+    scrollMode: 'contained' as const,
   };
 }) satisfies Load<Record<string, string>>;

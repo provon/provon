@@ -1,5 +1,8 @@
 import type { MemoryKind } from './memory-kinds.js';
-import type { MemoryRecord } from './memory-record.js';
+import type { MemoryRecord, MemoryStatus } from './memory-record.js';
+
+/** Status scope for management reads. `all` includes invalidated rows. */
+export type MemoryStatusScope = MemoryStatus | 'all';
 
 /**
  * Persistence port for the memory domain. The domain owns the shape and
@@ -12,6 +15,11 @@ export interface MemoryListFilter {
   kind?: MemoryKind;
   /** Free-text match against title, content, and topics. */
   query?: string;
+  /**
+   * Lifecycle scope. Defaults to `active` so ordinary callers never read
+   * invalidated rows; the management surface passes `all`.
+   */
+  status?: MemoryStatusScope;
   limit?: number;
   offset?: number;
 }
@@ -21,6 +29,8 @@ export interface MemorySearchFilter {
   kind?: MemoryKind;
   /** Free-text match against title, content, and topics; empty lists recent. */
   query?: string;
+  /** Agent reads stay active-only unless explicitly set to `all`. */
+  status?: MemoryStatusScope;
   limit?: number;
   /**
    * Ordering override. Default preserves the query-aware ranking (confidence
@@ -48,6 +58,7 @@ export interface MemoryStore {
     memoryId: string,
     patch: {
       kind?: MemoryKind;
+      status?: MemoryStatus;
       content?: string;
       title?: string | null;
       topics?: string[];

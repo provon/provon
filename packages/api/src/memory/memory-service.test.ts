@@ -27,14 +27,18 @@ function memoryStore(
       return rows.find((row) => row.fingerprint === fingerprint) ?? null;
     },
     async listMemories(projectId, filter = {}) {
+      const scope = filter.status ?? 'active';
       return rows
         .filter((row) => row.projectId === projectId)
-        .filter((row) => !filter.kind || row.kind === filter.kind);
+        .filter((row) => !filter.kind || row.kind === filter.kind)
+        .filter((row) => scope === 'all' || row.status === scope);
     },
     async searchMemories(projectId, filter) {
+      const scope = filter.status ?? 'active';
       const matched = rows
         .filter((row) => row.projectId === projectId)
         .filter((row) => !filter.kind || row.kind === filter.kind)
+        .filter((row) => scope === 'all' || row.status === scope)
         .filter((row) => {
           const q = filter.query?.toLowerCase();
           if (!q) return true;
@@ -52,6 +56,7 @@ function memoryStore(
       const row = rows.find((item) => item.id === id);
       if (!row) return null;
       if (patch.kind !== undefined) row.kind = patch.kind;
+      if (patch.status !== undefined) row.status = patch.status;
       if (patch.content !== undefined) row.content = patch.content;
       if (patch.title !== undefined) row.title = patch.title ?? undefined;
       if (patch.topics !== undefined) row.topics = patch.topics;
@@ -91,6 +96,7 @@ const baseRecord = {
   projectId: 'p1',
   ruleId: 'r',
   kind: 'user_preference' as const,
+  status: 'active' as const,
   content: 'Prefer Chinese replies.',
   topics: [],
   confidence: 0.9,
@@ -246,6 +252,14 @@ describe('MemoryService.injectionContext', () => {
     const context = await service.injectionContext('p1', { layer: 'baseline' });
     expect(context.memories).toHaveLength(1);
     expect(context.text).toContain('Prefer Chinese replies.');
+  });
+
+  it('excludes invalidated memories from baseline injection', async () => {
+    const store = memoryStore([{ ...baseRecord, status: 'invalid' }]);
+    const service = new MemoryService(store);
+    const context = await service.injectionContext('p1', { layer: 'baseline' });
+    expect(context.memories).toHaveLength(0);
+    expect(context.text).toBeNull();
   });
 
   it('returns empty recall when no query is supplied (baseline owns query-less turns)', async () => {

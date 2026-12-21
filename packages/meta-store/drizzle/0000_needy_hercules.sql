@@ -492,6 +492,7 @@ CREATE TABLE `memories` (
 	`id` text NOT NULL,
 	`rule_id` text NOT NULL,
 	`kind` text NOT NULL,
+	`status` text DEFAULT 'active' NOT NULL,
 	`title` text,
 	`content` text NOT NULL,
 	`topics_json` text DEFAULT '[]' NOT NULL,
@@ -503,7 +504,8 @@ CREATE TABLE `memories` (
 	`updated_at` integer NOT NULL,
 	PRIMARY KEY(`project_id`, `id`),
 	FOREIGN KEY (`project_id`) REFERENCES `projects`(`id`) ON UPDATE cascade ON DELETE cascade,
-	CONSTRAINT "memories_kind_check" CHECK("memories"."kind" in ('user_preference', 'project_convention', 'architecture_decision', 'environment_fact', 'workflow'))
+	CONSTRAINT "memories_kind_check" CHECK("memories"."kind" in ('user_preference', 'project_convention', 'architecture_decision', 'environment_fact', 'workflow')),
+	CONSTRAINT "memories_status_check" CHECK("memories"."status" in ('active', 'invalid'))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `memories_project_fingerprint_unique` ON `memories` (`project_id`,`fingerprint`);--> statement-breakpoint

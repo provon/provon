@@ -42,6 +42,7 @@ function record(overrides: Partial<MemoryRecord> = {}): MemoryRecord {
     projectId,
     ruleId: 'mmrl_1',
     kind: 'project_convention',
+    status: 'active',
     content,
     topics: ['ci'],
     confidence: 0.9,
@@ -109,6 +110,44 @@ describe('DrizzleMemoryStore retrieval', () => {
 
     const underscore = await store.searchMemories(projectId, { query: 'a_b' });
     expect(underscore).toHaveLength(0);
+  });
+
+  it('defaults agent reads to active rows and can include invalidated rows', async () => {
+    await store.insertMemory(
+      record({ id: 'mmem_active', content: 'Active convention statement.' }),
+    );
+    await store.insertMemory(
+      record({ id: 'mmem_invalid', status: 'invalid', content: 'Outdated port statement.' }),
+    );
+
+    // searchMemories is the agent retrieval surface: invalid rows are hidden.
+    const searched = await store.searchMemories(projectId, { limit: 50 });
+    expect(searched.map((m) => m.id)).toEqual(['mmem_active']);
+
+    // listMemories defaults to active as well.
+    const listed = await store.listMemories(projectId);
+    expect(listed.map((m) => m.id)).toEqual(['mmem_active']);
+
+    // The management surface can scope to invalid or all.
+    const invalid = await store.listMemories(projectId, { status: 'invalid' });
+    expect(invalid.map((m) => m.id)).toEqual(['mmem_invalid']);
+    const all = await store.listMemories(projectId, { status: 'all' });
+    expect(all.map((m) => m.id).sort()).toEqual(['mmem_active', 'mmem_invalid']);
+  });
+
+  it('persists a status change and reactivates a row', async () => {
+    const row = record();
+    await store.insertMemory(row);
+
+    await store.updateMemory(projectId, row.id, { status: 'invalid', updatedAt: 3 });
+    const invalid = await store.getMemory(projectId, row.id);
+    expect(invalid?.status).toBe('invalid');
+    expect(await store.searchMemories(projectId, { limit: 10 })).toHaveLength(0);
+
+    await store.updateMemory(projectId, row.id, { status: 'active', updatedAt: 4 });
+    const active = await store.getMemory(projectId, row.id);
+    expect(active?.status).toBe('active');
+    expect(await store.searchMemories(projectId, { limit: 10 })).toHaveLength(1);
   });
 });
 

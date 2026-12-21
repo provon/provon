@@ -16,7 +16,7 @@ is derived from the key for project keys; `:projectId` is required for session c
 | `GET`    | `/memories/context`   | Bounded framed context for injection      | `memory:read`  |
 | `POST`   | `/memories/sync`      | Upsert `MEMORY.md` entries (file↔DB sync) | `memory:write` |
 | `GET`    | `/memories/:memoryId` | Fetch one record                          | `memory:read`  |
-| `PATCH`  | `/memories/:memoryId` | Revise content or title                   | `memory:write` |
+| `PATCH`  | `/memories/:memoryId` | Revise content, title or lifecycle status | `memory:write` |
 | `DELETE` | `/memories/:memoryId` | Forget a memory                           | `memory:write` |
 
 The default project API key includes both `memory:read` and `memory:write`, so the file-first
@@ -35,16 +35,18 @@ curl "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories?kind=workflow&q=release&l
 | Query param | Rules                                                                                                |
 | ----------- | ---------------------------------------------------------------------------------------------------- |
 | `kind`      | `user_preference` · `project_convention` · `architecture_decision` · `environment_fact` · `workflow` |
+| `status`    | `active` · `invalid` · `all`; defaults to `all` for the management list                              |
 | `q`         | Keyword search; trimmed, max 200 chars                                                               |
 | `limit`     | Default `100`, maximum `200`                                                                         |
 
-Response: `{ "memories": [ Memory, ... ] }`. An unknown `kind` returns `400
+Response: `{ "memories": [ Memory, ... ] }`. An unknown `kind` or `status` returns `400
 INVALID_MEMORY_REQUEST`.
 
 ## Search (agent retrieval)
 
 `GET /memories/search` accepts the same `q`/`kind`/`limit` parameters as the list.
-`limit` defaults to `20` and is capped at `100`.
+`limit` defaults to `20` and is capped at `100`. Agent retrieval always returns only
+`status: "active"` memories; invalidated rows are retained for review but never matched.
 
 ## File sync
 
@@ -109,27 +111,30 @@ curl -X DELETE "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/$MEMORY_ID" \
 # { "deleted": true }
 ```
 
-`PATCH` accepts any subset of `content` (string, 8–1000 chars after trim) and `title` (string ≤ 160
-or `null`). Editing `content` recomputes the dedup fingerprint; if the new statement already exists
-as another memory the API returns `409 MEMORY_CONFLICT`. Unknown ids return `404
+`PATCH` accepts any subset of `content` (string, 8–1000 chars after trim), `title` (string ≤ 160
+or `null`) and `status` (`active` or `invalid`). Marking a memory `invalid` keeps the row for
+review but excludes it from `/search`, `/context` and recall; setting it back to `active`
+re-enables it. Editing `content` recomputes the dedup fingerprint; if the new statement already
+exists as another memory the API returns `409 MEMORY_CONFLICT`. Unknown ids return `404
 MEMORY_NOT_FOUND`; invalid bodies return `400 INVALID_MEMORY_REQUEST`. Deletion is a hard remove
 recorded in a fingerprint tombstone, so the exact wording cannot be revived.
 
 ## Memory record shape
 
-| Field                     | Type     | Description                                                              |
-| ------------------------- | -------- | ------------------------------------------------------------------------ |
-| `id`                      | string   | Memory id                                                                |
-| `ruleId`                  | string   | Rule that produced the current revision                                  |
-| `kind`                    | enum     | One of the five [memory kinds](../memory/index.md#the-five-memory-kinds) |
-| `content`                 | string   | Self-contained statement (max 1000 chars)                                |
-| `title`                   | string?  | Optional short title                                                     |
-| `topics`                  | string[] | Search tags (max 12)                                                     |
-| `confidence`              | number   | Extractor confidence `0–1`                                               |
-| `fingerprint`             | string   | Content+kind dedup hash                                                  |
-| `citations`               | object[] | Up to 8 `{ conversationId, traceId?, spanId?, evidenceRef?, excerpt? }`  |
-| `createdAt` / `updatedAt` | number   | Epoch milliseconds                                                       |
-| `revision`                | number   | Revision counter                                                         |
+| Field                     | Type     | Description                                                                   |
+| ------------------------- | -------- | ----------------------------------------------------------------------------- |
+| `id`                      | string   | Memory id                                                                     |
+| `ruleId`                  | string   | Rule that produced the current revision                                       |
+| `kind`                    | enum     | One of the five [memory kinds](../memory/index.md#the-five-memory-kinds)      |
+| `status`                  | enum     | `active` (default) or `invalid`; invalid rows are hidden from agent retrieval |
+| `content`                 | string   | Self-contained statement (max 1000 chars)                                     |
+| `title`                   | string?  | Optional short title                                                          |
+| `topics`                  | string[] | Search tags (max 12)                                                          |
+| `confidence`              | number   | Extractor confidence `0–1`                                                    |
+| `fingerprint`             | string   | Content+kind dedup hash                                                       |
+| `citations`               | object[] | Up to 8 `{ conversationId, traceId?, spanId?, evidenceRef?, excerpt? }`       |
+| `createdAt` / `updatedAt` | number   | Epoch milliseconds                                                            |
+| `revision`                | number   | Revision counter                                                              |
 
 ## Related
 

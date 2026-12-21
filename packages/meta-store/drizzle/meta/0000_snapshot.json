@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "01428e0e-2b09-4301-9bd4-b67f77504d19",
+  "id": "55f3bcd9-9f4d-4bf5-9de0-88158a7c9435",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "background_coordinator_leases": {
@@ -3136,6 +3136,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'active'"
+        },
         "title": {
           "name": "title",
           "type": "text",
@@ -3233,6 +3241,10 @@
         "memories_kind_check": {
           "name": "memories_kind_check",
           "value": "\"memories\".\"kind\" in ('user_preference', 'project_convention', 'architecture_decision', 'environment_fact', 'workflow')"
+        },
+        "memories_status_check": {
+          "name": "memories_status_check",
+          "value": "\"memories\".\"status\" in ('active', 'invalid')"
         }
       }
     },

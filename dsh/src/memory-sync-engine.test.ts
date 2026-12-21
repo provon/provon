@@ -28,6 +28,7 @@ function remoteMemory(id: string, content: string): MemoryRecord {
     projectId: 'p1',
     ruleId: 'r',
     kind: 'workflow',
+    status: 'active',
     content,
     topics: [],
     confidence: 0.9,

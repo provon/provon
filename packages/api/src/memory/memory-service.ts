@@ -13,6 +13,7 @@ import {
   MEMORY_RECALL_MAX_LIMIT,
   type MemoryKind,
   type MemoryRecord,
+  type MemoryStatus,
   type MemoryStore,
   type MemoryExtractionCandidate,
 } from '@provon/memory';
@@ -93,7 +94,7 @@ export class MemoryService {
   async revise(
     projectId: string,
     memoryId: string,
-    patch: { content?: string; title?: string | null },
+    patch: { content?: string; title?: string | null; status?: MemoryStatus },
     now: number,
   ): Promise<MemoryRecord | null> {
     const current = await this.store.getMemory(projectId, memoryId);
@@ -171,6 +172,7 @@ export class MemoryService {
     // to the most recently updated rows rather than scanning all history.
     const pool = await this.store.listMemories(projectId, {
       limit: RECALL_CANDIDATE_LIMIT,
+      status: 'active',
     });
     const limit = Math.min(input.limit ?? MEMORY_RECALL_DEFAULT_LIMIT, MEMORY_RECALL_MAX_LIMIT);
     const memories = selectRecallMemories(pool, query, {

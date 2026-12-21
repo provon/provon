@@ -89,3 +89,65 @@ export function summarizeMemories(memories: readonly MemoryRecord[]): MemorySumm
   }
   return { total: memories.length, byKind };
 }
+
+/**
+ * Coarse confidence buckets used by the console filter rail. The medium/low
+ * boundary matches the extractor's 0.6 adjudication threshold; high is the
+ * clearly trustworthy band at/above 0.8.
+ */
+export type MemoryConfidenceBucket = 'high' | 'medium' | 'low';
+
+export const MEMORY_CONFIDENCE_FACET_ID = 'confidence';
+
+export const MEMORY_CONFIDENCE_BUCKETS: readonly MemoryConfidenceBucket[] = [
+  'high',
+  'medium',
+  'low',
+];
+
+export const MEMORY_CONFIDENCE_BUCKET_LABELS: Record<MemoryConfidenceBucket, string> = {
+  high: 'High confidence',
+  medium: 'Medium confidence',
+  low: 'Low confidence',
+};
+
+export function confidenceBucket(confidence: number): MemoryConfidenceBucket {
+  if (confidence >= 0.8) return 'high';
+  if (confidence >= 0.6) return 'medium';
+  return 'low';
+}
+
+export function memoryMatchesConfidenceFacet(
+  memory: MemoryRecord,
+  selectedBuckets: readonly string[],
+): boolean {
+  if (selectedBuckets.length === 0) return true;
+  return selectedBuckets.includes(confidenceBucket(memory.confidence));
+}
+
+/**
+ * Console pipeline: free-text query + the locked kind view (tabs) + the
+ * optional confidence facet (filter rail). Kind tabs are single-select while
+ * the facet is multi-select.
+ */
+export interface MemoryConsoleFilters {
+  query: string;
+  kind: MemoryKind | 'all';
+  confidence: readonly string[];
+}
+
+export const EMPTY_MEMORY_CONSOLE_FILTERS: MemoryConsoleFilters = {
+  query: '',
+  kind: 'all',
+  confidence: [],
+};
+
+export function filterMemoryConsole(
+  memories: readonly MemoryRecord[],
+  filters: MemoryConsoleFilters,
+): MemoryRecord[] {
+  return memories.filter((memory) => {
+    if (!memoryMatchesFilters(memory, { query: filters.query, kind: filters.kind })) return false;
+    return memoryMatchesConfidenceFacet(memory, filters.confidence);
+  });
+}

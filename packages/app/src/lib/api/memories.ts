@@ -3,14 +3,15 @@
  * produced by rule-driven extraction; this module mirrors the
  * `/v1/projects/:projectId/memories` routes in `@provon/api`.
  */
-import type { MemoryKind, MemoryRecord } from '@provon/memory';
+import type { MemoryKind, MemoryRecord, MemoryStatus } from '@provon/memory';
 import type { ApiClient } from './client';
 
-export type { MemoryKind, MemoryRecord };
+export type { MemoryKind, MemoryStatus, MemoryRecord };
 
 export interface ListMemoriesParams {
   q?: string;
   kind?: MemoryKind;
+  status?: MemoryStatus | 'all';
   limit?: number;
   offset?: number;
 }
@@ -31,6 +32,7 @@ export interface MemoryContextResponse {
 export interface UpdateMemoryInput {
   title?: string | null;
   content?: string;
+  status?: MemoryStatus;
 }
 
 /** The management endpoint caps a page at 200 rows. */
@@ -44,6 +46,7 @@ export function listMemories(
     .get<MemoryListResponse>('/memories', {
       ...(params.q?.trim() ? { q: params.q.trim() } : {}),
       ...(params.kind ? { kind: params.kind } : {}),
+      ...(params.status ? { status: params.status } : {}),
       ...(params.limit ? { limit: params.limit } : {}),
       ...(params.offset ? { offset: params.offset } : {}),
     })

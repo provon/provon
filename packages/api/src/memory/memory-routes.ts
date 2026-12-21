@@ -2,9 +2,11 @@ import { Hono, type Context } from 'hono';
 import { defaultAuthResolver, type AuthResolver } from '@provon/auth/resolver';
 import {
   isMemoryKind,
+  isMemoryStatus,
   MEMORY_CONTENT_MAX_LENGTH,
   MEMORY_TITLE_MAX_LENGTH,
   type MemoryKind,
+  type MemoryStatus,
 } from '@provon/memory';
 import {
   isResponse,
@@ -55,11 +57,18 @@ export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
     if (c.req.query('kind') && !kind) {
       return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory kind');
     }
+    const status = parseStatusScope(c.req.query('status'));
+    if (c.req.query('status') && status === undefined) {
+      return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory status');
+    }
     const query = c.req.query('q')?.slice(0, MAX_QUERY_LENGTH);
     const limit = parseLimit(c.req.query('limit'), 100);
     const offset = parseOffset(c.req.query('offset'));
     const memories = await service.list(ctx.projectId, {
       ...(kind ? { kind } : {}),
+      // The management list defaults to every lifecycle state so the Workbench
+      // tabs and file sync see both active and invalidated rows.
+      status: status ?? 'all',
       ...(query?.trim() ? { query } : {}),
       limit,
       offset,
@@ -170,6 +179,12 @@ function parseKind(value: string | undefined): MemoryKind | undefined {
   return isMemoryKind(value) ? value : undefined;
 }
 
+function parseStatusScope(value: string | undefined): MemoryStatus | 'all' | undefined {
+  if (!value) return undefined;
+  if (value === 'all') return 'all';
+  return isMemoryStatus(value) ? value : undefined;
+}
+
 function parseLimit(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt(value ?? '', 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
@@ -185,9 +200,16 @@ function parseOffset(value: string | undefined): number {
 function parseMemoryPatch(body: Record<string, unknown>): {
   content?: string;
   title?: string | null;
+  status?: MemoryStatus;
   error?: string;
 } {
-  const patch: { content?: string; title?: string | null } = {};
+  const patch: { content?: string; title?: string | null; status?: MemoryStatus } = {};
+  if (body['status'] !== undefined) {
+    if (!isMemoryStatus(body['status'])) {
+      return { error: 'status must be one of: active, invalid' };
+    }
+    patch.status = body['status'];
+  }
   if (body['content'] !== undefined) {
     if (
       typeof body['content'] !== 'string' ||

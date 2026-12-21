@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoryRecord } from '$lib/api/memories';
 import {
+  confidenceBucket,
+  filterMemoryConsole,
   filterMemories,
   formatConfidence,
   memoryHeadline,
@@ -14,6 +16,7 @@ function memory(overrides: Partial<MemoryRecord> = {}): MemoryRecord {
     projectId: 'proj_1',
     ruleId: 'mmrl_1',
     kind: 'project_convention',
+    status: 'active',
     content: 'Use pnpm with frozen lockfiles in CI.',
     topics: ['pnpm', 'ci'],
     confidence: 0.91,
@@ -73,5 +76,39 @@ describe('memory view model', () => {
     expect(summary).toMatchObject({ total: 3 });
     expect(summary.byKind.workflow).toBe(2);
     expect(summary.byKind.project_convention).toBe(1);
+  });
+
+  it('buckets confidence at the 0.6 and 0.8 boundaries', () => {
+    expect(confidenceBucket(0.95)).toBe('high');
+    expect(confidenceBucket(0.8)).toBe('high');
+    expect(confidenceBucket(0.79)).toBe('medium');
+    expect(confidenceBucket(0.6)).toBe('medium');
+    expect(confidenceBucket(0.59)).toBe('low');
+  });
+
+  it('filters the console by query, locked kind tab and confidence facet', () => {
+    const rows = [
+      memory({ id: '1', confidence: 0.95 }),
+      memory({ id: '2', kind: 'workflow', confidence: 0.7, content: 'Deploy on Friday.' }),
+      memory({
+        id: '3',
+        kind: 'user_preference',
+        confidence: 0.4,
+        content: 'Prefer terse answers.',
+      }),
+    ];
+    expect(filterMemoryConsole(rows, { query: '', kind: 'all', confidence: [] })).toHaveLength(3);
+    expect(
+      filterMemoryConsole(rows, { query: '', kind: 'all', confidence: ['high'] }).map((r) => r.id),
+    ).toEqual(['1']);
+    expect(
+      filterMemoryConsole(rows, { query: '', kind: 'all', confidence: ['medium', 'low'] }),
+    ).toHaveLength(2);
+    expect(
+      filterMemoryConsole(rows, { query: '', kind: 'workflow', confidence: ['high'] }),
+    ).toHaveLength(0);
+    expect(
+      filterMemoryConsole(rows, { query: 'deploy', kind: 'all', confidence: [] }).map((r) => r.id),
+    ).toEqual(['2']);
   });
 });

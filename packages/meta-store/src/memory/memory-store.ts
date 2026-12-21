@@ -1,6 +1,7 @@
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type {
   MemoryRecord,
+  MemoryStatusScope,
   MemoryStore,
   MemoryListFilter,
   MemorySearchFilter,
@@ -51,6 +52,7 @@ export class DrizzleMemoryStore implements MemoryStore {
   async listMemories(projectId: string, filter: MemoryListFilter = {}): Promise<MemoryRecord[]> {
     const conditions = [eq(memories.projectId, projectId)];
     if (filter.kind) conditions.push(eq(memories.kind, filter.kind));
+    pushStatusCondition(conditions, filter.status);
     if (filter.query?.trim()) {
       conditions.push(memoryTextCondition(filter.query.trim()));
     }
@@ -70,6 +72,8 @@ export class DrizzleMemoryStore implements MemoryStore {
     const limit = clamp(filter.limit ?? 20, 1, 100);
     const conditions = [eq(memories.projectId, projectId)];
     if (filter.kind) conditions.push(eq(memories.kind, filter.kind));
+    // Agent retrieval is active-only unless the caller explicitly asks for all.
+    pushStatusCondition(conditions, filter.status ?? 'active');
     const term = filter.query?.trim();
     if (term) conditions.push(memoryTextCondition(term.slice(0, 200)));
 
@@ -98,6 +102,7 @@ export class DrizzleMemoryStore implements MemoryStore {
   ): Promise<MemoryRecord | null> {
     const set: Record<string, unknown> = { updatedAt: patch.updatedAt };
     if (patch.kind !== undefined) set['kind'] = patch.kind;
+    if (patch.status !== undefined) set['status'] = patch.status;
     if (patch.content !== undefined) set['content'] = patch.content;
     if (patch.title !== undefined) set['title'] = patch.title;
     if (patch.topics !== undefined) set['topicsJson'] = patch.topics;
@@ -180,6 +185,7 @@ function recordToRow(record: MemoryRecord): typeof memories.$inferInsert {
     id: record.id,
     ruleId: record.ruleId,
     kind: record.kind,
+    status: record.status,
     title: record.title ?? null,
     content: record.content,
     topicsJson: record.topics,
@@ -198,6 +204,7 @@ function rowToRecord(row: MemoryRow): MemoryRecord {
     projectId: row.projectId,
     ruleId: row.ruleId,
     kind: row.kind,
+    status: row.status,
     ...(row.title ? { title: row.title } : {}),
     content: row.content,
     topics: row.topicsJson ?? [],
@@ -208,6 +215,15 @@ function rowToRecord(row: MemoryRow): MemoryRecord {
     updatedAt: row.updatedAt,
     revision: row.revision,
   };
+}
+
+/**
+ * Restrict a query to one lifecycle scope. `all` adds no predicate; an omitted
+ * scope defaults to `active` so agent reads never surface invalidated rows.
+ */
+function pushStatusCondition(conditions: SQL[], scope: MemoryStatusScope | undefined): void {
+  if (scope === 'all') return;
+  conditions.push(eq(memories.status, scope ?? 'active'));
 }
 
 function clamp(value: number, min: number, max: number): number {
