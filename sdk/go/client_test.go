@@ -451,10 +451,41 @@ func TestDecisionHelpers(t *testing.T) {
 		{DecisionAsk, false, false, true},
 	}
 	for _, tc := range cases {
-		result := &EvaluateResult{Decision: tc.decision}
+		result := &EvaluateResult{Status: StatusCompleted, Decision: tc.decision}
 		if result.Allowed() != tc.allowed || result.Denied() != tc.denied || result.RequiresConfirmation() != tc.ask {
 			t.Fatalf("helpers mismatch for %s", tc.decision)
 		}
+	}
+}
+
+func TestAllowedRequiresCompletedStatus(t *testing.T) {
+	cases := []struct {
+		status  EvaluationStatus
+		allowed bool
+	}{
+		{StatusCompleted, true},
+		{StatusNotEvaluated, false},
+		{StatusFailed, false},
+		{StatusTimedOut, false},
+		{StatusAborted, false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		result := &EvaluateResult{Status: tc.status, Decision: DecisionAllow}
+		if result.Allowed() != tc.allowed {
+			t.Fatalf("status %q: Allowed = %v, want %v", tc.status, result.Allowed(), tc.allowed)
+		}
+		if result.Denied() || result.RequiresConfirmation() {
+			t.Fatalf("status %q with decision allow should not be denied/ask", tc.status)
+		}
+	}
+	result := &EvaluateResult{Status: StatusNotEvaluated, Decision: DecisionDeny}
+	if !result.Denied() || result.Allowed() {
+		t.Fatalf("Denied should remain a decision check")
+	}
+	result = &EvaluateResult{Status: StatusFailed, Decision: DecisionAsk}
+	if !result.RequiresConfirmation() || result.Allowed() {
+		t.Fatalf("RequiresConfirmation should remain a decision check")
 	}
 }
 

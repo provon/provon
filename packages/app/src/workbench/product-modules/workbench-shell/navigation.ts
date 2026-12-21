@@ -87,7 +87,7 @@ export function createWorkspaceNavigation({
       label: 'API keys',
       href: projectHref('/api-keys'),
       icon: KeyRound,
-      description: 'Manage project keys for the Guard API and agent-hook credentials.',
+      description: 'Manage project keys for the SDK and agent-hook credentials.',
       match: (pathname: string) => pathname.startsWith('/api-keys'),
     },
   ];

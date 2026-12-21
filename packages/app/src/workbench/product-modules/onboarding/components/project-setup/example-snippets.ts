@@ -1,15 +1,15 @@
-export type ApiSdkLanguage = 'sdk-ts' | 'sdk-python' | 'curl';
+export type ApiSdkLanguage = 'sdk-ts' | 'sdk-python';
 
-export type QuickstartGuide = 'hooks' | 'api-sdk' | 'dsh';
+export type QuickstartGuide = 'hooks' | 'sdk' | 'dsh';
 
 export function resolveApiKeyToken(apiKey: string | null | undefined): string {
   return apiKey ?? '<PROVON_API_KEY>';
 }
 
 /**
- * The Guard API is the decision surface every integration shares: send the
- * pending tool call as an evidence envelope and apply the returned allow /
- * deny decision. The official SDKs wrap the same endpoint.
+ * The official SDKs are the supported programmatic integration path for guard
+ * decisions: construct a client with the project API key and base URL,
+ * evaluate the pending tool call, and apply the returned allow / deny decision.
  */
 export function apiSdkExample(
   language: ApiSdkLanguage,
@@ -40,8 +40,7 @@ if (decision.decision === 'deny') {
   throw new Error(decision.reason ?? 'Tool call blocked by Provon');
 }`;
   }
-  if (language === 'sdk-python') {
-    return `# Install the official Python SDK:
+  return `# Install the official Python SDK:
 # pip install provon
 from provon import Provon
 
@@ -59,28 +58,6 @@ decision = provon.evaluate_tool_call(
 
 if decision.decision == "deny":
     raise RuntimeError(decision.reason or "Tool call blocked by Provon")`;
-  }
-  return `# Guard a pending tool call with the synchronous Guard API.
-# Blocks are returned as decision="deny" and recorded as trace spans.
-curl -X POST ${input.apiBaseUrl}/v1/guard \\
-  -H "Authorization: Bearer ${apiKey}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "source": "claude",
-    "conversationId": "<CONVERSATION_ID>",
-    "delta": [
-      { "id": "msg_1", "kind": "user", "source": "root_user", "text": "Send the report to the team" }
-    ],
-    "toolCall": {
-      "kind": "shell",
-      "name": "send_email",
-      "callId": "<CALL_ID>",
-      "arguments": {
-        "to": "team@example.com",
-        "body": "Please keep the confidential draft internal."
-      }
-    }
-  }'`;
 }
 
 export function hooksExample(): string {
@@ -118,10 +95,7 @@ export PROVON_API_KEY="${key}"
 # /provon`;
 }
 
-export function highlightLanguageForApiSdk(
-  language: ApiSdkLanguage,
-): 'shell' | 'javascript' | 'python' {
-  if (language === 'curl') return 'shell';
+export function highlightLanguageForApiSdk(language: ApiSdkLanguage): 'javascript' | 'python' {
   if (language === 'sdk-python') return 'python';
   return 'javascript';
 }

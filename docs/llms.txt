@@ -1,7 +1,7 @@
 # Provon Documentation
 
 > Provon is the decision layer for AI agents: synchronous allow/deny/ask decisions for model
-> calls and tool actions via Agent Hooks, the Guard API & SDKs (TypeScript/Python/Go), or the
+> calls and tool actions via Agent Hooks, the SDKs (TypeScript/Python/Go), or the
 > DeepSeek Harness plugin. Decisions and sessions become causal Traces; recurring failures cluster
 > into reviewable Findings; settled conversations yield cited Memories that are injected into the
 > next session or searched through MCP. Self-host on Node.js or Cloudflare.
@@ -18,13 +18,12 @@
 
 ## Connect your agent
 
-- [Connect your agent](./connect/index.md): decision tree and comparison of hooks, Guard API/SDK, DSH, OTLP, and MCP.
+- [Connect your agent](./connect/index.md): decision tree and comparison of hooks, SDK, DSH, OTLP, and MCP.
 - [Agent hooks](./connect/agent-hooks.md): PreToolUse blocking plus evidence capture for Claude Code, Codex, Cursor, OpenCode, and Pi; fail modes and memory injection.
-- [Guard API](./connect/guard-api.md): `POST /v1/guard` envelope, synchronous decisions, base URLs, timeouts, and curl.
-- [SDK overview](./connect/sdks.md): the TypeScript, Python, and Go typed clients for the guard endpoint.
-- [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `evaluateToolCall`/`evaluate`, decisions, errors, timeouts.
-- [Python SDK](./connect/python-sdk.md): install `provon`, `evaluate_tool_call`/`evaluate`, decisions, errors, timeouts.
-- [Go SDK](./connect/go-sdk.md): install the Go module, `EvaluateToolCall`/`Evaluate`, contexts, errors, timeouts.
+- [SDK overview](./connect/sdks.md): the TypeScript, Python, and Go SDKs for guard decisions, enforcement, sessions, evidence, and memory context.
+- [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `evaluateToolCall`/`enforceToolCall`, `GuardSession`, `memoryContext`, decisions, errors, timeouts.
+- [Python SDK](./connect/python-sdk.md): install `provon`, sync and async clients, `evaluate_tool_call`/`enforce_tool_call`, `GuardSession`, `memory_context`, errors, timeouts.
+- [Go SDK](./connect/go-sdk.md): install the Go module, `EvaluateToolCall`/`EnforceToolCall`, `GuardSession`, `MemoryContext`, contexts, errors, timeouts.
 - [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and file-first MEMORY.md memory with DB sync.
 - [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio access to traces, Findings, and rules; opt-in write tools.
 
@@ -93,7 +92,7 @@
 ## API Reference
 
 - [API overview](./api/index.md): route groups, base URLs, capabilities, limits, conventions.
-- [Guardrail Evaluation API](./api/guardrail-evaluation.md): `POST /v1/guard` synchronous decisions and error contract.
+- [Guardrail Evaluation API](./api/guardrail-evaluation.md): internal wire contract for `POST /v1/guard` used by SDKs and hooks; envelope fields, limits, response shape, and errors.
 - [Authentication](./api/authentication.md): project API keys/capabilities and browser sessions.
 - [Workspace API](./api/workspace.md): organizations, projects, keys, model settings, unified Rules, integrations.
 - [OTLP/HTTP API](./api/otlp.md): telemetry ingest, batches, and retry semantics.

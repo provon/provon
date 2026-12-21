@@ -70,7 +70,7 @@
         <div class="min-w-0">
           <div class="text-subhead font-semibold tracking-tight-title text-foreground">Set up guardrails</div>
           <div class="mt-0.5 text-label leading-4 text-muted-foreground">
-            Connect your agent with hooks, the Guard API &amp; SDK, or DSH, then add one rule.
+            Connect your agent with hooks, an SDK, or DSH, then add one rule.
           </div>
         </div>
       </div>

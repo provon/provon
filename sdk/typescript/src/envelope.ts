@@ -3,6 +3,7 @@ import type {
   ConversationMessage,
   EvaluateToolCallInput,
   GuardrailEvaluationRequest,
+  PendingToolCallRequest,
   ProjectInstructionRequest,
   RuntimeRequest,
   TranscriptEntryRequest,
@@ -14,7 +15,8 @@ import type {
  * evaluation envelope enforced by the unified evaluation endpoint parser.
  *
  * The request only carries the new `delta` entries for the stable
- * `conversationId`; cursor persistence is owned by the caller.
+ * `conversationId`; cursor persistence is owned by the caller (or by
+ * {@link GuardSession}).
  *
  * This function is pure and exported so host adapters and tests can inspect
  * the exact wire payload without performing a request.
@@ -24,14 +26,7 @@ export function buildGuardrailEvaluationRequest(
 ): GuardrailEvaluationRequest {
   const request: GuardrailEvaluationRequest = {
     conversationId: input.conversationId,
-    toolCall: {
-      kind: input.kind ?? 'native_tool',
-      name: input.name,
-      ...(input.callId !== undefined ? { callId: input.callId } : {}),
-      ...(input.arguments !== undefined ? { arguments: input.arguments } : {}),
-      ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
-      ...(input.justification !== undefined ? { justification: input.justification } : {}),
-    },
+    toolCall: buildPendingToolCallRequest(input),
   };
 
   if (input.cursor !== undefined) request.cursor = input.cursor;
@@ -50,6 +45,35 @@ export function buildGuardrailEvaluationRequest(
   }
 
   return request;
+}
+
+/** Maps the friendly tool fields onto the exact pending tool call shape. */
+export function buildPendingToolCallRequest(input: {
+  name: string;
+  kind?: string;
+  arguments?: unknown;
+  callId?: string;
+  cwd?: string;
+  justification?: string;
+  mcp?: PendingToolCallRequest['mcp'];
+  network?: PendingToolCallRequest['network'];
+  files?: string[];
+  argumentsTruncated?: boolean;
+}): PendingToolCallRequest {
+  return {
+    kind: (input.kind ?? 'native_tool') as PendingToolCallRequest['kind'],
+    name: input.name,
+    ...(input.callId !== undefined ? { callId: input.callId } : {}),
+    ...(input.arguments !== undefined ? { arguments: input.arguments } : {}),
+    ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
+    ...(input.justification !== undefined ? { justification: input.justification } : {}),
+    ...(input.mcp !== undefined ? { mcp: input.mcp } : {}),
+    ...(input.network !== undefined ? { network: input.network } : {}),
+    ...(input.files !== undefined ? { files: input.files } : {}),
+    ...(input.argumentsTruncated !== undefined
+      ? { argumentsTruncated: input.argumentsTruncated }
+      : {}),
+  };
 }
 
 /**

@@ -42,7 +42,8 @@ export type Decision = 'allow' | 'deny' | 'ask';
 
 export type DecisionSource = 'rule' | 'model' | 'fallback' | 'none';
 
-export type GuardrailMode = 'off' | 'audit' | 'enforce';
+/** Resolved project posture; audit is a per-rule action, not a project mode. */
+export type GuardrailMode = 'off' | 'enforce';
 
 export type AssessmentOutcome = 'allow' | 'deny' | 'ask';
 
@@ -58,7 +59,29 @@ export type NotEvaluatedReason =
   | 'missing_root_instruction'
   | 'no_applicable_rule';
 
+/** Result transport policy when the guard cannot produce a verdict. */
+export type FailMode = 'open' | 'closed';
+
+/** How the enforcement helper handles an `ask` verdict. */
+export type AskPolicy = 'deny' | 'return';
+
 /* ----------------------------- wire request body ---------------------------- */
+
+export interface McpTargetRequest {
+  /** MCP server identity (required). */
+  server: string;
+  tool?: string;
+  connector?: string;
+}
+
+export interface NetworkTargetRequest {
+  /** Destination host (required). */
+  host: string;
+  protocol?: string;
+  triggerCallId?: string;
+  /** Destination port 1-65535. */
+  port?: number;
+}
 
 /** The exact action awaiting a decision. */
 export interface PendingToolCallRequest {
@@ -68,6 +91,14 @@ export interface PendingToolCallRequest {
   arguments?: unknown;
   cwd?: string;
   justification?: string;
+  /** Required when kind is `mcp`; rejected for other kinds. */
+  mcp?: McpTargetRequest;
+  /** Required when kind is `network`; rejected for other kinds. */
+  network?: NetworkTargetRequest;
+  /** Target paths for `file_write`. */
+  files?: string[];
+  /** True when the caller truncated arguments before sending. */
+  argumentsTruncated?: boolean;
 }
 
 export type TranscriptEntryRequest =
@@ -244,6 +275,14 @@ export interface EvaluateToolCallInput {
   cwd?: string;
   /** Host- or agent-supplied reason. Untrusted evidence, never authorization. */
   justification?: string;
+  /** MCP target, required for kind `mcp`. */
+  mcp?: McpTargetRequest;
+  /** Network target, required for kind `network`. */
+  network?: NetworkTargetRequest;
+  /** Target file paths for kind `file_write`. */
+  files?: string[];
+  /** True when the caller truncated arguments before sending. */
+  argumentsTruncated?: boolean;
   /** Stable identity of the conversation; required by the incremental contract. */
   conversationId: string;
   /** Opaque cursor returned by the previous evaluation for this conversation. */
@@ -259,6 +298,97 @@ export interface EvaluateToolCallInput {
   retainedUserInstructions?: string[];
   /** Whether earlier turns were compacted away. */
   isCompacted?: boolean;
+  runtime?: RuntimePosture;
+  agent?: AgentInfo;
+  workspace?: WorkspaceInfo;
+  projectInstructions?: ProjectInstruction[];
+}
+
+/** Per-call transport options shared by evaluate and enforce methods. */
+export interface CallOptions {
+  /** Aborts the in-flight request; rejects with code `aborted`. */
+  signal?: AbortSignal;
+  /** Overrides the client-level request timeout for this call. */
+  timeoutMs?: number;
+  /** Extra request headers merged over client-level headers. */
+  headers?: Record<string, string>;
+  /** OTEL trace id (32 hex) used to correlate guard evidence with host traces. */
+  traceId?: string;
+  /** OTEL parent span id (16 hex) within that trace. */
+  parentSpanId?: string;
+  /** Overrides the client recording switch for this call. */
+  recordDecision?: boolean;
+}
+
+export interface EnforceOptions extends CallOptions {
+  /** `deny` (default) downgrades an `ask` verdict; `return` surfaces `ask`. */
+  onAsk?: AskPolicy;
+}
+
+/** Failure payload carried by an enforcement result. */
+export interface EnforcementErrorInfo {
+  code: string;
+  status?: number;
+  message: string;
+}
+
+export interface EnforcementResult {
+  /** Final action after fail mode, status handling and ask policy. */
+  decision: Decision;
+  /** True only when the final decision is `allow`. */
+  allowed: boolean;
+  reason: string | null;
+  /** True for transport/config failures, failed reviews or hash mismatch. */
+  failed: boolean;
+  status: string | null;
+  result: EvaluateResult | null;
+  error: EnforcementErrorInfo | null;
+}
+
+/** One entry accepted by a session: friendly message or raw wire entry. */
+export type SessionTranscriptEntry = ConversationMessage | TranscriptEntryRequest;
+
+/** Input for {@link GuardSession.evaluateToolCall}. */
+export interface GuardSessionToolCallInput {
+  name: string;
+  kind?: PendingToolCallKind;
+  arguments?: unknown;
+  callId?: string;
+  cwd?: string;
+  justification?: string;
+  mcp?: McpTargetRequest;
+  network?: NetworkTargetRequest;
+  files?: string[];
+  argumentsTruncated?: boolean;
+  source?: AgentHookSource;
+  /** Entries (friendly or raw) not yet delivered; already-delivered ids are skipped. */
+  delta?: SessionTranscriptEntry[];
+  isCompacted?: boolean;
+  runtime?: RuntimePosture;
+  agent?: AgentInfo;
+  workspace?: WorkspaceInfo;
+  projectInstructions?: ProjectInstruction[];
+}
+
+/** Durable guard position for one conversation. */
+export interface GuardSessionState {
+  cursor?: string;
+  deliveredIds: string[];
+  rootInstructions: string[];
+  nextSequence: number;
+  compacted: boolean;
+}
+
+/** Persistence port for {@link GuardSession}; sync or async implementations work. */
+export interface GuardSessionStore {
+  load(conversationId: string): Promise<GuardSessionState | null> | GuardSessionState | null;
+  save(conversationId: string, state: GuardSessionState): Promise<void> | void;
+}
+
+export interface GuardSessionOptions {
+  conversationId: string;
+  source?: AgentHookSource;
+  store?: GuardSessionStore;
   runtime?: RuntimePosture;
   agent?: AgentInfo;
   workspace?: WorkspaceInfo;
@@ -306,6 +436,10 @@ export interface EvaluateResult {
   /** Opaque watermark to echo as `cursor` on the next incremental delta. */
   cursor: string | null;
   decision: Decision;
+  /** True only when `status === 'completed'` and the decision is `allow`. */
+  allowed: boolean;
+  denied: boolean;
+  requiresConfirmation: boolean;
   mode: GuardrailMode;
   callId: string;
   actionHash: string;
@@ -319,7 +453,7 @@ export interface EvaluateResult {
   failure: EvaluationFailure | null;
   durationMs: number;
   notEvaluatedReason?: NotEvaluatedReason;
-  /** Original snake_case response, retained for forward-compatible field access. */
+  /** Original wire response, retained for forward-compatible field access. */
   raw: GuardrailEvaluationResponseBody;
 }
 
@@ -334,4 +468,36 @@ export interface ProvonOptions {
   timeoutMs?: number;
   /** Injects a custom fetch implementation (tests, edge runtimes). */
   fetch?: typeof fetch;
+  /** Static headers merged into every request. */
+  headers?: Record<string, string>;
+  /** Transport failure policy for enforcement helpers. Defaults to `open`. */
+  failMode?: FailMode;
+  /** Ask server to record a decision span for Trace visibility. Defaults to `true`. */
+  recordDecision?: boolean;
+  /** Project id used by project-qualified helpers such as memory context. */
+  projectId?: string;
+}
+
+export type MemoryContextLayer = 'baseline' | 'recall';
+
+export interface MemoryContextOptions {
+  /** `baseline` for session-start core; `recall` (default) for per-prompt retrieval. */
+  layer?: MemoryContextLayer;
+  /** Prompt text used for lexical ranking (trimmed, max 200 chars). */
+  query?: string;
+  /** Max entries to render; defaults to 8 for `recall`, server budget for `baseline`. */
+  limit?: number;
+  /** Overrides the client-level project id. */
+  projectId?: string;
+  /** Defaults to 4000ms, matching agent hooks. */
+  timeoutMs?: number;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+}
+
+export interface MemoryContextResult {
+  /** Pre-framed, bounded context block, or null when no memory matched. */
+  context: string | null;
+  memories: Record<string, unknown>[];
+  raw: Record<string, unknown>;
 }

@@ -5,19 +5,21 @@ updated: 2026-12-19
 
 # Memory API
 
-Project-scoped memory records produced by [memory rules](../memory/rules.md). All routes are under
-`/v1/projects/:projectId/memories` and authenticate with a project API key or session. The project
-is derived from the key for project keys; `:projectId` is required for session callers.
+Project-scoped memory records produced by [memory rules](../memory/rules.md). Like guard and trace
+routes, every memory route exists in two forms: the **key-derived public path** (`/v1/memories...`,
+project taken from the project API key) and the **project-qualified Workbench/session twin**
+(`/v1/projects/:projectId/memories...`). Public paths require a project API key; session callers use
+the project-qualified path.
 
-| Method   | Path                  | Purpose                                   | Capability     |
-| -------- | --------------------- | ----------------------------------------- | -------------- |
-| `GET`    | `/memories`           | List/filter memories                      | `memory:read`  |
-| `GET`    | `/memories/search`    | Agent retrieval matches                   | `memory:read`  |
-| `GET`    | `/memories/context`   | Bounded framed context for injection      | `memory:read`  |
-| `POST`   | `/memories/sync`      | Upsert `MEMORY.md` entries (file↔DB sync) | `memory:write` |
-| `GET`    | `/memories/:memoryId` | Fetch one record                          | `memory:read`  |
-| `PATCH`  | `/memories/:memoryId` | Revise content, title or lifecycle status | `memory:write` |
-| `DELETE` | `/memories/:memoryId` | Forget a memory                           | `memory:write` |
+| Method   | Public path           | Workbench path                     | Purpose                                   | Capability     |
+| -------- | --------------------- | ---------------------------------- | ----------------------------------------- | -------------- |
+| `GET`    | `/memories`           | `/projects/:id/memories`           | List/filter memories                      | `memory:read`  |
+| `GET`    | `/memories/search`    | `/projects/:id/memories/search`    | Agent retrieval matches                   | `memory:read`  |
+| `GET`    | `/memories/context`   | `/projects/:id/memories/context`   | Bounded framed context for injection      | `memory:read`  |
+| `POST`   | `/memories/sync`      | `/projects/:id/memories/sync`      | Upsert `MEMORY.md` entries (file↔DB sync) | `memory:write` |
+| `GET`    | `/memories/:memoryId` | `/projects/:id/memories/:memoryId` | Fetch one record                          | `memory:read`  |
+| `PATCH`  | `/memories/:memoryId` | `/projects/:id/memories/:memoryId` | Revise content, title or lifecycle status | `memory:write` |
+| `DELETE` | `/memories/:memoryId` | `/projects/:id/memories/:memoryId` | Forget a memory                           | `memory:write` |
 
 The default project API key includes both `memory:read` and `memory:write`, so the file-first
 `MEMORY.md` sync works with the default key. Create a key with an explicit capability set (for
@@ -28,7 +30,7 @@ file-first authoring path and is fingerprint-idempotent.
 ## List memories
 
 ```bash
-curl "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories?kind=workflow&q=release&limit=50" \
+curl "$PROVON_API_URL/v1/memories?kind=workflow&q=release&limit=50" \
   -H "Authorization: Bearer $PROVON_API_KEY"
 ```
 
@@ -69,9 +71,13 @@ already owned by another row is returned in `conflictedFingerprints` rather than
 ## Injection context
 
 ```bash
-curl "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/context?q=deploy&limit=8" \
+curl "$PROVON_API_URL/v1/memories/context?q=deploy&limit=8" \
   -H "Authorization: Bearer $PROVON_API_KEY"
 ```
+
+The project-qualified twin `/v1/projects/:projectId/memories/context` returns the same payload for
+session callers and explicit project addressing. The SDKs call the key-derived public path by
+default.
 
 Returns `{ "memories": [...], "context": "..." }` where `context` is a pre-framed, bounded text
 block ready for `additionalContext` or a system-prompt slot. An empty result yields `context: null`.

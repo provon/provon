@@ -200,4 +200,103 @@ describe('guard route', () => {
       error: { code: 'UNAUTHORIZED' },
     });
   });
+
+  it('records a decision span for SDK callers that opt in', async () => {
+    const writeModelReviewTrace = vi.fn(async () => {});
+    const route = createGuardRoutes({
+      authResolver: authResolver(['guard:invoke']),
+      toolCallPre: {
+        settings: { get: async () => ({ config: {}, posture: 'off', rules: [] }) },
+        newReviewId: () => 'rev_test',
+        now: () => 1_000,
+        writeModelReviewTrace,
+      },
+    });
+    const traceId = 'a'.repeat(32);
+    const parentSpanId = 'b'.repeat(16);
+    const response = await route.request(
+      projectRoutePath,
+      new Request(`https://example.test${projectRoutePath}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-provon-record-decision': '1',
+          'x-otel-trace-id': traceId,
+          'x-otel-parent-span-id': parentSpanId,
+        },
+        body: JSON.stringify(toolCallBody()),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(writeModelReviewTrace).toHaveBeenCalledOnce();
+    const written = writeModelReviewTrace.mock.calls[0]![0];
+    expect(written.traceId).toBe(traceId);
+    expect(written.spans).toHaveLength(1);
+    expect(written.spans[0]).toMatchObject({
+      name: 'provon.guard.tool_call',
+      trace_id: traceId,
+      parent_span_id: parentSpanId,
+      status: 'OK',
+      attributes: {
+        'provon.guard.decision': 'allow',
+        'provon.source': 'claude',
+        'gen_ai.conversation.id': 'conversation_1',
+      },
+      resource_attributes: { 'service.name': 'provon-sdk', 'provon.project_id': projectId },
+    });
+  });
+
+  it('does not record an allow decision span without the SDK opt-in header', async () => {
+    const writeModelReviewTrace = vi.fn(async () => {});
+    const route = createGuardRoutes({
+      authResolver: authResolver(['guard:invoke']),
+      toolCallPre: {
+        settings: { get: async () => ({ config: {}, posture: 'off', rules: [] }) },
+        newReviewId: () => 'rev_test',
+        now: () => 1_000,
+        writeModelReviewTrace,
+      },
+    });
+    const response = await route.request(
+      projectRoutePath,
+      request(projectRoutePath, toolCallBody()),
+    );
+
+    expect(response.status).toBe(200);
+    expect(writeModelReviewTrace).not.toHaveBeenCalled();
+  });
+
+  it('derives a conversation trace id when an SDK caller does not send trace headers', async () => {
+    const writeModelReviewTrace = vi.fn(async () => {});
+    const route = createGuardRoutes({
+      authResolver: authResolver(['guard:invoke']),
+      toolCallPre: {
+        settings: { get: async () => ({ config: {}, posture: 'off', rules: [] }) },
+        newReviewId: () => 'rev_test',
+        now: () => 1_000,
+        writeModelReviewTrace,
+      },
+    });
+    const response = await route.request(
+      projectRoutePath,
+      new Request(`https://example.test${projectRoutePath}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-provon-record-decision': '1',
+        },
+        body: JSON.stringify(toolCallBody()),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    const written = writeModelReviewTrace.mock.calls[0]![0];
+    expect(written.traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(written.traceId).not.toBe('0'.repeat(32));
+    expect(written.spans[0]).toMatchObject({
+      trace_id: written.traceId,
+      parent_span_id: null,
+    });
+  });
 });

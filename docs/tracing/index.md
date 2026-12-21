@@ -24,7 +24,7 @@ pipeline extracts durable [memories](../memory/index.md) for later sessions.
 
 <CardGrid columns="3">
   <Card title="Agent hooks" icon="terminal" href="../connect/agent-hooks.md" desc="Claude Code, Codex, Cursor, OpenCode, Pi. Block before tools plus capture."/>
-  <Card title="Guard API & SDK" icon="plug" href="../connect/guard-api.md" desc="curl, TS, Python, Go. Decisions from your runtime."/>
+  <Card title="SDK" icon="plug" href="../connect/sdks.md" desc="TypeScript, Python, and Go. Decisions from your own runtime."/>
   <Card title="OpenTelemetry" icon="route" href="./opentelemetry.md" desc="Standard OTLP/HTTP from SDKs/Collectors. Evidence only."/>
   <Card title="Claude Code native" icon="sparkles" href="./claude-code.md" desc="Use Claude Code's built-in OTel exporter."/>
   <Card title="Codex native" icon="square-terminal" href="./codex.md" desc="Route Codex otel.trace_exporter to Provon."/>
@@ -58,14 +58,14 @@ flowchart TD
 
 An empty view means records are missing, not that the system is healthy.
 
-| Prerequisite                         | Enables                                                                | Check                                                                     |
-| ------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Key with `telemetry:ingest`          | OTLP/CLI uploads (`401`/`403` without)                                 | **API keys**; [`provon auth token set`](../cli/authentication.md)         |
-| Key with `guard:invoke`              | Hook/Guard decisions (`403` without)                                   | [Agent hooks](../connect/agent-hooks.md)                                  |
-| Reachable intake target              | Exporter points at Provon, not a debugger/third-party Collector        | [OpenTelemetry](./opentelemetry.md)                                       |
-| Real boundary for guard facts        | Model review or real `PreToolUse`/Guard decision                       | [Guard API](../connect/guard-api.md) · [hooks](../connect/agent-hooks.md) |
-| Conversation identity                | Shared Conversation via `x-otel-gen-ai-conversation-id` or alias       | [Trace model](./trace-model.md)                                           |
-| Enabled rules + settled conversation | Automatic Findings need a rule and the idle delay (default 10 minutes) | [Diagnostic rules](../findings/rules.md)                                  |
+| Prerequisite                         | Enables                                                                | Check                                                             |
+| ------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Key with `telemetry:ingest`          | OTLP/CLI uploads (`401`/`403` without)                                 | **API keys**; [`provon auth token set`](../cli/authentication.md) |
+| Key with `guard:invoke`              | Hook/Guard decisions (`403` without)                                   | [Agent hooks](../connect/agent-hooks.md)                          |
+| Reachable intake target              | Exporter points at Provon, not a debugger/third-party Collector        | [OpenTelemetry](./opentelemetry.md)                               |
+| Real boundary for guard facts        | Model review or real `PreToolUse`/guard decision                       | [SDKs](../connect/sdks.md) · [hooks](../connect/agent-hooks.md)   |
+| Conversation identity                | Shared Conversation via `x-otel-gen-ai-conversation-id` or alias       | [Trace model](./trace-model.md)                                   |
+| Enabled rules + settled conversation | Automatic Findings need a rule and the idle delay (default 10 minutes) | [Diagnostic rules](../findings/rules.md)                          |
 
 > [!NOTE]
 > Guardrail facts come from real model-call reviews or real tool-call decisions. A local transcript,

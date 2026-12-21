@@ -6,8 +6,8 @@ updated: 2026-12-19
 # Guardrails
 
 Guardrails are synchronous checks on content crossing the model/tool boundary. A rule records,
-rewrites, or blocks the exchange through the [Guard API](../api/guardrail-evaluation.md),
-[SDKs](../connect/sdks.md), or [agent hooks](../connect/agent-hooks.md). Model-backed checks run
+rewrites, or blocks the exchange through the [SDKs](../connect/sdks.md) or
+[agent hooks](../connect/agent-hooks.md). Model-backed checks run
 server-side with a model from **Settings → Models**.
 
 ```mermaid
@@ -60,7 +60,7 @@ reinterpreted at request time.
 
 The input evaluator owns order, re-scans rewritten samples after every transform, and runs one
 ordered blocking gate. Output adds a chunk scanner with carry windows plus a buffered segment path
-for rules needing the full answer. Hooks/Guard API evaluate the pre-execution subset — denylist,
+for rules needing the full answer. Hooks and SDKs evaluate the pre-execution subset — denylist,
 PII, secret leak, word list, semantic policy; rules needing a request body or full output run only on
 payloads that include it.
 

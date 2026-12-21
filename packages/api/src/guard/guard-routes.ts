@@ -100,6 +100,7 @@ async function handleGuard(
         traceId: c.req.header('x-otel-trace-id'),
         parentSpanId: c.req.header('x-otel-parent-span-id'),
       },
+      recordDecision: c.req.header('x-provon-record-decision') === '1',
       signal: c.req.raw.signal,
       waitUntil: (task) => {
         try {

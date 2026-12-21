@@ -11,6 +11,7 @@ import {
 import {
   isResponse,
   requireApiKeyCapabilityOrProjectPermission,
+  requirePublicApiKey,
   resolveRequestContext,
 } from '../auth/request-authorization.js';
 import { readJsonObject } from '../http/request/payload.js';
@@ -29,18 +30,31 @@ export interface MemoryRoutesOptions {
 const MAX_QUERY_LENGTH = 200;
 const MAX_SYNC_ENTRIES = 200;
 
+interface MemoryRouteScope {
+  readonly requestedProjectId?: (c: Context) => string | undefined;
+  readonly apiKeyOnly?: boolean;
+}
+
 export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
   const app = new Hono();
   const authResolver = options.authResolver ?? defaultAuthResolver();
   const service = options.service;
+  const projectRouteScope: MemoryRouteScope = {
+    requestedProjectId: (c) => c.req.param('projectId'),
+  };
+  const publicApiScope: MemoryRouteScope = { apiKeyOnly: true };
 
-  async function resolveAccess(c: Context, access: 'read' | 'write') {
+  async function resolveAccess(c: Context, access: 'read' | 'write', scope: MemoryRouteScope) {
     const requestContext = await resolveRequestContext(
       authResolver,
       c.req.raw,
-      c.req.param('projectId'),
+      scope.requestedProjectId?.(c),
     );
     if (isResponse(requestContext)) return requestContext;
+    if (scope.apiKeyOnly) {
+      const apiKeyError = requirePublicApiKey(requestContext);
+      if (apiKeyError) return apiKeyError;
+    }
     return (
       requireApiKeyCapabilityOrProjectPermission(
         requestContext,
@@ -50,126 +64,161 @@ export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
     );
   }
 
-  app.get('/v1/projects/:projectId/memories', async (c) => {
-    const ctx = await resolveAccess(c, 'read');
-    if (isResponse(ctx)) return ctx;
-    const kind = parseKind(c.req.query('kind'));
-    if (c.req.query('kind') && !kind) {
-      return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory kind');
-    }
-    const status = parseStatusScope(c.req.query('status'));
-    if (c.req.query('status') && status === undefined) {
-      return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory status');
-    }
-    const query = c.req.query('q')?.slice(0, MAX_QUERY_LENGTH);
-    const limit = parseLimit(c.req.query('limit'), 100);
-    const offset = parseOffset(c.req.query('offset'));
-    const memories = await service.list(ctx.projectId, {
-      ...(kind ? { kind } : {}),
-      // The management list defaults to every lifecycle state so the Workbench
-      // tabs and file sync see both active and invalidated rows.
-      status: status ?? 'all',
-      ...(query?.trim() ? { query } : {}),
-      limit,
-      offset,
-    });
-    return c.json({ memories });
-  });
+  function listMemories(scope: MemoryRouteScope) {
+    return async (c: Context) => {
+      const ctx = await resolveAccess(c, 'read', scope);
+      if (isResponse(ctx)) return ctx;
+      const kind = parseKind(c.req.query('kind'));
+      if (c.req.query('kind') && !kind) {
+        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory kind');
+      }
+      const status = parseStatusScope(c.req.query('status'));
+      if (c.req.query('status') && status === undefined) {
+        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory status');
+      }
+      const query = c.req.query('q')?.slice(0, MAX_QUERY_LENGTH);
+      const limit = parseLimit(c.req.query('limit'), 100);
+      const offset = parseOffset(c.req.query('offset'));
+      const memories = await service.list(ctx.projectId, {
+        ...(kind ? { kind } : {}),
+        // The management list defaults to every lifecycle state so the Workbench
+        // tabs and file sync see both active and invalidated rows.
+        status: status ?? 'all',
+        ...(query?.trim() ? { query } : {}),
+        limit,
+        offset,
+      });
+      return c.json({ memories });
+    };
+  }
 
-  // Bounded context block used by hook/dsh automatic injection.
-  app.get('/v1/projects/:projectId/memories/context', async (c) => {
-    const ctx = await resolveAccess(c, 'read');
-    if (isResponse(ctx)) return ctx;
-    const query = c.req.query('q')?.slice(0, MAX_QUERY_LENGTH);
-    const limit = c.req.query('limit') ? parseLimit(c.req.query('limit'), 8) : undefined;
-    const layer = c.req.query('layer') === 'baseline' ? 'baseline' : 'recall';
-    const context = await service.injectionContext(ctx.projectId, {
-      ...(query?.trim() ? { query } : {}),
-      ...(limit ? { limit } : {}),
-      layer,
-    });
-    return c.json({ memories: context.memories, context: context.text });
-  });
+  // Bounded context block used by hook/dsh automatic injection and SDKs.
+  function memoryContext(scope: MemoryRouteScope) {
+    return async (c: Context) => {
+      const ctx = await resolveAccess(c, 'read', scope);
+      if (isResponse(ctx)) return ctx;
+      const query = c.req.query('q')?.slice(0, MAX_QUERY_LENGTH);
+      const limit = c.req.query('limit') ? parseLimit(c.req.query('limit'), 8) : undefined;
+      const layer = c.req.query('layer') === 'baseline' ? 'baseline' : 'recall';
+      const context = await service.injectionContext(ctx.projectId, {
+        ...(query?.trim() ? { query } : {}),
+        ...(limit ? { limit } : {}),
+        layer,
+      });
+      return c.json({ memories: context.memories, context: context.text });
+    };
+  }
 
   // Agent retrieval surface over stored memories.
-  app.get('/v1/projects/:projectId/memories/search', async (c) => {
-    const ctx = await resolveAccess(c, 'read');
-    if (isResponse(ctx)) return ctx;
-    const kind = parseKind(c.req.query('kind'));
-    if (c.req.query('kind') && !kind) {
-      return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory kind');
-    }
-    const query = c.req.query('q')?.slice(0, MAX_QUERY_LENGTH);
-    const limit = parseLimit(c.req.query('limit'), 20);
-    const memories = await service.search(ctx.projectId, {
-      ...(kind ? { kind } : {}),
-      ...(query?.trim() ? { query } : {}),
-      limit,
-    });
-    return c.json({ memories });
-  });
+  function searchMemories(scope: MemoryRouteScope) {
+    return async (c: Context) => {
+      const ctx = await resolveAccess(c, 'read', scope);
+      if (isResponse(ctx)) return ctx;
+      const kind = parseKind(c.req.query('kind'));
+      if (c.req.query('kind') && !kind) {
+        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory kind');
+      }
+      const query = c.req.query('q')?.slice(0, MAX_QUERY_LENGTH);
+      const limit = parseLimit(c.req.query('limit'), 20);
+      const memories = await service.search(ctx.projectId, {
+        ...(kind ? { kind } : {}),
+        ...(query?.trim() ? { query } : {}),
+        limit,
+      });
+      return c.json({ memories });
+    };
+  }
 
   // File ↔ database reconciliation push: upsert MEMORY.md statements. Requires
   // write; the local plugin degrades to pull-only when the key lacks it.
-  app.post('/v1/projects/:projectId/memories/sync', async (c) => {
-    const ctx = await resolveAccess(c, 'write');
-    if (isResponse(ctx)) return ctx;
-    const body = await readJsonObject(c.req.raw);
-    if (body instanceof Response) return body;
-    const entries = parseSyncEntries(body);
-    if ('error' in entries) return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', entries.error);
-    const result = await service.syncFromFile(ctx.projectId, entries.entries, Date.now());
-    return c.json({
-      created: result.created,
-      updated: result.updated,
-      upserted: result.created + result.updated,
-      // Fingerprints rejected because a global deletion tombstone forbids revival.
-      tombstonedFingerprints: result.tombstonedFingerprints,
-      // Fingerprints already owned by a different row (converged, not written).
-      conflictedFingerprints: result.conflictedFingerprints,
-      // Server ids keyed by fingerprint so the plugin can stamp file anchors.
-      synced: result.records.map((record) => ({
-        id: record.id,
-        fingerprint: record.fingerprint,
-      })),
-    });
-  });
+  function syncMemories(scope: MemoryRouteScope) {
+    return async (c: Context) => {
+      const ctx = await resolveAccess(c, 'write', scope);
+      if (isResponse(ctx)) return ctx;
+      const body = await readJsonObject(c.req.raw);
+      if (body instanceof Response) return body;
+      const entries = parseSyncEntries(body);
+      if ('error' in entries) {
+        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', entries.error);
+      }
+      const result = await service.syncFromFile(ctx.projectId, entries.entries, Date.now());
+      return c.json({
+        created: result.created,
+        updated: result.updated,
+        upserted: result.created + result.updated,
+        // Fingerprints rejected because a global deletion tombstone forbids revival.
+        tombstonedFingerprints: result.tombstonedFingerprints,
+        // Fingerprints already owned by a different row (converged, not written).
+        conflictedFingerprints: result.conflictedFingerprints,
+        // Server ids keyed by fingerprint so the plugin can stamp file anchors.
+        synced: result.records.map((record) => ({
+          id: record.id,
+          fingerprint: record.fingerprint,
+        })),
+      });
+    };
+  }
 
-  app.get('/v1/projects/:projectId/memories/:memoryId', async (c) => {
-    const ctx = await resolveAccess(c, 'read');
-    if (isResponse(ctx)) return ctx;
-    const memory = await service.get(ctx.projectId, c.req.param('memoryId') ?? '');
-    if (!memory) return jsonErrorResponse(404, 'MEMORY_NOT_FOUND', 'Memory not found');
-    return c.json({ memory });
-  });
-
-  app.patch('/v1/projects/:projectId/memories/:memoryId', async (c) => {
-    const ctx = await resolveAccess(c, 'write');
-    if (isResponse(ctx)) return ctx;
-    const body = await readJsonObject(c.req.raw);
-    if (body instanceof Response) return body;
-    const patch = parseMemoryPatch(body);
-    if (patch.error) return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', patch.error);
-    const memoryId = c.req.param('memoryId') ?? '';
-    try {
-      const memory = await service.revise(ctx.projectId, memoryId, patch, Date.now());
+  function getMemory(scope: MemoryRouteScope) {
+    return async (c: Context) => {
+      const ctx = await resolveAccess(c, 'read', scope);
+      if (isResponse(ctx)) return ctx;
+      const memory = await service.get(ctx.projectId, c.req.param('memoryId') ?? '');
       if (!memory) return jsonErrorResponse(404, 'MEMORY_NOT_FOUND', 'Memory not found');
       return c.json({ memory });
-    } catch (error) {
-      if (error instanceof MemoryConflictError) {
-        return jsonErrorResponse(409, 'MEMORY_CONFLICT', error.message);
-      }
-      throw error;
-    }
-  });
+    };
+  }
 
-  app.delete('/v1/projects/:projectId/memories/:memoryId', async (c) => {
-    const ctx = await resolveAccess(c, 'write');
-    if (isResponse(ctx)) return ctx;
-    const removed = await service.forget(ctx.projectId, c.req.param('memoryId') ?? '');
-    if (!removed) return jsonErrorResponse(404, 'MEMORY_NOT_FOUND', 'Memory not found');
-    return c.json({ deleted: true });
-  });
+  function patchMemory(scope: MemoryRouteScope) {
+    return async (c: Context) => {
+      const ctx = await resolveAccess(c, 'write', scope);
+      if (isResponse(ctx)) return ctx;
+      const body = await readJsonObject(c.req.raw);
+      if (body instanceof Response) return body;
+      const patch = parseMemoryPatch(body);
+      if (patch.error) return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', patch.error);
+      const memoryId = c.req.param('memoryId') ?? '';
+      try {
+        const memory = await service.revise(ctx.projectId, memoryId, patch, Date.now());
+        if (!memory) return jsonErrorResponse(404, 'MEMORY_NOT_FOUND', 'Memory not found');
+        return c.json({ memory });
+      } catch (error) {
+        if (error instanceof MemoryConflictError) {
+          return jsonErrorResponse(409, 'MEMORY_CONFLICT', error.message);
+        }
+        throw error;
+      }
+    };
+  }
+
+  function deleteMemory(scope: MemoryRouteScope) {
+    return async (c: Context) => {
+      const ctx = await resolveAccess(c, 'write', scope);
+      if (isResponse(ctx)) return ctx;
+      const removed = await service.forget(ctx.projectId, c.req.param('memoryId') ?? '');
+      if (!removed) return jsonErrorResponse(404, 'MEMORY_NOT_FOUND', 'Memory not found');
+      return c.json({ deleted: true });
+    };
+  }
+
+  // Key-derived public routes (project comes from the key), mirroring
+  // /v1/traces. Static segments are registered before :memoryId.
+  app.get('/v1/memories', listMemories(publicApiScope));
+  app.get('/v1/memories/context', memoryContext(publicApiScope));
+  app.get('/v1/memories/search', searchMemories(publicApiScope));
+  app.post('/v1/memories/sync', syncMemories(publicApiScope));
+  app.get('/v1/memories/:memoryId', getMemory(publicApiScope));
+  app.patch('/v1/memories/:memoryId', patchMemory(publicApiScope));
+  app.delete('/v1/memories/:memoryId', deleteMemory(publicApiScope));
+
+  // Project-qualified Workbench/session twins.
+  app.get('/v1/projects/:projectId/memories', listMemories(projectRouteScope));
+  app.get('/v1/projects/:projectId/memories/context', memoryContext(projectRouteScope));
+  app.get('/v1/projects/:projectId/memories/search', searchMemories(projectRouteScope));
+  app.post('/v1/projects/:projectId/memories/sync', syncMemories(projectRouteScope));
+  app.get('/v1/projects/:projectId/memories/:memoryId', getMemory(projectRouteScope));
+  app.patch('/v1/projects/:projectId/memories/:memoryId', patchMemory(projectRouteScope));
+  app.delete('/v1/projects/:projectId/memories/:memoryId', deleteMemory(projectRouteScope));
 
   return app;
 }

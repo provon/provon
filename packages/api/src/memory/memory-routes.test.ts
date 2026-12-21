@@ -1,4 +1,6 @@
+import type { AuthResolver } from '@provon/auth/resolver';
 import { SingleTenantAuthResolver } from '@provon/auth/resolver';
+import type { RequestContext } from '@provon/auth/request-context';
 import { memoryFingerprint, type MemoryRecord, type MemoryStore } from '@provon/memory';
 import { describe, expect, it } from 'vitest';
 import { MemoryService } from './memory-service.js';
@@ -88,6 +90,33 @@ function appWith(rows: MemoryRecord[]) {
     authResolver: new SingleTenantAuthResolver({ organizationId: 'org_1', projectId: PROJECT }),
     service: new MemoryService(store),
   });
+}
+
+function apiKeyContext(capabilities: readonly string[]): RequestContext {
+  return {
+    organizationId: 'org_1',
+    projectId: PROJECT,
+    actor: {
+      type: 'api_key',
+      apiKeyId: 'key_1',
+      apiKeyCapabilities: capabilities,
+      apiKeyScope: { type: 'project', orgId: 'org_1', projectId: PROJECT },
+      accessState: 'active',
+    },
+  };
+}
+
+function appWithApiKey(
+  rows: MemoryRecord[],
+  capabilities: readonly string[] = ['memory:read', 'memory:write'],
+) {
+  const store = inMemoryStore(rows);
+  const authResolver: AuthResolver = {
+    async resolve() {
+      return apiKeyContext(capabilities);
+    },
+  };
+  return createMemoryRoutes({ authResolver, service: new MemoryService(store) });
 }
 
 describe('memory routes retrieval contract', () => {
@@ -234,5 +263,65 @@ describe('memory routes retrieval contract', () => {
     ).toBe(400);
     expect((await post({ entries: [{ kind: 'workflow', content: 'short' }] })).status).toBe(400);
     expect((await post({ entries: 'nope' })).status).toBe(400);
+  });
+});
+
+describe('memory public key-derived routes', () => {
+  it('serves context from the key project without a project path segment', async () => {
+    const app = appWithApiKey([record()]);
+
+    const response = await app.request('/v1/memories/context?layer=baseline&limit=4');
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.memories.map((m: MemoryRecord) => m.id)).toEqual(['mmem_1']);
+    expect(typeof body.context).toBe('string');
+  });
+
+  it('mirrors list, search, get, patch, sync and delete at /v1/memories', async () => {
+    const app = appWithApiKey([record()]);
+
+    expect((await app.request('/v1/memories')).status).toBe(200);
+    expect((await app.request('/v1/memories/search')).status).toBe(200);
+    expect((await app.request('/v1/memories/mmem_1')).status).toBe(200);
+    expect(
+      (
+        await app.request('/v1/memories/mmem_1', {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ status: 'invalid' }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request('/v1/memories/sync', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            entries: [{ kind: 'workflow', content: 'Run release steps in order now.' }],
+          }),
+        })
+      ).status,
+    ).toBe(200);
+    expect((await app.request('/v1/memories/mmem_1', { method: 'DELETE' })).status).toBe(200);
+  });
+
+  it('requires an API key with memory capability on public routes', async () => {
+    const sessionApp = appWith([record()]);
+    const sessionResponse = await sessionApp.request('/v1/memories/context');
+    expect(sessionResponse.status).toBe(401);
+
+    const readOnlyApp = appWithApiKey([record()], ['memory:read']);
+    expect((await readOnlyApp.request('/v1/memories/context')).status).toBe(200);
+    expect(
+      (
+        await readOnlyApp.request('/v1/memories/mmem_1', {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ status: 'invalid' }),
+        })
+      ).status,
+    ).toBe(403);
   });
 });

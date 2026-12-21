@@ -43,7 +43,7 @@ with three owners: `guardrails`, `diagnosis`, `memory`.
 | Your boundary                                                  | Integration                                  | Blocks in real time?      |
 | -------------------------------------------------------------- | -------------------------------------------- | ------------------------- |
 | Local coding agents — Claude Code, Codex, Cursor, OpenCode, Pi | [Agent hooks](../connect/agent-hooks.md)     | Yes, `PreToolUse`         |
-| Your own app or runtime                                        | [Guard API / SDK](../connect/guard-api.md)   | Yes, `POST /v1/guard`     |
+| Your own app or runtime                                        | [SDK](../connect/sdks.md)                    | Yes — in your runtime     |
 | DeepSeek Harness                                               | [DSH plugin](../connect/dsh.md)              | Yes, in process           |
 | Existing instrumentation                                       | [OpenTelemetry](../tracing/opentelemetry.md) | No — evidence only        |
 | Agent investigation                                            | [MCP server](../connect/mcp-server.md)       | No — read-only by default |
@@ -52,7 +52,7 @@ with three owners: `guardrails`, `diagnosis`, `memory`.
 
 <Steps>
   <Step title="Connect one path">
-    Install hooks, call the Guard API, or add the DSH plugin. Authenticate with a project API key.
+    Install hooks, use an SDK, or add the DSH plugin. Authenticate with a project API key.
   </Step>
   <Step title="Add one rule">
     Enable a deterministic term-block rule in **Rules → Guardrails** — no model provider key needed.

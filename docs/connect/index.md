@@ -1,5 +1,5 @@
 ---
-description: Choose how to connect an agent to Provon — Agent Hooks, Guard API/SDK, DSH plugin, OTLP, or MCP — all on the same decision contract.
+description: Choose how to connect an agent to Provon — Agent Hooks, SDK, DSH plugin, OTLP, or MCP — all on the same decision contract.
 updated: 2026-12-19
 ---
 
@@ -12,7 +12,7 @@ returns `allow`, `deny`, or `ask`; you can add more surfaces later without migra
 flowchart TD
   Q{"What do you need?"}
   Q -->|"Block tools in a coding agent"| H["Agent Hooks"]
-  Q -->|"Decisions inside my own runtime"| S["Guard API / SDK"]
+  Q -->|"Decisions inside my own runtime"| S["SDK"]
   Q -->|"DeepSeek Harness"| D["DSH plugin"]
   Q -->|"Only collect evidence"| O["OpenTelemetry"]
   Q -->|"Let an agent inspect Provon"| M["MCP server"]
@@ -25,7 +25,7 @@ flowchart TD
 
 <CardGrid columns="3">
   <Card title="Agent Hooks" icon="terminal" href="./agent-hooks.md" desc="Claude Code, Codex, Cursor, OpenCode, Pi. Synchronous PreToolUse block plus session capture."/>
-  <Card title="Guard API & SDK" icon="plug" href="./guard-api.md" desc="curl, TypeScript, Python, Go. POST /v1/guard from any runtime."/>
+  <Card title="SDK" icon="plug" href="./sdks.md" desc="TypeScript, Python, and Go SDKs. Guard decisions from your own runtime."/>
   <Card title="DSH plugin" icon="cpu" href="./dsh.md" desc="In-process decisions and one trace per DeepSeek Harness turn."/>
   <Card title="OpenTelemetry" icon="route" href="../tracing/opentelemetry.md" desc="Passive evidence ingestion. Observes, never blocks."/>
   <Card title="MCP server" icon="book-open" href="./mcp-server.md" desc="Read traces, Findings, and memories from any MCP client."/>
@@ -37,29 +37,29 @@ key and walks through the same choice.
 
 ## Decision guide
 
-| Situation                                                                          | Start with                                                                                                      |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| I use Claude Code, Codex, Cursor, OpenCode, or Pi and want blocks before tools run | [Agent Hooks](./agent-hooks.md)                                                                                 |
-| I want guard decisions in my own code                                              | [TypeScript](./typescript-sdk.md) · [Python](./python-sdk.md) · [Go](./go-sdk.md) · [Guard API](./guard-api.md) |
-| I run DeepSeek Harness                                                             | [DSH plugin](./dsh.md)                                                                                          |
-| I already emit OTLP and only want evidence                                         | [OpenTelemetry](../tracing/opentelemetry.md)                                                                    |
-| I want my coding agent to query past incidents                                     | [MCP server](./mcp-server.md)                                                                                   |
+| Situation                                                                          | Start with                                                                        |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| I use Claude Code, Codex, Cursor, OpenCode, or Pi and want blocks before tools run | [Agent Hooks](./agent-hooks.md)                                                   |
+| I want guard decisions in my own code                                              | [TypeScript](./typescript-sdk.md) · [Python](./python-sdk.md) · [Go](./go-sdk.md) |
+| I run DeepSeek Harness                                                             | [DSH plugin](./dsh.md)                                                            |
+| I already emit OTLP and only want evidence                                         | [OpenTelemetry](../tracing/opentelemetry.md)                                      |
+| I want my coding agent to query past incidents                                     | [MCP server](./mcp-server.md)                                                     |
 
 ## How the blocking paths differ
 
-|                      | Agent Hooks                            | Guard API / SDK                    | DSH plugin                  |
-| -------------------- | -------------------------------------- | ---------------------------------- | --------------------------- |
-| Enforcement point    | Host `PreToolUse` event                | Your code around the action        | In-process cordis hook      |
-| Setup                | `provon hook install`                  | HTTP call or SDK                   | `provon plugin install dsh` |
-| Conversation context | Delta entries + server trace window    | Whatever you send in the envelope  | Full in-process context     |
-| Trace capture        | Bundled evidence hooks                 | Send OTLP to surface traces        | One trace per turn          |
-| Memory injection     | Session-start context (Claude, Cursor) | Fetch `/memories/context` yourself | Built-in `agent/pre-step`   |
-| Fail mode            | `open` (default) or `closed`           | Client timeout / your policy       | `observe` / `protect`       |
+|                      | Agent Hooks                            | SDK                                                                   | DSH plugin                  |
+| -------------------- | -------------------------------------- | --------------------------------------------------------------------- | --------------------------- |
+| Enforcement point    | Host `PreToolUse` event                | Your code around the action                                           | In-process cordis hook      |
+| Setup                | `provon hook install`                  | Install an SDK                                                        | `provon plugin install dsh` |
+| Conversation context | Delta entries + server trace window    | `GuardSession` (cursor + delta)                                       | Full in-process context     |
+| Trace capture        | Bundled evidence hooks                 | Decision spans recorded by guard; send OTLP for full session evidence | One trace per turn          |
+| Memory injection     | Session-start context (Claude, Cursor) | Fetch `/memories/context` yourself                                    | Built-in `agent/pre-step`   |
+| Fail mode            | `open` (default) or `closed`           | Client timeout / your policy                                          | `observe` / `protect`       |
 
 > [!NOTE]
 > Model-backed checks (semantic policies, content review, decision models) run server-side with the
 > model configured in **Settings → Models**. They execute as part of a guard evaluation and cannot
-> see local tool execution that never enters the envelope. Pair hooks or the Guard API with
+> see local tool execution that never enters the envelope. Pair hooks or the SDK with
 > model-backed checks when agents run tools locally.
 
 ## After you connect

@@ -47,9 +47,9 @@ LLM checks stop bad actions before they run; every decision becomes evidence tha
   injection, sensitive data, tool governance, output contracts, and token budgets. Start in Audit,
   then Enforce.
 - **Every boundary connected** — [Agent Hooks](./docs/connect/agent-hooks.md) for Claude Code,
-  Codex, Cursor, OpenCode, and Pi; the [`POST /v1/guard`](./docs/connect/guard-api.md) API with
-  [TypeScript](./docs/connect/typescript-sdk.md) / [Python](./docs/connect/python-sdk.md) /
-  [Go](./docs/connect/go-sdk.md) SDKs; and the [DeepSeek Harness plugin](./docs/connect/dsh.md).
+  Codex, Cursor, OpenCode, and Pi; the official [TypeScript](./docs/connect/typescript-sdk.md) /
+  [Python](./docs/connect/python-sdk.md) / [Go](./docs/connect/go-sdk.md) SDKs; and the
+  [DeepSeek Harness plugin](./docs/connect/dsh.md).
 - **Traces & Findings** — causal [OpenTelemetry](./docs/tracing/opentelemetry.md) evidence clusters
   recurring failures into reviewable [Findings](./docs/findings/index.md) with citations and repair
   handoff to GitHub, GitLab, Linear, or Jira.
@@ -101,8 +101,9 @@ Create a project in the Workbench and copy its API key, then choose how your age
   provon hook install                 # or --agent claude-code / cursor / codex / opencode / pi
   ```
 
-- **Your own runtime** — call `POST /v1/guard` (the project is derived from the key) or use
-  `npm i @provon/sdk`, `pip install provon`, or the Go SDK.
+- **Your own runtime** — use the official [TypeScript](./docs/connect/typescript-sdk.md),
+  [Python](./docs/connect/python-sdk.md), or [Go](./docs/connect/go-sdk.md) SDK (the project is
+  derived from the key); see [SDKs](./docs/connect/sdks.md).
 - **DeepSeek Harness** — `provon plugin install dsh`.
 
 See [Connect your agent](./docs/connect/index.md) for the full comparison.
@@ -123,7 +124,7 @@ The complete walkthrough is the [Quickstart](./docs/get-started/quickstart.md).
 | Connect an agent     | [Connect overview](./docs/connect/index.md) · [Agent hooks](./docs/connect/agent-hooks.md)                                                                    |
 | Configure rules      | [Guardrails](./docs/guardrails/index.md) · [Diagnostic rules](./docs/findings/rules.md) · [Memory rules](./docs/memory/rules.md)                              |
 | Operate traces       | [Trace model](./docs/tracing/trace-model.md) · [Explore](./docs/tracing/explore.md) · [OpenTelemetry](./docs/tracing/opentelemetry.md)                        |
-| API reference        | [API overview](./docs/api/index.md) · [Guard decision API](./docs/api/guardrail-evaluation.md) · [Memory API](./docs/api/memories.md)                         |
+| API reference        | [API overview](./docs/api/index.md) · [Memory API](./docs/api/memories.md)                                                                                    |
 | Self-host            | [Architecture](./docs/self-hosting/architecture.md) · [Configuration](./docs/self-hosting/configuration.md) · [Operations](./docs/self-hosting/operations.md) |
 
 ## Contributing

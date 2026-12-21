@@ -19,16 +19,16 @@ flowchart LR
 
 ## Start by goal
 
-| I want to…                                          | Go here                                                                                                                                         |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Get a working guard loop in ~10 minutes             | [Quickstart](./get-started/quickstart.md)                                                                                                       |
-| Understand the model before installing              | [What Provon does](./get-started/index.md) · [Core concepts](./get-started/core-concepts.md)                                                    |
-| Follow the in-product setup                         | [Workbench onboarding](./get-started/workbench-onboarding.md)                                                                                   |
-| Connect Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](./connect/agent-hooks.md)                                                                                                         |
-| Guard my own runtime from code                      | [Guard API](./connect/guard-api.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
-| Use DeepSeek Harness                                | [DSH plugin](./connect/dsh.md)                                                                                                                  |
-| Let an agent query traces and memories              | [MCP server](./connect/mcp-server.md)                                                                                                           |
-| Self-host on Node or Cloudflare                     | [Self-hosting](./self-hosting/index.md) · [Install](./get-started/install.md)                                                                   |
+| I want to…                                          | Go here                                                                                                                              |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Get a working guard loop in ~10 minutes             | [Quickstart](./get-started/quickstart.md)                                                                                            |
+| Understand the model before installing              | [What Provon does](./get-started/index.md) · [Core concepts](./get-started/core-concepts.md)                                         |
+| Follow the in-product setup                         | [Workbench onboarding](./get-started/workbench-onboarding.md)                                                                        |
+| Connect Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](./connect/agent-hooks.md)                                                                                              |
+| Guard my own runtime from code                      | [SDK](./connect/sdks.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
+| Use DeepSeek Harness                                | [DSH plugin](./connect/dsh.md)                                                                                                       |
+| Let an agent query traces and memories              | [MCP server](./connect/mcp-server.md)                                                                                                |
+| Self-host on Node or Cloudflare                     | [Self-hosting](./self-hosting/index.md) · [Install](./get-started/install.md)                                                        |
 
 ## Choose an integration
 
@@ -38,7 +38,7 @@ They differ only in where the decision is enforced.
 | Path                                         | Blocks actions?              | Best for                                                 |
 | -------------------------------------------- | ---------------------------- | -------------------------------------------------------- |
 | [Agent hooks](./connect/agent-hooks.md)      | Yes — before local tools run | Coding agents (Claude Code, Codex, Cursor, OpenCode, Pi) |
-| [Guard API / SDK](./connect/guard-api.md)    | Yes — in your runtime        | Your own app, service, or script                         |
+| [SDK](./connect/sdks.md)                     | Yes — in your runtime        | Your own app, service, or script                         |
 | [DSH plugin](./connect/dsh.md)               | Yes — in process             | DeepSeek Harness profiles                                |
 | [OTLP ingestion](./tracing/opentelemetry.md) | No — observe only            | Existing instrumentation, evidence-only                  |
 | [MCP server](./connect/mcp-server.md)        | No — read/investigate        | Agents that inspect traces, findings, memories           |

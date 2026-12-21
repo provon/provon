@@ -245,7 +245,7 @@ runtime is alive — not that every dependency works. Then verify the product pa
     Post one OTLP trace and confirm it appears in **Traces**.
   </Step>
   <Step title="Exercise a decision">
-    Send one Guard decision request and confirm the returned decision.
+    Evaluate one tool call with an SDK or hook and confirm the returned decision.
   </Step>
   <Step title="Run diagnosis">
     Run one diagnostic Rule and inspect its Run.
@@ -257,7 +257,7 @@ runtime is alive — not that every dependency works. Then verify the product pa
 </Steps>
 
 Request examples: [Quickstart](../get-started/quickstart.md) and
-[Guard API](../connect/guard-api.md).
+[SDKs](../connect/sdks.md).
 
 ## Troubleshooting
 

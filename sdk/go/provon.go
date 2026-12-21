@@ -2,10 +2,11 @@
 // API. It evaluates a pending tool call before an agent executes it and returns
 // an allow, deny, or ask decision.
 //
-// The client is a thin, dependency-free wrapper over
-// POST /v1/guard. Use Client.EvaluateToolCall with the
-// friendly EvaluateToolCallInput shape, or Client.Evaluate with a fully
-// assembled EvaluationRequest envelope.
+// The client is a dependency-free integration path over POST /v1/guard. Use
+// Client.EvaluateToolCall or Client.EnforceToolCall with the friendly
+// EvaluateToolCallInput shape, Client.Evaluate or Client.Enforce with a fully
+// assembled EvaluationRequest envelope, GuardSession for incremental
+// conversation state, and Client.MemoryContext for project memory injection.
 package provon
 
 import "time"

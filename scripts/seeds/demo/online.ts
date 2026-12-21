@@ -18,6 +18,7 @@ import {
   buildDemoD1Sql,
   demoProjectExists,
   insertDemoD1,
+  remoteTableExists,
   resetDemoD1,
   verifyDemoD1Counts,
 } from './remote-database.js';
@@ -116,12 +117,16 @@ export async function seedOnlineDemo(options: OnlineSeedOptions): Promise<Online
   const resetFile = path.join(workDir, 'reset.sql');
   const insertFile = path.join(workDir, 'insert.sql');
   const sql = await buildDemoD1Sql(metaDbPath);
-  const resetSql = [
-    'DELETE FROM "ingest_admission_state";',
-    'DELETE FROM "background_coordinator_leases";',
-    sql.resetSql,
-  ].join('\n');
-  fs.writeFileSync(resetFile, resetSql, 'utf8');
+  // ingest_admission_state is created lazily by the API worker, so a freshly
+  // migrated database has no table to clear yet. The remote probe runs only
+  // when applying so dry-run stays local.
+  const resetSql = (includeAdmissionState: boolean): string =>
+    [
+      ...(includeAdmissionState ? ['DELETE FROM "ingest_admission_state";'] : []),
+      'DELETE FROM "background_coordinator_leases";',
+      sql.resetSql,
+    ].join('\n');
+  fs.writeFileSync(resetFile, resetSql(false), 'utf8');
   fs.writeFileSync(insertFile, sql.insertSql, 'utf8');
   console.log(`Prepared ${resetFile} and ${insertFile}.`);
 
@@ -144,6 +149,9 @@ export async function seedOnlineDemo(options: OnlineSeedOptions): Promise<Online
     };
   }
 
+  if (remoteTableExists(repositoryRoot, 'ingest_admission_state')) {
+    fs.writeFileSync(resetFile, resetSql(true), 'utf8');
+  }
   resetDemoD1(repositoryRoot, resetFile);
   insertDemoD1(repositoryRoot, insertFile);
 

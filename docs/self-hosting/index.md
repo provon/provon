@@ -119,6 +119,6 @@ For a product walkthrough first, use the [Quickstart](../get-started/quickstart.
 
 <CardGrid columns="3">
   <Card title="Install paths" icon="rocket" href="../get-started/install.md" desc="Managed, installer, Docker Compose, or source."/>
-  <Card title="Connect an agent" icon="plug" href="../connect/agent-hooks.md" desc="Hooks, Guard API, SDKs, and MCP."/>
+  <Card title="Connect an agent" icon="plug" href="../connect/agent-hooks.md" desc="Hooks, SDKs, and MCP."/>
   <Card title="Troubleshooting" icon="stethoscope" href="../get-started/troubleshooting.md" desc="Common install and runtime fixes."/>
 </CardGrid>

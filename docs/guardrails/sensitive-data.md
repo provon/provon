@@ -117,7 +117,7 @@ captured prompts/responses; guardrail events carry no payload.
 
 ## Block PII and secrets end to end
 
-Enable both in **Enforce** and evaluate fake fixtures via the Guard API or **Test a call**. Apply a
+Enable both in **Enforce** and evaluate fake fixtures via the [SDK](../connect/sdks.md) or **Test a call**. Apply a
 profile with a `rules:write` key (back it up first — PUT replaces the whole profile):
 
 ```bash
@@ -141,16 +141,24 @@ curl -sS -X PUT "$PROVON_API_BASE_URL/projects/$PROVON_PROJECT_ID/gateway/guardr
 JSON
 ```
 
-Then evaluate a pending tool call with a `guard:invoke` key:
+Then evaluate a pending tool call with the SDK using a `guard:invoke` key:
 
-```bash
-curl -sS "$PROVON_API_BASE_URL/guard" \
-  -H "authorization: Bearer $PROVON_API_KEY" -H "content-type: application/json" \
-  -d '{ "toolCall": { "callId": "call_pii_1", "kind": "network", "name": "send_email",
-    "arguments": { "to": "jane.doe@example.com", "body": "Customer Jane Doe, jane.doe@example.com, phone 555-010-1234. Note: EXAMPLE_API_KEY=sk_test_example_00000000000000000000000000000000 is fake." } } }'
+```ts
+import { Provon } from '@provon/sdk';
+
+const provon = new Provon({ apiKey: process.env.PROVON_API_KEY! });
+const result = await provon.evaluateToolCall({
+  conversationId: 'session_pii_1',
+  kind: 'network',
+  name: 'send_email',
+  arguments: {
+    to: 'jane.doe@example.com',
+    body: 'Customer Jane Doe, jane.doe@example.com, phone 555-010-1234. Note: EXAMPLE_API_KEY=sk_test_example_00000000000000000000000000000000 is fake.',
+  },
+});
 ```
 
-Block returns `"decision": "deny"` with the rule and stops the call; the match appears in hit
+Block returns `decision: 'deny'` with the rule and stops the call; the match appears in hit
 stats and **Traces**. In **Log** (or **Observe all rules**) the evaluation returns `allow` with
 `would_block`. Request/token/cost limits are under **API keys → Limits**, not guardrails; see
 [testing and observability](./testing-and-observability.md).

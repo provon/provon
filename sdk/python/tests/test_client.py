@@ -12,9 +12,15 @@ import pytest
 
 from provon import (
     Assessment,
+    EnforcementResult,
     EvaluateResult,
     Failure,
+    GuardSession,
+    GuardSessionState,
+    GuardSessionStore,
+    InMemoryGuardSessionStore,
     Location,
+    MemoryContext,
     Provon,
     ProvonAPIError,
     ProvonError,
@@ -22,6 +28,7 @@ from provon import (
     ProvonTimeout,
     Rule,
     __version__,
+    action_hash,
 )
 
 API_KEY = "pvk_test_secret_key"
@@ -100,6 +107,13 @@ def test_version_and_public_exports() -> None:
     assert issubclass(ProvonAPIError, ProvonError)
     assert issubclass(ProvonTimeout, ProvonError)
     assert issubclass(ProvonNetworkError, ProvonError)
+    assert callable(action_hash)
+    assert EnforcementResult(decision="allow").allowed is True
+    assert MemoryContext().context is None
+    assert GuardSessionState().cursor is None
+    assert InMemoryGuardSessionStore is not None
+    assert GuardSessionStore is not None
+    assert GuardSession is not None
 
 
 def test_evaluate_tool_call_sends_url_bearer_and_envelope() -> None:
@@ -309,6 +323,191 @@ def test_evaluate_raw_envelope_is_sent_unchanged() -> None:
 def test_empty_api_key_is_rejected() -> None:
     with pytest.raises(ProvonError):
         Provon(api_key="")
+
+
+def test_invalid_fail_mode_is_rejected() -> None:
+    transport = httpx.MockTransport(lambda request: json_response(SAMPLE_RESPONSE))
+    with pytest.raises(ProvonError):
+        Provon(api_key=API_KEY, transport=transport, fail_mode="audit")
+
+
+def test_conditional_tool_call_fields_are_mapped() -> None:
+    recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
+    client = recorder.client()
+
+    client.evaluate_tool_call(
+        name="mcp__github__search",
+        conversation_id="conv_1",
+        kind="mcp",
+        arguments={"query": "repo:provon"},
+        mcp={"server": "github", "tool": "search", "connector": "github"},
+        arguments_truncated=False,
+    )
+    assert recorder.last_body()["toolCall"] == {
+        "kind": "mcp",
+        "name": "mcp__github__search",
+        "arguments": {"query": "repo:provon"},
+        "mcp": {"server": "github", "tool": "search", "connector": "github"},
+        "argumentsTruncated": False,
+    }
+
+    client.evaluate_tool_call(
+        name="fetch_url",
+        conversation_id="conv_1",
+        kind="network",
+        arguments={"url": "https://example.com"},
+        network={"host": "example.com", "protocol": "https", "port": 443, "triggerCallId": "c1"},
+    )
+    assert recorder.last_body()["toolCall"] == {
+        "kind": "network",
+        "name": "fetch_url",
+        "arguments": {"url": "https://example.com"},
+        "network": {"host": "example.com", "protocol": "https", "port": 443, "triggerCallId": "c1"},
+    }
+
+    client.evaluate_tool_call(
+        name="Write",
+        conversation_id="conv_1",
+        kind="file_write",
+        arguments={"path": "/repo/a.py"},
+        files=["/repo/a.py", "/repo/b.py"],
+        arguments_truncated=True,
+    )
+    assert recorder.last_body()["toolCall"] == {
+        "kind": "file_write",
+        "name": "Write",
+        "arguments": {"path": "/repo/a.py"},
+        "files": ["/repo/a.py", "/repo/b.py"],
+        "argumentsTruncated": True,
+    }
+
+
+def test_arguments_accept_any_json_value() -> None:
+    recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
+    client = recorder.client()
+
+    for value in (["a", 1], "echo hi", 42, False):
+        client.evaluate_tool_call(
+            name="native",
+            conversation_id="conv_1",
+            arguments=value,
+        )
+        assert recorder.last_body()["toolCall"]["arguments"] == value
+
+
+def test_raw_wire_delta_entries_pass_through() -> None:
+    recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
+    client = recorder.client()
+    raw = {
+        "id": "entry_1",
+        "kind": "tool_call",
+        "callId": "c1",
+        "name": "Bash",
+        "arguments": {"command": "ls"},
+    }
+
+    client.evaluate_tool_call(
+        name="bash",
+        conversation_id="conv_1",
+        delta=[raw, {"id": "msg_1", "role": "user", "content": "List files."}],
+    )
+
+    assert recorder.last_body()["delta"] == [
+        raw,
+        {"id": "msg_1", "kind": "user", "source": "root_user", "text": "List files."},
+    ]
+
+
+def test_headers_trace_and_record_decision_defaults() -> None:
+    recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
+    client = recorder.client(headers={"x-static": "base", "x-override": "base"})
+
+    client.evaluate_tool_call(name="bash", conversation_id="conv_1", timeout=2.5)
+
+    request = recorder.requests[0]
+    assert request.headers["x-static"] == "base"
+    assert request.headers["x-override"] == "base"
+    assert request.headers["x-provon-record-decision"] == "1"
+    assert "x-otel-trace-id" not in request.headers
+    assert "x-otel-parent-span-id" not in request.headers
+    assert request.extensions["timeout"]["read"] == 2.5
+
+
+def test_record_decision_can_be_disabled() -> None:
+    recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
+    client = recorder.client(record_decision=False)
+
+    client.evaluate_tool_call(name="bash", conversation_id="conv_1")
+
+    assert "x-provon-record-decision" not in recorder.requests[0].headers
+
+
+def test_per_call_headers_and_trace_headers_merge() -> None:
+    recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
+    client = recorder.client(headers={"x-static": "base", "x-override": "base"})
+
+    client.evaluate_tool_call(
+        name="bash",
+        conversation_id="conv_1",
+        headers={"x-override": "call", "x-call": "yes"},
+        trace_id="a" * 32,
+        parent_span_id="b" * 16,
+    )
+
+    request = recorder.requests[0]
+    assert request.headers["authorization"] == f"Bearer {API_KEY}"
+    assert request.headers["x-static"] == "base"
+    assert request.headers["x-override"] == "call"
+    assert request.headers["x-call"] == "yes"
+    assert request.headers["x-otel-trace-id"] == "a" * 32
+    assert request.headers["x-otel-parent-span-id"] == "b" * 16
+    assert request.headers["x-provon-record-decision"] == "1"
+
+
+def test_evaluate_raw_accepts_per_call_options() -> None:
+    recorder = RecordingTransport(lambda request: json_response(SAMPLE_RESPONSE))
+    client = recorder.client(headers={"x-override": "base"})
+
+    envelope = {"conversationId": "conv_1", "toolCall": {"kind": "shell", "name": "bash"}}
+    client.evaluate(
+        envelope,
+        timeout=1.25,
+        headers={"x-override": "call", "x-extra": "1"},
+        trace_id="c" * 32,
+        parent_span_id="d" * 16,
+    )
+
+    request = recorder.requests[0]
+    assert request.headers["x-override"] == "call"
+    assert request.headers["x-extra"] == "1"
+    assert request.headers["x-otel-trace-id"] == "c" * 32
+    assert request.headers["x-otel-parent-span-id"] == "d" * 16
+    assert request.extensions["timeout"]["read"] == 1.25
+    assert recorder.last_body() == envelope
+
+
+def test_per_call_timeout_is_used_for_timeout_error_message() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out")
+
+    client = RecordingTransport(handler).client(timeout=8.0)
+    with pytest.raises(ProvonTimeout) as exc_info:
+        client.evaluate_tool_call(name="bash", conversation_id="conv_1", timeout=0.25)
+    assert "0.25" in str(exc_info.value)
+
+
+def test_allowed_requires_completed_status() -> None:
+    allow_payload = dict(SAMPLE_RESPONSE, decision="allow", status="completed")
+    assert EvaluateResult.from_wire(allow_payload).allowed is True
+    for status in ("not_evaluated", "failed", "timed_out", "aborted", None):
+        result = EvaluateResult.from_wire(dict(SAMPLE_RESPONSE, decision="allow", status=status))
+        assert result.allowed is False
+    not_evaluated = EvaluateResult.from_wire(
+        dict(SAMPLE_RESPONSE, decision="deny", status="not_evaluated")
+    )
+    assert not_evaluated.allowed is False
+    assert not_evaluated.denied is True
+    assert not_evaluated.requires_confirmation is False
 
 
 # ---------------------------------------------------------------------------

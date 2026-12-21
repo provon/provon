@@ -107,7 +107,7 @@ flowchart LR
   Response --> Evidence["Queue trace evidence"]
 ```
 
-The call starts inside Provon from a Guard API evaluation, a hook decision, or a diagnostic run;
+The call starts inside Provon from an SDK or hook guard decision, or a diagnostic run;
 provider credentials stay server-side. Prompts and responses leave the deployment when the
 selected provider is external — hosting privately does not make an external model private.
 

@@ -10,7 +10,7 @@ Provon adds trace views and conversation diagnosis.
 
 > [!NOTE]
 > OTel is a **passive evidence path** — it cannot block a model/tool call. For real-time enforcement
-> use [Agent hooks](../connect/agent-hooks.md) or the [Guard API](../connect/guard-api.md).
+> use [Agent hooks](../connect/agent-hooks.md) or the [SDKs](../connect/sdks.md).
 > Model-backed checks run server-side with the model in **Settings → Models**.
 
 Wire contract: [OTLP/HTTP API](../api/otlp.md). Boundaries/fields: [Trace model](./trace-model.md) ·
@@ -23,14 +23,14 @@ Wire contract: [OTLP/HTTP API](../api/otlp.md). Boundaries/fields: [Trace model]
 
 ## Choose a path
 
-| Starting point                      | Path                                                               |
-| ----------------------------------- | ------------------------------------------------------------------ |
-| Already exports OTLP/HTTP           | Change endpoint and auth header                                    |
-| Framework emits OTel GenAI spans    | Keep its instrumentor; verify emitted evidence                     |
-| No tracing yet                      | Add the OTel SDK and manual agent spans                            |
-| Central policy / fan-out            | Export through a Collector                                         |
-| Need a synchronous decision         | [Guard API](../connect/guard-api.md) or [SDKs](../connect/sdks.md) |
-| Local coding agent transcript files | [Agent hooks](../connect/agent-hooks.md)                           |
+| Starting point                      | Path                                           |
+| ----------------------------------- | ---------------------------------------------- |
+| Already exports OTLP/HTTP           | Change endpoint and auth header                |
+| Framework emits OTel GenAI spans    | Keep its instrumentor; verify emitted evidence |
+| No tracing yet                      | Add the OTel SDK and manual agent spans        |
+| Central policy / fan-out            | Export through a Collector                     |
+| Need a synchronous decision         | [SDKs](../connect/sdks.md)                     |
+| Local coding agent transcript files | [Agent hooks](../connect/agent-hooks.md)       |
 
 Compatibility is protocol-based: any valid OTLP/HTTP exporter works, but not every instrumentor emits
 messages, tool results, participant identity, and terminal outcome. Verify against

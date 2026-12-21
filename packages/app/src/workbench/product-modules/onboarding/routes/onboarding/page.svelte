@@ -407,7 +407,7 @@
             Connect {data.project.name}
           </h1>
           <p class="mt-1 text-body leading-relaxed text-muted-foreground">
-            Pick how your agent calls Provon: hooks, the Guard API &amp; SDK, or the DSH plugin.
+            Pick how your agent calls Provon: hooks, an SDK, or the DSH plugin.
           </p>
         </div>
 

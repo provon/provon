@@ -33,13 +33,14 @@ calls, tool calls, and guard decisions.
 ## Decision
 
 A **decision** is the synchronous answer to one pending action: `allow`, `deny`, or `ask`. It is
-produced by the enforcement rules and returned by hooks, the Guard API/SDK, or the DSH plugin.
+produced by the enforcement rules and returned by hooks, the SDK, or the DSH plugin.
 
 - Off / Log records what _would_ happen without stopping anything.
 - Block stops the action and returns a bounded reason.
 - Redact / Limit transforms or bounds content where the boundary supports it.
 
-See [Agent hooks](../connect/agent-hooks.md) and the [Guardrail Evaluation API](../api/guardrail-evaluation.md).
+See [Agent hooks](../connect/agent-hooks.md), the [SDKs](../connect/sdks.md), and the
+[Guardrail Evaluation wire contract](../api/guardrail-evaluation.md).
 
 ## Rule
 

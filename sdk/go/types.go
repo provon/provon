@@ -124,13 +124,30 @@ const (
 	SourceNone     DecisionSource = "none"
 )
 
-// GuardrailMode is the project enforcement mode.
+// GuardrailMode is the resolved project posture. Audit is a per-rule action,
+// not a project mode, so the server posture is only off or enforce.
 type GuardrailMode string
 
 const (
 	ModeOff     GuardrailMode = "off"
-	ModeAudit   GuardrailMode = "audit"
 	ModeEnforce GuardrailMode = "enforce"
+)
+
+// FailMode is the transport failure policy applied by the enforcement helpers
+// when the guard cannot produce a verdict.
+type FailMode string
+
+const (
+	FailModeOpen   FailMode = "open"
+	FailModeClosed FailMode = "closed"
+)
+
+// AskPolicy decides how the enforcement helpers treat an ask verdict.
+type AskPolicy string
+
+const (
+	AskPolicyDeny   AskPolicy = "deny"
+	AskPolicyReturn AskPolicy = "return"
 )
 
 // AssessmentOutcome is the assessment-level decision.
@@ -185,14 +202,33 @@ const (
 
 /* ----------------------------- wire request body ---------------------------- */
 
+// McpTarget identifies the MCP server and optional tool behind an action.
+type McpTarget struct {
+	Server    string `json:"server"`
+	Tool      string `json:"tool,omitempty"`
+	Connector string `json:"connector,omitempty"`
+}
+
+// NetworkTarget identifies the destination an action reaches.
+type NetworkTarget struct {
+	Host          string `json:"host"`
+	Protocol      string `json:"protocol,omitempty"`
+	TriggerCallID string `json:"triggerCallId,omitempty"`
+	Port          *int   `json:"port,omitempty"`
+}
+
 // PendingToolCall is the exact action awaiting a decision.
 type PendingToolCall struct {
-	Kind          ToolCallKind `json:"kind"`
-	Name          string       `json:"name"`
-	CallID        string       `json:"callId,omitempty"`
-	Arguments     any          `json:"arguments,omitempty"`
-	CWD           string       `json:"cwd,omitempty"`
-	Justification string       `json:"justification,omitempty"`
+	Kind               ToolCallKind   `json:"kind"`
+	Name               string         `json:"name"`
+	CallID             string         `json:"callId,omitempty"`
+	Arguments          any            `json:"arguments,omitempty"`
+	CWD                string         `json:"cwd,omitempty"`
+	Justification      string         `json:"justification,omitempty"`
+	MCP                *McpTarget     `json:"mcp,omitempty"`
+	Network            *NetworkTarget `json:"network,omitempty"`
+	Files              []string       `json:"files,omitempty"`
+	ArgumentsTruncated bool           `json:"argumentsTruncated,omitempty"`
 }
 
 // TranscriptEntry is one entry in the incremental delta.
@@ -335,8 +371,13 @@ type EvaluateResult struct {
 	Raw map[string]any `json:"-"`
 }
 
-// Allowed reports whether the projected decision is allow.
-func (r *EvaluateResult) Allowed() bool { return r.Decision == DecisionAllow }
+// Allowed reports whether the server completed the review and allowed the
+// action. A not_evaluated or failed response that carries decision=allow is
+// not an allow: the policy verdict of the project failure policy is separate
+// from a completed evaluation.
+func (r *EvaluateResult) Allowed() bool {
+	return r.Status == StatusCompleted && r.Decision == DecisionAllow
+}
 
 // Denied reports whether the projected decision is deny.
 func (r *EvaluateResult) Denied() bool { return r.Decision == DecisionDeny }
@@ -410,6 +451,15 @@ type EvaluateToolCallInput struct {
 	// Justification is host- or agent-supplied reason. Untrusted evidence,
 	// never authorization.
 	Justification string
+	// MCP is required when Kind is KindMCP.
+	MCP *McpTarget
+	// Network is required when Kind is KindNetwork.
+	Network *NetworkTarget
+	// Files are the target paths for KindFileWrite.
+	Files []string
+	// ArgumentsTruncated reports that the caller truncated Arguments before
+	// sending.
+	ArgumentsTruncated bool
 	// Source is the originating hook surface.
 	Source AgentHookSource
 	// Delta is only the new user/assistant entries since the last cursor.
@@ -427,4 +477,16 @@ type EvaluateToolCallInput struct {
 	Workspace *WorkspaceInfo
 	// ProjectInstructions are instruction files loaded from the workspace.
 	ProjectInstructions []ProjectInstructionInput
+}
+
+// CallOptions are per-call transport and enforcement options.
+type CallOptions struct {
+	// TraceID is the OTel trace id sent as x-otel-trace-id.
+	TraceID string
+	// ParentSpanID is the OTel span id sent as x-otel-parent-span-id.
+	ParentSpanID string
+	// Headers are merged over the client static and trace headers.
+	Headers map[string]string
+	// OnAsk decides how Enforce treats an ask verdict. Empty defaults to deny.
+	OnAsk AskPolicy
 }

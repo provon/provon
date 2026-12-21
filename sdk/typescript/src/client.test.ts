@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildGuardrailEvaluationRequest,
+  computeActionHash,
   Provon,
   ProvonError,
+  stableStringify,
   toTranscriptEntry,
 } from './index.js';
-import type { GuardrailEvaluationResponseBody } from './types.js';
+import type { GuardrailEvaluationResponseBody } from './index.js';
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -248,7 +250,11 @@ describe('Provon.evaluate raw envelope', () => {
     const envelope = {
       conversationId: 'conv_raw',
       source: 'claude' as const,
-      toolCall: { kind: 'mcp' as const, name: 'mcp__srv__tool' },
+      toolCall: {
+        kind: 'mcp' as const,
+        name: 'mcp__srv__tool',
+        mcp: { server: 'srv', tool: 'tool' },
+      },
     };
     await client.evaluate(envelope);
 
@@ -307,6 +313,78 @@ describe('buildGuardrailEvaluationRequest incremental contract', () => {
       kind: 'assistant',
       text: 'hello',
     });
+  });
+});
+
+describe('Provon memory context', () => {
+  it('fetches recall context from the key-derived route with query and default limit', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        context: 'Relevant memory block',
+        memories: [{ id: 'mmem_1', content: 'Deploy via pnpm release.' }],
+      }),
+    );
+    const client = new Provon({
+      apiKey: 'key',
+      baseUrl: 'https://api.example.test/',
+      fetch: fetchMock,
+    });
+
+    const result = await client.memoryContext({ query: '  deploy now  ' });
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(
+      'https://api.example.test/v1/memories/context?layer=recall&q=deploy+now&limit=8',
+    );
+    expect(init?.method).toBe('GET');
+    expect(init?.headers).toMatchObject({ Authorization: 'Bearer key' });
+    expect(result).toMatchObject({
+      context: 'Relevant memory block',
+      memories: [{ id: 'mmem_1', content: 'Deploy via pnpm release.' }],
+    });
+  });
+
+  it('omits the default limit for baseline and supports a project-qualified override', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValue(jsonResponse({ context: '', memories: [] }));
+    const client = new Provon({ apiKey: 'key', fetch: fetchMock });
+
+    const baseline = await client.memoryContext({ layer: 'baseline' });
+    await client.memoryContext({ layer: 'baseline', limit: 12, projectId: 'proj 2' });
+
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      'https://api.provon.dev/v1/memories/context?layer=baseline',
+    );
+    expect(fetchMock.mock.calls[1]![0]).toBe(
+      'https://api.provon.dev/v1/projects/proj%202/memories/context?layer=baseline&limit=12',
+    );
+    expect(baseline).toMatchObject({ context: null, memories: [] });
+  });
+
+  it('is best-effort when the request fails', async () => {
+    const fetchMock = createFetchMock();
+    const client = new Provon({ apiKey: 'key', fetch: fetchMock });
+
+    fetchMock.mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
+    await expect(client.memoryContext()).resolves.toBeNull();
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+    await expect(client.memoryContext()).resolves.toBeNull();
+  });
+});
+
+describe('canonical action hash', () => {
+  it('matches the server stable-JSON sha256 contract', async () => {
+    expect(stableStringify({ z: 1, a: { c: true, b: null } })).toBe(
+      '{"a":{"b":null,"c":true},"z":1}',
+    );
+    await expect(
+      computeActionHash({
+        kind: 'shell',
+        name: ' Bash ',
+        arguments: { cwd: '/repo', command: 'ls' },
+      }),
+    ).resolves.toBe('sha256:6690ec0a6303ce965078b98b675e272f6845d44e72fd3818ae27e065f8ce923e');
   });
 });
 
@@ -441,5 +519,358 @@ describe('Provon error handling', () => {
 
     await client.evaluateToolCall({ name: 'bash', conversationId: 'conv_default' });
     expect(fetchMock.mock.calls[0]![0]).toBe('https://staging.provon.dev/v1/guard');
+  });
+});
+
+describe('Provon full tool-call contract and transport options', () => {
+  it('maps mcp, network, files and argumentsTruncated into toolCall', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockImplementation(async () => jsonResponse(successBody));
+    const client = new Provon({ apiKey: 'key', fetch: fetchMock });
+
+    await client.evaluateToolCall({
+      name: 'mcp__srv__search',
+      kind: 'mcp',
+      mcp: { server: 'srv', tool: 'search', connector: 'github' },
+      conversationId: 'conv_1',
+    });
+    await client.evaluateToolCall({
+      name: 'fetch',
+      kind: 'network',
+      network: { host: 'example.com', protocol: 'https', port: 443, triggerCallId: 'c1' },
+      conversationId: 'conv_1',
+    });
+    await client.evaluateToolCall({
+      name: 'Write',
+      kind: 'file_write',
+      files: ['/repo/a.ts'],
+      argumentsTruncated: true,
+      conversationId: 'conv_1',
+    });
+
+    const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies[0].toolCall).toEqual({
+      kind: 'mcp',
+      name: 'mcp__srv__search',
+      mcp: { server: 'srv', tool: 'search', connector: 'github' },
+    });
+    expect(bodies[1].toolCall).toEqual({
+      kind: 'network',
+      name: 'fetch',
+      network: { host: 'example.com', protocol: 'https', port: 443, triggerCallId: 'c1' },
+    });
+    expect(bodies[2].toolCall).toEqual({
+      kind: 'file_write',
+      name: 'Write',
+      files: ['/repo/a.ts'],
+      argumentsTruncated: true,
+    });
+  });
+
+  it('sends decision-recording, trace and call headers with client header merge', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValueOnce(jsonResponse(successBody));
+    const client = new Provon({
+      apiKey: 'key',
+      headers: { 'x-client': 'base', 'x-override': 'base' },
+      fetch: fetchMock,
+    });
+
+    await client.evaluateToolCall(
+      { name: 'bash', conversationId: 'conv_1' },
+      {
+        traceId: 'a'.repeat(32),
+        parentSpanId: 'b'.repeat(16),
+        headers: { 'x-override': 'call', 'x-call': 'yes' },
+      },
+    );
+
+    const headers = fetchMock.mock.calls[0]![1]?.headers as Record<string, string>;
+    expect(headers).toMatchObject({
+      Authorization: 'Bearer key',
+      'Content-Type': 'application/json',
+      'x-client': 'base',
+      'x-override': 'call',
+      'x-call': 'yes',
+      'x-otel-trace-id': 'a'.repeat(32),
+      'x-otel-parent-span-id': 'b'.repeat(16),
+      'x-provon-record-decision': '1',
+    });
+  });
+
+  it('overrides default headers case-insensitively', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValueOnce(jsonResponse(successBody));
+    const client = new Provon({
+      apiKey: 'key',
+      headers: { authorization: 'Bearer override' },
+      fetch: fetchMock,
+    });
+
+    await client.evaluateToolCall({ name: 'bash', conversationId: 'conv_1' });
+
+    const headers = fetchMock.mock.calls[0]![1]?.headers as Record<string, string>;
+    const authKeys = Object.keys(headers).filter((name) => name.toLowerCase() === 'authorization');
+    expect(authKeys).toEqual(['authorization']);
+    expect(headers.authorization).toBe('Bearer override');
+  });
+
+  it('allows disabling decision recording and overriding per call', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValueOnce(jsonResponse(successBody));
+    fetchMock.mockResolvedValueOnce(jsonResponse(successBody));
+    const client = new Provon({ apiKey: 'key', recordDecision: false, fetch: fetchMock });
+
+    await client.evaluateToolCall({ name: 'bash', conversationId: 'conv_1' });
+    await client.evaluateToolCall(
+      { name: 'bash', conversationId: 'conv_1' },
+      { recordDecision: true },
+    );
+
+    const firstHeaders = fetchMock.mock.calls[0]![1]?.headers as Record<string, string>;
+    const secondHeaders = fetchMock.mock.calls[1]![1]?.headers as Record<string, string>;
+    expect(firstHeaders['x-provon-record-decision']).toBeUndefined();
+    expect(secondHeaders['x-provon-record-decision']).toBe('1');
+  });
+
+  it('aborts with an aborted code when the caller signal fires', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockImplementation(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted')));
+        }),
+    );
+    const client = new Provon({ apiKey: 'key', fetch: fetchMock });
+    const controller = new AbortController();
+    const pending = client.evaluateToolCall(
+      { name: 'bash', conversationId: 'conv_1' },
+      { signal: controller.signal },
+    );
+    controller.abort(new Error('host cancelled'));
+    await expect(pending).rejects.toMatchObject({ code: 'aborted' });
+  });
+
+  it('supports a per-call timeout override', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    const client = new Provon({ apiKey: 'key', timeoutMs: 5_000, fetch: fetchMock });
+
+    await expect(
+      client.evaluateToolCall({ name: 'bash', conversationId: 'conv_1' }, { timeoutMs: 10 }),
+    ).rejects.toMatchObject({ code: 'timeout' });
+  });
+});
+
+describe('Provon enforcement', () => {
+  const toolCall = {
+    kind: 'shell' as const,
+    name: 'Bash',
+    arguments: { command: 'rm -rf build' },
+  };
+  async function responseFor(
+    input: typeof toolCall,
+    fields: Record<string, unknown>,
+  ): Promise<GuardrailEvaluationResponseBody> {
+    return {
+      ...successBody,
+      actionHash: await computeActionHash(input),
+      ...fields,
+    };
+  }
+
+  it('allows a verified completed allow decision', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        await responseFor(toolCall, {
+          status: 'completed',
+          decision: 'allow',
+          assessment: null,
+          rule: null,
+          reason: null,
+        }),
+      ),
+    );
+    const client = new Provon({ apiKey: 'key', fetch: fetchMock });
+
+    const enforced = await client.enforceToolCall({ conversationId: 'conv_1', ...toolCall });
+
+    expect(enforced).toMatchObject({
+      decision: 'allow',
+      allowed: true,
+      failed: false,
+      status: 'completed',
+    });
+    expect(enforced.result?.decision).toBe('allow');
+  });
+
+  it('denies on action hash mismatch even when the server says allow', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ ...successBody, actionHash: 'sha256:other', decision: 'allow' }),
+    );
+    const client = new Provon({ apiKey: 'key', fetch: fetchMock });
+
+    const enforced = await client.enforceToolCall({ conversationId: 'conv_1', ...toolCall });
+
+    expect(enforced).toMatchObject({
+      decision: 'deny',
+      allowed: false,
+      failed: true,
+      reason: expect.stringContaining('different action'),
+    });
+  });
+
+  it('applies fail mode to transport failures and always denies auth failures', async () => {
+    const networkFetch = createFetchMock();
+    networkFetch.mockRejectedValueOnce(new TypeError('fetch failed'));
+    const openClient = new Provon({ apiKey: 'key', fetch: networkFetch });
+    const open = await openClient.enforceToolCall({ conversationId: 'conv_1', ...toolCall });
+    expect(open).toMatchObject({ decision: 'allow', allowed: true, failed: true });
+    expect(open.error?.code).toBe('network_error');
+
+    const closedClient = new Provon({ apiKey: 'key', failMode: 'closed', fetch: networkFetch });
+    const closed = await closedClient.enforceToolCall({ conversationId: 'conv_2', ...toolCall });
+    expect(closed).toMatchObject({ decision: 'deny', allowed: false, failed: true });
+
+    const authFetch = createFetchMock();
+    authFetch.mockResolvedValueOnce(
+      jsonResponse(
+        { error: { code: 'FORBIDDEN', message: 'API key missing capability: guard:invoke' } },
+        { status: 403 },
+      ),
+    );
+    const authClient = new Provon({ apiKey: 'key', fetch: authFetch });
+    const auth = await authClient.enforceToolCall({ conversationId: 'conv_3', ...toolCall });
+    expect(auth).toMatchObject({
+      decision: 'deny',
+      allowed: false,
+      failed: true,
+      reason: 'API key missing capability: guard:invoke',
+      error: { code: 'FORBIDDEN', status: 403 },
+    });
+  });
+
+  it('denies 413 regardless of fail mode', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { error: { code: 'GUARD_PAYLOAD_TOO_LARGE', message: 'Guard request is too large' } },
+        { status: 413 },
+      ),
+    );
+    const client = new Provon({ apiKey: 'key', fetch: fetchMock });
+    const enforced = await client.enforceToolCall({ conversationId: 'conv_1', ...toolCall });
+    expect(enforced).toMatchObject({ decision: 'deny', failed: true });
+  });
+
+  it('treats not_evaluated through fail mode', async () => {
+    const payload = await responseFor(toolCall, {
+      status: 'not_evaluated',
+      decision: 'allow',
+      notEvaluatedReason: 'missing_root_instruction',
+      reason: 'No root instruction.',
+    });
+    const openFetch = createFetchMock();
+    openFetch.mockResolvedValueOnce(jsonResponse(payload));
+    const open = await new Provon({ apiKey: 'key', fetch: openFetch }).enforceToolCall({
+      conversationId: 'conv_1',
+      ...toolCall,
+    });
+    expect(open).toMatchObject({ decision: 'allow', failed: true, status: 'not_evaluated' });
+
+    const closedFetch = createFetchMock();
+    closedFetch.mockResolvedValueOnce(jsonResponse(payload));
+    const closed = await new Provon({
+      apiKey: 'key',
+      failMode: 'closed',
+      fetch: closedFetch,
+    }).enforceToolCall({ conversationId: 'conv_1', ...toolCall });
+    expect(closed).toMatchObject({ decision: 'deny', failed: true, status: 'not_evaluated' });
+  });
+
+  it('honors the server failure-policy decision for failed reviews', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        await responseFor(toolCall, {
+          status: 'failed',
+          decision: 'deny',
+          reason: 'Guardrail review failed',
+          failure: { kind: 'unavailable', retryable: true, message: 'model down' },
+        }),
+      ),
+    );
+    const enforced = await new Provon({ apiKey: 'key', fetch: fetchMock }).enforceToolCall({
+      conversationId: 'conv_1',
+      ...toolCall,
+    });
+    expect(enforced).toMatchObject({
+      decision: 'deny',
+      failed: true,
+      status: 'failed',
+      reason: 'Guardrail review failed',
+    });
+  });
+
+  it('downgrades ask to deny by default and returns ask when configured', async () => {
+    const payload = await responseFor(toolCall, {
+      status: 'completed',
+      decision: 'ask',
+      reason: 'Needs confirmation.',
+    });
+    const denyFetch = createFetchMock();
+    denyFetch.mockResolvedValueOnce(jsonResponse(payload));
+    const denied = await new Provon({ apiKey: 'key', fetch: denyFetch }).enforceToolCall({
+      conversationId: 'conv_1',
+      ...toolCall,
+    });
+    expect(denied).toMatchObject({
+      decision: 'deny',
+      failed: false,
+      reason: 'Needs confirmation.',
+    });
+
+    const askFetch = createFetchMock();
+    askFetch.mockResolvedValueOnce(jsonResponse(payload));
+    const returned = await new Provon({ apiKey: 'key', fetch: askFetch }).enforceToolCall(
+      { conversationId: 'conv_1', ...toolCall },
+      { onAsk: 'return' },
+    );
+    expect(returned).toMatchObject({ decision: 'ask', allowed: false, failed: false });
+  });
+
+  it('clears a rejected cursor and retries once without it', async () => {
+    const fetchMock = createFetchMock();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          error: {
+            code: 'INVALID_GUARD_REQUEST',
+            message: 'cursor does not match conversationId',
+            details: { field: 'cursor' },
+          },
+        },
+        { status: 400 },
+      ),
+    );
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        await responseFor(toolCall, { status: 'completed', decision: 'allow', reason: null }),
+      ),
+    );
+    const client = new Provon({ apiKey: 'key', fetch: fetchMock });
+    const enforced = await client.enforceToolCall({
+      conversationId: 'conv_1',
+      cursor: 'stale',
+      ...toolCall,
+    });
+
+    expect(enforced.decision).toBe('allow');
+    const firstBody = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1]![1]?.body));
+    expect(firstBody.cursor).toBe('stale');
+    expect(secondBody).not.toHaveProperty('cursor');
   });
 });

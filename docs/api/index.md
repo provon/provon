@@ -7,11 +7,12 @@ updated: 2026-12-19
 
 Provon exposes three route families: **synchronous guard decisions**, **OTLP telemetry ingest**, and
 **project-scoped control/read APIs**. Start here to pick the route group, credential capability, and
-domain reference. For the integration-oriented guard walkthrough see the
-[Guard API guide](../connect/guard-api.md); typed clients are documented for
+domain reference. For guard decisions use the official SDKs:
 [TypeScript](../connect/typescript-sdk.md), [Python](../connect/python-sdk.md), and
-[Go](../connect/go-sdk.md). Model/provider configuration lives in Workbench **Settings → Models** and
-the [Workspace API](./workspace.md).
+[Go](../connect/go-sdk.md). The [Guardrail Evaluation API](./guardrail-evaluation.md) page
+documents the internal wire contract those SDKs and hooks share, not a separate integration path.
+Model/provider configuration lives in Workbench **Settings → Models** and the
+[Workspace API](./workspace.md).
 
 ```mermaid
 flowchart LR
@@ -26,20 +27,20 @@ flowchart LR
 
 ## Choose an API
 
-| Need                                                | Reference                                                                                  | Auth capability                          |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------- |
-| Synchronous allow/deny/ask for a pending tool call  | [Guardrail Evaluation](./guardrail-evaluation.md) · [Guard guide](../connect/guard-api.md) | `guard:invoke`                           |
-| Export traces, logs, metrics via OTLP/HTTP          | [OTLP/HTTP](./otlp.md)                                                                     | `telemetry:ingest`                       |
-| Search traces and inspect spans                     | [Traces](./traces.md)                                                                      | `telemetry:read`                         |
-| Query normalized logs and metrics                   | [Telemetry](./telemetry.md)                                                                | `telemetry:read`                         |
-| Build/query dashboards                              | [Dashboards](./dashboards.md)                                                              | `workspace:read`                         |
-| Look up normalized evidence fields                  | [Attribute reference](./tracing-attributes.md)                                             | —                                        |
-| Review Findings or schedule diagnostic Runs         | [Findings](./findings.md)                                                                  | `diagnostics:read` / `diagnostics:write` |
-| Read/revise project memories                        | [Memory](./memories.md)                                                                    | `memory:read` / `memory:write`           |
-| Orgs, projects, keys, model settings, unified Rules | [Workspace](./workspace.md)                                                                | see page                                 |
-| Resolve/override model token prices                 | [Model Pricing](./model-pricing.md)                                                        | `model-pricing:read/write`               |
-| Run model-comparison Playgrounds                    | [Playground](./playground.md)                                                              | `models:manage`                          |
-| Service health                                      | [`GET /healthz`](#health-check)                                                            | none                                     |
+| Need                                                | Reference                                                               | Auth capability                          |
+| --------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------- |
+| Synchronous allow/deny/ask for a pending tool call  | [SDKs](../connect/sdks.md) · [wire contract](./guardrail-evaluation.md) | `guard:invoke`                           |
+| Export traces, logs, metrics via OTLP/HTTP          | [OTLP/HTTP](./otlp.md)                                                  | `telemetry:ingest`                       |
+| Search traces and inspect spans                     | [Traces](./traces.md)                                                   | `telemetry:read`                         |
+| Query normalized logs and metrics                   | [Telemetry](./telemetry.md)                                             | `telemetry:read`                         |
+| Build/query dashboards                              | [Dashboards](./dashboards.md)                                           | `workspace:read`                         |
+| Look up normalized evidence fields                  | [Attribute reference](./tracing-attributes.md)                          | —                                        |
+| Review Findings or schedule diagnostic Runs         | [Findings](./findings.md)                                               | `diagnostics:read` / `diagnostics:write` |
+| Read/revise project memories                        | [Memory](./memories.md)                                                 | `memory:read` / `memory:write`           |
+| Orgs, projects, keys, model settings, unified Rules | [Workspace](./workspace.md)                                             | see page                                 |
+| Resolve/override model token prices                 | [Model Pricing](./model-pricing.md)                                     | `model-pricing:read/write`               |
+| Run model-comparison Playgrounds                    | [Playground](./playground.md)                                           | `models:manage`                          |
+| Service health                                      | [`GET /healthz`](#health-check)                                         | none                                     |
 
 ## Base URLs
 

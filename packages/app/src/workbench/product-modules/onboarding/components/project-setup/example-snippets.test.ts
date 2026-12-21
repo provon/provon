@@ -16,10 +16,12 @@ describe('apiSdkExample', () => {
     expect(code).toContain('api_key="pvk_test"');
   });
 
-  it('keeps the curl example on the same origin with the guard path', () => {
-    const code = apiSdkExample('curl', input);
-    expect(code).toContain('https://guard.self-hosted.example/v1/guard');
-    expect(code).not.toContain('"stage"');
+  it('documents only the official SDKs without direct HTTP calls', () => {
+    for (const language of ['sdk-ts', 'sdk-python'] as const) {
+      const code = apiSdkExample(language, input);
+      expect(code).not.toContain('curl ');
+      expect(code).not.toContain('/v1/guard');
+    }
   });
 
   it('uses the placeholder key when no key is available', () => {

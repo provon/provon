@@ -1,7 +1,7 @@
 """Typed projections of Provon evaluation responses."""
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 
 def _as_dict(value: Any) -> Dict[str, Any]:
@@ -14,7 +14,8 @@ class Assessment:
 
     ``outcome`` is the assessment-level decision (``allow``/``deny``/``ask``)
     before host policy is applied. It can differ from
-    :attr:`EvaluateResult.decision`, for example in ``audit`` mode.
+    :attr:`EvaluateResult.decision`, for example when the deciding rule uses
+    the ``audit`` action and only records the match.
     """
 
     outcome: Optional[str] = None
@@ -173,8 +174,13 @@ class EvaluateResult:
 
     @property
     def allowed(self) -> bool:
-        """Whether the projected decision is ``allow``."""
-        return self.decision == "allow"
+        """Whether the action was evaluated and allowed.
+
+        Requires both ``status == "completed"`` and ``decision == "allow"``:
+        ``not_evaluated``, ``failed``, ``timed_out``, and ``aborted`` responses
+        never count as allowed even when the decision field says ``allow``.
+        """
+        return self.status == "completed" and self.decision == "allow"
 
     @property
     def denied(self) -> bool:
@@ -185,3 +191,41 @@ class EvaluateResult:
     def requires_confirmation(self) -> bool:
         """Whether the projected decision is ``ask``."""
         return self.decision == "ask"
+
+
+@dataclass
+class EnforcementResult:
+    """Final decision after fail-mode and confirmation policy are applied.
+
+    :class:`EvaluateResult` mirrors the server response; ``EnforcementResult``
+    is the outcome a host acts on. ``failed`` records that evaluation did not
+    complete cleanly (transport failure, ``401``/``403``/``413``,
+    ``not_evaluated``, or a failed/timed-out/aborted review) even when the
+    final decision is ``allow`` under fail-open mode.
+    """
+
+    decision: str
+    reason: Optional[str] = None
+    failed: bool = False
+    status: Optional[str] = None
+    result: Optional[EvaluateResult] = None
+    error: Optional[BaseException] = None
+
+    @property
+    def allowed(self) -> bool:
+        """Whether the final decision permits the tool call to run."""
+        return self.decision == "allow"
+
+    @property
+    def denied(self) -> bool:
+        """Whether the final decision blocks the tool call."""
+        return self.decision == "deny"
+
+
+@dataclass
+class MemoryContext:
+    """Bounded project memory context for session-start or per-prompt injection."""
+
+    context: Optional[str] = None
+    memories: List[Dict[str, Any]] = field(default_factory=list)
+    raw: Dict[str, Any] = field(default_factory=dict)

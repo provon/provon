@@ -94,13 +94,13 @@
     }
 
     try {
-      await navigator.clipboard.writeText(`${apiBaseUrl}/v1`);
+      await navigator.clipboard.writeText(apiBaseUrl);
       copiedEndpoint = 'api';
       if (endpointCopyResetTimer) clearTimeout(endpointCopyResetTimer);
       endpointCopyResetTimer = setTimeout(() => {
         copiedEndpoint = null;
       }, 1500);
-      toast.success('Endpoint copied.');
+      toast.success('Base URL copied.');
     } catch {
       toast.error('Clipboard permission was denied. Copy it manually.');
     }
@@ -122,7 +122,6 @@
   const apiLanguageOptions: Array<{ value: ApiSdkLanguage; label: string; icon: string }> = [
     { value: 'sdk-ts', label: 'TypeScript', icon: '/icons/javascript.svg' },
     { value: 'sdk-python', label: 'Python SDK', icon: '/icons/python.svg' },
-    { value: 'curl', label: 'cURL', icon: '/icons/curl.svg' },
   ];
 </script>
 
@@ -174,23 +173,23 @@
       </HoverCard.Root>
     </div>
 
-    <div class={guideContainerClass('api-sdk')}>
+    <div class={guideContainerClass('sdk')}>
       <button
-        id="quickstart-api-sdk-tab"
+        id="quickstart-sdk-tab"
         type="button"
         role="tab"
-        aria-selected={activeGuide === 'api-sdk'}
-        aria-controls="quickstart-api-sdk-panel"
+        aria-selected={activeGuide === 'sdk'}
+        aria-controls="quickstart-sdk-panel"
         class={guideTabButtonClass}
-        onclick={() => (activeGuide = 'api-sdk')}
+        onclick={() => (activeGuide = 'sdk')}
       >
         <Code class="size-3.5 shrink-0" />
-        <span class="min-w-0 truncate">HTTP API &amp; SDK</span>
+        <span class="min-w-0 truncate">SDK</span>
       </button>
       <HoverCard.Root openDelay={120} closeDelay={160}>
         <HoverCard.Trigger
           class={`block size-1.5 shrink-0 rounded-full ${apiKeyDotClass}`}
-          aria-label={`Guard API status: ${apiKeyStatus}`}
+          aria-label={`SDK status: ${apiKeyStatus}`}
         />
         <HoverCard.Content
           side="bottom"
@@ -214,14 +213,14 @@
           </div>
           <div class="mt-2 flex min-w-0 items-center gap-2 rounded-md bg-muted/20 px-2 py-1.5">
             <Code class="size-3.5 shrink-0 text-muted-foreground" />
-            <span class="shrink-0 text-caption font-medium text-muted-foreground">Endpoint</span>
+            <span class="shrink-0 text-caption font-medium text-muted-foreground">Base URL</span>
             <code class="min-w-0 flex-1 truncate font-mono text-caption text-foreground"
-              >{apiBaseUrl}/v1</code
+              >{apiBaseUrl}</code
             >
             <button
               type="button"
               class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
-              aria-label="Copy Guard API endpoint"
+              aria-label="Copy API base URL"
               onclick={() => void copyEndpoint()}
             >
               {#if copiedEndpoint === 'api'}
@@ -273,12 +272,12 @@
         trace evidence for Findings.
       </p>
     </div>
-  {:else if activeGuide === 'api-sdk'}
+  {:else if activeGuide === 'sdk'}
     <div
-      id="quickstart-api-sdk-panel"
+      id="quickstart-sdk-panel"
       class="mt-3 space-y-2.5"
       role="tabpanel"
-      aria-labelledby="quickstart-api-sdk-tab"
+      aria-labelledby="quickstart-sdk-tab"
     >
       <CodeExamplePanel
         languages={apiLanguageOptions}
@@ -286,11 +285,11 @@
         code={apiSdkCode}
         language={highlightLanguageForApiSdk(activeApiLanguage)}
         onLanguageChange={(value) => (activeApiLanguage = value as ApiSdkLanguage)}
-        ariaLabel="Guard API & SDK example language"
+        ariaLabel="SDK example language"
       />
       <p class="text-caption leading-4 text-muted-foreground">
-        Send the pending tool call to <code>POST /v1/guard</code> and enforce the
-        returned decision. Deterministic rules work without a provider key; model checks need one in
+        Install the official SDK, evaluate each pending tool call, and enforce the returned
+        decision. Deterministic rules work without a provider key; model checks need one in
         Settings → Models.
       </p>
     </div>

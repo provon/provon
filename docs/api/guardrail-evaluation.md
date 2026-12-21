@@ -1,5 +1,5 @@
 ---
-description: Wire contract for POST /v1/guard — the synchronous allow, deny, or ask decision for a pending tool call, including envelope fields, limits, response shape, and errors.
+description: Internal wire contract for POST /v1/guard used by the SDKs and agent hooks — the synchronous allow, deny, or ask decision for a pending tool call, including envelope fields, limits, response shape, and errors.
 updated: 2026-12-19
 ---
 
@@ -7,9 +7,9 @@ updated: 2026-12-19
 
 `POST /v1/guard` evaluates a bounded evidence envelope for one **pending tool call** and returns
 `allow`, `deny`, or `ask`. It is the agent-hook protocol: it does not accept a chat-completions
-body, never proxies provider traffic, and never executes or rewrites the call. [Agent hooks](../connect/agent-hooks.md)
-and the [SDKs](../connect/sdks.md) call this same endpoint; the integration guide is
-[Guard API](../connect/guard-api.md).
+body, never proxies provider traffic, and never executes or rewrites the call. This page is the
+internal wire contract used by [Agent hooks](../connect/agent-hooks.md) and the
+[SDKs](../connect/sdks.md); it is not an integration path — use an SDK or agent hooks to integrate.
 
 | Method | Path                            | Purpose                                                | Capability                       |
 | ------ | ------------------------------- | ------------------------------------------------------ | -------------------------------- |
@@ -32,27 +32,9 @@ sequenceDiagram
   H->>H: allow runs, ask confirms, deny stops
 ```
 
-## Quick call
+## SDK quick call
 
 <Tabs group="guard-quickstart">
-
-<Tab label="curl">
-
-```bash
-curl -sS "$PROVON_API_URL/v1/guard" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "conversationId": "session_123",
-    "delta": [{ "id": "msg_1", "kind": "user", "source": "root_user", "text": "Clean up the build directory." }],
-    "toolCall": {
-      "callId": "call_1", "kind": "shell", "name": "Bash",
-      "arguments": { "command": "rm -rf build" }, "cwd": "/repo"
-    }
-  }'
-```
-
-</Tab>
 
 <Tab label="TypeScript">
 
@@ -97,10 +79,14 @@ the tool runs; `status=not_evaluated` is **unchecked**, never an allow.
 - `Authorization: Bearer <PROVON_API_KEY>` with `guard:invoke`. The default project key includes it.
   The key-derived `/v1/guard` route rejects session callers; use the project-scoped path with a
   session or a key scoped to that project. See [Authentication](./authentication.md).
-- Optional `x-otel-trace-id` (32 hex) and `x-otel-parent-span-id` (16 hex). When both are valid,
-  model-review calls for `deny`/`ask` decisions are written under that trace, parented to the hook
-  span. An `allow`, or a request missing either header, writes no reviewer trace; review calls never
-  become standalone traces. Invalid ids are ignored.
+- Optional `x-otel-trace-id` (32 hex) and `x-otel-parent-span-id` (16 hex). For agent-hook requests
+  (which upload their own decision span) both valid headers write model-review calls for
+  `deny`/`ask` decisions under that trace, parented to the hook span. Invalid ids are ignored.
+- Optional `x-provon-record-decision: 1` (sent by the SDKs by default) asks the server to record one
+  `provon.guard.tool_call` span for every decision, including `allow`. A valid `x-otel-trace-id`
+  joins the host trace (otherwise a deterministic trace id is derived per conversation); a valid
+  `x-otel-parent-span-id` becomes the decision span's parent, and model-review spans are parented
+  to the decision span.
 
 ## Request envelope
 
@@ -461,6 +447,6 @@ live inboxes.
 
 ## Related
 
-- [Guard API guide](../connect/guard-api.md) · [Agent hooks](../connect/agent-hooks.md) · [SDKs](../connect/sdks.md)
+- [SDKs](../connect/sdks.md) · [Agent hooks](../connect/agent-hooks.md)
 - [Authentication](./authentication.md) · [API overview](./index.md) · [Workspace and Rules](./workspace.md)
 - [OTLP ingest](./otlp.md) · [Tracing attributes](./tracing-attributes.md)

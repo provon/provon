@@ -18,19 +18,27 @@ import (
 // A Client is safe for concurrent use by multiple goroutines. Create one per
 // project API key and reuse it across calls.
 type Client struct {
-	apiKey     string
-	baseURL    string
-	timeout    time.Duration
-	httpClient *http.Client
+	apiKey         string
+	baseURL        string
+	timeout        time.Duration
+	httpClient     *http.Client
+	headers        map[string]string
+	failMode       FailMode
+	recordDecision bool
+	projectID      string
 }
 
 // Option configures a Client at construction.
 type Option func(*clientConfig)
 
 type clientConfig struct {
-	baseURL    string
-	timeout    time.Duration
-	httpClient *http.Client
+	baseURL        string
+	timeout        time.Duration
+	httpClient     *http.Client
+	headers        map[string]string
+	failMode       FailMode
+	recordDecision bool
+	projectID      string
 }
 
 // WithBaseURL overrides the default https://api.provon.dev origin. Pass a
@@ -58,20 +66,68 @@ func WithHTTPClient(httpClient *http.Client) Option {
 	}
 }
 
+// WithHeaders sets static headers merged into every request after the
+// Authorization, Content-Type, Accept, and User-Agent defaults. Repeated
+// options merge, with later values replacing earlier ones.
+func WithHeaders(headers map[string]string) Option {
+	return func(config *clientConfig) {
+		if len(headers) == 0 {
+			return
+		}
+		if config.headers == nil {
+			config.headers = make(map[string]string, len(headers))
+		}
+		for name, value := range headers {
+			config.headers[name] = value
+		}
+	}
+}
+
+// WithFailMode sets the failure policy used by Enforce and EnforceToolCall.
+// Defaults to FailModeOpen. Auth and payload-size rejections always deny.
+func WithFailMode(failMode FailMode) Option {
+	return func(config *clientConfig) {
+		config.failMode = failMode
+	}
+}
+
+// WithRecordDecision controls whether requests ask the server to record a
+// decision span for Trace visibility via x-provon-record-decision: 1. Defaults
+// to true. An explicit x-provon-record-decision header in static or call
+// headers is respected as an override.
+func WithRecordDecision(recordDecision bool) Option {
+	return func(config *clientConfig) {
+		config.recordDecision = recordDecision
+	}
+}
+
+// WithProjectID sets the default project id used by project-qualified helpers
+// such as MemoryContext.
+func WithProjectID(projectID string) Option {
+	return func(config *clientConfig) {
+		config.projectID = projectID
+	}
+}
+
 // NewClient creates a Client for the given project API key, which needs the
 // guard:invoke capability. It returns an *Error with code
-// invalid_configuration when apiKey is empty.
+// invalid_configuration when apiKey is empty or failMode is invalid.
 func NewClient(apiKey string, options ...Option) (*Client, error) {
 	if apiKey == "" {
 		return nil, newError(CodeInvalidConfiguration, "Provon requires a non-empty apiKey.")
 	}
 
 	config := clientConfig{
-		baseURL: DefaultBaseURL,
-		timeout: DefaultTimeout,
+		baseURL:        DefaultBaseURL,
+		timeout:        DefaultTimeout,
+		failMode:       FailModeOpen,
+		recordDecision: true,
 	}
 	for _, option := range options {
 		option(&config)
+	}
+	if config.failMode != FailModeOpen && config.failMode != FailModeClosed {
+		return nil, newError(CodeInvalidConfiguration, "Provon fail mode must be \"open\" or \"closed\".")
 	}
 
 	config.baseURL = strings.TrimRight(config.baseURL, "/")
@@ -81,24 +137,45 @@ func NewClient(apiKey string, options ...Option) (*Client, error) {
 		httpClient = &http.Client{}
 	}
 
+	headers := make(map[string]string, len(config.headers))
+	for name, value := range config.headers {
+		headers[name] = value
+	}
+
 	return &Client{
-		apiKey:     apiKey,
-		baseURL:    config.baseURL,
-		timeout:    config.timeout,
-		httpClient: httpClient,
+		apiKey:         apiKey,
+		baseURL:        config.baseURL,
+		timeout:        config.timeout,
+		httpClient:     httpClient,
+		headers:        headers,
+		failMode:       config.failMode,
+		recordDecision: config.recordDecision,
+		projectID:      config.projectID,
 	}, nil
 }
 
 // EvaluateToolCall evaluates the pending tool call described by the friendly
 // input and returns the allow/deny/ask decision.
 func (c *Client) EvaluateToolCall(ctx context.Context, input EvaluateToolCallInput) (*EvaluateResult, error) {
-	return c.Evaluate(ctx, BuildEvaluationRequest(input))
+	return c.EvaluateToolCallWithOptions(ctx, input, CallOptions{})
+}
+
+// EvaluateToolCallWithOptions is EvaluateToolCall with per-call trace,
+// header, and ask-policy options.
+func (c *Client) EvaluateToolCallWithOptions(ctx context.Context, input EvaluateToolCallInput, options CallOptions) (*EvaluateResult, error) {
+	return c.EvaluateWithOptions(ctx, BuildEvaluationRequest(input), options)
 }
 
 // Evaluate sends a fully assembled evaluation request unchanged to
 // POST /v1/guard. Use it as an escape hatch when a host adapter already builds
-// the wire contract.
+// the request envelope.
 func (c *Client) Evaluate(ctx context.Context, envelope EvaluationRequest) (*EvaluateResult, error) {
+	return c.EvaluateWithOptions(ctx, envelope, CallOptions{})
+}
+
+// EvaluateWithOptions is Evaluate with per-call trace, header, and ask-policy
+// options.
+func (c *Client) EvaluateWithOptions(ctx context.Context, envelope EvaluationRequest, options CallOptions) (*EvaluateResult, error) {
 	payload, err := json.Marshal(envelope)
 	if err != nil {
 		return nil, newError(CodeInvalidRequest, "Provon could not serialize the evaluation envelope.").
@@ -117,10 +194,7 @@ func (c *Client) Evaluate(ctx context.Context, envelope EvaluationRequest) (*Eva
 		return nil, newError(CodeInvalidRequest, "Provon could not build the evaluation request.").
 			withCause(err)
 	}
-	request.Header.Set("Authorization", "Bearer "+c.apiKey)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", userAgent)
+	c.applyRequestHeaders(request, options)
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
@@ -139,6 +213,37 @@ func (c *Client) Evaluate(ctx context.Context, envelope EvaluationRequest) (*Eva
 	}
 
 	return decodeResult(body)
+}
+
+func (c *Client) applyRequestHeaders(request *http.Request, options CallOptions) {
+	headers := request.Header
+	headers.Set("Authorization", "Bearer "+c.apiKey)
+	headers.Set("Content-Type", "application/json")
+	headers.Set("Accept", "application/json")
+	headers.Set("User-Agent", userAgent)
+
+	recordDecisionOverridden := false
+	for name, value := range c.headers {
+		headers.Set(name, value)
+		if strings.EqualFold(name, "x-provon-record-decision") {
+			recordDecisionOverridden = true
+		}
+	}
+	if options.TraceID != "" {
+		headers.Set("x-otel-trace-id", options.TraceID)
+	}
+	if options.ParentSpanID != "" {
+		headers.Set("x-otel-parent-span-id", options.ParentSpanID)
+	}
+	for name, value := range options.Headers {
+		headers.Set(name, value)
+		if strings.EqualFold(name, "x-provon-record-decision") {
+			recordDecisionOverridden = true
+		}
+	}
+	if c.recordDecision && !recordDecisionOverridden {
+		headers.Set("x-provon-record-decision", "1")
+	}
 }
 
 func (c *Client) transportError(err error) *Error {

@@ -191,6 +191,6 @@ Rotate a leaked key in **API keys**, then update the plugin secret or env var. T
 
 <CardGrid columns="3">
   <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Inject the workspace MEMORY.md snapshot into dsh sessions with file↔DB sync."/>
-  <Card title="Guard API" icon="plug" href="./guard-api.md" desc="The same decision endpoint the plugin calls."/>
+  <Card title="SDK overview" icon="plug" href="./sdks.md" desc="Typed TypeScript, Python, and Go clients for guard decisions."/>
   <Card title="Agent hooks" icon="terminal" href="./agent-hooks.md" desc="Hooks for Claude Code, Codex, Cursor, and more."/>
 </CardGrid>

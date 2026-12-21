@@ -14,7 +14,7 @@ flowchart LR
   A --> T["Traces · Findings · Rules · Memories"]
 ```
 
-This is the read/investigation companion, not the server-side **MCP gateway** that governs tools your agents call. For blocking decisions use [Agent Hooks](./agent-hooks.md) or the [Guard API & SDK](./sdks.md).
+This is the read/investigation companion, not the server-side **MCP gateway** that governs tools your agents call. For blocking decisions use [Agent Hooks](./agent-hooks.md) or the [SDKs](./sdks.md).
 
 ## Requirements and run
 

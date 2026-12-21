@@ -142,6 +142,20 @@ export function insertDemoD1(root: string, insertFile: string): void {
   ]);
 }
 
+export function remoteTableExists(root: string, table: string): boolean {
+  if (!/^[a-z][a-z0-9_]*$/.test(table)) throw new Error(`invalid table name: ${table}`);
+  const rows = executeWranglerJson(root, [
+    'd1',
+    'execute',
+    DEMO_META_DATABASE,
+    '--remote',
+    '--json',
+    '--command',
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${table}'`,
+  ]);
+  return rows.length > 0;
+}
+
 export function demoProjectExists(root: string): boolean {
   const rows = executeWranglerJson(root, [
     'd1',

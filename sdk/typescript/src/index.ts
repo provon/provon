@@ -6,6 +6,18 @@ export {
 } from './client.js';
 export { ProvonError } from './errors.js';
 export { buildGuardrailEvaluationRequest, toTranscriptEntry } from './envelope.js';
+export { stableStringify, computeActionHash } from './action-hash.js';
+export {
+  classifyEvaluation,
+  failureEnforcement,
+  isCursorRejection,
+  REASON_ASK_DENIED,
+  REASON_HASH_MISMATCH,
+  REASON_HASH_UNVERIFIABLE,
+  REASON_NOT_EVALUATED,
+  REASON_TOO_LARGE,
+} from './enforcement.js';
+export { GuardSession, InMemoryGuardSessionStore } from './session.js';
 
 export type { ProvonErrorOptions } from './errors.js';
 export type {
@@ -14,16 +26,22 @@ export type {
   AgentOrigin,
   AgentRequest,
   ApprovalPolicy,
+  AskPolicy,
   Assessment,
   AssessmentOutcome,
+  CallOptions,
   ConversationMessage,
   Decision,
   DecisionSource,
+  EnforceOptions,
+  EnforcementErrorInfo,
+  EnforcementResult,
   EvaluateResult,
   EvaluateToolCallInput,
   EvaluationFailure,
   EvaluationFailureKind,
   EvaluationStatus,
+  FailMode,
   GuardrailEvaluationRequest,
   GuardrailEvaluationResponseBody,
   GuardrailAssessmentResponseBody,
@@ -31,6 +49,15 @@ export type {
   GuardrailMode,
   GuardrailRuleLocationResponseBody,
   GuardrailRuleResponseBody,
+  GuardSessionOptions,
+  GuardSessionState,
+  GuardSessionStore,
+  GuardSessionToolCallInput,
+  McpTargetRequest,
+  MemoryContextLayer,
+  MemoryContextOptions,
+  MemoryContextResult,
+  NetworkTargetRequest,
   NetworkPosture,
   NotEvaluatedReason,
   PendingToolCallKind,
@@ -44,6 +71,7 @@ export type {
   RuntimePosture,
   RuntimeRequest,
   SandboxMode,
+  SessionTranscriptEntry,
   TranscriptEntryRequest,
   UserAuthorization,
   UserMessageSource,

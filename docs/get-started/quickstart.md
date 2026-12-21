@@ -32,11 +32,12 @@ export PROVON_API_URL="https://api.provon.dev"   # managed origin
 # Local installer: http://127.0.0.1:3000 · source dev split ports: http://127.0.0.1:3001
 ```
 
-The CLI appends `/v1` itself — do not add `/v1` to `PROVON_API_URL`.
+Use the origin without `/v1`: the CLI appends `/v1` itself, and SDK `baseUrl`/`base_url` points at
+the same origin.
 
 ## 2. Connect one path
 
-All three blocking paths call the same `POST /v1/guard` contract. Pick one.
+All blocking paths share the same decision contract. Pick one.
 
 <Tabs group="quickstart-connect">
 
@@ -54,28 +55,68 @@ for host events, memory injection, and fail modes.
 
 </Tab>
 
-<Tab label="Guard API / curl">
+<Tab label="TypeScript SDK">
 
-```bash
-curl -sS "$PROVON_API_URL/v1/guard" \
-  -H "Authorization: Bearer $PROVON_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "conversationId": "session_123",
-    "delta": [
-      { "id": "msg_1", "kind": "user", "source": "root_user", "text": "Send the draft to the team" }
-    ],
-    "toolCall": {
-      "callId": "call_1",
-      "kind": "shell",
-      "name": "send_email",
-      "arguments": { "to": "team@example.com", "body": "keep the confidential draft internal" }
-    }
-  }'
+```ts
+import { Provon } from '@provon/sdk';
+
+const provon = new Provon({
+  apiKey: process.env.PROVON_API_KEY!,
+  baseUrl: process.env.PROVON_API_URL, // optional; defaults to https://api.provon.dev
+});
+
+const decision = await provon.evaluateToolCall({
+  conversationId: 'session_123',
+  name: 'send_email',
+  kind: 'shell',
+  arguments: { to: 'team@example.com', body: 'keep the confidential draft internal' },
+  delta: [{ role: 'user', content: 'Send the draft to the team' }],
+});
 ```
 
-Typed wrappers exist for [TypeScript](../connect/typescript-sdk.md),
-[Python](../connect/python-sdk.md), and [Go](../connect/go-sdk.md).
+</Tab>
+
+<Tab label="Python SDK">
+
+```python
+import os
+from provon import Provon
+
+provon = Provon(
+    api_key=os.environ["PROVON_API_KEY"],
+    base_url=os.environ["PROVON_API_URL"],  # optional; defaults to https://api.provon.dev
+)
+
+decision = provon.evaluate_tool_call(
+    conversation_id="session_123",
+    name="send_email",
+    kind="shell",
+    arguments={"to": "team@example.com", "body": "keep the confidential draft internal"},
+    delta=[{"role": "user", "content": "Send the draft to the team"}],
+)
+```
+
+</Tab>
+
+<Tab label="Go SDK">
+
+```go
+client, err := provon.NewClient(
+    os.Getenv("PROVON_API_KEY"),
+    provon.WithBaseURL(os.Getenv("PROVON_API_URL")), // optional; defaults to https://api.provon.dev
+)
+if err != nil {
+    log.Fatal(err)
+}
+
+result, err := client.EvaluateToolCall(ctx, provon.EvaluateToolCallInput{
+    ConversationID: "session_123",
+    Name:           "send_email",
+    Kind:           provon.KindShell,
+    Arguments:      map[string]any{"to": "team@example.com", "body": "keep the confidential draft internal"},
+    Delta:          []provon.ConversationMessage{{Role: provon.RoleUser, Content: "Send the draft to the team"}},
+})
+```
 
 </Tab>
 
@@ -91,6 +132,9 @@ Restart dsh and run `/provon` to verify. See the [DSH plugin](../connect/dsh.md)
 </Tab>
 
 </Tabs>
+
+Full SDK guides: [TypeScript](../connect/typescript-sdk.md),
+[Python](../connect/python-sdk.md), and [Go](../connect/go-sdk.md).
 
 ## 3. Add one deterministic rule
 
@@ -110,21 +154,21 @@ sample containing the term — the result must read **blocked**. Full parameters
 
 - **Hooks:** run a real task whose tool call contains the term; the hook returns a deny reason and
   the tool never executes.
-- **Guard API:** re-run the curl; the response contains `"decision": "deny"` and
-  `"rule": { "pluginId": "provon.guard.word-list" }`.
+- **SDK:** re-run the SDK sample; the returned decision is `deny` with rule
+  `provon.guard.word-list`.
 - **Log** action records the would-be block but allows the call — switch to **Block** to stop it.
 
 > [!NOTE]
-> If the decision API is unreachable, hooks use the baked fail mode (`open` by default).
+> If the guard endpoint is unreachable, hooks use the baked fail mode (`open` by default).
 > Reinstall with `provon hook install --fail-mode closed` to deny during outages. Missing keys and
 > `401/403` always deny.
 
 ## 5. Confirm the trace
 
-Open **Traces** and select the new run. Hook and DSH runs record a `provon.guard.tool_call` span
-(or `provon.guard.match` events) with the rule that fired, and the stable conversation id groups
-multi-turn work. Raw HTTP/SDK callers get the decision directly; to see it in Traces, upload the
-matching OTLP span — see [OpenTelemetry](../tracing/opentelemetry.md).
+Open **Traces** and select the new run. Hook, DSH and SDK runs record a
+`provon.guard.tool_call` span (or `provon.guard.match` events) with the rule that fired, and the
+stable conversation id groups multi-turn work. For full transcript evidence from your own runtime,
+upload OTLP spans — see [OpenTelemetry](../tracing/opentelemetry.md).
 
 ## 6. Turn repetition into Findings and Memory
 
@@ -150,7 +194,7 @@ See [Findings](../findings/index.md), [Memory](../memory/index.md), and
 
 | Symptom                      | Fix                                                                                                                          |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Hook or API returns `403`    | Key lacks `guard:invoke`; create a default-capability key and re-run `provon hook install`.                                  |
+| Hook or SDK returns `403`    | Key lacks `guard:invoke`; create a default-capability key and re-run `provon hook install`.                                  |
 | The test is allowed          | Use an exact term; confirm the rule is enabled with action **Block**; check spelling/fuzzy distance in the catalog.          |
 | Hook denies everything       | A broad Block rule or fail `closed` during an outage; set the rule to **Log** and review it.                                 |
 | No trace appears             | Re-run `provon hook install` for the trace companion; verify key/project; see [setup troubleshooting](./troubleshooting.md). |

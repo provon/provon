@@ -10,7 +10,7 @@ rule, and watch a block become a trace signal. Each step maps to the [Quickstart
 
 ```mermaid
 flowchart LR
-  W["1 · Workspace<br/>org + project + key"] --> C["2 · Connect<br/>hooks/API/DSH"]
+  W["1 · Workspace<br/>org + project + key"] --> C["2 · Connect<br/>hooks/SDK/DSH"]
   C --> R["3 · Rule<br/>block one term"] --> D["4 · Discover<br/>trace + Finding"]
   D -->|"settled"| M["Memories"]
 ```
@@ -27,16 +27,15 @@ project API key — copy it immediately; shown only once.
 
 ## Step 2 — Connect
 
-All three options speak `POST /v1/guard` with the project derived from the key:
+All three options authenticate with a project API key and derive the project from it:
 
 <Steps>
   <Step title="Agent Hook (recommended)">
     Run `provon hook install` for Claude Code, Codex, Cursor, OpenCode, Pi — every tool call is
     evaluated before it runs.
   </Step>
-  <Step title="HTTP API & SDK">
-    Call Guard API with cURL or the TypeScript/Python/Go SDK and enforce `allow`/`deny` in your
-    runtime.
+  <Step title="SDK">
+    Use the TypeScript/Python/Go SDK and enforce `allow`/`deny` in your runtime.
   </Step>
   <Step title="DSH plugin">
     Run `provon plugin install dsh` for the native `@provon/dsh` cordis plugin: in-process decisions,
@@ -62,7 +61,7 @@ Catalog and Log/Block/Redact actions: **Rules → Guardrails** (`/rules?family=g
 ## Step 4 — Discover
 
 - **Traces** — hook/DSH runs record every evaluation including blocks as spans with the fired rule;
-  direct API/SDK callers receive the decision and ingest the matching span.
+  SDK callers receive the decision and ingest the matching span.
 - **Findings** — diagnosis clusters repeated same-kind issues into one Finding with occurrence count.
 
 **Analyze a past conversation → Find Findings** runs enabled diagnostic Rules against the latest
