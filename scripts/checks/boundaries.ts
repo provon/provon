@@ -136,6 +136,11 @@ const zones: BoundaryZone[] = [
     forbidden: ['@provon/node-server', '@provon/cloudflare'],
   },
   {
+    name: '@provon/desktop-entrypoint',
+    dir: 'desktop',
+    forbidden: ['@provon/node-server', '@provon/cloudflare'],
+  },
+  {
     name: '@provon/node-server-entrypoint',
     dir: 'services/node-server',
     forbidden: ['@provon/cli', '@provon/cloudflare'],
@@ -454,7 +459,11 @@ function findHonoValueImportLines(file: string, contents: string): number[] {
  * domain package (for example `@provon/connectors`).
  */
 function checkClientApiRuntimeBoundaries(): void {
-  const clientRoots = [path.join(root, 'cli/src'), path.join(root, 'packages/app')];
+  const clientRoots = [
+    path.join(root, 'cli/src'),
+    path.join(root, 'packages/app'),
+    path.join(root, 'desktop/src'),
+  ];
   const clientExtensions = new Set(['.ts', '.tsx', '.svelte']);
 
   for (const clientRoot of clientRoots) {

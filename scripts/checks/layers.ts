@@ -50,7 +50,7 @@ const LAYERS: readonly (readonly string[])[] = [
   // Workbench UI source.
   ['app'],
   // Deployable entrypoints.
-  ['cli', 'node-server', 'cloudflare', 'dsh'],
+  ['cli', 'node-server', 'cloudflare', 'dsh', 'desktop'],
 ];
 
 interface KnownUpward {
@@ -86,6 +86,7 @@ const packageDirectories = new Map<string, string>([
   ['node-server', 'services/node-server'],
   ['cloudflare', 'services/cloudflare'],
   ['dsh', 'dsh'],
+  ['desktop', 'desktop'],
 ]);
 
 const layerOf = new Map<string, number>();

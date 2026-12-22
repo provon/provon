@@ -9,6 +9,7 @@ import {
   SIGN_UP_UI_PATH,
   USER_AUTHORIZATION_PATH,
   USER_AUTHORIZATION_RETURN_PATH,
+  USER_AUTHORIZATION_SWITCH_ACCOUNT_PATH,
   USER_AUTHORIZATION_UI_PATH,
   USER_ACCESS_TOKEN_PATH,
   USER_ACCESS_REVOCATION_PATH,
@@ -37,6 +38,7 @@ describe('auth routes', () => {
     expect(AUTH_BACKEND_BASE_PATH).toBe('/auth');
     expect(WORKSPACE_SESSION_PATH).toBe('/_workspace/session');
     expect(USER_AUTHORIZATION_PATH).toBe('/v1/auth/user-access/authorize');
+    expect(USER_AUTHORIZATION_SWITCH_ACCOUNT_PATH).toBe('/v1/auth/user-access/switch-account');
     expect(USER_ACCESS_TOKEN_PATH).toBe('/v1/auth/user-access/token');
     expect(USER_ACCESS_REVOCATION_PATH).toBe('/v1/auth/user-access/revoke');
     expect(USER_AUTHORIZATION_RETURN_PATH).toBe('/authorize');

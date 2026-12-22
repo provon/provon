@@ -8,7 +8,7 @@ import { repositoryRoot } from '../tooling/repository.js';
 // checkout and CI. Resolve paths from repositoryRoot
 // (scripts/tooling/repository.ts), import.meta.dirname, or os.homedir()
 // instead; fixtures use environment-neutral stand-ins such as /workspace/...
-const sourceRoots = ['cli', 'packages', 'services', 'scripts', 'dsh'].map((path) =>
+const sourceRoots = ['cli', 'packages', 'services', 'scripts', 'dsh', 'desktop'].map((path) =>
   resolve(repositoryRoot, path),
 );
 const generatedDirectories = new Set([

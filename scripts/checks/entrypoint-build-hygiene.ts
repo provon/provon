@@ -14,7 +14,14 @@ import { isTestSource } from '../tooling/test-boundaries.js';
  * classified test-only by `scripts/tooling/test-boundaries.ts`. Output files
  * under `dist/` are covered by the workspace-dependencies check instead.
  */
-const entrypoints = ['cli', 'mcp', 'dsh', 'services/node-server', 'services/cloudflare'] as const;
+const entrypoints = [
+  'cli',
+  'mcp',
+  'dsh',
+  'desktop',
+  'services/node-server',
+  'services/cloudflare',
+] as const;
 
 const testOnlyImports = ['vitest', '@jest/globals', 'node:test'] as const;
 

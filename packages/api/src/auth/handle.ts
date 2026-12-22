@@ -8,6 +8,7 @@ import { resolveRequestWorkspaceSession } from './request-workspace-session.js';
 import { getAuthSession, type AuthRequestEvent } from './authjs-session.js';
 import type { WorkspaceSessionProvider } from './workspace-session-provider.js';
 import { enforceAuthRateLimit, type AuthRateLimiter } from './rate-limit.js';
+import { redirectDesktopAuthorizationError } from './user-access-tokens/desktop-return.js';
 
 export interface AuthRequestHandleInput {
   event: AuthRequestEvent;
@@ -108,7 +109,11 @@ export function createAuthHandle(options: CreateAuthHandleOptions) {
           if (rateLimited) return rateLimited;
         }
         const response = await Auth(requestForAuthAction(event.request, action), config);
-        return projectAuthResponseToWorkbench(response, event.request, env);
+        const projected = await projectAuthResponseToWorkbench(response, event.request, env);
+        if (action === 'callback' && event.request.method === 'GET') {
+          return redirectDesktopAuthorizationError(projected, event.request) ?? projected;
+        }
+        return projected;
       }
 
       return resolve(event);

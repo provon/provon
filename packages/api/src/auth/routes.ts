@@ -3,6 +3,8 @@ import {
   AUTH_BACKEND_BASE_PATH,
   WORKSPACE_SESSION_PATH,
   SIGN_IN_UI_PATH,
+  USER_AUTHORIZATION_PATH,
+  USER_AUTHORIZATION_SWITCH_ACCOUNT_PATH,
   authBackendPath,
   normalizeInternalAuthCallbackPath,
 } from '@provon/auth/paths';
@@ -60,6 +62,7 @@ export function createIdentityHttpRoutes(options: CreateIdentityHttpRoutesOption
     });
   });
   app.post('/v1/auth/sessions', (c) => credentialsSignIn(c.req.raw, options));
+  app.post(USER_AUTHORIZATION_SWITCH_ACCOUNT_PATH, (c) => switchBrowserAccount(c.req.raw, options));
   app.post('/v1/auth/providers/:providerId/authorizations', (c) =>
     providerSignIn(c.req.raw, c.req.param('providerId'), options),
   );
@@ -131,6 +134,43 @@ async function providerSignIn(
     failureStatus: 502,
     failureMessage: 'Unable to start sign in.',
   });
+}
+
+async function switchBrowserAccount(
+  request: Request,
+  options: CreateIdentityHttpRoutesOptions,
+): Promise<Response> {
+  const form = await request.formData().catch(() => null);
+  const returnTo = safeAuthorizeReturnPath(
+    typeof form?.get('return_to') === 'string' ? (form.get('return_to') as string) : '',
+  );
+  if (!returnTo) return new Response('Invalid request', { status: 400 });
+
+  const signOut = await runAuthAction(request, options, {
+    actionPath: authBackendPath('signout'),
+    callbackUrl: SIGN_IN_UI_PATH,
+    fields: {},
+    failureStatus: 502,
+    failureMessage: 'Unable to switch account.',
+  });
+  if (!signOut.ok) return signOut;
+
+  const headers = new Headers({ location: returnTo, 'cache-control': 'no-store' });
+  for (const header of getSetCookieHeaders(signOut.headers)) headers.append('set-cookie', header);
+  return new Response(null, { status: 303, headers });
+}
+
+function safeAuthorizeReturnPath(value: string): string | null {
+  if (!value.startsWith(`${USER_AUTHORIZATION_PATH}?`)) return null;
+  try {
+    const url = new URL(value, 'https://authorize.invalid');
+    if (url.origin !== 'https://authorize.invalid' || url.pathname !== USER_AUTHORIZATION_PATH) {
+      return null;
+    }
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return null;
+  }
 }
 
 async function workspaceSignOut(

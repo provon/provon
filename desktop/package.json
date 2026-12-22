@@ -1,0 +1,67 @@
+{
+  "name": "@provon/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop client for a Provon Workbench with local Agent Hook integration.",
+  "author": "Provon",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "start": "corepack pnpm build && electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "corepack pnpm prepare:cli && tsc -p tsconfig.json",
+    "test": "vitest run",
+    "prepare:cli": "corepack pnpm --filter @provon/cli run build && node scripts/prepare-cli.mjs",
+    "smoke": "corepack pnpm build && node scripts/smoke.mjs",
+    "pack": "corepack pnpm build && node scripts/build-mac.mjs --dir --publish never",
+    "dist:mac": "corepack pnpm build && node scripts/build-mac.mjs --mac dmg zip --publish never"
+  },
+  "build": {
+    "appId": "dev.provon.desktop",
+    "productName": "Provon",
+    "copyright": "Copyright © Provon",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".generated/cli",
+        "to": "cli"
+      },
+      {
+        "from": "assets",
+        "to": "desktop-assets"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "assets/icon.icns",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "artifactName": "Provon-${version}-${arch}.${ext}",
+      "title": "Provon ${version}"
+    }
+  },
+  "devDependencies": {
+    "@provon/api": "workspace:*",
+    "@provon/cli": "workspace:*",
+    "esbuild": "^0.28.2",
+    "@types/node": "^22.19.17",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.5"
+  }
+}

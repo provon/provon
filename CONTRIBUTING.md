@@ -9,6 +9,7 @@ Provon is organized as a pnpm workspace monorepo with explicit boundaries.
 ### Runtime entrypoints
 
 - `cli` — command-line product for automation around the Workbench API.
+- `desktop` — official macOS desktop client for the Workbench and local agent hooks.
 - `services/node-server` — Node.js server entrypoint for the self-hosted Provon runtime.
 - `services/cloudflare` — Cloudflare Worker entrypoint for edge runtime.
 

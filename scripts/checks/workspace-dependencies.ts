@@ -82,6 +82,13 @@ export function extractProvonImports(source: string, fileName: string): Set<stri
         addSpecifier(node.arguments[0].text);
       } else if (ts.isIdentifier(expression) && expression.text === 'require') {
         addSpecifier(node.arguments[0].text);
+      } else if (
+        ts.isPropertyAccessExpression(expression) &&
+        expression.name.text === 'resolve' &&
+        ts.isMetaProperty(expression.expression) &&
+        expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword
+      ) {
+        addSpecifier(node.arguments[0].text);
       }
     }
     ts.forEachChild(node, visit);
@@ -125,6 +132,7 @@ function main(): void {
   packageDirectories.push(path.join(repositoryRoot, 'cli'));
   packageDirectories.push(path.join(repositoryRoot, 'mcp'));
   packageDirectories.push(path.join(repositoryRoot, 'dsh'));
+  packageDirectories.push(path.join(repositoryRoot, 'desktop'));
 
   for (const directory of packageDirectories) {
     const manifestPath = path.join(directory, 'package.json');

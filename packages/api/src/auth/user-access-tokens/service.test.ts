@@ -23,6 +23,8 @@ describe('UserAccessTokenService', () => {
     expect(html).toContain('<option value="project_owner">Owner project</option>');
     expect(html).toContain('<option value="project_member" selected>Member project</option>');
     expect(html).toContain('act as your user and follow your current project roles');
+    expect(html).toContain('Signed in as <strong>user@example.com</strong>');
+    expect(html).toContain('Not you? Use a different account');
   });
 
   it('rejects clients that are not registered by the server', async () => {
@@ -122,7 +124,7 @@ describe('UserAccessTokenService', () => {
     await expect(response.json()).resolves.toMatchObject({ error: 'invalid_grant' });
   });
 
-  it('authorizes the desktop client without requiring a project', async () => {
+  it('authorizes the desktop client without a consent page or project selection', async () => {
     const store = userAccessTokenStore();
     const service = new UserAccessTokenService({
       store,
@@ -134,21 +136,10 @@ describe('UserAccessTokenService', () => {
     });
     const url = await desktopAuthorizationUrl();
 
-    const prompt = await service.authorizeForSessionUser(
+    const response = await service.authorizeForSessionUser(
       { ...sessionUser(), organizations: [] },
       url,
       new Request(url),
-    );
-    const html = await prompt.text();
-    expect(prompt.status).toBe(200);
-    expect(html).toContain('Authorize Provon Desktop');
-    expect(html).not.toContain('<select');
-    expect(html).not.toContain('No projects are available');
-
-    const response = await service.authorizeForSessionUser(
-      sessionUser(),
-      url,
-      await desktopSubmissionRequest(),
     );
     const location = new URL(response.headers.get('location')!);
     expect(response.status).toBe(303);
@@ -164,6 +155,13 @@ describe('UserAccessTokenService', () => {
         expiresAt: 301_000,
       }),
     );
+
+    const submission = await service.authorizeForSessionUser(
+      sessionUser(),
+      url,
+      await desktopSubmissionRequest(),
+    );
+    expect(submission.status).toBe(303);
   });
 
   it('exchanges a desktop authorization code for a Workbench session cookie', async () => {

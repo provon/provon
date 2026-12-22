@@ -17,7 +17,10 @@ import {
   type OAuthGrantStore,
 } from '@provon/auth/oauth/grant-store';
 import type { AuthIdentityUserRecord } from '@provon/auth/identity/store';
-import { USER_AUTHORIZATION_PATH } from '@provon/auth/paths';
+import {
+  USER_AUTHORIZATION_PATH,
+  USER_AUTHORIZATION_SWITCH_ACCOUNT_PATH,
+} from '@provon/auth/paths';
 import { sha256Base64Url } from '@provon/auth/crypto/material';
 import { findProjectAccess, type SessionUser } from '@provon/tenancy/session-user';
 import type { DesktopSessionIssuer } from '../desktop-session.js';
@@ -78,7 +81,13 @@ export class UserAccessTokenService {
     if (request.method !== 'POST') {
       const context = authorizationContext(url);
       if (context instanceof Response) return context;
-      return authorizationPrompt(user, context);
+      // Native clients that do not bind a project (the desktop app) are
+      // first-party and already verified by the browser session; issuing the
+      // code directly keeps sign-in to a single browser round trip.
+      if (!context.client.requiresDefaultProject) {
+        return this.issueAuthorizationCode(user, { ...context, defaultProjectId: '' });
+      }
+      return authorizationPrompt(user, context, `${url.pathname}${url.search}`);
     }
 
     const submission = await authorizationSubmission(request);
@@ -90,23 +99,28 @@ export class UserAccessTokenService {
       return protocolError('invalid_request', 'Selected project is not available', 403);
     }
 
+    return this.issueAuthorizationCode(user, submission);
+  }
+
+  private async issueAuthorizationCode(
+    user: SessionUser,
+    context: AuthorizationSubmission,
+  ): Promise<Response> {
     const now = this.now();
     const code = mintAuthorizationCodeSecret();
     await this.store.createAuthorizationCode({
       id: createAuthorizationCodeGrantId(),
       codeHash: await sha256Base64Url(code),
       userId: user.id,
-      clientId: submission.clientId,
-      redirectUri: submission.redirectUri,
-      codeChallenge: submission.codeChallenge,
-      defaultProjectId: submission.client.requiresDefaultProject
-        ? submission.defaultProjectId
-        : null,
+      clientId: context.clientId,
+      redirectUri: context.redirectUri,
+      codeChallenge: context.codeChallenge,
+      defaultProjectId: context.client.requiresDefaultProject ? context.defaultProjectId : null,
       expiresAt: now + AUTHORIZATION_CODE_TTL_MS,
       now,
     });
 
-    return redirectToCallback(submission, code);
+    return redirectToCallback(context, code);
   }
 
   async exchangeToken(request: Request): Promise<Response> {
@@ -358,52 +372,65 @@ function redirectToCallback(
   });
 }
 
-function authorizationPrompt(user: SessionUser, input: AuthorizationContext): Response {
-  const projectOptions = input.client.requiresDefaultProject
-    ? projectOptionsFor(user, input.projectHint)
-    : '';
-  const form =
-    !input.client.requiresDefaultProject || projectOptions
-      ? `<form method="post" action="${USER_AUTHORIZATION_PATH}">
-        ${
-          input.client.requiresDefaultProject
-            ? `<label for="defaultProjectId">Default project</label>
+function authorizationPrompt(
+  user: SessionUser,
+  input: AuthorizationContext,
+  returnTo: string,
+): Response {
+  const projectOptions = projectOptionsFor(user, input.projectHint);
+  const form = projectOptions
+    ? `<form method="post" action="${USER_AUTHORIZATION_PATH}">
+        <label for="defaultProjectId">Default project</label>
         <select id="defaultProjectId" name="default_project_id" required>
           ${projectOptions}
-        </select>`
-            : ''
-        }
+        </select>
         ${hiddenInput('redirect_uri', input.redirectUri)}
         ${hiddenInput('state', input.state)}
         ${hiddenInput('client_id', input.clientId)}
         ${hiddenInput('code_challenge', input.codeChallenge)}
         ${hiddenInput('code_challenge_method', 'S256')}
-        <button type="submit">Authorize ${escapeHtml(input.client.displayName)}</button>
+        <button type="submit" class="primary">Authorize ${escapeHtml(input.client.displayName)}</button>
       </form>`
-      : '<p>No projects are available for authorization.</p>';
-  const description = input.client.requiresDefaultProject
-    ? 'This client will act as your user and follow your current project roles. Choose its initial project context.'
-    : 'Continue with your current Provon browser session. The app will use your existing workspace access and roles.';
+    : '<p>No projects are available for authorization.</p>';
+  const description =
+    'This client will act as your user and follow your current project roles. Choose its initial project context.';
+  const accountName = user.name?.trim() ? ` (${escapeHtml(user.name.trim())})` : '';
 
   return htmlResponse(`<!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
     <title>Authorize ${escapeHtml(input.clientDisplayName)}</title>
     <style>
-      body { font-family: system-ui, sans-serif; margin: 2rem; color: #111827; }
-      main { max-width: 36rem; margin: 0 auto; }
-      button { border: 0; border-radius: 0.375rem; padding: 0.625rem 0.875rem; background: #111827; color: white; font-weight: 600; cursor: pointer; }
-      p { color: #4b5563; line-height: 1.5; }
-      label { display: block; margin-bottom: 0.375rem; font-weight: 600; }
-      select { display: block; width: 100%; margin-bottom: 1rem; padding: 0.625rem; }
+      :root { color-scheme: light dark; --bg: #f9f9f9; --card: #ffffff; --fg: #0d0d0d; --muted: #5d5d5d; --border: rgb(0 0 0 / 10%); --primary: #0d0d0d; --primary-fg: #ffffff; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #0d0d0d; --card: #171717; --fg: #f3f3f3; --muted: #a3a3a3; --border: rgb(255 255 255 / 12%); --primary: #f3f3f3; --primary-fg: #0d0d0d; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 48px 24px; background: var(--bg); color: var(--fg); font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif; line-height: 1.5; }
+      main { max-width: 32rem; margin: 0 auto; padding: 32px; border: 1px solid var(--border); border-radius: 20px; background: var(--card); }
+      h1 { margin: 0 0 12px; font-size: 1.5rem; font-weight: 500; letter-spacing: -0.02em; }
+      p { margin: 0 0 16px; color: var(--muted); }
+      p.account { color: var(--fg); }
+      label { display: block; margin-bottom: 6px; font-weight: 500; }
+      select { display: block; width: 100%; margin-bottom: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--fg); font: inherit; }
+      button { font: inherit; cursor: pointer; }
+      button.primary { width: 100%; height: 44px; border: 0; border-radius: 9999px; background: var(--primary); color: var(--primary-fg); font-weight: 500; }
+      .switch-account { margin-top: 20px; text-align: center; }
+      button.link { border: 0; padding: 0; background: transparent; color: var(--muted); font-size: 0.875rem; text-decoration: underline; text-underline-offset: 3px; }
+      button.link:hover { color: var(--fg); }
+      button:focus-visible { outline: 2px solid #0169cc; outline-offset: 2px; }
     </style>
   </head>
   <body>
     <main>
       <h1>Authorize ${escapeHtml(input.clientDisplayName)}</h1>
+      <p class="account">Signed in as <strong>${escapeHtml(user.email)}</strong>${accountName}.</p>
       <p>${description}</p>
       ${form}
+      <form method="post" action="${USER_AUTHORIZATION_SWITCH_ACCOUNT_PATH}" class="switch-account">
+        ${hiddenInput('return_to', returnTo)}
+        <button type="submit" class="link">Not you? Use a different account</button>
+      </form>
     </main>
   </body>
 </html>`);

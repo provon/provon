@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { getSetCookieHeaders } from '../http/cookies.js';
 import type { AuthRateLimiter } from './rate-limit.js';
 import { createAuthHandle, requestForAuthAction } from './handle.js';
 
@@ -69,6 +70,73 @@ describe('createAuthHandle', () => {
     await expect(response.json()).resolves.toEqual({
       url: 'https://app.example.test/login?error=MissingCSRF',
     });
+  });
+
+  it('returns a failed desktop OAuth callback to the loopback listener', async () => {
+    const handle = createAuthHandle({
+      metaDatabase: { drizzle: {}, client: {} as never },
+      secret: 'test-secret',
+      trustHost: true,
+      env: {
+        PROVON_AUTH_ORIGIN: 'https://api.example.test',
+        PROVON_WORKBENCH_ORIGINS: 'https://app.example.test',
+        AUTH_GOOGLE_CLIENT_ID: 'google-client',
+        AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
+      },
+    }).handle;
+    const run = (request: Request) =>
+      handle({
+        event: {
+          request,
+          url: new URL(request.url),
+          cookies: { set: vi.fn() },
+          locals: {},
+        },
+        resolve: vi.fn(async () => new Response('not found', { status: 404 })),
+      });
+
+    const csrfResponse = await run(new Request('https://api.example.test/auth/csrf'));
+    const { csrfToken } = (await csrfResponse.json()) as { csrfToken: string };
+    let cookies = cookieHeader(csrfResponse);
+
+    const authorizeCallback = new URL('https://app.example.test/authorize');
+    authorizeCallback.searchParams.set('client_id', 'provon-desktop');
+    authorizeCallback.searchParams.set('redirect_uri', 'http://127.0.0.1:4123/callback');
+    authorizeCallback.searchParams.set('state', 'desktop-state-123456');
+    authorizeCallback.searchParams.set('code_challenge', 'a'.repeat(43));
+    authorizeCallback.searchParams.set('code_challenge_method', 'S256');
+
+    const signInResponse = await run(
+      new Request('https://api.example.test/auth/signin/google', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          'x-auth-return-redirect': '1',
+          cookie: cookies,
+        },
+        body: new URLSearchParams({
+          callbackUrl: authorizeCallback.toString(),
+          csrfToken,
+          json: 'true',
+        }),
+      }),
+    );
+    const { url: providerUrl } = (await signInResponse.json()) as { url: string };
+    cookies = cookieHeader(signInResponse);
+    const oauthState = new URL(providerUrl).searchParams.get('state')!;
+
+    const callbackResponse = await run(
+      new Request(
+        `https://api.example.test/auth/callback/google?error=access_denied&state=${encodeURIComponent(oauthState)}&iss=${encodeURIComponent('https://accounts.google.com')}`,
+        { headers: { cookie: cookies } },
+      ),
+    );
+
+    expect(callbackResponse.status).toBe(303);
+    const location = new URL(callbackResponse.headers.get('location')!);
+    expect(location.origin + location.pathname).toBe('http://127.0.0.1:4123/callback');
+    expect(location.searchParams.get('error')).toBe('access_denied');
+    expect(location.searchParams.get('state')).toBe('desktop-state-123456');
   });
 
   it('rate limits direct POSTs to the credentials callback before AuthJS runs', async () => {
@@ -145,3 +213,10 @@ describe('createAuthHandle', () => {
     expect(response.status).not.toBe(429);
   });
 });
+
+function cookieHeader(response: Response): string {
+  return getSetCookieHeaders(response.headers)
+    .map((header) => header.split(';', 1)[0]!.trim())
+    .filter((pair) => pair && !pair.endsWith('='))
+    .join('; ');
+}

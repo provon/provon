@@ -45,6 +45,7 @@ export default tseslint.config(
   {
     ignores: [
       'release/**',
+      'desktop/release/**',
       '**/dist/**',
       '**/build/**',
       '**/bundle/**',
@@ -91,7 +92,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['scripts/**/*.{js,cjs,mjs}'],
+    files: ['scripts/**/*.{js,cjs,mjs}', 'desktop/scripts/**/*.mjs'],
     languageOptions: {
       globals: {
         AbortController: 'readonly',
@@ -100,7 +101,40 @@ export default tseslint.config(
         clearInterval: 'readonly',
         setInterval: 'readonly',
         structuredClone: 'readonly',
+        URLSearchParams: 'readonly',
       },
+    },
+  },
+  // Desktop shell pages run as classic browser scripts with a minimal DOM surface.
+  {
+    files: ['desktop/assets/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: {
+        document: 'readonly',
+        window: 'readonly',
+        MutationObserver: 'readonly',
+        navigator: 'readonly',
+      },
+    },
+  },
+  // The preload is a sandboxed CommonJS script bridged into Electron renderers.
+  {
+    files: ['desktop/assets/**/*.cjs'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: {
+        document: 'readonly',
+        window: 'readonly',
+        MutationObserver: 'readonly',
+        navigator: 'readonly',
+        require: 'readonly',
+        module: 'readonly',
+        exports: 'readonly',
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
     },
   },
   {

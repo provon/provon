@@ -4,7 +4,7 @@ import { listFiles } from '../tooling/files.js';
 import { repositoryRoot } from '../tooling/repository.js';
 
 const productionWorkbenchOrigin = ['https://app', 'provon.dev'].join('.');
-const sourceRoots = ['cli', 'packages', 'services', 'dsh'].map((path) =>
+const sourceRoots = ['cli', 'packages', 'services', 'dsh', 'desktop'].map((path) =>
   resolve(repositoryRoot, path),
 );
 const generatedDirectories = new Set([

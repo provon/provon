@@ -523,6 +523,7 @@
                   providers={data.providers}
                   {connectedProvider}
                   {dirtyTracker}
+                  onRefresh={reloadActiveScope}
                 />
               {/if}
             {:else if data.scope === 'organization' && route.scope === 'organization'}

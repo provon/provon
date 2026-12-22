@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { dev } from '$app/environment';
   import { authErrorMessage } from '$lib/auth/auth-error';
   import { isEmailNotVerifiedError } from '$lib/auth/credential-error';
@@ -10,6 +10,7 @@
   } from '$lib/auth/form-values';
   import { rememberLastAuthMethodInBrowser } from '$lib/auth/last-auth-method';
   import { authPageHref as buildAuthPageHref } from '$lib/auth/auth-page-url';
+  import { desktopAuthorizationFromCallback } from '$lib/auth/desktop-authorization';
   import { registrationErrorView } from '$lib/auth/registration-error';
   import { rememberVerificationIntentInBrowser } from '$lib/auth/verification-intent';
   import { apiClient } from '$lib/api/browser-client';
@@ -109,15 +110,22 @@
     ),
   );
   let busy = $derived(loading || submitting);
+  const desktopAuthorization = $derived(desktopAuthorizationFromCallback(data.callbackUrl));
+  let showDesktopContext = $derived(
+    Boolean(desktopAuthorization) && (data.mode === 'sign-in' || data.mode === 'sign-up'),
+  );
 
-  // Social OAuth buttons, with the last-used provider surfaced first.
+  // Social OAuth buttons, with the last-used or requested provider surfaced first.
   let socialProviders = $derived(
     data.providers
       .filter((provider: Provider) => provider.id in SOCIAL_PROVIDER_META)
       .sort((a: Provider, b: Provider) => rankProvider(a.id) - rankProvider(b.id)),
   );
+  let ssoProviders = $derived(
+    [...data.ssoProviders].sort((a: SsoProvider, b: SsoProvider) => rankProvider(a.id) - rankProvider(b.id)),
+  );
   let hasSocialProviders = $derived(socialProviders.length > 0);
-  let hasSsoProviders = $derived(data.ssoProviders.length > 0);
+  let hasSsoProviders = $derived(ssoProviders.length > 0);
   // When no OAuth/SSO is configured, the email form is the only path and stays open.
   let hasAlternativeMethods = $derived(hasSocialProviders || hasSsoProviders);
   let emailIsLastUsed = $derived(data.lastAuthMethod === 'email');
@@ -129,7 +137,9 @@
   let showEmailForm = $derived(emailExpanded || emailDefaultOpen);
 
   function rankProvider(providerId: string): number {
-    return data.lastAuthMethod && providerId === data.lastAuthMethod ? 0 : 1;
+    if (data.lastAuthMethod && providerId === data.lastAuthMethod) return 0;
+    if (data.provider && providerId === data.provider) return 1;
+    return 2;
   }
 
   function formErrorTitle(mode: string | undefined): string {
@@ -160,38 +170,43 @@
     loading = true;
     error = '';
 
+    const provider = [...data.providers, ...data.ssoProviders].find((item) => item.id === providerId);
+    if (!provider) {
+      if (desktopAuthorization) {
+        window.location.href = desktopAuthorization.failureUrl;
+        return;
+      }
+      error = 'Unable to start sign in. Please try again.';
+      loading = false;
+      return;
+    }
+    // Remember the method now: the redirect leaves the page before any server
+    // action could record it. SSO providers collapse to a single "sso" marker.
+    const isSso = data.ssoProviders.some((item: SsoProvider) => item.id === providerId);
+    rememberLastAuthMethodInBrowser(isSso ? 'sso' : providerId);
+
     try {
-      const provider = [...data.providers, ...data.ssoProviders].find((item) => item.id === providerId);
-      if (!provider) throw new Error('Unknown auth provider');
       // Desktop hosts delegate third-party sign-in to the system browser so the
       // user's existing provider session is reused and handed back via loopback.
       const desktopHost = getDesktopHost();
       if (desktopHost?.signInWithProvider) {
-        await desktopHost.signInWithProvider(providerId, activeCallbackUrl);
+        await desktopHost.signInWithProvider(providerId, activeCallbackUrl, {
+          ...(email.trim() ? { email: email.trim() } : {}),
+          providerName: provider.name,
+        });
         return;
       }
-      // Remember the method now: the redirect leaves the page before any server
-      // action could record it. SSO providers collapse to a single "sso" marker.
-      const isSso = data.ssoProviders.some((item: SsoProvider) => item.id === providerId);
-      rememberLastAuthMethodInBrowser(isSso ? 'sso' : providerId);
       await startWorkspaceAuthProvider(provider, { callbackUrl: activeCallbackUrl });
     } catch (signInError) {
       console.error('Provider sign in failed', signInError);
+      if (desktopAuthorization) {
+        window.location.href = desktopAuthorization.failureUrl;
+        return;
+      }
       error = 'Unable to start sign in. Please try again.';
       loading = false;
     }
   }
-
-  let providerAutoStartAttempted = false;
-  onMount(() => {
-    if (providerAutoStartAttempted || data.mode !== 'sign-in') return;
-    const providerId = data.provider?.trim();
-    if (!providerId) return;
-    const known = [...data.providers, ...data.ssoProviders].some((item) => item.id === providerId);
-    if (!known) return;
-    providerAutoStartAttempted = true;
-    void signInWithProvider(providerId);
-  });
 
   async function handleCredentialSignIn(event: SubmitEvent) {
     event.preventDefault();
@@ -408,7 +423,7 @@
 
   {#if hasSsoProviders}
     <div class="method-stack" aria-label="Enterprise single sign-on">
-      {#each data.ssoProviders as provider (provider.id)}
+      {#each ssoProviders as provider (provider.id)}
         <Button
           class={authProviderButtonClass}
           type="button"
@@ -512,6 +527,13 @@
         <div class="login-copy">
           <h1 id="login-title">{isCheckEmail ? 'Check your email' : isForgotPassword ? 'Reset your password' : isSignUp ? 'Create your Provon account' : 'Sign in to Provon'}</h1>
         </div>
+
+        {#if showDesktopContext && desktopAuthorization}
+          <p class="desktop-context" role="note">
+            Continue signing in to Provon Desktop.
+            <a href={desktopAuthorization.cancelUrl}>Cancel and return to Provon Desktop</a>
+          </p>
+        {/if}
 
         {#if hasStatus}
           <div class="status-stack" aria-live="polite">
@@ -782,6 +804,20 @@
     display: grid;
     gap: 12px;
     margin-bottom: 20px;
+  }
+
+  .desktop-context {
+    margin: -12px 0 20px;
+    color: var(--muted-foreground);
+    font-size: var(--text-label);
+    line-height: 1.45;
+  }
+
+  .desktop-context a {
+    color: var(--foreground);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .sign-in-notice {

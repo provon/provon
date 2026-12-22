@@ -12,6 +12,11 @@ export interface DesktopAgentConnection {
   projectId: string | null;
 }
 
+export interface DesktopProviderSignInOptions {
+  email?: string;
+  providerName?: string;
+}
+
 export interface DesktopHost {
   readonly platform: string;
   openAgentManager(): Promise<void> | void;
@@ -22,7 +27,13 @@ export interface DesktopHost {
   agentConnections?(): Promise<DesktopAgentConnection[]>;
   /** Subscribes to local agent connection changes; returns an unsubscribe callback. */
   onAgentConnectionsChanged?(listener: (connections: DesktopAgentConnection[]) => void): () => void;
-  signInWithProvider?(providerId: string, callbackUrl?: string): Promise<void> | void;
+  signInWithProvider?(
+    providerId: string,
+    callbackUrl?: string,
+    options?: DesktopProviderSignInOptions,
+  ): Promise<void> | void;
+  /** Opens the browser connection flow for a sign-in provider on this account. */
+  connectProvider?(providerId: string): Promise<void> | void;
   /**
    * Lets the desktop host confirm and clean up machine-local agent
    * connections before the web session is signed out. Returns false when the
@@ -38,6 +49,7 @@ interface DesktopHostWindow {
     agentConnections?: unknown;
     onAgentConnectionsChanged?: unknown;
     signInWithProvider?: unknown;
+    connectProvider?: unknown;
     prepareSignOut?: unknown;
   };
 }
@@ -50,6 +62,7 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
     agentConnections?: unknown;
     onAgentConnectionsChanged?: unknown;
     signInWithProvider?: unknown;
+    connectProvider?: unknown;
     prepareSignOut?: unknown;
   };
   if (typeof candidate.openAgentManager !== 'function') return null;
@@ -66,7 +79,15 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
       : undefined;
   const signInWithProvider =
     typeof candidate.signInWithProvider === 'function'
-      ? (candidate.signInWithProvider as (providerId: string, callbackUrl?: string) => unknown)
+      ? (candidate.signInWithProvider as (
+          providerId: string,
+          callbackUrl?: string,
+          options?: DesktopProviderSignInOptions,
+        ) => unknown)
+      : undefined;
+  const connectProvider =
+    typeof candidate.connectProvider === 'function'
+      ? (candidate.connectProvider as (providerId: string) => unknown)
       : undefined;
   const prepareSignOut =
     typeof candidate.prepareSignOut === 'function'
@@ -96,8 +117,23 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
       : {}),
     ...(signInWithProvider
       ? {
-          signInWithProvider: (providerId: string, callbackUrl?: string) => {
-            const result = signInWithProvider(providerId, callbackUrl);
+          signInWithProvider: (
+            providerId: string,
+            callbackUrl?: string,
+            options?: DesktopProviderSignInOptions,
+          ) => {
+            const result =
+              options === undefined
+                ? signInWithProvider(providerId, callbackUrl)
+                : signInWithProvider(providerId, callbackUrl, options);
+            return result instanceof Promise ? result.then(() => undefined) : undefined;
+          },
+        }
+      : {}),
+    ...(connectProvider
+      ? {
+          connectProvider: (providerId: string) => {
+            const result = connectProvider(providerId);
             return result instanceof Promise ? result.then(() => undefined) : undefined;
           },
         }

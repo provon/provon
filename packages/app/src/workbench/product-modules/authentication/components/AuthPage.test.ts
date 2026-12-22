@@ -109,10 +109,41 @@ describe('sign-in credential prefill', () => {
 describe('provider sign-in callback preservation', () => {
   it('keeps the callback URL for browser and desktop provider flows', () => {
     const source = readFileSync(new URL('./AuthPage.svelte', import.meta.url), 'utf8');
-    expect(source).toContain('desktopHost.signInWithProvider(providerId, activeCallbackUrl)');
+    expect(source).toContain('desktopHost.signInWithProvider(providerId, activeCallbackUrl, {');
     expect(source).toContain(
       'startWorkspaceAuthProvider(provider, { callbackUrl: activeCallbackUrl })',
     );
+  });
+
+  it('lets the browser login page choose a method instead of auto-starting the provider', () => {
+    const source = readFileSync(new URL('./AuthPage.svelte', import.meta.url), 'utf8');
+    expect(source).not.toContain('providerAutoStartAttempted');
+    expect(source).not.toContain('void signInWithProvider(providerId)');
+  });
+
+  it('shows desktop sign-in context and a cancel link for a desktop authorization request', () => {
+    const callbackUrl = `/authorize?${new URLSearchParams({
+      client_id: 'provon-desktop',
+      redirect_uri: 'http://127.0.0.1:4123/callback',
+      state: 'abcdefghijklmnop',
+      code_challenge: 'a'.repeat(43),
+      code_challenge_method: 'S256',
+      provider: 'google',
+    }).toString()}`;
+    const html = render(AuthPage, {
+      props: {
+        data: {
+          ...data,
+          callbackUrl,
+          callbackUrlExplicit: true,
+          providers: [{ id: 'google', name: 'Google', canLinkAccount: true }],
+        },
+      },
+    }).body;
+
+    expect(html).toContain('Continue signing in to Provon Desktop.');
+    expect(html).toContain('Cancel and return to Provon Desktop');
+    expect(html).toContain('error=access_denied');
   });
 });
 

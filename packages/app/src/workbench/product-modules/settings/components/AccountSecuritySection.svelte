@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import { CheckCheck, Info, LockKeyhole } from '@lucide/svelte';
@@ -6,6 +7,7 @@
   import type { AuthProviderSummary } from '@provon/api/auth/types';
   import type { AccountSettings } from '@provon/api/workbench/api-types';
   import { apiClient } from '$lib/api/browser-client';
+  import { getDesktopHost } from '$lib/desktop-host';
   import { sendEmailVerification, sendPasswordReset } from '$lib/api/auth';
   import { revokeAccountSessions } from '$lib/api/workspace';
   import { startWorkspaceAuthProvider } from '$lib/auth/workspace-auth-client';
@@ -21,15 +23,18 @@
     providers,
     connectedProvider,
     dirtyTracker,
+    onRefresh,
   }: {
     account: AccountSettings;
     providers: AuthProviderSummary[];
     connectedProvider: string | null;
     dirtyTracker: SettingsDirtyTracker;
+    onRefresh?: () => Promise<void> | void;
   } = $props();
 
   let submittingAction = $state<string | null>(null);
   let connectingProvider = $state<string | null>(null);
+  let waitingForDesktopProvider = $state<string | null>(null);
   let revokeDialogOpen = $state(false);
   let connectedToastShown = $state('');
 
@@ -47,11 +52,69 @@
     replaceState(`${url.pathname}${url.search}${url.hash}`, page.state);
   });
 
+  let autoConnectAttempted = false;
+  $effect(() => {
+    if (autoConnectAttempted) return;
+    const requested = page.url.searchParams.get('connectProvider')?.trim();
+    if (!requested) return;
+    const provider = providers.find((candidate) => candidate.id === requested);
+    if (!provider) return;
+    autoConnectAttempted = true;
+    const url = new URL(page.url);
+    url.searchParams.delete('connectProvider');
+    replaceState(`${url.pathname}${url.search}${url.hash}`, page.state);
+    if (!provider.canLinkAccount || account.linkedProviders.includes(provider.id)) return;
+    void connectProvider(provider);
+  });
+
+  $effect(() => {
+    if (!waitingForDesktopProvider) return;
+    if (!account.linkedProviders.includes(waitingForDesktopProvider)) return;
+    const provider = providers.find((candidate) => candidate.id === waitingForDesktopProvider);
+    toast.success(`${provider?.name ?? 'Sign-in method'} is connected to this account`);
+    waitingForDesktopProvider = null;
+  });
+
+  $effect(() => {
+    if (typeof window === 'undefined' || !waitingForDesktopProvider) return;
+    const waiting = waitingForDesktopProvider;
+    const refresh = async () => {
+      await onRefresh?.();
+      await tick();
+      if (waitingForDesktopProvider === waiting && !account.linkedProviders.includes(waiting)) {
+        waitingForDesktopProvider = null;
+      }
+    };
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  });
+
   function providerCallback(provider: AuthProviderSummary): string {
     return `/settings/account/security?connectedProvider=${encodeURIComponent(provider.id)}`;
   }
 
   async function connectProvider(provider: AuthProviderSummary): Promise<void> {
+    const desktopHost = getDesktopHost();
+    if (desktopHost?.connectProvider) {
+      connectingProvider = provider.id;
+      waitingForDesktopProvider = null;
+      try {
+        await desktopHost.connectProvider(provider.id);
+        waitingForDesktopProvider = provider.id;
+        toast('Continue in your browser', {
+          description: `Sign in as ${account.email} if prompted, connect ${provider.name}, then return to Provon Desktop.`,
+        });
+      } catch (error) {
+        toast.error('Could not open your browser', {
+          description:
+            error instanceof Error ? error.message : 'Unable to connect this sign-in method',
+        });
+      } finally {
+        connectingProvider = null;
+      }
+      return;
+    }
     connectingProvider = provider.id;
     try {
       await startWorkspaceAuthProvider(provider, {

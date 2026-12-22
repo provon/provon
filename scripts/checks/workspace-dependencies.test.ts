@@ -51,6 +51,16 @@ const sync = require('@provon/meta-store');
     ]);
   });
 
+  it('counts import.meta.resolve as a dependency edge', () => {
+    const source = `
+const manifest = new URL('../package.json', import.meta.resolve('@provon/cli'));
+`;
+
+    expect([...extractProvonImports(source, 'desktop/scripts/prepare-cli.mjs')]).toEqual([
+      '@provon/cli',
+    ]);
+  });
+
   it('ignores specifiers in comments', () => {
     const source = `
 // import nope from '@provon/telemetry-schema';

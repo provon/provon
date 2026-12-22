@@ -71,6 +71,11 @@ export function createOAuthProviders(env: AuthProviderEnvironment): Provider[] {
       Google({
         clientId: env.AUTH_GOOGLE_CLIENT_ID,
         clientSecret: env.AUTH_GOOGLE_CLIENT_SECRET,
+        authorization: {
+          params: {
+            prompt: 'select_account',
+          },
+        },
         checks: ['pkce', 'state', 'nonce'],
         account: identityOnlyAccount,
         profile(profile) {

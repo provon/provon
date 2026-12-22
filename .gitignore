@@ -75,6 +75,7 @@ junit.xml
 # transient context stages. Graph, locks, templates and scripts under scripts/release
 # remain committed; this directory carries only generated outputs.
 /release/
+/desktop/release/
 
 # Temporary files
 .tmp/

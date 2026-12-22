@@ -1,0 +1,856 @@
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  Notification,
+  screen,
+  shell,
+  type Session,
+} from 'electron';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { installDesktopMenu } from './app-menu.js';
+import {
+  clearDesktopCredentials,
+  connectAgents,
+  disconnectAgents,
+  listConnections,
+  listDesktopManagedAgents,
+  listLocalAgentConnections,
+  localAgentConnections,
+  type AgentConnectionsView,
+  type ConnectionDeps,
+  type LocalAgentConnection,
+} from './agent-connections.js';
+import { createAgentWindowController } from './agent-window.js';
+import {
+  beginBrowserSignIn,
+  describeSignInError,
+  type BrowserSignInHandle,
+} from './browser-auth.js';
+import { cliRunner, ensureShellPath, installLauncher } from './cli-launcher.js';
+import { ConnectionStateStore } from './connection-state.js';
+import { frameInsetsArgument, mainWindowFrame } from './frame-geometry.js';
+import { removeLegacyLocalServerData } from './legacy-data.js';
+import {
+  buildSavedRemote,
+  production,
+  RemoteConfigStore,
+  resolveRemote,
+  type RemoteInput,
+  type RemoteOrigins,
+  type RemoteResolution,
+  type SavedRemote,
+} from './remote-config.js';
+import {
+  createRemoteSettingsController,
+  type RemoteSettingsController,
+  type RemoteSettingsResult,
+  type RemoteSettingsState,
+} from './remote-settings-window.js';
+import { createDesktopTray } from './tray.js';
+import { internalWorkbenchPath, navigation, projectOnPage } from './workbench.js';
+import { relayFullscreen, windowBackgroundColor } from './window-chrome.js';
+
+app.setName('Provon');
+// Electron also reports `app.isPackaged` as true when the app is launched with
+// a directory (`electron .`); `process.defaultApp` identifies that development
+// launch, where repository assets and local environment overrides apply.
+const dev = Boolean(process.defaultApp) || !app.isPackaged;
+const env = process.env;
+if (dev && env['PROVON_DESKTOP_USER_DATA'])
+  app.setPath('userData', env['PROVON_DESKTOP_USER_DATA']);
+const dir = app.getPath('userData');
+let workbench: string = production.workbench;
+let api: string = production.api;
+const remoteStore = new RemoteConfigStore(join(dir, 'remote.json'));
+const assets = dev
+  ? fileURLToPath(new URL('../assets/', import.meta.url))
+  : join(process.resourcesPath, 'desktop-assets');
+const cliEntry = dev
+  ? fileURLToPath(new URL('../.generated/cli/dist/bin.js', import.meta.url))
+  : join(process.resourcesPath, 'cli/dist/bin.js');
+const cliHome = join(dir, 'cloud-cli');
+const cliLauncher = join(cliHome, 'bin', 'provon');
+const cliConfigPath = join(cliHome, 'config.json');
+const boundsPath = join(dir, 'window-bounds.json');
+const preloadPath = join(assets, 'preload.cjs');
+const stateStore = new ConnectionStateStore(join(dir, 'agent-connections.json'));
+const PARTITION = 'persist:provon-cloud';
+
+type AuthStatus = { state: 'idle' | 'waiting' | 'error'; message?: string };
+
+let win: BrowserWindow | undefined;
+let ses: Session | undefined;
+let tray: ReturnType<typeof createDesktopTray> | undefined;
+let agents: ReturnType<typeof createAgentWindowController> | undefined;
+let remoteSettings: RemoteSettingsController | undefined;
+let quitting = false;
+let launcherReady = false;
+let authFlow: BrowserSignInHandle | undefined;
+let authStatus: AuthStatus = { state: 'idle' };
+let signingIn = false;
+let pendingProviderId: string | undefined;
+let pendingProviderName: string | undefined;
+let pendingEmail: string | undefined;
+let pendingCallbackUrl: string | null = null;
+let lastProjectRef: string | null = null;
+let lastPageUrl: string | undefined;
+let trayHintShown = false;
+
+function windowBackground(): string {
+  return windowBackgroundColor(nativeTheme.shouldUseDarkColors);
+}
+
+function show(): void {
+  const window = ensureMainWindow();
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+function initialBounds(): Electron.Rectangle | { width: number; height: number } {
+  try {
+    const b = JSON.parse(readFileSync(boundsPath, 'utf8'));
+    if (
+      [b.x, b.y, b.width, b.height].every(Number.isInteger) &&
+      b.width >= 960 &&
+      b.height >= 640 &&
+      screen
+        .getAllDisplays()
+        .some(
+          ({ workArea: a }) =>
+            Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) >= 200 &&
+            Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) >= 200,
+        )
+    ) {
+      return b;
+    }
+  } catch {
+    /* First launch or unavailable saved bounds. */
+  }
+  return { width: 1280, height: 800 };
+}
+
+function isWaitingPageLoaded(): boolean {
+  if (!win || win.isDestroyed()) return false;
+  const url = win.webContents.getURL();
+  return url.startsWith('file://') && url.includes('sign-in.html');
+}
+
+function showTrayHint(): void {
+  if (trayHintShown) return;
+  trayHintShown = true;
+  try {
+    if (Notification.isSupported()) {
+      new Notification({
+        title: 'Provon is still running',
+        body: 'Agent hooks stay active. Open Provon from the menu bar.',
+      }).show();
+    }
+  } catch {
+    /* The tray icon remains the source of truth if notifications are unavailable. */
+  }
+}
+
+/**
+ * Returns the main window, recreating it when a renderer or user action
+ * destroyed the previous one so menu, tray, dock and second-instance actions
+ * can always restore the app.
+ */
+function ensureMainWindow(): BrowserWindow {
+  if (win && !win.isDestroyed()) return win;
+  const window = new BrowserWindow({
+    ...initialBounds(),
+    minWidth: 960,
+    minHeight: 640,
+    backgroundColor: windowBackground(),
+    icon: join(assets, 'icon.png'),
+    // Frameless chrome: the page extends under the native traffic lights, and
+    // the preload injects the frame insets the Workbench reserves for them.
+    ...(process.platform === 'darwin'
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: mainWindowFrame.trafficLights,
+          acceptFirstMouse: true,
+        }
+      : {}),
+    webPreferences: {
+      partition: PARTITION,
+      preload: preloadPath,
+      additionalArguments: [
+        `--provon-workbench-origin=${workbench}`,
+        ...(process.platform === 'darwin' ? [frameInsetsArgument(mainWindowFrame)] : []),
+      ],
+      nodeIntegration: false,
+      sandbox: true,
+      contextIsolation: true,
+    },
+  });
+  win = window;
+  ses = window.webContents.session;
+  const contents = window.webContents;
+  relayFullscreen(window);
+
+  const allowPermission = (permission: string, origin: string) =>
+    URL.parse(origin)?.origin === workbench &&
+    ['clipboard-sanitized-write', 'fullscreen'].includes(permission);
+  ses.setPermissionRequestHandler((wc, permission, done) =>
+    done(allowPermission(permission, wc.getURL())),
+  );
+  ses.setPermissionCheckHandler((_wc, permission, origin) => allowPermission(permission, origin));
+
+  contents.setWindowOpenHandler(({ url }) => {
+    const action = navigation(url, workbench);
+    if (action === 'inside') void window.loadURL(url).catch(() => {});
+    else if (action === 'outside') void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  const handleNavigation = (event: Electron.Event, target: string) => {
+    const action = navigation(target, workbench);
+    if (action === 'inside') return;
+    event.preventDefault();
+    if (action === 'outside') void shell.openExternal(target);
+  };
+  contents.on('will-navigate', handleNavigation);
+  contents.on('will-redirect', (event, target, _inPlace, mainFrame) => {
+    if (mainFrame) handleNavigation(event, target);
+  });
+  contents.on('did-navigate', (_event, url) => {
+    if (url.startsWith(workbench)) lastPageUrl = url;
+    syncProjectContext();
+  });
+  contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+    if (isMainFrame) syncProjectContext();
+  });
+  window.on('close', (event) => {
+    try {
+      writeFileSync(boundsPath, JSON.stringify(window.getNormalBounds()), { mode: 0o600 });
+    } catch {
+      /* Saving bounds must not prevent quitting. */
+    }
+    if (!quitting) {
+      event.preventDefault();
+      window.hide();
+      showTrayHint();
+    }
+  });
+  window.on('closed', () => {
+    if (win === window) win = undefined;
+  });
+  if (lastPageUrl) void window.loadURL(lastPageUrl).catch(() => {});
+  return window;
+}
+
+function setAuthStatus(status: AuthStatus): void {
+  authStatus = status;
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('provon:auth:status', status);
+  }
+}
+
+async function loadWorkbench(url = workbench): Promise<void> {
+  const window = win;
+  if (!window) return;
+  while (!quitting && win === window && !window.isDestroyed()) {
+    try {
+      await window.loadURL(url);
+      return;
+    } catch (error) {
+      if (quitting || win !== window || window.isDestroyed()) return;
+      if ((error as { code?: string }).code === 'ERR_ABORTED') return;
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning',
+        message: 'Could not reach the Provon Workbench.',
+        detail: `Check that ${workbench} is reachable, or change the server URL.`,
+        buttons: ['Retry', 'Change Server…', 'Quit'],
+        defaultId: 0,
+        cancelId: 2,
+      });
+      if (response === 1) {
+        const before = `${workbench}|${api}`;
+        await openRemoteSettings();
+        if (`${workbench}|${api}` === before) continue;
+        return;
+      }
+      if (response !== 0) {
+        app.quit();
+        return;
+      }
+    }
+  }
+}
+
+function loadWorkbenchLogin(
+  input: { callbackUrl?: string | null; email?: string | null } = {},
+): Promise<void> {
+  const url = new URL('/login', workbench);
+  if (input.callbackUrl) url.searchParams.set('callbackUrl', input.callbackUrl);
+  if (input.email) url.searchParams.set('email', input.email);
+  return loadWorkbench(url.toString());
+}
+
+function providerLabel(providerId: string, explicit?: string): string {
+  const name = explicit?.trim();
+  if (name) return name;
+  const names: Record<string, string> = { apple: 'Apple', github: 'GitHub', google: 'Google' };
+  return names[providerId] ?? providerId;
+}
+
+async function startProviderBrowserSignIn(providerId: string): Promise<void> {
+  if (!ses || signingIn) {
+    if (authFlow) await reopenBrowser();
+    return;
+  }
+  signingIn = true;
+  pendingProviderId = providerId;
+  const name = providerLabel(providerId, pendingProviderName);
+  setAuthStatus({
+    state: 'waiting',
+    message: `Finish signing in with ${name} in your browser. This window will continue automatically.`,
+  });
+  try {
+    if (win && !win.isDestroyed() && !isWaitingPageLoaded()) {
+      await win.loadFile(join(assets, 'sign-in.html'));
+    }
+    const handle = await beginBrowserSignIn({
+      apiOrigin: api,
+      providerId,
+      openExternal: (url) => shell.openExternal(url),
+      fetchWithSession: (url, init) => ses!.fetch(url, init),
+    });
+    authFlow = handle;
+    void handle.completion
+      .then(async () => {
+        if (authFlow === handle) authFlow = undefined;
+        signingIn = false;
+        pendingProviderId = undefined;
+        pendingProviderName = undefined;
+        pendingEmail = undefined;
+        const target = pendingCallbackUrl
+          ? new URL(pendingCallbackUrl, workbench).toString()
+          : workbench;
+        pendingCallbackUrl = null;
+        setAuthStatus({ state: 'idle' });
+        show();
+        if (process.platform === 'darwin') app.focus({ steal: true });
+        await loadWorkbench(target);
+      })
+      .catch((error: Error) => {
+        if (authFlow === handle) authFlow = undefined;
+        signingIn = false;
+        if (quitting || error.message === 'Sign-in cancelled.') return;
+        if (error.message === 'access_denied' || error.message === 'AccessDenied') {
+          backToSignIn();
+          return;
+        }
+        console.warn('[desktop] sign-in failed:', error.message);
+        setAuthStatus({ state: 'error', message: describeSignInError(error.message) });
+      });
+  } catch (error) {
+    signingIn = false;
+    console.warn('[desktop] sign-in failed:', errorMessage(error));
+    setAuthStatus({ state: 'error', message: describeSignInError(errorMessage(error)) });
+  }
+}
+
+async function reopenBrowser(): Promise<void> {
+  if (authFlow) {
+    try {
+      await authFlow.reopen();
+      return;
+    } catch (error) {
+      setAuthStatus({
+        state: 'error',
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+  }
+  if (signingIn) return;
+  if (pendingProviderId) await startProviderBrowserSignIn(pendingProviderId);
+}
+
+function backToSignIn(): void {
+  const callbackUrl = pendingCallbackUrl;
+  const email = pendingEmail;
+  if (authFlow) {
+    const flow = authFlow;
+    authFlow = undefined;
+    signingIn = false;
+    pendingProviderId = undefined;
+    pendingProviderName = undefined;
+    pendingCallbackUrl = null;
+    pendingEmail = undefined;
+    flow.cancel();
+  } else {
+    signingIn = false;
+    pendingProviderId = undefined;
+    pendingProviderName = undefined;
+    pendingCallbackUrl = null;
+    pendingEmail = undefined;
+  }
+  setAuthStatus({ state: 'idle' });
+  void loadWorkbenchLogin({ callbackUrl, email });
+}
+
+function currentProjectRef(): string | null {
+  if (!win || win.isDestroyed()) return null;
+  return projectOnPage(win.webContents.getURL(), workbench);
+}
+
+function syncProjectContext(): void {
+  const ref = currentProjectRef();
+  if (ref === lastProjectRef) return;
+  lastProjectRef = ref;
+  agents?.refresh();
+}
+
+function sendAgentConnections(agents: readonly LocalAgentConnection[]): void {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('provon:agents:connections-changed', agents);
+}
+
+/** Pushes the locally installed agents to the hosted Workbench after a view loads or changes. */
+function publishAgentConnections(view: AgentConnectionsView): AgentConnectionsView {
+  sendAgentConnections(localAgentConnections(view.agents));
+  return view;
+}
+
+function connectionDeps(): ConnectionDeps {
+  if (!ses || !launcherReady) {
+    throw new Error('The bundled CLI is unavailable. Reinstall Provon and try again.');
+  }
+  const activeSession = ses;
+  return {
+    api: (path, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('origin', workbench);
+      return activeSession.fetch(`${api}${path}`, {
+        ...init,
+        headers,
+        credentials: 'include',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
+    },
+    cli: cliRunner(cliLauncher),
+    stateStore,
+    cliConfigPath,
+    apiOrigin: api,
+  };
+}
+
+async function prepareDesktopSignOut(): Promise<boolean> {
+  let deps: ConnectionDeps;
+  try {
+    deps = connectionDeps();
+  } catch (error) {
+    console.warn('[desktop] sign-out cleanup unavailable:', (error as Error).message);
+    return true;
+  }
+  let managed: string[];
+  try {
+    managed = await listDesktopManagedAgents(deps);
+  } catch (error) {
+    throw new Error(
+      `Could not inspect local agents before signing out: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+  if (managed.length > 0) {
+    const parent = BrowserWindow.getFocusedWindow() ?? (win && !win.isDestroyed() ? win : null);
+    const options = {
+      type: 'warning' as const,
+      message: 'Sign out and disconnect agents?',
+      detail:
+        'Agents connected by Provon on this computer will be disconnected and their project keys revoked. You can reconnect them after signing in.',
+      buttons: ['Sign Out and Disconnect', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    };
+    const { response } = parent
+      ? await dialog.showMessageBox(parent, options)
+      : await dialog.showMessageBox(options);
+    if (response !== 0) return false;
+    publishAgentConnections(await disconnectAgents(deps, { agents: managed, projectRef: null }));
+  }
+  await clearDesktopCredentials(deps);
+  return true;
+}
+
+function launcherOptions() {
+  return {
+    executable: process.execPath,
+    entry: cliEntry,
+    config: cliConfigPath,
+    apiOrigin: api,
+  };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function sanitizeText(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, maxLength);
+}
+
+async function remoteSettingsState(): Promise<RemoteSettingsState> {
+  const saved = await remoteStore.read();
+  const resolution = resolveRemote({ argv: process.argv, env, saved });
+  return {
+    effective: resolution.origins,
+    defaults: production,
+    saved,
+    overrides: {
+      workbench: overrideSource(resolution.sources.workbench),
+      api: overrideSource(resolution.sources.api),
+    },
+  };
+}
+
+function overrideSource(source: RemoteResolution['sources']['workbench']): 'cli' | 'env' | null {
+  return source === 'cli' || source === 'env' ? source : null;
+}
+
+async function openRemoteSettings(): Promise<void> {
+  if (!remoteSettings) return;
+  await remoteSettings.open();
+}
+
+async function commitRemoteSettings(nextSaved: SavedRemote): Promise<RemoteSettingsResult> {
+  let resolution: RemoteResolution;
+  try {
+    resolution = resolveRemote({ argv: process.argv, env, saved: nextSaved });
+  } catch (error) {
+    return { ok: false, error: errorMessage(error) };
+  }
+  const changed = resolution.origins.workbench !== workbench || resolution.origins.api !== api;
+  if (changed) {
+    let proceed: boolean;
+    try {
+      proceed = await prepareDesktopSignOut();
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) };
+    }
+    if (!proceed) return { ok: false, cancelled: true, error: 'Cancelled.' };
+  }
+  try {
+    await remoteStore.write(nextSaved);
+  } catch (error) {
+    return { ok: false, error: `Could not save server settings: ${errorMessage(error)}` };
+  }
+  if (changed) {
+    await applyRemote(resolution.origins);
+  }
+  return { ok: true, applied: changed };
+}
+
+async function saveRemoteSettings(input: RemoteInput): Promise<RemoteSettingsResult> {
+  let saved: SavedRemote;
+  try {
+    saved = buildSavedRemote(input).saved;
+  } catch (error) {
+    return { ok: false, error: errorMessage(error) };
+  }
+  return commitRemoteSettings(saved);
+}
+
+function resetRemoteSettings(): Promise<RemoteSettingsResult> {
+  return commitRemoteSettings({ workbenchUrl: null, apiUrl: null });
+}
+
+/**
+ * Switches the app to another server: cancels pending sign-in, clears the
+ * shared session partition, rewrites the bundled CLI launchers for the new API
+ * origin, and reloads the Workbench in a fresh window.
+ */
+async function applyRemote(next: RemoteOrigins): Promise<void> {
+  workbench = next.workbench;
+  api = next.api;
+  if (authFlow) {
+    authFlow.cancel();
+    authFlow = undefined;
+  }
+  signingIn = false;
+  pendingProviderId = undefined;
+  pendingProviderName = undefined;
+  pendingEmail = undefined;
+  pendingCallbackUrl = null;
+  lastPageUrl = undefined;
+  lastProjectRef = null;
+  const previous = win;
+  win = undefined;
+  ses = undefined;
+  if (previous && !previous.isDestroyed()) {
+    try {
+      await previous.webContents.session.clearStorageData();
+    } catch (error) {
+      console.warn('[desktop] session reset failed:', errorMessage(error));
+    }
+    previous.destroy();
+  }
+  setAuthStatus({ state: 'idle' });
+  launcherReady = false;
+  terminalLauncherReady = undefined;
+  try {
+    await prepareAppLauncher();
+  } catch (error) {
+    console.warn('[desktop] CLI setup:', errorMessage(error));
+  }
+  await ensureTerminalLauncher();
+  ensureMainWindow();
+  await loadWorkbench();
+  agents?.refresh();
+}
+
+/** App-owned CLI shim used by installed hooks; lives inside the app data directory. */
+async function prepareAppLauncher(): Promise<void> {
+  await installLauncher({ ...launcherOptions(), launcher: cliLauncher });
+  launcherReady = true;
+}
+
+let terminalLauncherReady: Promise<void> | undefined;
+
+/**
+ * Puts the bundled `provon` command on the terminal PATH (and replaces a stale
+ * shim left by an older install). The Workbench's terminal instructions assume
+ * the command exists before an agent is connected, so this runs on launch
+ * instead of waiting for the first connection.
+ */
+function ensureTerminalLauncher(): Promise<void> {
+  terminalLauncherReady ??= (async () => {
+    const prefix = (dev && env['PROVON_DESKTOP_CLI_PREFIX']) || join(homedir(), '.provon');
+    const terminalLauncher = join(prefix, 'bin', 'provon');
+    try {
+      await installLauncher({ ...launcherOptions(), launcher: terminalLauncher });
+      await ensureShellPath(join(prefix, 'bin'), env);
+    } catch (error) {
+      // Keep a user's independently installed CLI and its PATH untouched.
+      console.warn('[desktop] terminal launcher setup:', (error as Error).message);
+    }
+  })();
+  return terminalLauncherReady;
+}
+
+function registerIpc(): void {
+  const fromMainWindow = (event: Electron.IpcMainInvokeEvent): boolean =>
+    Boolean(win && !win.isDestroyed() && event.sender.id === win.webContents.id);
+
+  ipcMain.handle('provon:auth:state', (event) => {
+    if (!fromMainWindow(event)) return { state: 'idle' as const };
+    return authStatus;
+  });
+  ipcMain.handle('provon:auth:provider', (event, payload: unknown) => {
+    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    if (!payload || typeof payload !== 'object') {
+      return { ok: false, error: 'Unknown sign-in provider.' };
+    }
+    const input = payload as {
+      providerId?: unknown;
+      callbackUrl?: unknown;
+      email?: unknown;
+      providerName?: unknown;
+    };
+    if (typeof input.providerId !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(input.providerId)) {
+      return { ok: false, error: 'Unknown sign-in provider.' };
+    }
+    pendingCallbackUrl = internalWorkbenchPath(input.callbackUrl, workbench);
+    pendingEmail = sanitizeText(input.email, 320);
+    pendingProviderName = sanitizeText(input.providerName, 64);
+    const providerId = input.providerId;
+    setImmediate(() => {
+      void startProviderBrowserSignIn(providerId);
+    });
+    return { ok: true };
+  });
+  ipcMain.handle('provon:auth:copy-link', (event) => {
+    if (!fromMainWindow(event)) return { ok: false };
+    const url = authFlow?.authorizeUrl;
+    if (!url) return { ok: false };
+    clipboard.writeText(url);
+    return { ok: true };
+  });
+  ipcMain.handle('provon:auth:connect-provider', async (event, payload: unknown) => {
+    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    if (!payload || typeof payload !== 'object') {
+      return { ok: false, error: 'Unknown sign-in provider.' };
+    }
+    const providerId = (payload as { providerId?: unknown }).providerId;
+    if (typeof providerId !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(providerId)) {
+      return { ok: false, error: 'Unknown sign-in provider.' };
+    }
+    const url = new URL('/settings/account/security', workbench);
+    url.searchParams.set('connectProvider', providerId);
+    try {
+      await shell.openExternal(url.toString());
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) };
+    }
+  });
+  ipcMain.handle('provon:auth:signout-prepare', async (event) => {
+    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    try {
+      const proceed = await prepareDesktopSignOut();
+      return proceed ? { ok: true } : { ok: false, cancelled: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  ipcMain.handle('provon:auth:retry', async (event) => {
+    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    try {
+      await reopenBrowser();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  ipcMain.handle('provon:auth:back', (event) => {
+    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    setImmediate(() => backToSignIn());
+    return { ok: true };
+  });
+  ipcMain.handle('provon:app:quit', (event) => {
+    if (fromMainWindow(event)) app.quit();
+  });
+  ipcMain.handle('provon:agents:open', (event) => {
+    if (!fromMainWindow(event)) return { ok: false };
+    agents?.open();
+    return { ok: true };
+  });
+  ipcMain.handle('provon:agents:connections', async (event) => {
+    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    try {
+      return { ok: true, agents: await listLocalAgentConnections(connectionDeps()) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  // The preload mirrors the page's resolved color scheme so native window
+  // surfaces (resize fill, rounded corners) follow the in-page theme.
+  ipcMain.on('provon:window:appearance', (event, appearance: unknown) => {
+    if (appearance !== 'light' && appearance !== 'dark') return;
+    const target = BrowserWindow.fromWebContents(event.sender);
+    if (!target || target.isDestroyed()) return;
+    target.setBackgroundColor(windowBackgroundColor(appearance === 'dark'));
+  });
+  // The Workbench's stored mode preference drives nativeTheme so native chrome
+  // (traffic lights, menus) matches the in-page theme instead of the OS appearance.
+  ipcMain.on('provon:window:theme-source', (event, source: unknown) => {
+    if (source !== 'light' && source !== 'dark' && source !== 'system') return;
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+    nativeTheme.themeSource = source;
+  });
+}
+
+async function start(): Promise<void> {
+  app.setAboutPanelOptions({ applicationName: 'Provon', applicationVersion: app.getVersion() });
+  try {
+    const saved = await remoteStore.read();
+    const resolution = resolveRemote({ argv: process.argv, env, saved });
+    workbench = resolution.origins.workbench;
+    api = resolution.origins.api;
+  } catch (error) {
+    dialog.showErrorBox('Invalid server configuration', errorMessage(error));
+    app.quit();
+    return;
+  }
+  try {
+    await removeLegacyLocalServerData(dir);
+  } catch (error) {
+    console.warn('[desktop] legacy data cleanup:', (error as Error).message);
+  }
+  const window = ensureMainWindow();
+  await window.loadFile(join(assets, 'startup.html'));
+  if (process.platform === 'darwin') app.dock?.setIcon(join(assets, 'icon.png'));
+  try {
+    await prepareAppLauncher();
+  } catch (error) {
+    console.warn('[desktop] CLI setup:', (error as Error).message);
+  }
+  await ensureTerminalLauncher();
+
+  agents = createAgentWindowController({
+    assetsDir: assets,
+    preloadPath,
+    getView: async () =>
+      publishAgentConnections(await listConnections(connectionDeps(), currentProjectRef())),
+    connect: async (selected, projectRef, profiles) =>
+      publishAgentConnections(
+        await connectAgents(connectionDeps(), {
+          projectRef,
+          agents: selected,
+          profiles,
+        }),
+      ),
+    disconnect: async (selected, projectRef, profiles) =>
+      publishAgentConnections(
+        await disconnectAgents(connectionDeps(), { agents: selected, projectRef, profiles }),
+      ),
+  });
+  lastProjectRef = currentProjectRef();
+  registerIpc();
+  remoteSettings = createRemoteSettingsController({
+    assetsDir: assets,
+    preloadPath,
+    getState: remoteSettingsState,
+    save: saveRemoteSettings,
+    reset: resetRemoteSettings,
+  });
+
+  installDesktopMenu({
+    openWorkbench: show,
+    openAgents: () => agents?.open(),
+    openServerSettings: () => void openRemoteSettings(),
+    devTools: dev,
+  });
+  tray = createDesktopTray({
+    assetsDir: assets,
+    version: app.getVersion(),
+    showWindow: show,
+    openAgents: () => agents?.open(),
+    quit: () => app.quit(),
+  });
+
+  await loadWorkbench();
+}
+
+if (app.requestSingleInstanceLock()) {
+  app.on('before-quit', () => {
+    quitting = true;
+    authFlow?.cancel();
+    tray?.destroy();
+    tray = undefined;
+    agents?.destroy();
+    agents = undefined;
+    remoteSettings?.destroy();
+    remoteSettings = undefined;
+  });
+  app.on('window-all-closed', () => undefined);
+  app.on('activate', show);
+  app.on('second-instance', show);
+  process.on('SIGTERM', () => app.quit());
+  process.on('SIGINT', () => app.quit());
+  void app
+    .whenReady()
+    .then(start)
+    .catch((error: Error) => {
+      dialog.showErrorBox('Provon could not start', error.message);
+      app.quit();
+    });
+} else {
+  app.quit();
+}

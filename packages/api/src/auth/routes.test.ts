@@ -299,6 +299,57 @@ describe('createIdentityHttpRoutes', () => {
       redirectTo: 'https://app.example.test/login',
     });
   });
+
+  it('signs the browser session out and resumes a native authorization', async () => {
+    const authHandle = vi.fn<AuthHandle>(async ({ event }) => {
+      if (event.url.pathname === '/auth/csrf') {
+        return Response.json(
+          { csrfToken: 'csrf-token' },
+          { headers: { 'set-cookie': 'authjs.csrf-token=csrf-cookie; Path=/' } },
+        );
+      }
+      expect(event.url.pathname).toBe('/auth/signout');
+      return Response.json(
+        { url: 'https://app.example.test/login' },
+        { headers: { 'set-cookie': 'authjs.session-token=; Path=/; Max-Age=0' } },
+      );
+    });
+    const app = createIdentityHttpRoutes({ authHandle });
+
+    const response = await app.request(
+      new Request('https://api.example.test/v1/auth/user-access/switch-account', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          return_to: '/v1/auth/user-access/authorize?client_id=provon-cli&state=abcdefghijklmnop',
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      '/v1/auth/user-access/authorize?client_id=provon-cli&state=abcdefghijklmnop',
+    );
+    expect(getSetCookieHeaders(response.headers)).toContain(
+      'authjs.session-token=; Path=/; Max-Age=0',
+    );
+  });
+
+  it('rejects a switch-account return target outside the native authorization route', async () => {
+    const authHandle = vi.fn<AuthHandle>();
+    const app = createIdentityHttpRoutes({ authHandle });
+
+    const response = await app.request(
+      new Request('https://api.example.test/v1/auth/user-access/switch-account', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ return_to: 'https://attacker.example/steal' }),
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(authHandle).not.toHaveBeenCalled();
+  });
 });
 
 function testSession(): Session {

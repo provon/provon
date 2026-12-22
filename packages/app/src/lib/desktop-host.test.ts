@@ -12,20 +12,32 @@ describe('desktopHostFrom', () => {
   it('normalizes the injected desktop bridge', async () => {
     const openAgentManager = vi.fn(async () => ({ ok: true }));
     const signInWithProvider = vi.fn(async () => undefined);
+    const connectProvider = vi.fn(async () => undefined);
     const prepareSignOut = vi.fn(async () => true);
     const host = desktopHostFrom({
       platform: 'darwin',
       openAgentManager,
       signInWithProvider,
+      connectProvider,
       prepareSignOut,
     });
 
     expect(host?.platform).toBe('darwin');
     await host?.openAgentManager();
     await host?.signInWithProvider?.('google', '/projects/demo');
+    await host?.signInWithProvider?.('google', '/projects/demo', {
+      email: 'user@example.com',
+      providerName: 'Google',
+    });
+    await host?.connectProvider?.('google');
     await expect(host?.prepareSignOut?.()).resolves.toBe(true);
     expect(openAgentManager).toHaveBeenCalledOnce();
-    expect(signInWithProvider).toHaveBeenCalledWith('google', '/projects/demo');
+    expect(signInWithProvider).toHaveBeenNthCalledWith(1, 'google', '/projects/demo');
+    expect(signInWithProvider).toHaveBeenNthCalledWith(2, 'google', '/projects/demo', {
+      email: 'user@example.com',
+      providerName: 'Google',
+    });
+    expect(connectProvider).toHaveBeenCalledWith('google');
     expect(prepareSignOut).toHaveBeenCalledOnce();
   });
 

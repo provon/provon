@@ -18,6 +18,7 @@ describe('createOAuthProviders', () => {
     });
 
     expect(provider.checks).toEqual(['pkce', 'state', 'nonce']);
+    expect(provider.authorization?.params?.prompt).toBe('select_account');
     expect(provider.allowDangerousEmailAccountLinking).toBeUndefined();
     expect(provider.account?.({ access_token: 'access', id_token: 'id-token' })).toEqual({});
     expect(() =>

@@ -58,6 +58,9 @@ LLM checks stop bad actions before they run; every decision becomes evidence tha
   session via [hooks/DSH](./docs/memory/injection.md).
 - **Investigation MCP** — [`@provon/mcp-server`](./docs/connect/mcp-server.md) lets any MCP client
   query one project's traces, Findings, and rules (read-only by default).
+- **Desktop app** — the official macOS client ([desktop](./desktop/README.md)) opens a Provon
+  Workbench in a native window, bundles the CLI, and connects local coding agents to a project. It
+  defaults to Provon Cloud and accepts a custom server URL.
 - **Self-host anywhere** — [Node.js](./docs/self-hosting/node.md) (SQLite/libSQL + DuckDB) or
   [Cloudflare](./docs/self-hosting/cloudflare.md) (Workers + D1 + Queues).
 
