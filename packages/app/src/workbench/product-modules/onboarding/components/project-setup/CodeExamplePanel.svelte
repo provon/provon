@@ -99,10 +99,20 @@
       {/if}
     </Button>
   </div>
-  <pre class="max-h-52 overflow-auto p-3 text-caption leading-5 text-foreground shadow-none"
+  <pre class="p-3 text-caption leading-5 text-foreground shadow-none"
   ><code class="block"
     >{#each highlighted as line}<span class="block min-h-5"
         >{#each line as token}<span class={token.className}>{token.text}</span>{/each}</span
       >{/each}</code>
   </pre>
 </div>
+
+<style>
+  /* Examples sit inside narrow cards and popovers that already scroll: wrap
+     long commands so they stay readable instead of clipping or scrolling
+     inside the snippet. */
+  pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+</style>

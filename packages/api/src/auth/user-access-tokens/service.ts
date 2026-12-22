@@ -3,6 +3,7 @@ import {
   AUTHORIZATION_CODE_TTL_MS,
   REFRESH_TOKEN_TTL_MS,
   PROVON_CLI_CLIENT_ID,
+  PROVON_DESKTOP_CLIENT_ID,
   PROVON_AUTHORIZATION_CODE_PREFIX,
   PROVON_REFRESH_TOKEN_PREFIX,
   createPkceChallenge,
@@ -15,26 +16,62 @@ import {
   mintRefreshTokenSecret,
   type OAuthGrantStore,
 } from '@provon/auth/oauth/grant-store';
+import type { AuthIdentityUserRecord } from '@provon/auth/identity/store';
 import { USER_AUTHORIZATION_PATH } from '@provon/auth/paths';
 import { sha256Base64Url } from '@provon/auth/crypto/material';
 import { findProjectAccess, type SessionUser } from '@provon/tenancy/session-user';
+import type { DesktopSessionIssuer } from '../desktop-session.js';
 
-const USER_ACCESS_CLIENTS = new Map([
-  [PROVON_CLI_CLIENT_ID, { id: PROVON_CLI_CLIENT_ID, displayName: 'Provon CLI' }],
+type NativeClientGrant = 'token' | 'session';
+
+interface NativeClient {
+  id: string;
+  displayName: string;
+  grant: NativeClientGrant;
+  requiresDefaultProject: boolean;
+}
+
+const NATIVE_CLIENTS = new Map<string, NativeClient>([
+  [
+    PROVON_CLI_CLIENT_ID,
+    {
+      id: PROVON_CLI_CLIENT_ID,
+      displayName: 'Provon CLI',
+      grant: 'token',
+      requiresDefaultProject: true,
+    },
+  ],
+  [
+    PROVON_DESKTOP_CLIENT_ID,
+    {
+      id: PROVON_DESKTOP_CLIENT_ID,
+      displayName: 'Provon Desktop',
+      grant: 'session',
+      requiresDefaultProject: false,
+    },
+  ],
 ]);
+
+export interface DesktopHandoffOptions {
+  loadUser(userId: string): Promise<AuthIdentityUserRecord | null>;
+  sessionIssuer: DesktopSessionIssuer;
+}
 
 export interface UserAccessTokenServiceOptions {
   store: OAuthGrantStore;
   now?: () => number;
+  desktopHandoff?: DesktopHandoffOptions;
 }
 
 export class UserAccessTokenService {
   private readonly store: OAuthGrantStore;
   private readonly now: () => number;
+  private readonly desktopHandoff: DesktopHandoffOptions | undefined;
 
   constructor(options: UserAccessTokenServiceOptions) {
     this.store = options.store;
     this.now = options.now ?? (() => Date.now());
+    this.desktopHandoff = options.desktopHandoff;
   }
 
   async authorizeForSessionUser(user: SessionUser, url: URL, request: Request): Promise<Response> {
@@ -46,7 +83,10 @@ export class UserAccessTokenService {
 
     const submission = await authorizationSubmission(request);
     if (submission instanceof Response) return submission;
-    if (!findProjectAccess(user.organizations, submission.defaultProjectId)) {
+    if (
+      submission.client.requiresDefaultProject &&
+      !findProjectAccess(user.organizations, submission.defaultProjectId)
+    ) {
       return protocolError('invalid_request', 'Selected project is not available', 403);
     }
 
@@ -59,21 +99,14 @@ export class UserAccessTokenService {
       clientId: submission.clientId,
       redirectUri: submission.redirectUri,
       codeChallenge: submission.codeChallenge,
-      defaultProjectId: submission.defaultProjectId,
+      defaultProjectId: submission.client.requiresDefaultProject
+        ? submission.defaultProjectId
+        : null,
       expiresAt: now + AUTHORIZATION_CODE_TTL_MS,
       now,
     });
 
-    const callback = new URL(submission.redirectUri);
-    callback.searchParams.set('code', code);
-    callback.searchParams.set('state', submission.state);
-    return new Response(null, {
-      status: 303,
-      headers: {
-        location: callback.toString(),
-        'cache-control': 'no-store',
-      },
-    });
+    return redirectToCallback(submission, code);
   }
 
   async exchangeToken(request: Request): Promise<Response> {
@@ -81,8 +114,9 @@ export class UserAccessTokenService {
     if (!form) return protocolError('invalid_request', 'Token request is invalid');
 
     const clientId = formString(form, 'client_id');
-    if (!USER_ACCESS_CLIENTS.has(clientId)) {
-      return protocolError('invalid_client', 'Client is not registered');
+    const client = NATIVE_CLIENTS.get(clientId);
+    if (!client || client.grant !== 'token') {
+      return protocolError('invalid_client', 'Client is not registered for token exchange');
     }
     const grantType = formString(form, 'grant_type');
     if (grantType === 'authorization_code') {
@@ -92,11 +126,62 @@ export class UserAccessTokenService {
     return protocolError('unsupported_grant_type', 'Unsupported grant type');
   }
 
+  async exchangeSession(request: Request): Promise<Response> {
+    if (!this.desktopHandoff) {
+      return protocolError('invalid_request', 'Desktop authorization is not configured', 503);
+    }
+    const form = await readForm(request);
+    if (!form) return protocolError('invalid_request', 'Session request is invalid');
+    const clientId = formString(form, 'client_id');
+    const client = NATIVE_CLIENTS.get(clientId);
+    if (!client || client.grant !== 'session') {
+      return protocolError('invalid_client', 'Client is not registered for session exchange');
+    }
+    if (formString(form, 'grant_type') !== 'authorization_code') {
+      return protocolError('unsupported_grant_type', 'Unsupported grant type');
+    }
+    const code = formString(form, 'code');
+    const redirectUri = formString(form, 'redirect_uri');
+    const verifier = formString(form, 'code_verifier');
+    if (
+      !code.startsWith(PROVON_AUTHORIZATION_CODE_PREFIX) ||
+      !isLoopbackRedirectUri(redirectUri) ||
+      !isValidPkceVerifier(verifier)
+    ) {
+      return protocolError('invalid_grant', 'Authorization code is invalid or expired');
+    }
+
+    const consumed = await this.store.consumeAuthorizationCode({
+      codeHash: await sha256Base64Url(code),
+      clientId,
+      redirectUri,
+      codeChallenge: await createPkceChallenge(verifier),
+      now: this.now(),
+    });
+    if (!consumed) {
+      return protocolError('invalid_grant', 'Authorization code is invalid or expired');
+    }
+    const user = await this.desktopHandoff.loadUser(consumed.userId);
+    if (!user) return protocolError('invalid_grant', 'Authorization code is invalid or expired');
+    const { setCookie } = await this.desktopHandoff.sessionIssuer.issue(user, request);
+    return Response.json(
+      { ok: true, user: { id: user.id, email: user.email, name: user.name } },
+      {
+        headers: {
+          'cache-control': 'no-store',
+          pragma: 'no-cache',
+          'set-cookie': setCookie,
+        },
+      },
+    );
+  }
+
   async revokeToken(request: Request): Promise<Response> {
     const form = await readForm(request);
     if (!form) return protocolError('invalid_request', 'Revocation request is invalid');
     const clientId = formString(form, 'client_id');
-    if (!USER_ACCESS_CLIENTS.has(clientId)) {
+    const client = NATIVE_CLIENTS.get(clientId);
+    if (!client || client.grant !== 'token') {
       return protocolError('invalid_client', 'Client is not registered');
     }
     const token = formString(form, 'token');
@@ -150,7 +235,7 @@ export class UserAccessTokenService {
       accessTokenExpiresAt: now + ACCESS_TOKEN_TTL_MS,
       refreshToken,
       refreshTokenExpiresAt: now + REFRESH_TOKEN_TTL_MS,
-      defaultProjectId: exchanged.defaultProjectId,
+      defaultProjectId: exchanged.defaultProjectId ?? undefined,
       now,
     });
   }
@@ -190,6 +275,7 @@ export class UserAccessTokenService {
 interface AuthorizationContext {
   redirectUri: string;
   state: string;
+  client: NativeClient;
   clientId: string;
   clientDisplayName: string;
   codeChallenge: string;
@@ -204,7 +290,7 @@ function authorizationContext(url: URL): AuthorizationContext | Response {
   const redirectUri = url.searchParams.get('redirect_uri')?.trim() ?? '';
   const state = url.searchParams.get('state')?.trim() ?? '';
   const clientId = url.searchParams.get('client_id')?.trim() ?? '';
-  const client = USER_ACCESS_CLIENTS.get(clientId);
+  const client = NATIVE_CLIENTS.get(clientId);
   if (!client) return protocolError('invalid_client', 'Client is not registered');
   const codeChallenge = url.searchParams.get('code_challenge')?.trim() ?? '';
   const codeChallengeMethod = url.searchParams.get('code_challenge_method')?.trim() ?? '';
@@ -220,6 +306,7 @@ function authorizationContext(url: URL): AuthorizationContext | Response {
   return {
     redirectUri,
     state,
+    client,
     clientId: client.id,
     clientDisplayName: client.displayName,
     codeChallenge,
@@ -246,39 +333,57 @@ async function authorizationSubmission(
   }
   const context = authorizationContext(url);
   if (context instanceof Response) return context;
-  const defaultProjectId = formString(form, 'default_project_id');
-  if (!defaultProjectId) return protocolError('invalid_request', 'A default project is required');
+  const defaultProjectId = context.client.requiresDefaultProject
+    ? formString(form, 'default_project_id')
+    : '';
+  if (context.client.requiresDefaultProject && !defaultProjectId) {
+    return protocolError('invalid_request', 'A default project is required');
+  }
   return { ...context, defaultProjectId };
 }
 
+function redirectToCallback(
+  submission: { redirectUri: string; state: string },
+  code: string,
+): Response {
+  const callback = new URL(submission.redirectUri);
+  callback.searchParams.set('code', code);
+  callback.searchParams.set('state', submission.state);
+  return new Response(null, {
+    status: 303,
+    headers: {
+      location: callback.toString(),
+      'cache-control': 'no-store',
+    },
+  });
+}
+
 function authorizationPrompt(user: SessionUser, input: AuthorizationContext): Response {
-  const projectOptions = user.organizations
-    .map((organization) => {
-      const options = organization.projects
-        .map((project) => {
-          const selected = project.id === input.projectHint ? ' selected' : '';
-          return `<option value="${escapeHtml(project.id)}"${selected}>${escapeHtml(project.name)}</option>`;
-        })
-        .join('');
-      return options
-        ? `<optgroup label="${escapeHtml(organization.name)}">${options}</optgroup>`
-        : '';
-    })
-    .join('');
-  const form = projectOptions
-    ? `<form method="post" action="${USER_AUTHORIZATION_PATH}">
-        <label for="defaultProjectId">Default project</label>
+  const projectOptions = input.client.requiresDefaultProject
+    ? projectOptionsFor(user, input.projectHint)
+    : '';
+  const form =
+    !input.client.requiresDefaultProject || projectOptions
+      ? `<form method="post" action="${USER_AUTHORIZATION_PATH}">
+        ${
+          input.client.requiresDefaultProject
+            ? `<label for="defaultProjectId">Default project</label>
         <select id="defaultProjectId" name="default_project_id" required>
           ${projectOptions}
-        </select>
+        </select>`
+            : ''
+        }
         ${hiddenInput('redirect_uri', input.redirectUri)}
         ${hiddenInput('state', input.state)}
         ${hiddenInput('client_id', input.clientId)}
         ${hiddenInput('code_challenge', input.codeChallenge)}
         ${hiddenInput('code_challenge_method', 'S256')}
-        <button type="submit">Authorize client</button>
+        <button type="submit">Authorize ${escapeHtml(input.client.displayName)}</button>
       </form>`
-    : '<p>No projects are available for authorization.</p>';
+      : '<p>No projects are available for authorization.</p>';
+  const description = input.client.requiresDefaultProject
+    ? 'This client will act as your user and follow your current project roles. Choose its initial project context.'
+    : 'Continue with your current Provon browser session. The app will use your existing workspace access and roles.';
 
   return htmlResponse(`<!doctype html>
 <html>
@@ -297,11 +402,27 @@ function authorizationPrompt(user: SessionUser, input: AuthorizationContext): Re
   <body>
     <main>
       <h1>Authorize ${escapeHtml(input.clientDisplayName)}</h1>
-      <p>This client will act as your user and follow your current project roles. Choose its initial project context.</p>
+      <p>${description}</p>
       ${form}
     </main>
   </body>
 </html>`);
+}
+
+function projectOptionsFor(user: SessionUser, projectHint: string | null): string {
+  return user.organizations
+    .map((organization) => {
+      const options = organization.projects
+        .map((project) => {
+          const selected = project.id === projectHint ? ' selected' : '';
+          return `<option value="${escapeHtml(project.id)}"${selected}>${escapeHtml(project.name)}</option>`;
+        })
+        .join('');
+      return options
+        ? `<optgroup label="${escapeHtml(organization.name)}">${options}</optgroup>`
+        : '';
+    })
+    .join('');
 }
 
 function tokenResponse(input: {

@@ -9,6 +9,8 @@ describe('ConnectSetup', () => {
     expect(source).toContain('<ProjectSetupGuide');
     expect(source).toContain('defaultGuide="hooks"');
     expect(source).toContain('apiBaseUrl');
+    // The desktop action belongs to the hooks guide only; rendering it here too duplicates it.
+    expect(source).not.toContain('<DesktopAgentAction');
     // The old nested agent/manual tab split is gone.
     expect(source).not.toContain('<Tabs.Root');
     expect(source).not.toContain('value="manual"');
@@ -20,5 +22,17 @@ describe('ConnectSetup', () => {
     expect(source).toContain('Shown once · included in setup');
     expect(source).toContain('clearTimeout(promptResetTimer)');
     expect(source).toContain('clearTimeout(keyResetTimer)');
+  });
+
+  it('leads with the desktop agent manager inside the desktop app', () => {
+    const guide = readFileSync(
+      new URL('./project-setup/ProjectSetupGuide.svelte', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain('getDesktopHost');
+    expect(source).toContain('{#if !desktopHost}');
+    expect(guide).toContain('getDesktopHost');
+    expect(guide.indexOf('<DesktopAgentAction')).toBeGreaterThan(-1);
+    expect(guide.indexOf('<DesktopAgentAction')).toBeLessThan(guide.indexOf('<CodeExamplePanel'));
   });
 });

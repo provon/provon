@@ -1,12 +1,12 @@
-import { goto, invalidate } from '$app/navigation';
-import { WORKSPACE_DATA_DEPENDENCY } from '$lib/workspace/workspace-summary';
+import { goto } from '$app/navigation';
 
 /**
  * Workspace provisioning changes the projects embedded in the root session
- * payload. Refresh that dependency before navigating so project layouts do not
- * validate the new slug against the pre-provisioning snapshot.
+ * payload. Navigate with `invalidateAll` so every load for the destination
+ * re-runs against the post-provisioning session without first reloading the
+ * current page at its pre-provisioning URL — that in-place reload would
+ * redirect away from onboarding.
  */
 export async function navigateAfterWorkspaceProvision(destination: string): Promise<void> {
-  await invalidate(WORKSPACE_DATA_DEPENDENCY);
-  await goto(destination);
+  await goto(destination, { invalidateAll: true });
 }

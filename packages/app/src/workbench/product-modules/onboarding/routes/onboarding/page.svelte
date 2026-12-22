@@ -31,6 +31,11 @@
   import ConnectSetup from '../../components/ConnectSetup.svelte';
   import FirstRuleSetup from '../../components/project-setup/FirstRuleSetup.svelte';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import {
+    forgetProvisionedApiKeys,
+    provisionedApiKeyFor,
+    rememberProvisionedApiKey,
+  } from '../../provisioned-api-key';
   import { navigateAfterWorkspaceProvision } from '../../workspace-provision-navigation';
   import { resolvePostProvisionDestination } from '../../post-provision-destination';
 
@@ -86,12 +91,16 @@
   let renderedStage = $state(untrack(() => data.stage));
   let discovering = $state(false);
   let discoveryController: AbortController | null = null;
-  onDestroy(() => discoveryController?.abort());
+  onDestroy(() => {
+    discoveryController?.abort();
+    forgetProvisionedApiKeys();
+  });
   let discoveryResult = $state<FindingDiscoveryResult | null>(null);
   let discoveryError = $state<string | null>(null);
   let provisioning = $state(false);
   let provisionError = $state<string | null>(null);
-  // Set once, right after provisioning; the plaintext key is never re-fetchable afterward.
+  // Provisioning returns the plaintext key exactly once; it stays in module
+  // memory for the Connect step instead of entering URL or history state.
   let provisionedApiKey = $state<string | null>(null);
 
   const steps = ['Workspace', 'Connect', 'Rule', 'Discover'] as const;
@@ -104,7 +113,15 @@
           ? 3
           : 4,
   );
+  const projectLive = $derived('project' in data ? Boolean(data.project.activatedAt) : false);
   const primaryFinding = $derived(discoveryResult?.findings[0] ?? null);
+
+  function isStepComplete(step: (typeof steps)[number], stepNumber: number): boolean {
+    if (currentStep <= stepNumber) return false;
+    // Connecting an agent only counts once traffic has reached the project.
+    if (step === 'Connect' && !projectLive) return false;
+    return true;
+  }
 
   // Align with the entry and dialog forms: standard h-9 height, text-body / text-subhead scale,
   // rounded-md border, and consistent focus ring. Left padding is pl-9 to accommodate
@@ -125,6 +142,16 @@
     }
     discoveryResult = null;
     discoveryError = null;
+  });
+
+  // Hand the one-time key to the Connect step only; leaving that step drops it.
+  $effect(() => {
+    if (data.stage === 'connect') {
+      provisionedApiKey = provisionedApiKeyFor(data.project.id);
+      return;
+    }
+    provisionedApiKey = null;
+    forgetProvisionedApiKeys();
   });
 
   function completedStepHref(step: (typeof steps)[number]): string | null {
@@ -213,7 +240,7 @@
         organizationName: organizationName.trim() || data.organizationNamePlaceholder,
         projectName: projectName.trim() || data.projectNamePlaceholder,
       });
-      provisionedApiKey = project.apiKey?.secretKey ?? null;
+      rememberProvisionedApiKey(project.id, project.apiKey?.secretKey);
       await navigateAfterWorkspaceProvision(postProvisionDestination(project));
     } catch (error) {
       provisionError = error instanceof Error ? error.message : 'Could not create the workspace.';
@@ -265,12 +292,8 @@
   </span>
 {/snippet}
 
-<EntryPageLayout viewportBound={data.stage === 'connect'}>
-  <section
-    class="onboarding-shell"
-    class:connect-shell={data.stage === 'connect'}
-    aria-labelledby="onboarding-title"
-  >
+<EntryPageLayout viewportBound>
+  <section class="onboarding-shell" aria-labelledby="onboarding-title">
     <header class="onboarding-header">
       <a class="brand-link" href="/" aria-label="Provon home">
         <BrandLockup />
@@ -301,7 +324,7 @@
       <nav class="mb-6 flex items-center gap-2" aria-label="Onboarding progress">
         {#each steps as step, index (step)}
           {@const stepNumber = index + 1}
-          {@const complete = currentStep > stepNumber}
+          {@const complete = isStepComplete(step, stepNumber)}
           {@const active = currentStep === stepNumber}
           {@const stepHref = completedStepHref(step)}
           {#if complete && stepHref}
@@ -423,11 +446,11 @@
             id="onboarding-title"
             class="text-panel-title font-semibold tracking-tight-title text-foreground"
           >
-            Add your first rule
+            Add a custom rule
           </h1>
           <p class="mt-1 text-body leading-relaxed text-muted-foreground">
-            Block one concrete term. It runs locally with no model key, then you can test the
-            block immediately.
+            Built-in guardrails are already active. Add one concrete term to block — it runs
+            locally with no model key, then you can test the block immediately.
           </p>
         </div>
 
@@ -458,11 +481,16 @@
             id="onboarding-title"
             class="text-panel-title font-semibold tracking-tight-title text-foreground"
           >
-            Your guard loop is live
+            {projectLive ? 'Your guard loop is live' : 'Your guardrails are ready'}
           </h1>
           <p class="mt-1.5 text-body leading-relaxed text-muted-foreground">
-            Run an agent through hooks or DSH once. Blocks land in Traces automatically and
-            recurring issues cluster into Findings.
+            {#if projectLive}
+              Run an agent through hooks or DSH once. Blocks land in Traces automatically and
+              recurring issues cluster into Findings.
+            {:else}
+              Nothing has reached this project yet. Connect your agent through hooks, the SDK, or
+              DSH, then run a session to see decisions and Findings here.
+            {/if}
           </p>
         </div>
 
@@ -503,37 +531,58 @@
           </a>
         </div>
 
-        <div class="rounded-lg border border-border bg-card p-4">
-          <div class="flex items-start gap-3">
-            <span class="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted">
-              <ScanSearch class="size-5 text-muted-foreground" />
-            </span>
-            <div class="min-w-0 flex-1">
-              <h2 class="text-body font-semibold text-foreground">Analyze a past conversation</h2>
-              <p class="mt-1 text-label leading-relaxed text-muted-foreground">
-                Run the diagnostic on the latest trace to surface failures, missed requirements and
-                unsupported conclusions.
-              </p>
+        {#if projectLive}
+          <div class="rounded-lg border border-border bg-card p-4">
+            <div class="flex items-start gap-3">
+              <span class="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted">
+                <ScanSearch class="size-5 text-muted-foreground" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <h2 class="text-body font-semibold text-foreground">Analyze a past conversation</h2>
+                <p class="mt-1 text-label leading-relaxed text-muted-foreground">
+                  Run the diagnostic on the latest trace to surface failures, missed requirements and
+                  unsupported conclusions.
+                </p>
+              </div>
             </div>
-          </div>
 
-          {#if !discoveryResult}
-            <Button
-              type="button"
-              class="mt-4 h-9 w-full gap-1.5 text-body"
-              disabled={discovering}
-              onclick={() => void findLatestFindings(data.project.id)}
-            >
-              {#if discovering}
-                <LoaderCircle class="size-4 animate-spin" />
-                Analyzing...
-              {:else}
-                <ScanSearch class="size-4" />
-                Find Findings
-              {/if}
+            {#if !discoveryResult}
+              <Button
+                type="button"
+                class="mt-4 h-9 w-full gap-1.5 text-body"
+                disabled={discovering}
+                onclick={() => void findLatestFindings(data.project.id)}
+              >
+                {#if discovering}
+                  <LoaderCircle class="size-4 animate-spin" />
+                  Analyzing...
+                {:else}
+                  <ScanSearch class="size-4" />
+                  Find Findings
+                {/if}
+              </Button>
+            {/if}
+          </div>
+        {:else}
+          <div class="rounded-lg border border-border bg-card p-4">
+            <div class="flex items-start gap-3">
+              <span class="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted">
+                <ShieldCheck class="size-5 text-muted-foreground" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <h2 class="text-body font-semibold text-foreground">Connect your agent</h2>
+                <p class="mt-1 text-label leading-relaxed text-muted-foreground">
+                  Install hooks for your coding agent, or point your SDK at this project with its API
+                  key.
+                </p>
+              </div>
+            </div>
+            <Button href={data.connectHref} class="mt-4 h-9 w-full gap-1.5 text-body">
+              Open connection guide
+              <ArrowRight class="size-3.5" />
             </Button>
-          {/if}
-        </div>
+          </div>
+        {/if}
 
         {#if discoveryError}
           <Alert.Root class="mt-4 px-3 py-2.5">
@@ -612,7 +661,7 @@
             Pick one method — hooks are fastest for coding agents
           {:else}
             <ShieldCheck class="size-3.5 shrink-0" aria-hidden="true" />
-            You can refine the rule later in Guardrails
+            You can refine the rule later in Rules
           {/if}
         </span>
         <div class="flex shrink-0 items-center gap-2">
@@ -639,6 +688,9 @@
 <style>
   .onboarding-shell {
     width: min(100%, 640px);
+    max-height: min(680px, 100%);
+    min-height: 0;
+    flex-shrink: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -650,6 +702,7 @@
 
   .onboarding-header {
     min-height: 64px;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -672,12 +725,20 @@
 
   .onboarding-content {
     width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    scrollbar-gutter: stable;
     padding: 28px 36px 36px;
   }
 
-  .connect-shell {
-    height: min(680px, 100%);
-    min-height: 0;
+  .onboarding-content:has(+ .connect-footer) {
+    padding-bottom: 16px;
+  }
+
+  .onboarding-content > :global(*) {
     flex-shrink: 0;
   }
 
@@ -706,25 +767,6 @@
     box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 30%, transparent);
   }
 
-  .connect-shell .onboarding-header {
-    flex-shrink: 0;
-  }
-
-  .connect-shell .onboarding-content {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: auto;
-    scrollbar-gutter: stable;
-    padding-bottom: 16px;
-  }
-
-  .connect-shell .onboarding-content > :global(nav),
-  .connect-shell .onboarding-content > :global(div.mb-4) {
-    flex-shrink: 0;
-  }
-
   .connect-footer {
     flex-shrink: 0;
     display: flex;
@@ -738,20 +780,16 @@
   }
 
   @media (max-height: 640px) {
-    .connect-shell .onboarding-content {
+    .onboarding-content {
       padding-top: 16px;
     }
 
-    .connect-shell .onboarding-content > :global(nav) {
+    .onboarding-content > :global(nav) {
       margin-bottom: 16px;
     }
   }
 
   @media (max-width: 639.98px) {
-    .onboarding-shell {
-      min-height: auto;
-    }
-
     .onboarding-header {
       padding: 0 16px;
     }

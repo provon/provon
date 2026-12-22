@@ -95,6 +95,44 @@ describe('user delegated access store', () => {
       store.resolveAccessToken({ accessTokenHash: 'access_2', now: 1_900 }),
     ).resolves.toBeNull();
   });
+
+  it('consumes desktop authorization codes once without a default project', async () => {
+    const client = createClient({ url: ':memory:' });
+    clients.push(client);
+    await createSchema(client);
+    const store = createUserDelegatedAccessStore({ db: client as never });
+
+    await store.createAuthorizationCode({
+      id: 'desktop_code_1',
+      codeHash: 'desktop_hash',
+      userId: 'user_1',
+      clientId: 'provon-desktop',
+      redirectUri: 'http://127.0.0.1:4123/callback',
+      codeChallenge: 'desktop_challenge',
+      defaultProjectId: null,
+      expiresAt: 2_000,
+      now: 1_000,
+    });
+    const consumeInput = {
+      codeHash: 'desktop_hash',
+      clientId: 'provon-desktop',
+      redirectUri: 'http://127.0.0.1:4123/callback',
+      codeChallenge: 'desktop_challenge',
+      now: 1_500,
+    };
+
+    await expect(
+      store.consumeAuthorizationCode({ ...consumeInput, codeChallenge: 'wrong_challenge' }),
+    ).resolves.toBeNull();
+    await expect(
+      store.consumeAuthorizationCode({ ...consumeInput, now: 2_001 }),
+    ).resolves.toBeNull();
+    await expect(store.consumeAuthorizationCode(consumeInput)).resolves.toEqual({
+      userId: 'user_1',
+      defaultProjectId: null,
+    });
+    await expect(store.consumeAuthorizationCode(consumeInput)).resolves.toBeNull();
+  });
 });
 
 async function createSchema(client: ReturnType<typeof createClient>): Promise<void> {
@@ -115,7 +153,7 @@ async function createSchema(client: ReturnType<typeof createClient>): Promise<vo
       client_id TEXT NOT NULL,
       redirect_uri TEXT NOT NULL,
       code_challenge TEXT NOT NULL,
-      default_project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      default_project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL,
       consumed_at INTEGER,
       created_at INTEGER NOT NULL

@@ -6,9 +6,16 @@
  * validates it and leaves unconfigured cookie defaults to AuthJS.
  */
 
+import type { CookieOptions } from '../http/cookies.js';
+
 export const DEFAULT_SECURE_SESSION_COOKIE_NAME = '__Secure-authjs.session-token';
 
 const SECURE_COOKIE_NAME_PATTERN = /^__Secure-[A-Za-z0-9_.-]+$/;
+
+export interface AuthSessionCookieSettings {
+  name: string;
+  options: CookieOptions;
+}
 
 export function authSessionCookieName(
   env: { PROVON_AUTH_SESSION_COOKIE_NAME?: string } | undefined,
@@ -21,6 +28,42 @@ export function authSessionCookieName(
     );
   }
   return configured;
+}
+
+export function authCookieDomain(
+  env: { PROVON_AUTH_COOKIE_DOMAIN?: string } | undefined,
+): string | undefined {
+  const value = env?.PROVON_AUTH_COOKIE_DOMAIN?.trim();
+  if (!value) return undefined;
+  return value.startsWith('.') ? value : `.${value}`;
+}
+
+/**
+ * Cookie identity for a session token issued outside AuthJS's own sign-in
+ * action (currently the desktop browser handoff). Mirrors the cookie AuthJS
+ * reads: configured name/domain win, otherwise the secure default follows the
+ * public request URL AuthJS resolves the action against.
+ */
+export function resolveAuthSessionCookie(
+  env: { PROVON_AUTH_SESSION_COOKIE_NAME?: string; PROVON_AUTH_COOKIE_DOMAIN?: string } | undefined,
+  publicRequestUrl: URL,
+): AuthSessionCookieSettings {
+  const configuredName = authSessionCookieName(env);
+  const domain = authCookieDomain(env);
+  const secure = Boolean(domain || configuredName) || publicRequestUrl.protocol === 'https:';
+  const name =
+    configuredName ??
+    (domain || secure ? DEFAULT_SECURE_SESSION_COOKIE_NAME : 'authjs.session-token');
+  return {
+    name,
+    options: {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure,
+      ...(domain ? { domain } : {}),
+    },
+  };
 }
 
 export function stripAuthCallbackCookies(header: string): string {

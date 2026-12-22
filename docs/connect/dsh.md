@@ -46,10 +46,10 @@ Only the bundle can deny with full conversation context and record complete turn
 ```bash
 provon plugin install dsh
 # Multiple profiles? choose explicitly and pass the key:
-provon plugin install dsh --profile web --api-key <project-key>
+provon plugin install dsh --dsh-profile web --api-key <project-key>
 ```
 
-Install flags: `--profile <name>`, `--api-key <key>`, `--api-origin <url>`, `--mode <protect|observe>` (default `protect`), `--fail-mode <open|closed>`, `--memory-mode <off|inject>` (default `inject`). Restart dsh, verify with `/provon`, and inspect state with `provon plugin status dsh`.
+Install flags: `--dsh-profile <name>`, `--api-key <key>`, `--api-origin <url>`, `--mode <protect|observe>` (default `protect`), `--fail-mode <open|closed>`, `--memory-mode <off|inject>` (default `inject`). The resolved project (`--project`, `PROVON_PROJECT_ID`, or the active profile) is written as `projectId` so trace links and the desktop connection binding do not depend on discovery. Restart dsh, verify with `/provon`, and inspect state with `provon plugin status dsh`, which reports detection plus per-profile bundle, key, project, and config paths.
 
 Manual / checkout installs:
 
@@ -164,7 +164,7 @@ Then remove the `provon-guard-hooks` / `provon-trace-hooks` rows (and their `# >
 
 ```bash
 provon plugin uninstall dsh            # removes the @provon/dsh dependency for the sole profile
-provon plugin uninstall dsh --profile web
+provon plugin uninstall dsh --dsh-profile web
 dsh plugin --profile web remove @provon/dsh   # manual dsh CLI removal
 ```
 

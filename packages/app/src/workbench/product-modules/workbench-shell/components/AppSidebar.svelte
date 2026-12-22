@@ -29,7 +29,7 @@
 </script>
 
 <Sidebar.Root collapsible="offcanvas" class="border-sidebar-border">
-  <Sidebar.Header>
+  <Sidebar.Header data-window-drag>
     {@render workspaceSwitcher?.()}
   </Sidebar.Header>
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AuthPage from './AuthPage.svelte';
@@ -102,6 +103,16 @@ describe('sign-in credential prefill', () => {
     // Collapsed state renders only the "Continue with email" button, not the form.
     expect(html).toContain('id="password"');
     expect(html).toContain('value="provon123"');
+  });
+});
+
+describe('provider sign-in callback preservation', () => {
+  it('keeps the callback URL for browser and desktop provider flows', () => {
+    const source = readFileSync(new URL('./AuthPage.svelte', import.meta.url), 'utf8');
+    expect(source).toContain('desktopHost.signInWithProvider(providerId, activeCallbackUrl)');
+    expect(source).toContain(
+      'startWorkspaceAuthProvider(provider, { callbackUrl: activeCallbackUrl })',
+    );
   });
 });
 

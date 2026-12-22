@@ -5,6 +5,7 @@
   import Copy from '@lucide/svelte/icons/copy';
   import KeyRound from '@lucide/svelte/icons/key-round';
   import { Button } from '$lib/components/ui/button';
+  import { getDesktopHost } from '$lib/desktop-host';
   import { buildAgentSetupPrompt } from '$lib/project-setup/agent-setup-prompt';
   import ProjectSetupGuide from './project-setup/ProjectSetupGuide.svelte';
 
@@ -20,6 +21,7 @@
     apiKey?: string | null;
   }>();
 
+  const desktopHost = getDesktopHost();
   let copiedPrompt = $state(false);
   let apiKeyCopied = $state(false);
   let promptResetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -91,28 +93,30 @@
 
   <ProjectSetupGuide {projectId} {apiBaseUrl} {apiKey} defaultGuide="hooks" />
 
-  <div class="agent-prompt-row">
-    <span class="agent-logo-mosaic" aria-hidden="true">
-      {#each agentLogos as logo (logo)}
-        <img src={logo} alt="" class="size-3.5 object-contain" />
-      {/each}
-    </span>
-    <div class="min-w-0 flex-1">
-      <p class="text-label font-medium text-foreground">Using Claude Code, Codex, or Cursor?</p>
-      <p class="mt-0.5 text-caption leading-4 text-muted-foreground">
-        Paste a setup prompt and let your coding agent install the hooks itself.
-      </p>
+  {#if !desktopHost}
+    <div class="agent-prompt-row">
+      <span class="agent-logo-mosaic" aria-hidden="true">
+        {#each agentLogos as logo (logo)}
+          <img src={logo} alt="" class="size-3.5 object-contain" />
+        {/each}
+      </span>
+      <div class="min-w-0 flex-1">
+        <p class="text-label font-medium text-foreground">Using Claude Code, Codex, or Cursor?</p>
+        <p class="mt-0.5 text-caption leading-4 text-muted-foreground">
+          Paste a setup prompt and let your coding agent install the hooks itself.
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant={copiedPrompt ? 'secondary' : 'outline'}
+        class="h-9 shrink-0 gap-1.5 rounded-md px-3 text-label"
+        onclick={() => void copyPrompt()}
+      >
+        {#if copiedPrompt}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
+        {copiedPrompt ? 'Copied' : 'Copy prompt'}
+      </Button>
     </div>
-    <Button
-      type="button"
-      variant={copiedPrompt ? 'secondary' : 'outline'}
-      class="h-9 shrink-0 gap-1.5 rounded-md px-3 text-label"
-      onclick={() => void copyPrompt()}
-    >
-      {#if copiedPrompt}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
-      {copiedPrompt ? 'Copied' : 'Copy prompt'}
-    </Button>
-  </div>
+  {/if}
 </div>
 
 <style>
@@ -123,14 +127,6 @@
     min-height: 220px;
     flex-shrink: 0;
     gap: 12px;
-  }
-
-  /* The onboarding card is narrow: wrap long commands instead of clipping. */
-  .connect-setup :global(pre) {
-    max-height: none;
-    overflow: visible;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
 
   .api-key-row {

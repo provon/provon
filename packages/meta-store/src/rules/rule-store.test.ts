@@ -69,6 +69,14 @@ describe('DrizzleRuleStore', () => {
     expect(await store.getRuleByKey(projectA, 'diagnosis', 'sample-key')).not.toBeNull();
   });
 
+  it('seeds more rules than one D1 statement can bind', async () => {
+    const seeded = Array.from({ length: 23 }, (_, index) =>
+      makeStored({ rule: makeRule({ id: `rule-${index}`, key: `key-${index}` }) }),
+    );
+    await store.ensureRules(projectA, seeded);
+    expect(await store.listRules(projectA)).toHaveLength(seeded.length);
+  });
+
   it('keeps projects isolated', async () => {
     await store.ensureRules(projectA, [makeStored()]);
     expect(await store.listRules(projectB)).toEqual([]);

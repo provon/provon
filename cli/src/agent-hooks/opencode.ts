@@ -23,6 +23,7 @@ import {
   HOOK_MARKER,
   guardHookConfigEnv,
   stableNodeExecutable,
+  hookLaunchArgv,
   traceHookConfigEnv,
   type HookComponent,
   type HookConfigOptions,
@@ -100,15 +101,14 @@ const NODE_DIR = ${JSON.stringify(path.dirname(stableNodeExecutable()))};
 // Stable absolute launcher baked at install time: the plugin host may run with a
 // minimal PATH that neither contains node nor the global \`provon\` shim. The
 // path prefers the upgrade-stable Homebrew symlink over a versioned Cellar dir.
-const NODE_BIN = ${JSON.stringify(stableNodeExecutable())};
-const ENTRY_JS = ${JSON.stringify(process.argv[1] ? path.resolve(process.argv[1]) : '')};
+const LAUNCH = ${JSON.stringify(hookLaunchArgv())};
 
 function provonCommand() {
-  return ENTRY_JS ? NODE_BIN : "provon";
+  return LAUNCH[0];
 }
 
 function provonArgs(args) {
-  return ENTRY_JS ? [ENTRY_JS, ...args] : args;
+  return [...LAUNCH.slice(1), ...args];
 }
 
 function log(line) {

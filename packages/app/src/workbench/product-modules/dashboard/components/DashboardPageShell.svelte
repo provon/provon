@@ -584,6 +584,10 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
   }
 </script>
 
+<svelte:head>
+  <title>{(currentDashboard ?? dashboard).name?.trim() || 'Dashboard'} · Provon</title>
+</svelte:head>
+
 <!--
   Native fullscreen promotes this shell to the top layer, so the ancestor
   PageStack gutter no longer applies. The fullscreen branch mirrors its

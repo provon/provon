@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "55f3bcd9-9f4d-4bf5-9de0-88158a7c9435",
+  "id": "5e08c169-d48c-4546-80fc-37ccd4e1a0fc",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "background_coordinator_leases": {
@@ -1510,7 +1510,7 @@
           "name": "default_project_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "expires_at": {

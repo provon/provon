@@ -13,6 +13,7 @@ import { cursorHooksPath } from './cursor.js';
 import { HOOK_TARGETS, hookAgentId, targetDetected, type TargetName } from './install-targets.js';
 import {
   entryHooks,
+  hookCommandConfigElements,
   isProvonOwnedCommand,
   provonCommandPhase,
   readHookEvents,
@@ -20,6 +21,7 @@ import {
   CONFIG_ENV,
   HOOK_MARKER,
   type HookComponent,
+  type TraceConfigElement,
 } from './merge.js';
 import { opencodePluginPath } from './opencode.js';
 import { PI_HOOK_MARKERS, piExtensionPath } from './pi.js';
@@ -29,12 +31,19 @@ export interface HookComponentStatus {
   path: string | null;
 }
 
+export interface HookBinding {
+  projectId: string;
+  apiUrl: string | null;
+}
+
 export interface HookTargetStatus {
   agent: string;
   target: TargetName;
   detected: boolean;
   guard: HookComponentStatus;
   trace: HookComponentStatus;
+  /** Project actually baked into the installed hook config, never the CLI profile. */
+  binding: HookBinding | null;
 }
 
 /**
@@ -77,13 +86,115 @@ const EVIDENCE_EVENTS: Partial<Record<TargetName, string[]>> = {
 };
 
 export function hookInstallationStatuses(projectDir?: string): HookTargetStatus[] {
-  return HOOK_TARGETS.map((target) => ({
-    agent: hookAgentId(target),
-    target,
-    detected: targetDetected(target),
-    guard: componentStatus(target, 'guard', projectDir),
-    trace: componentStatus(target, 'trace', projectDir),
-  }));
+  return HOOK_TARGETS.map((target) => {
+    const guard = componentStatus(target, 'guard', projectDir);
+    const trace = componentStatus(target, 'trace', projectDir);
+    return {
+      agent: hookAgentId(target),
+      target,
+      detected: targetDetected(target),
+      guard,
+      trace,
+      binding: SHARED_CONFIG_TARGETS.has(target)
+        ? sharedConfigBinding(target, projectDir)
+        : pluginBinding(target, projectDir),
+    };
+  });
+}
+
+function bindingFromElements(elements: readonly TraceConfigElement[]): HookBinding | null {
+  for (const element of elements) {
+    const projectId = element['project_id'] ?? element['projectId'];
+    if (typeof projectId === 'string' && projectId) {
+      const apiUrl = element['api_url'] ?? element['apiUrl'];
+      return { projectId, apiUrl: typeof apiUrl === 'string' && apiUrl ? apiUrl : null };
+    }
+  }
+  return null;
+}
+
+function sharedConfigBinding(target: TargetName, projectDir?: string): HookBinding | null {
+  const file = componentPath(target, 'guard', projectDir);
+  if (!file) return null;
+  const events = readHookEvents(readJsonObject(file));
+  for (const entries of Object.values(events)) {
+    for (const entry of entries) {
+      for (const hook of entryHooks(entry)) {
+        const command = hook.command;
+        if (!command || !isProvonOwnedCommand(command)) continue;
+        const binding = bindingFromElements(hookCommandConfigElements(command));
+        if (binding) return binding;
+      }
+    }
+  }
+  return null;
+}
+
+function pluginBinding(target: TargetName, projectDir?: string): HookBinding | null {
+  for (const component of ['guard', 'trace'] as const) {
+    const file = componentPath(target, component, projectDir);
+    if (!file) continue;
+    let source: string;
+    try {
+      source = readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    const binding = bindingFromElements(pluginConfigElements(source));
+    if (binding) return binding;
+  }
+  return null;
+}
+
+function pluginConfigElements(source: string): TraceConfigElement[] {
+  const marker = 'const PROVON_ENV = ';
+  const markerIndex = source.indexOf(marker);
+  if (markerIndex < 0) return [];
+  const start = source.indexOf('{', markerIndex + marker.length);
+  if (start < 0) return [];
+  const env = readJsonObjectAt(source, start);
+  const rawConfig = env?.[CONFIG_ENV];
+  if (typeof rawConfig !== 'string') return [];
+  try {
+    const parsed = JSON.parse(rawConfig);
+    return (Array.isArray(parsed) ? parsed : [parsed]).filter(
+      (el): el is TraceConfigElement => el != null && typeof el === 'object' && !Array.isArray(el),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function readJsonObjectAt(source: string, start: number): Record<string, unknown> | null {
+  if (source[start] !== '{') return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < source.length; index += 1) {
+    const char = source[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          const parsed = JSON.parse(source.slice(start, index + 1)) as unknown;
+          return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null;
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /**

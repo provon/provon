@@ -60,7 +60,8 @@
     align="end"
     side="bottom"
     sideOffset={8}
-    class="z-(--z-shell-overlay) max-h-[min(42rem,calc(100vh-1rem))] w-[min(42rem,calc(100vw-1rem))] overflow-y-auto rounded-md border-border bg-popover p-3.5 shadow-lg"
+    collisionPadding={8}
+    class="z-(--z-shell-overlay) max-h-[min(42rem,var(--bits-popover-content-available-height))] w-[min(42rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-md border-border bg-popover p-3.5 shadow-lg"
   >
     <div class="flex items-start justify-between gap-3">
       <div class="flex min-w-0 items-start gap-2.5">

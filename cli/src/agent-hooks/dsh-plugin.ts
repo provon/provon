@@ -8,12 +8,16 @@
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { CliCommandInputError } from '../cli-errors.js';
-import { dshHome, listDshProfiles } from './dsh.js';
+import { dshConfigPresent, dshHome, listDshProfiles } from './dsh.js';
 
 export const DSH_PLUGIN_PACKAGE = '@provon/dsh';
+
+/** dsh reads the project key from this env var when `apiKey` is absent and `apiKeyEnv` is unset. */
+const DEFAULT_API_KEY_ENV = 'PROVON_API_KEY';
 
 export interface DshRunResult {
   status: number | null;
@@ -26,7 +30,7 @@ export type DshRunner = (args: string[], options?: { timeoutMs?: number }) => Ds
 
 function defaultRunner(args: string[], options: { timeoutMs?: number } = {}): DshRunResult {
   try {
-    const result = spawnSync('dsh', args, {
+    const result = spawnSync(resolveDshCli() ?? 'dsh', args, {
       encoding: 'utf8',
       timeout: options.timeoutMs ?? 120_000,
       env: process.env,
@@ -47,13 +51,38 @@ function defaultRunner(args: string[], options: { timeoutMs?: number } = {}): Ds
   }
 }
 
-/** Whether a `dsh` executable is reachable on PATH. */
-export function dshCliAvailable(): boolean {
+/**
+ * Resolves the `dsh` CLI. A PATH entry wins; otherwise the macOS app bundle's
+ * bundled CLI is used, because installing DeepSeek Harness.app does not put
+ * `dsh` on PATH but the app still ships the official CLI entry.
+ */
+export function resolveDshCli(): string | null {
   const result = spawnSync('sh', ['-c', 'command -v dsh || which dsh'], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
   });
-  return result.status === 0 && Boolean((result.stdout ?? '').trim());
+  const fromPath = result.status === 0 ? (result.stdout ?? '').trim() : '';
+  if (fromPath) return fromPath;
+  for (const candidate of [
+    '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh',
+    path.join(
+      os.homedir(),
+      'Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh',
+    ),
+  ]) {
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch {
+      /* try the next location */
+    }
+  }
+  return null;
+}
+
+/** Whether a `dsh` executable is reachable on PATH or in the macOS app bundle. */
+export function dshCliAvailable(): boolean {
+  return resolveDshCli() !== null;
 }
 
 export interface ResolvedDshProfile {
@@ -92,6 +121,7 @@ function outputTail(result: DshRunResult, max = 800): string {
 export interface DshPluginConfigOverrides {
   apiKey?: string;
   apiOrigin?: string;
+  projectId?: string;
   mode?: 'protect' | 'observe';
   guardFailMode?: 'open' | 'closed';
   memoryMode?: 'off' | 'inject';
@@ -134,6 +164,7 @@ export function writeDshPluginConfig(
   const config: Record<string, unknown> = { ...(entry.config ?? {}) };
   if (overrides.apiKey) config.apiKey = overrides.apiKey;
   if (overrides.apiOrigin) config.apiOrigin = overrides.apiOrigin;
+  if (overrides.projectId) config.projectId = overrides.projectId;
   if (overrides.mode) config.mode = overrides.mode;
   if (overrides.guardFailMode) config.guardFailMode = overrides.guardFailMode;
   if (overrides.memoryMode) config.memoryMode = overrides.memoryMode;
@@ -149,6 +180,33 @@ export function writeDshPluginConfig(
   return { path: file, backup, changed: true };
 }
 
+/**
+ * Removes the Provon config override (including the stored project key) from a
+ * profile patch. Uninstalling the bundle must not leave a stale key or project
+ * binding behind.
+ */
+export function clearDshPluginConfig(profile: string): DshConfigWrite {
+  const file = patchPathFor(profile)!;
+  let entries: unknown[] = [];
+  let raw = '';
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+    const parsed: unknown = parseYaml(raw);
+    if (Array.isArray(parsed)) entries = parsed;
+  } catch {
+    return { path: file, backup: null, changed: false };
+  }
+  const next = entries.filter(
+    (item) => !(item && typeof item === 'object' && (item as { id?: unknown }).id === 'provon'),
+  );
+  if (next.length === entries.length) return { path: file, backup: null, changed: false };
+  const backup = `${file}.bak.${Date.now()}`;
+  fs.writeFileSync(backup, raw, { mode: 0o600 });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, stringifyYaml(next), { mode: 0o600 });
+  return { path: file, backup, changed: true };
+}
+
 /** Whether the bundle is visibly installed for a profile (filesystem evidence). */
 export function dshBundlePresent(profile: string | null): boolean {
   if (!profile) return false;
@@ -157,12 +215,25 @@ export function dshBundlePresent(profile: string | null): boolean {
     if (fs.existsSync(path.join(dir, 'node_modules', DSH_PLUGIN_PACKAGE, 'package.json'))) {
       return true;
     }
+  } catch {
+    /* unreadable → not present */
+  }
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+      dsh?: { profile?: { bundles?: unknown } };
+    };
+    const bundles = manifest.dsh?.profile?.bundles;
+    if (Array.isArray(bundles) && bundles.includes(DSH_PLUGIN_PACKAGE)) return true;
+  } catch {
+    /* missing or unreadable manifest */
+  }
+  try {
     const patch = path.join(dir, 'cordis.patch.yml');
     if (fs.existsSync(patch) && fs.readFileSync(patch, 'utf8').includes(DSH_PLUGIN_PACKAGE)) {
       return true;
     }
   } catch {
-    /* unreadable → not present */
+    /* missing or unreadable patch */
   }
   return false;
 }
@@ -197,7 +268,7 @@ export function installDshPlugin(options: InstallDshPluginOptions): DshPluginIns
   if (!options.profile && resolved.profiles.length > 1) {
     throw new CliCommandInputError(
       'plugin.dsh.profile_required',
-      `Multiple dsh profiles exist (${resolved.profiles.join(', ')}). Re-run with --profile <name>.`,
+      `Multiple dsh profiles exist (${resolved.profiles.join(', ')}). Re-run with --dsh-profile <name>.`,
       { details: { profiles: resolved.profiles } },
     );
   }
@@ -227,19 +298,20 @@ export function installDshPlugin(options: InstallDshPluginOptions): DshPluginIns
   const warnings: string[] = [];
   let configPath: string | null = null;
   let backup: string | null = null;
-  let keyConfigured = Boolean(options.apiKey || process.env.PROVON_API_KEY);
+  let keyConfigured = Boolean(options.apiKey || process.env[DEFAULT_API_KEY_ENV]);
 
   if (profile) {
     const write = writeDshPluginConfig(profile, {
       apiKey: options.apiKey,
       apiOrigin: options.apiOrigin,
+      projectId: options.projectId,
       mode: options.mode,
       guardFailMode: options.guardFailMode,
       memoryMode: options.memoryMode,
     });
     configPath = write.path;
     backup = write.backup;
-    keyConfigured = Boolean(options.apiKey) || Boolean(process.env.PROVON_API_KEY);
+    keyConfigured = profileKeyConfigured(readProvonConfig(profile));
   } else {
     warnings.push(
       'No dsh profile could be resolved after install. Open Settings → Plugins → Provon to set the project API key, or export PROVON_API_KEY before starting dsh.',
@@ -282,7 +354,7 @@ export function uninstallDshPlugin(
   if (!options.profile && resolved.profiles.length > 1) {
     throw new CliCommandInputError(
       'plugin.dsh.profile_required',
-      `Multiple dsh profiles exist (${resolved.profiles.join(', ')}). Re-run with --profile <name>.`,
+      `Multiple dsh profiles exist (${resolved.profiles.join(', ')}). Re-run with --dsh-profile <name>.`,
       { details: { profiles: resolved.profiles } },
     );
   }
@@ -300,6 +372,7 @@ export function uninstallDshPlugin(
     removedFromDsh = result.status === 0;
     outputTailText = outputTail(result);
   }
+  if (removedFromDsh && resolved.profile) clearDshPluginConfig(resolved.profile);
 
   return {
     profile: resolved.profile,
@@ -308,44 +381,97 @@ export function uninstallDshPlugin(
   };
 }
 
+export interface DshProfileStatus {
+  profile: string;
+  bundleInstalled: boolean;
+  keyConfigured: boolean;
+  apiOrigin: string | null;
+  projectId: string | null;
+  mode: string | null;
+  guardFailMode: string | null;
+  configPath: string | null;
+  manifestPath: string | null;
+  lockfilePath: string | null;
+}
+
 export interface DshPluginStatus {
+  detected: boolean;
   cliAvailable: boolean;
   profiles: string[];
   selectedProfile: string | null;
   bundleInstalled: boolean;
   keyConfigured: boolean;
   apiOrigin: string | null;
+  projectId: string | null;
   mode: string | null;
   guardFailMode: string | null;
+  profileStatuses: DshProfileStatus[];
+}
+
+function readProvonConfig(profile: string | null): Record<string, unknown> {
+  const patchFile = patchPathFor(profile);
+  if (!patchFile) return {};
+  try {
+    const parsed: unknown = parseYaml(fs.readFileSync(patchFile, 'utf8'));
+    if (!Array.isArray(parsed)) return {};
+    const entry = parsed.find(
+      (item): item is { id?: unknown; config?: Record<string, unknown> } =>
+        Boolean(item) && typeof item === 'object' && (item as { id?: unknown }).id === 'provon',
+    );
+    return entry?.config ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function stringField(config: Record<string, unknown>, key: string): string | null {
+  const value = config[key];
+  return typeof value === 'string' && value ? value : null;
+}
+
+/**
+ * Mirrors dsh's `resolveConfig`: a profile resolves its key from `apiKey`, or
+ * from the env var named by `apiKeyEnv` (default `PROVON_API_KEY`).
+ */
+function profileKeyConfigured(config: Record<string, unknown>): boolean {
+  if (stringField(config, 'apiKey')) return true;
+  const apiKeyEnv = stringField(config, 'apiKeyEnv') ?? DEFAULT_API_KEY_ENV;
+  return Boolean(process.env[apiKeyEnv]);
+}
+
+function dshProfileStatus(profile: string): DshProfileStatus {
+  const config = readProvonConfig(profile);
+  const dir = profileDir(profile);
+  return {
+    profile,
+    bundleInstalled: dshBundlePresent(profile),
+    keyConfigured: profileKeyConfigured(config),
+    apiOrigin: stringField(config, 'apiOrigin'),
+    projectId: stringField(config, 'projectId'),
+    mode: stringField(config, 'mode'),
+    guardFailMode: stringField(config, 'guardFailMode'),
+    configPath: path.join(dir, 'cordis.patch.yml'),
+    manifestPath: path.join(dir, 'package.json'),
+    lockfilePath: path.join(dir, 'pnpm-lock.yaml'),
+  };
 }
 
 export function dshPluginStatus(options: { profile?: string } = {}): DshPluginStatus {
   const resolved = resolveDshProfile(options.profile);
   const profile = options.profile?.trim() || resolved.profile;
-  const patchFile = patchPathFor(profile);
-  let config: Record<string, unknown> = {};
-  if (patchFile) {
-    try {
-      const parsed: unknown = parseYaml(fs.readFileSync(patchFile, 'utf8'));
-      if (Array.isArray(parsed)) {
-        const entry = parsed.find(
-          (item): item is { id?: unknown; config?: Record<string, unknown> } =>
-            Boolean(item) && typeof item === 'object' && (item as { id?: unknown }).id === 'provon',
-        );
-        config = entry?.config ?? {};
-      }
-    } catch {
-      /* unreadable patch → report defaults */
-    }
-  }
+  const config = readProvonConfig(profile);
+  const cliAvailable = dshCliAvailable();
   return {
-    cliAvailable: dshCliAvailable(),
+    detected: dshConfigPresent() || cliAvailable || resolved.profiles.length > 0,
+    cliAvailable,
     profiles: resolved.profiles,
     selectedProfile: profile,
     bundleInstalled: dshBundlePresent(profile),
-    keyConfigured: Boolean(config.apiKey) || Boolean(process.env.PROVON_API_KEY),
-    apiOrigin: typeof config.apiOrigin === 'string' ? config.apiOrigin : null,
-    mode: typeof config.mode === 'string' ? config.mode : null,
-    guardFailMode: typeof config.guardFailMode === 'string' ? config.guardFailMode : null,
+    keyConfigured: profileKeyConfigured(config),
+    apiOrigin: stringField(config, 'apiOrigin'),
+    projectId: stringField(config, 'projectId'),
+    mode: stringField(config, 'mode'),
+    guardFailMode: stringField(config, 'guardFailMode'),
+    profileStatuses: resolved.profiles.map(dshProfileStatus),
   };
 }

@@ -97,7 +97,7 @@ Create a project in the Workbench and copy its API key, then choose how your age
 - **Coding agent hooks** — synchronous decisions plus session capture:
 
   ```bash
-  provon auth login
+  provon auth token set --api-key <PROVON_API_KEY> --project <PROJECT_ID>
   provon hook install                 # or --agent claude-code / cursor / codex / opencode / pi
   ```
 

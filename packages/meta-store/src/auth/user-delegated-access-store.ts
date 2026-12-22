@@ -1,9 +1,10 @@
 import type {
   AccessGrantSubject,
   OAuthGrantStore,
-  AuthorizationCodeExchange,
+  AuthorizationCodeConsumptionInput,
   AuthorizationCodeExchangeInput,
   AuthorizationCodeInput,
+  AuthorizationCodeSubject,
   RefreshTokenRotation,
   RefreshTokenRotationInput,
 } from '@provon/auth/oauth/grant-store';
@@ -19,6 +20,7 @@ export function createUserDelegatedAccessStore({
   return {
     createAuthorizationCode: (input) => createAuthorizationCode(db, input),
     exchangeAuthorizationCode: (input) => exchangeAuthorizationCode(db, input),
+    consumeAuthorizationCode: (input) => consumeAuthorizationCode(db, input),
     rotateRefreshToken: (input) => rotateRefreshToken(db, input),
     resolveAccessToken: (input) => resolveAccessToken(db, input),
     recordGrantUsed: (input) => recordGrantUsed(db, input),
@@ -76,7 +78,7 @@ async function createAuthorizationCode(
 async function exchangeAuthorizationCode(
   db: SqlExecutor,
   input: AuthorizationCodeExchangeInput,
-): Promise<AuthorizationCodeExchange | null> {
+): Promise<AuthorizationCodeSubject | null> {
   const results = await db.batch(
     [
       {
@@ -160,9 +162,43 @@ async function exchangeAuthorizationCode(
   );
   const row = results[1]?.rows[0];
   if (!row) return null;
+  return authorizationCodeSubject(row);
+}
+
+async function consumeAuthorizationCode(
+  db: SqlExecutor,
+  input: AuthorizationCodeConsumptionInput,
+): Promise<AuthorizationCodeSubject | null> {
+  const result = await db.execute({
+    sql: `
+      UPDATE user_authorization_codes
+      SET consumed_at = ?
+      WHERE code_hash = ?
+        AND client_id = ?
+        AND redirect_uri = ?
+        AND code_challenge = ?
+        AND consumed_at IS NULL
+        AND expires_at >= ?
+      RETURNING user_id, default_project_id
+    `,
+    args: [
+      input.now,
+      input.codeHash,
+      input.clientId,
+      input.redirectUri,
+      input.codeChallenge,
+      input.now,
+    ],
+  });
+  const row = result.rows[0];
+  return row ? authorizationCodeSubject(row) : null;
+}
+
+function authorizationCodeSubject(row: Record<string, unknown>): AuthorizationCodeSubject {
+  const defaultProjectId = row['default_project_id'];
   return {
     userId: String(row['user_id']),
-    defaultProjectId: String(row['default_project_id']),
+    defaultProjectId: defaultProjectId === null ? null : String(defaultProjectId),
   };
 }
 

@@ -10,3 +10,19 @@ describe('TopNav account menu placement', () => {
     expect(source).toMatch(/\{#if layout === 'launcher'\}[\s\S]*<AccountMenu/);
   });
 });
+
+describe('TopNav desktop window chrome', () => {
+  it('marks the top bar as a draggable desktop row and records its layout', () => {
+    expect(source).toMatch(/<header\s+data-window-drag\s+data-layout=\{layout\}/);
+  });
+});
+
+describe('TopNav desktop agent manager entry', () => {
+  it('surfaces the Agents chip in the right action cluster like the Findings trackers chip', () => {
+    const rightCluster = source.slice(
+      source.indexOf('<!-- Right: actions'),
+      source.indexOf("{#if layout === 'launcher' && hasLauncherItems}"),
+    );
+    expect(rightCluster).toContain('<AgentsToolbarChip />');
+  });
+});

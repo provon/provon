@@ -5,15 +5,16 @@
 
   import { apiClient } from '$lib/api/browser-client';
   import { getProjectSetupStatus } from '$lib/api/projects';
-  import * as HoverCard from '$lib/components/ui/hover-card';
+  import { getDesktopHost } from '$lib/desktop-host';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import Check from '@lucide/svelte/icons/check';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Copy from '@lucide/svelte/icons/copy';
-  import KeyRound from '@lucide/svelte/icons/key-round';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import Code from '@lucide/svelte/icons/code';
   import CodeExamplePanel from './CodeExamplePanel.svelte';
+  import DesktopAgentAction from './DesktopAgentAction.svelte';
+  import SetupStatusHover from './SetupStatusHover.svelte';
+  import { apiKeySetupCheck, type SetupCheck } from './setup-status';
   import {
     apiSdkExample,
     dshExample,
@@ -29,14 +30,18 @@
     apiKey = null,
     maskedApiKey = null,
     defaultGuide = 'hooks',
+    statusChecks = undefined,
   }: {
     projectId: string;
     apiBaseUrl: string;
     apiKey?: string | null;
     maskedApiKey?: string | null;
     defaultGuide?: QuickstartGuide;
+    /** Connection checks to surface on the guide tabs; defaults to the API key check. */
+    statusChecks?: SetupCheck[];
   } = $props();
 
+  const desktopHost = getDesktopHost();
   let loadedMaskedApiKey = $state<string | null>(null);
   let activeGuide = $state<QuickstartGuide>('hooks');
   let activeApiLanguage = $state<ApiSdkLanguage>('sdk-ts');
@@ -46,21 +51,14 @@
 
   const apiKeysHref = $derived(workspaceProjectRoutes.apiKeys(projectId));
   const effectiveMaskedApiKey = $derived(maskedApiKey ?? loadedMaskedApiKey);
-  const apiKeyKnown = $derived(effectiveMaskedApiKey !== null);
-  const apiKeyMissing = $derived(effectiveMaskedApiKey === '');
-  const apiKeyStatus = $derived(
-    !apiKeyKnown ? 'Checking API key' : apiKeyMissing ? 'API key missing' : 'API key ready',
-  );
-  const apiKeyDotClass = $derived(
-    !apiKeyKnown
-      ? 'bg-muted-foreground/40'
-      : apiKeyMissing
-        ? 'bg-warning'
-        : 'bg-success',
+  const effectiveStatusChecks = $derived(
+    statusChecks ?? [
+      apiKeySetupCheck(effectiveMaskedApiKey, { label: 'API key', href: apiKeysHref }),
+    ],
   );
 
   const apiSdkCode = $derived(apiSdkExample(activeApiLanguage, { apiBaseUrl, apiKey }));
-  const hooksCode = $derived(hooksExample());
+  const hooksCode = $derived(hooksExample({ projectId, apiKey }));
   const dshCode = $derived(dshExample(apiKey));
 
   $effect(() => {
@@ -140,37 +138,10 @@
         <ShieldCheck class="size-3.5 shrink-0" />
         <span class="min-w-0 truncate">Agent hooks</span>
       </button>
-      <HoverCard.Root openDelay={120} closeDelay={160}>
-        <HoverCard.Trigger
-          class={`block size-1.5 shrink-0 rounded-full ${apiKeyDotClass}`}
-          aria-label={`Hooks status: ${apiKeyStatus}`}
-        />
-        <HoverCard.Content
-          side="bottom"
-          align="start"
-          sideOffset={6}
-          class="z-(--z-shell-overlay) w-[min(26rem,calc(100vw-2rem))] rounded-md border-border p-3 shadow-md"
-        >
-          <div class="flex items-center justify-between gap-3">
-            <div class="inline-flex items-center gap-1.5 text-caption font-medium leading-none text-foreground">
-              <span class={`size-1.5 rounded-full ${apiKeyDotClass}`}></span>
-              {apiKeyStatus}
-            </div>
-            <a
-              href={apiKeysHref}
-              class="inline-flex items-center gap-1 text-caption font-medium leading-none text-muted-foreground no-underline hover:text-foreground"
-            >
-              <KeyRound class="size-3" />
-              API key
-              <ChevronRight class="size-3" />
-            </a>
-          </div>
-          <p class="mt-2 text-caption leading-4 text-muted-foreground">
-            Guard hooks evaluate each tool call against this project's guardrails before the agent
-            runs it.
-          </p>
-        </HoverCard.Content>
-      </HoverCard.Root>
+      <SetupStatusHover
+        checks={effectiveStatusChecks}
+        hint="Guard hooks evaluate each tool call against this project's guardrails before the agent runs it."
+      />
     </div>
 
     <div class={guideContainerClass('sdk')}>
@@ -186,52 +157,30 @@
         <Code class="size-3.5 shrink-0" />
         <span class="min-w-0 truncate">SDK</span>
       </button>
-      <HoverCard.Root openDelay={120} closeDelay={160}>
-        <HoverCard.Trigger
-          class={`block size-1.5 shrink-0 rounded-full ${apiKeyDotClass}`}
-          aria-label={`SDK status: ${apiKeyStatus}`}
-        />
-        <HoverCard.Content
-          side="bottom"
-          align="start"
-          sideOffset={6}
-          class="z-(--z-shell-overlay) w-[min(26rem,calc(100vw-2rem))] rounded-md border-border p-3 shadow-md"
-        >
-          <div class="flex items-center justify-between gap-3">
-            <div class="inline-flex items-center gap-1.5 text-caption font-medium leading-none text-foreground">
-              <span class={`size-1.5 rounded-full ${apiKeyDotClass}`}></span>
-              {apiKeyStatus}
-            </div>
-            <a
-              href={apiKeysHref}
-              class="inline-flex items-center gap-1 text-caption font-medium leading-none text-muted-foreground no-underline hover:text-foreground"
-            >
-              <KeyRound class="size-3" />
-              API key
-              <ChevronRight class="size-3" />
-            </a>
-          </div>
-          <div class="mt-2 flex min-w-0 items-center gap-2 rounded-md bg-muted/20 px-2 py-1.5">
-            <Code class="size-3.5 shrink-0 text-muted-foreground" />
-            <span class="shrink-0 text-caption font-medium text-muted-foreground">Base URL</span>
-            <code class="min-w-0 flex-1 truncate font-mono text-caption text-foreground"
-              >{apiBaseUrl}</code
-            >
-            <button
-              type="button"
-              class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
-              aria-label="Copy API base URL"
-              onclick={() => void copyEndpoint()}
-            >
-              {#if copiedEndpoint === 'api'}
-                <Check class="size-3" />
-              {:else}
-                <Copy class="size-3" />
-              {/if}
-            </button>
-          </div>
-        </HoverCard.Content>
-      </HoverCard.Root>
+      <SetupStatusHover
+        checks={effectiveStatusChecks}
+        hint="Create a new key in API keys if you need the full secret again."
+      >
+        <div class="mt-2 flex min-w-0 items-center gap-2 rounded-md bg-muted/20 px-2 py-1.5">
+          <Code class="size-3.5 shrink-0 text-muted-foreground" />
+          <span class="shrink-0 text-caption font-medium text-muted-foreground">Base URL</span>
+          <code class="min-w-0 flex-1 truncate font-mono text-caption text-foreground"
+            >{apiBaseUrl}</code
+          >
+          <button
+            type="button"
+            class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+            aria-label="Copy API base URL"
+            onclick={() => void copyEndpoint()}
+          >
+            {#if copiedEndpoint === 'api'}
+              <Check class="size-3" />
+            {:else}
+              <Copy class="size-3" />
+            {/if}
+          </button>
+        </div>
+      </SetupStatusHover>
     </div>
 
     <div class={guideContainerClass('dsh')}>
@@ -257,6 +206,12 @@
       role="tabpanel"
       aria-labelledby="quickstart-hooks-tab"
     >
+      {#if desktopHost}
+        <div class="mb-2.5">
+          <DesktopAgentAction />
+        </div>
+        <p class="mb-1.5 text-caption leading-4 text-muted-foreground">Or install from the terminal</p>
+      {/if}
       <CodeExamplePanel
         languages={[{ value: 'bash', label: 'Bash', icon: '/icons/terminal.svg' }]}
         activeLanguage="bash"

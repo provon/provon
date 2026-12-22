@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiSdkExample } from './example-snippets';
+import { apiSdkExample, hooksExample } from './example-snippets';
 
 const input = { apiBaseUrl: 'https://guard.self-hosted.example', apiKey: 'pvk_test' };
 
@@ -28,5 +28,19 @@ describe('apiSdkExample', () => {
     expect(apiSdkExample('sdk-ts', { apiBaseUrl: input.apiBaseUrl })).toContain(
       "apiKey: '<PROVON_API_KEY>'",
     );
+  });
+});
+
+describe('hooksExample', () => {
+  it('saves the selected project API key before installing hooks', () => {
+    const code = hooksExample({ projectId: 'project_123', apiKey: 'pvk_test' });
+    expect(code).toContain("provon auth token set --api-key 'pvk_test' --project 'project_123'");
+    expect(code).toContain('provon hook install');
+    expect(code).not.toContain('provon auth login');
+  });
+
+  it('shows placeholders when the key is not available', () => {
+    const code = hooksExample({ projectId: 'project_123' });
+    expect(code).toContain("--api-key '<PROVON_API_KEY>' --project 'project_123'");
   });
 });

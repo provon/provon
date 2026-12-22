@@ -5,6 +5,8 @@ import type {
 import { createDrizzleBackedAuthEmailTokenService } from '../bindings/auth-email-tokens.js';
 import { AuthService } from '../auth/service.js';
 import { createAuthHandle, createAuthWorkspaceSessionProvider } from '../auth/handle.js';
+import { createDesktopSessionIssuer } from '../auth/desktop-session.js';
+import { createDrizzleAuthIdentityStore } from '@provon/meta-store/auth/auth-identity-store';
 import type { AuthHandle } from '../auth/types.js';
 import { createWorkspaceSessionHandle } from '../auth/workspace-session-provider.js';
 import type { WorkspaceSessionProvider } from '../auth/workspace-session-provider.js';
@@ -96,8 +98,16 @@ export function createPlatformServices(
     apiKeyStore: analysisStores.projectApiKeyStore,
     ...(gatewayUsageLimitStore ? { usageLimitStore: gatewayUsageLimitStore } : {}),
   });
+  const authIdentityStore = createDrizzleAuthIdentityStore({ db: metaDb as MetaDb });
   const userAccessTokens = new UserAccessTokenService({
     store: analysisStores.userDelegatedAccessStore,
+    desktopHandoff: {
+      loadUser: (userId) => authIdentityStore.findUserById(userId),
+      sessionIssuer: createDesktopSessionIssuer({
+        secret: options.authSecret,
+        env: options.env,
+      }),
+    },
   });
   const projectConnectors = new ProjectConnectorsService({
     projectConnectorsStore: analysisStores.projectConnectorsStore,

@@ -20,6 +20,7 @@ export const AUTH_BACKEND_BASE_PATH = '/auth';
 export const WORKSPACE_SESSION_PATH = '/_workspace/session';
 export const USER_AUTHORIZATION_PATH = '/v1/auth/user-access/authorize';
 export const USER_ACCESS_TOKEN_PATH = '/v1/auth/user-access/token';
+export const USER_SESSION_EXCHANGE_PATH = '/v1/auth/user-access/session';
 export const USER_ACCESS_REVOCATION_PATH = '/v1/auth/user-access/revoke';
 /** Browser page the user-access OAuth flow returns to before resuming authorization. */
 export const USER_AUTHORIZATION_RETURN_PATH = USER_AUTHORIZATION_UI_PATH;

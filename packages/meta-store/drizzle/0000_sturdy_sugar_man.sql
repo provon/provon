@@ -236,7 +236,7 @@ CREATE TABLE `user_authorization_codes` (
 	`client_id` text NOT NULL,
 	`redirect_uri` text NOT NULL,
 	`code_challenge` text NOT NULL,
-	`default_project_id` text NOT NULL,
+	`default_project_id` text,
 	`expires_at` integer NOT NULL,
 	`consumed_at` integer,
 	`created_at` integer NOT NULL,

@@ -4,6 +4,7 @@ import {
   normalizeInternalAuthCallbackPath,
   type InternalAuthCallbackPath,
 } from '@provon/auth/paths';
+import { getDesktopHost } from '$lib/desktop-host';
 import { rememberLastAuthMethodInBrowser } from './last-auth-method';
 import { ApiClient } from '$lib/api/client';
 import { signInWithCredentials, signOutWorkspace, startAuthProvider } from '$lib/api/auth';
@@ -13,7 +14,7 @@ const authClient = new ApiClient({ scope: 'root' });
 
 export type WorkspaceSignOutResult =
   | { ok: true; redirectTo: InternalAuthCallbackPath }
-  | { ok: false; error: string };
+  | { ok: false; error: string; cancelled?: boolean };
 
 const DEFAULT_SIGN_OUT_REDIRECT = normalizeInternalAuthCallbackPath(SIGN_IN_UI_PATH)!;
 
@@ -63,6 +64,11 @@ export async function signOutOfWorkspace(
 ): Promise<WorkspaceSignOutResult> {
   const callbackUrl =
     normalizeInternalAuthCallbackPath(input.callbackUrl) ?? DEFAULT_SIGN_OUT_REDIRECT;
+  const desktopHost = getDesktopHost();
+  if (desktopHost?.prepareSignOut) {
+    const proceed = await desktopHost.prepareSignOut();
+    if (!proceed) return { ok: false, error: 'Sign out cancelled.', cancelled: true };
+  }
   try {
     await signOutWorkspace(authClient, { callbackUrl });
     return { ok: true, redirectTo: callbackUrl };

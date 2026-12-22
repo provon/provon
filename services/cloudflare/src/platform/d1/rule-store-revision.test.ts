@@ -113,3 +113,16 @@ describe('DrizzleRuleStore revision guard on D1', () => {
     ).resolves.toBeNull();
   });
 });
+
+describe('DrizzleRuleStore ensureRules on D1', () => {
+  it('seeds a builtin-sized rule set without exceeding the bound-parameter limit', async () => {
+    const projectId = await seedProject();
+    const rules = store();
+    // 23 rules bind 230 parameters; one statement would overflow D1's 100-parameter cap.
+    const seeded = Array.from({ length: 23 }, () =>
+      makeStored(makeRule({ id: uniq('rule'), key: uniq('key') })),
+    );
+    await rules.ensureRules(projectId, seeded);
+    expect(await rules.listRules(projectId)).toHaveLength(seeded.length);
+  });
+});

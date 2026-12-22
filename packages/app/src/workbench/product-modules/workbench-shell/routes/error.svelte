@@ -40,41 +40,41 @@
 </svelte:head>
 
 <EntryPageLayout>
-  <header class="error-header">
-    <a href="/" aria-label="Go to workspace">
+  <div class="error-shell">
+    <a class="error-brand" href="/" aria-label="Provon home">
       <BrandLockup />
     </a>
-  </header>
 
-  <main class="error-panel" aria-labelledby="error-title">
-    <div class="error-symbol" aria-hidden="true">
-      <CircleAlert class="size-5" />
-    </div>
+    <main class="error-panel" aria-labelledby="error-title">
+      <div class="error-symbol" aria-hidden="true">
+        <CircleAlert class="size-5" />
+      </div>
 
-    <p class="error-eyebrow">{eyebrow}</p>
-    <h1 id="error-title">{title}</h1>
-    <p class="error-description">{description}</p>
+      <p class="error-eyebrow">{eyebrow}</p>
+      <h1 id="error-title">{title}</h1>
+      <p class="error-description">{description}</p>
 
-    <div class="error-actions">
-      <Button href="/" size="lg" class="min-w-32 gap-1.5">
-        <House class="size-3.5" />
-        Go to workspace
-      </Button>
-      {#if isNotFound || isForbidden}
-        <Button variant="outline" size="lg" class="min-w-28 gap-1.5" onclick={goBack}>
-          <ArrowLeft class="size-3.5" />
-          Go back
+      <div class="error-actions">
+        <Button href="/" size="lg" class="min-w-32 gap-1.5">
+          <House class="size-3.5" />
+          Go to workspace
         </Button>
-      {:else}
-        <Button variant="outline" size="lg" class="min-w-28 gap-1.5" onclick={retry}>
-          <RefreshCw class="size-3.5" />
-          Try again
-        </Button>
-      {/if}
-    </div>
-  </main>
+        {#if isNotFound || isForbidden}
+          <Button variant="outline" size="lg" class="min-w-28 gap-1.5" onclick={goBack}>
+            <ArrowLeft class="size-3.5" />
+            Go back
+          </Button>
+        {:else}
+          <Button variant="outline" size="lg" class="min-w-28 gap-1.5" onclick={retry}>
+            <RefreshCw class="size-3.5" />
+            Try again
+          </Button>
+        {/if}
+      </div>
+    </main>
 
-  <p class="error-footnote">Error {page.status}</p>
+    <p class="error-footnote">Error {page.status}</p>
+  </div>
 </EntryPageLayout>
 
 <style>
@@ -83,31 +83,38 @@
     overflow: auto;
   }
 
-  .error-header {
-    position: fixed;
-    inset: max(24px, env(safe-area-inset-top)) auto auto
-      max(28px, env(safe-area-inset-left));
+  /* Centered column like AuthCardShell: the brand sits above the card so the
+     desktop traffic lights never cover it. */
+  .error-shell {
+    width: min(100%, 520px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
   }
 
-  .error-header a {
+  .error-brand {
     display: inline-flex;
-    border-radius: var(--radius);
+    margin-bottom: 4px;
+    border-radius: var(--radius-sm);
+    color: var(--foreground);
+    text-decoration: none;
     outline: none;
   }
 
-  .error-header a:focus-visible {
+  .error-brand:focus-visible {
     box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 30%, transparent);
   }
 
   .error-panel {
-    width: min(100%, 520px);
+    width: 100%;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     padding: 40px;
     border: 1px solid var(--border);
     border-radius: 20px;
-    background: var(--muted);
+    background: var(--card);
     box-shadow: none;
   }
 
@@ -117,10 +124,9 @@
     width: 44px;
     height: 44px;
     margin-bottom: 28px;
-    border: 1px solid var(--border);
     border-radius: 999px;
-    background: var(--card);
-    color: var(--foreground);
+    background: var(--muted);
+    color: var(--muted-foreground);
   }
 
   .error-eyebrow {
@@ -135,18 +141,18 @@
   h1 {
     margin: 0;
     color: var(--foreground);
-    font-size: clamp(1.75rem, 5vw, 2.25rem);
-    line-height: 1.12;
+    font-size: var(--text-panel-title);
+    line-height: var(--text-panel-title--line-height);
     font-weight: 500;
-    letter-spacing: -0.02em;
+    letter-spacing: var(--tracking-tight-title);
   }
 
   .error-description {
     max-width: 420px;
-    margin: 14px 0 0;
+    margin: 12px 0 0;
     color: var(--muted-foreground);
-    font-size: 0.9375rem;
-    line-height: 1.6;
+    font-size: var(--text-body);
+    line-height: var(--leading-copy);
   }
 
   .error-actions {
@@ -165,12 +171,6 @@
   }
 
   @media (max-width: 640px) {
-    .error-header {
-      position: absolute;
-      inset: max(20px, env(safe-area-inset-top)) auto auto
-        max(20px, env(safe-area-inset-left));
-    }
-
     .error-panel {
       padding: 28px 24px;
     }

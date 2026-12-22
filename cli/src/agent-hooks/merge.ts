@@ -410,6 +410,9 @@ export function stableNodeExecutable(execPath: string = process.execPath): strin
   return execPath;
 }
 
+/** Executable that desktop shims export so hook commands bake the stable shim path. */
+export const HOOK_LAUNCHER_ENV = 'PROVON_HOOK_LAUNCHER';
+
 /**
  * Shell tokens that launch this CLI entry without consulting PATH.
  *
@@ -423,9 +426,18 @@ export function stableNodeExecutable(execPath: string = process.execPath): strin
  * entry path is unavailable (embedded/test hosts).
  */
 export function hookLauncher(): string {
-  const node = shellQuote(stableNodeExecutable());
+  const [command, ...args] = hookLaunchArgv();
+  return command === 'provon' && args.length === 0
+    ? command
+    : [command, ...args].map(shellQuote).join(' ');
+}
+
+/** Shared by shell-based hooks and agents that spawn an executable directly. */
+export function hookLaunchArgv(): [string, ...string[]] {
+  const configured = process.env[HOOK_LAUNCHER_ENV]?.trim();
+  if (configured) return [configured];
   const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-  return entry ? `${node} ${shellQuote(entry)}` : 'provon';
+  return entry ? [stableNodeExecutable(), entry] : ['provon'];
 }
 
 function shellQuote(value: string): string {
@@ -593,6 +605,24 @@ function isAppendElement(el: TraceConfigElement): boolean {
 }
 
 /**
+ * Parse the PROVON_TRACE_CONFIG elements baked into one Provon-owned hook
+ * command. Guard commands carry a single object; trace commands carry an
+ * object or an array when `--append` added targets.
+ */
+export function hookCommandConfigElements(cmd: string): TraceConfigElement[] {
+  const rawConfig = parseBakedEnv(cmd)[CONFIG_ENV];
+  if (!rawConfig) return [];
+  try {
+    const parsed = JSON.parse(rawConfig);
+    return (Array.isArray(parsed) ? parsed : [parsed]).filter(
+      (el): el is TraceConfigElement => el != null && typeof el === 'object' && !Array.isArray(el),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Every trace reporting target already baked into an existing hooks map.
  * Config-style commands contribute their PROVON_TRACE_CONFIG elements (object or
  * array). Deduped because the same env block is baked into multiple events.
@@ -618,18 +648,7 @@ export function extractConfigElements(events: Record<string, HookEntry[]>): Trac
         const cmd = hook?.command;
         if (!cmd) continue;
         if (!isProvonTraceCommand(cmd)) continue;
-        const baked = parseBakedEnv(cmd);
-        const rawConfig = baked[CONFIG_ENV];
-        if (rawConfig) {
-          try {
-            const parsed = JSON.parse(rawConfig);
-            for (const el of Array.isArray(parsed) ? parsed : [parsed]) {
-              if (el != null && typeof el === 'object' && !Array.isArray(el)) push(el);
-            }
-          } catch {
-            /* unparseable config → treat as contributing nothing */
-          }
-        }
+        for (const el of hookCommandConfigElements(cmd)) push(el);
       }
     }
   }

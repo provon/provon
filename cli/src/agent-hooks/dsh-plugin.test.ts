@@ -83,6 +83,7 @@ describe('writeDshPluginConfig', () => {
     const result = writeDshPluginConfig('web', {
       apiKey: 'sk_secret',
       apiOrigin: 'https://api.example',
+      projectId: 'project_a',
       mode: 'protect',
     });
 
@@ -91,6 +92,7 @@ describe('writeDshPluginConfig', () => {
     expect(written).toContain('id: provon');
     expect(written).toContain('apiKey: sk_secret');
     expect(written).toContain('apiOrigin: https://api.example');
+    expect(written).toContain('projectId: project_a');
     expect(written).toContain('mode: protect');
     expect(fs.readFileSync(result.backup!, 'utf8')).toContain('# user comment');
 
@@ -100,6 +102,7 @@ describe('writeDshPluginConfig', () => {
     expect(again.match(/id: provon/g)).toHaveLength(1);
     expect(again).toContain('guardFailMode: closed');
     expect(again).toContain('apiKey: sk_secret');
+    expect(again).toContain('projectId: project_a');
   });
 });
 
@@ -114,6 +117,7 @@ describe('installDshPlugin', () => {
       profile: 'web',
       apiKey: 'sk_test',
       apiOrigin: 'https://api.provon.dev',
+      projectId: 'project_a',
       runner: run,
     });
 
@@ -121,9 +125,9 @@ describe('installDshPlugin', () => {
     expect(result.installed).toBe(true);
     expect(result.profile).toBe('web');
     expect(result.keyConfigured).toBe(true);
-    expect(
-      fs.readFileSync(path.join(home, 'profiles', 'web', 'cordis.patch.yml'), 'utf8'),
-    ).toContain('sk_test');
+    const patch = fs.readFileSync(path.join(home, 'profiles', 'web', 'cordis.patch.yml'), 'utf8');
+    expect(patch).toContain('sk_test');
+    expect(patch).toContain('projectId: project_a');
   });
 
   it('persists the selected memoryMode through the install path', () => {
@@ -178,10 +182,15 @@ describe('installDshPlugin', () => {
 });
 
 describe('uninstallDshPlugin', () => {
-  it('runs the dsh plugin remove command for the profile', () => {
+  it('runs the dsh plugin remove command and clears the Provon config', () => {
     const home = tempHome();
     process.env.DSH_HOME = home;
-    profileDir(home, 'web');
+    const dir = profileDir(home, 'web');
+    const patch = path.join(dir, 'cordis.patch.yml');
+    fs.writeFileSync(
+      patch,
+      '- id: other\n  config:\n    keep: true\n- id: provon\n  config:\n    apiKey: sk_secret_value\n',
+    );
     const run = runnerWith(() => ({ status: 0 }));
 
     const result = uninstallDshPlugin({ profile: 'web', runner: run });
@@ -189,6 +198,10 @@ describe('uninstallDshPlugin', () => {
     expect(run).toHaveBeenCalledWith(['plugin', '--profile', 'web', 'remove', '@provon/dsh']);
     expect(result.removedFromDsh).toBe(true);
     expect(result).not.toHaveProperty('legacyCleanup');
+    const written = fs.readFileSync(patch, 'utf8');
+    expect(written).not.toContain('id: provon');
+    expect(written).not.toContain('sk_secret_value');
+    expect(written).toContain('id: other');
   });
 });
 
@@ -199,12 +212,87 @@ describe('dshPluginStatus', () => {
     const dir = profileDir(home, 'web');
     fs.writeFileSync(
       path.join(dir, 'cordis.patch.yml'),
-      '- id: provon\n  config:\n    apiKey: sk_secret_value\n    mode: protect\n',
+      '- id: provon\n  config:\n    apiKey: sk_secret_value\n    projectId: project_a\n    mode: protect\n',
     );
     const status = dshPluginStatus({ profile: 'web' });
+    expect(status.detected).toBe(true);
     expect(status.selectedProfile).toBe('web');
     expect(status.keyConfigured).toBe(true);
+    expect(status.projectId).toBe('project_a');
     expect(status.mode).toBe('protect');
+    expect(status.profileStatuses).toEqual([
+      expect.objectContaining({
+        profile: 'web',
+        projectId: 'project_a',
+        configPath: path.join(dir, 'cordis.patch.yml'),
+        manifestPath: path.join(dir, 'package.json'),
+      }),
+    ]);
     expect(JSON.stringify(status)).not.toContain('sk_secret_value');
+  });
+
+  it('reports every profile when several exist', () => {
+    const home = tempHome();
+    process.env.DSH_HOME = home;
+    const web = profileDir(home, 'web');
+    const desktop = profileDir(home, 'desktop');
+    fs.writeFileSync(
+      path.join(web, 'package.json'),
+      JSON.stringify({ dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@provon/dsh'] } } }),
+    );
+    fs.writeFileSync(
+      path.join(web, 'cordis.patch.yml'),
+      '- id: provon\n  config:\n    apiKey: sk_secret_value\n    projectId: project_a\n',
+    );
+    fs.writeFileSync(
+      path.join(desktop, 'package.json'),
+      JSON.stringify({ dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } } }),
+    );
+
+    const status = dshPluginStatus();
+
+    expect(status.detected).toBe(true);
+    expect(status.profiles).toEqual(['desktop', 'web']);
+    expect(status.selectedProfile).toBeNull();
+    expect(status.bundleInstalled).toBe(false);
+    expect(status.profileStatuses).toEqual([
+      expect.objectContaining({ profile: 'desktop', bundleInstalled: false, projectId: null }),
+      expect.objectContaining({
+        profile: 'web',
+        bundleInstalled: true,
+        projectId: 'project_a',
+      }),
+    ]);
+  });
+
+  it('resolves each profile key through its own apiKeyEnv like dsh does', () => {
+    const home = tempHome();
+    process.env.DSH_HOME = home;
+    const web = profileDir(home, 'web');
+    const desktop = profileDir(home, 'desktop');
+    fs.writeFileSync(
+      path.join(web, 'cordis.patch.yml'),
+      '- id: provon\n  config:\n    apiKeyEnv: PROVON_WEB_KEY\n',
+    );
+    fs.writeFileSync(
+      path.join(desktop, 'cordis.patch.yml'),
+      '- id: provon\n  config:\n    apiKeyEnv: PROVON_DESKTOP_KEY\n',
+    );
+    const previousWebKey = process.env.PROVON_WEB_KEY;
+    const previousDesktopKey = process.env.PROVON_DESKTOP_KEY;
+    process.env.PROVON_WEB_KEY = 'sk_web';
+    delete process.env.PROVON_DESKTOP_KEY;
+    try {
+      const status = dshPluginStatus();
+      expect(status.profileStatuses).toEqual([
+        expect.objectContaining({ profile: 'desktop', keyConfigured: false }),
+        expect.objectContaining({ profile: 'web', keyConfigured: true }),
+      ]);
+    } finally {
+      if (previousWebKey === undefined) delete process.env.PROVON_WEB_KEY;
+      else process.env.PROVON_WEB_KEY = previousWebKey;
+      if (previousDesktopKey === undefined) delete process.env.PROVON_DESKTOP_KEY;
+      else process.env.PROVON_DESKTOP_KEY = previousDesktopKey;
+    }
   });
 });

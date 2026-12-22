@@ -15,6 +15,7 @@ export const PROVON_AUTHORIZATION_CODE_PREFIX = 'uac_provon_';
 export const PROVON_ACCESS_TOKEN_PREFIX = 'uat_provon_';
 export const PROVON_REFRESH_TOKEN_PREFIX = 'urt_provon_';
 export const PROVON_CLI_CLIENT_ID = 'provon-cli';
+export const PROVON_DESKTOP_CLIENT_ID = 'provon-desktop';
 
 export const AUTHORIZATION_CODE_TTL_MS = 5 * 60 * 1000;
 export const ACCESS_TOKEN_TTL_MS = 15 * 60 * 1000;
@@ -60,7 +61,8 @@ export interface AuthorizationCodeInput {
   clientId: string;
   redirectUri: string;
   codeChallenge: string;
-  defaultProjectId: string;
+  /** Null for native clients that do not bind an initial project (the desktop client). */
+  defaultProjectId: string | null;
   expiresAt: number;
   now: number;
 }
@@ -82,9 +84,17 @@ export interface AuthorizationCodeExchangeInput extends AccessGrantMaterial {
   codeChallenge: string;
 }
 
-export interface AuthorizationCodeExchange {
+export interface AuthorizationCodeSubject {
   userId: string;
-  defaultProjectId: string;
+  defaultProjectId: string | null;
+}
+
+export interface AuthorizationCodeConsumptionInput {
+  codeHash: string;
+  clientId: string;
+  redirectUri: string;
+  codeChallenge: string;
+  now: number;
 }
 
 export interface RefreshTokenRotationInput {
@@ -114,7 +124,11 @@ export interface OAuthGrantStore {
   createAuthorizationCode(input: AuthorizationCodeInput): Promise<void>;
   exchangeAuthorizationCode(
     input: AuthorizationCodeExchangeInput,
-  ): Promise<AuthorizationCodeExchange | null>;
+  ): Promise<AuthorizationCodeSubject | null>;
+  /** Atomically marks a matching authorization code consumed; returns null when it was already used, expired, or mismatched. */
+  consumeAuthorizationCode(
+    input: AuthorizationCodeConsumptionInput,
+  ): Promise<AuthorizationCodeSubject | null>;
   rotateRefreshToken(input: RefreshTokenRotationInput): Promise<RefreshTokenRotation>;
   resolveAccessToken(input: {
     accessTokenHash: string;

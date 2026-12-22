@@ -111,6 +111,18 @@ import {
   } = $props();
 
   const client = $derived(apiClient.withProject(projectId));
+  const projectSlug = $derived(page.url.pathname.split('/').filter(Boolean)[1] ?? '');
+
+  function openConnectionGuide(): void {
+    const trigger = document.getElementById('project-quickstart-trigger');
+    if (trigger instanceof HTMLElement) {
+      trigger.click();
+      return;
+    }
+    if (projectSlug) {
+      window.location.assign(`/projects/${encodeURIComponent(projectSlug)}/api-keys`);
+    }
+  }
 
   const pagination = createTracePagination(() => client);
   const traces = $derived(pagination.traces);
@@ -458,8 +470,23 @@ import {
       <EmptyState
         illustration="traces"
         title="No traces yet"
-        description="Send an API request or install agent hooks to see traces here."
-      />
+        description="Connect an agent with hooks or the SDK, or send an API request, to see traces here."
+      >
+        {#snippet actions()}
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <Button type="button" class="h-9 gap-1.5 text-body" onclick={openConnectionGuide}>
+              Connect an agent
+            </Button>
+            <Button
+              href={`/projects/${encodeURIComponent(projectSlug)}/api-keys`}
+              variant="outline"
+              class="h-9 text-body"
+            >
+              API keys
+            </Button>
+          </div>
+        {/snippet}
+      </EmptyState>
     {/if}
   {/snippet}
 

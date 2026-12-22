@@ -61,6 +61,17 @@ describe('hook command ownership', () => {
     expect(launcher).toContain(path.resolve(process.argv[1] ?? ''));
   });
 
+  it('uses the configured desktop shim launcher instead of node + entry', () => {
+    const previous = process.env.PROVON_HOOK_LAUNCHER;
+    process.env.PROVON_HOOK_LAUNCHER = '/Users/test/.provon/bin/provon';
+    try {
+      expect(hookLauncher()).toBe("'/Users/test/.provon/bin/provon'");
+    } finally {
+      if (previous === undefined) delete process.env.PROVON_HOOK_LAUNCHER;
+      else process.env.PROVON_HOOK_LAUNCHER = previous;
+    }
+  });
+
   it('prefers the upgrade-stable Homebrew symlink over a versioned Cellar path', () => {
     const versioned = '/opt/homebrew/Cellar/node@22/22.23.5_3/bin/node';
     // On this machine the stable symlink exists; elsewhere the helper falls

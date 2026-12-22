@@ -175,7 +175,7 @@
     </span>
     <div class="min-w-0 flex-1">
       <h3 id="first-rule-title" class="text-body font-semibold text-foreground">
-        {configured ? 'Your first rule is active' : 'Add one rule to block a term'}
+        {configured ? 'Your rule is active' : 'Add one rule to block a term'}
       </h3>
       {#if !compact}
         <p class="mt-0.5 text-caption leading-relaxed text-muted-foreground">

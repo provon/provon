@@ -12,6 +12,9 @@ import { ruleFamilySettings, rules } from '../schema/rules.js';
 
 type RuleRow = typeof rules.$inferSelect;
 
+/** Cloudflare D1 caps a single statement at 100 bound parameters. */
+const MAX_BOUND_PARAMETERS = 100;
+
 /**
  * Drizzle adapter over the unified `rules` and `rule_family_settings` tables.
  * It is driver-neutral: the same implementation runs on Node libSQL and
@@ -62,23 +65,29 @@ export class DrizzleRuleStore implements RuleStore {
   async ensureRules(projectId: string, seeded: readonly StoredRule[]): Promise<void> {
     if (seeded.length === 0) return;
     const now = Date.now();
-    await this.db
-      .insert(rules)
-      .values(
-        seeded.map((stored) => ({
-          id: stored.rule.id,
-          projectId,
-          owner: stored.owner,
-          bindingId: stored.bindingId,
-          ruleKey: naturalKey(stored),
-          enabled: stored.rule.enabled,
-          revision: stored.revision,
-          ruleJson: stored.rule,
-          createdAt: stored.createdAt || now,
-          updatedAt: stored.updatedAt || now,
-        })),
-      )
-      .onConflictDoNothing();
+    const rows = seeded.map((stored) => ({
+      id: stored.rule.id,
+      projectId,
+      owner: stored.owner,
+      bindingId: stored.bindingId,
+      ruleKey: naturalKey(stored),
+      enabled: stored.rule.enabled,
+      revision: stored.revision,
+      ruleJson: stored.rule,
+      createdAt: stored.createdAt || now,
+      updatedAt: stored.updatedAt || now,
+    }));
+    // Seeding the builtin set exceeds D1's per-statement bound-parameter cap, so
+    // insert in batches sized from the row's column count. The insert is
+    // idempotent (ON CONFLICT DO NOTHING), so partial progress stays retryable.
+    const columnsPerRow = Object.keys(rows[0]!).length;
+    const batchSize = Math.max(1, Math.floor(MAX_BOUND_PARAMETERS / columnsPerRow));
+    for (let start = 0; start < rows.length; start += batchSize) {
+      await this.db
+        .insert(rules)
+        .values(rows.slice(start, start + batchSize))
+        .onConflictDoNothing();
+    }
   }
 
   async updateRule(

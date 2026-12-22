@@ -60,9 +60,11 @@ if decision.decision == "deny":
     raise RuntimeError(decision.reason or "Tool call blocked by Provon")`;
 }
 
-export function hooksExample(): string {
-  return `# Authenticate with the project that should guard these sessions
-provon auth login
+export function hooksExample(input: { projectId?: string; apiKey?: string | null } = {}): string {
+  const apiKey = input.apiKey?.trim() ? shellQuote(input.apiKey.trim()) : "'<PROVON_API_KEY>'";
+  const projectId = input.projectId?.trim() ? shellQuote(input.projectId.trim()) : "'<PROJECT_ID>'";
+  return `# Save this project's API key for the CLI (Workbench → API keys)
+provon auth token set --api-key ${apiKey} --project ${projectId}
 
 # Install the Agent Hook: tool-call decisions plus session evidence in one step
 provon hook install
@@ -74,6 +76,10 @@ provon hook install
 # provon hook install --project-dir .
 
 # Then configure rules in the Provon Workbench → Rules`;
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 export function dshExample(apiKey?: string | null): string {

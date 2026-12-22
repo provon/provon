@@ -10,7 +10,12 @@ import { markProviderVerifiedEmail } from '../email/provider-verification.js';
 import { createAuthProviders, type AuthProviderEnvironment } from './auth-providers/index.js';
 import { AUTH_SESSION_ISSUED_AT_CLAIM, isJwtSessionFresh } from './session-claims.js';
 import { parseWorkbenchOrigins } from './workbench-origins.js';
-import { authSessionCookieName, DEFAULT_SECURE_SESSION_COOKIE_NAME } from './session-cookies.js';
+import { restoreTrustedPublicOrigin } from './public-origin.js';
+import {
+  authCookieDomain,
+  authSessionCookieName,
+  DEFAULT_SECURE_SESSION_COOKIE_NAME,
+} from './session-cookies.js';
 
 const workspaceOrganizations = Symbol('workspaceOrganizations');
 
@@ -148,10 +153,20 @@ export function createAuthConfig({
   return { config, metaDatabase };
 }
 
-export function authCookieDomain(env: AuthProviderEnvironment): string | undefined {
-  const value = (env as Record<string, string | undefined>).PROVON_AUTH_COOKIE_DOMAIN?.trim();
-  if (!value) return undefined;
-  return value.startsWith('.') ? value : `.${value}`;
+/**
+ * Restores the trusted public origin of an auth request from forwarded headers.
+ * Shared by the AuthJS handler and the desktop session issuer so both resolve
+ * the same public URL (and therefore the same session cookie identity).
+ */
+export function authPublicRequest(
+  request: Request,
+  env: AuthProviderEnvironment,
+  trustHost?: boolean,
+): Request {
+  return restoreTrustedPublicOrigin(request, {
+    trustHost: trustHost ?? shouldTrustHost(env),
+    allowedOrigins: authPublicOrigins(env),
+  });
 }
 
 export function normalizedWorkbenchOrigin(env: AuthProviderEnvironment): string | undefined {

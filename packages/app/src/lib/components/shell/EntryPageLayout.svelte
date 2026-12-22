@@ -8,6 +8,7 @@
 </script>
 
 <div class="entry-page-layout" class:viewport-bound={viewportBound}>
+  <div class="window-drag-band" data-window-drag aria-hidden="true"></div>
   {@render children()}
 </div>
 
@@ -38,6 +39,30 @@
   .entry-page-layout.viewport-bound {
     height: 100svh;
     min-height: 0;
+  }
+
+  /* Desktop window chrome: entry pages have no top bar, so a fixed top band
+     keeps the frameless window draggable and the content clears the traffic
+     lights. Browser deployments never set data-platform. */
+  .window-drag-band {
+    display: none;
+  }
+
+  :global(html[data-platform]) .window-drag-band {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--provon-titlebar-height, 44px);
+    -webkit-app-region: drag;
+  }
+
+  :global(html[data-platform][data-fullscreen]) .window-drag-band {
+    display: none;
+  }
+
+  :global(html[data-platform]) .entry-page-layout {
+    padding-top: max(28px, var(--provon-titlebar-height, 0px), env(safe-area-inset-top));
+    padding-bottom: max(28px, var(--provon-titlebar-height, 0px), env(safe-area-inset-bottom));
   }
 
   @media (max-height: 640px) {

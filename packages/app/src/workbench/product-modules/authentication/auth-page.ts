@@ -16,6 +16,7 @@ export function createAuthPageLoad(mode: AuthPageMode): Load<Record<string, stri
     return {
       callbackUrl,
       callbackUrlExplicit: shouldExposeCallbackUrl(requestedCallbackUrl),
+      provider: url.searchParams.get('provider') ?? '',
       email: url.searchParams.get('email') ?? '',
       mode,
       verification: url.searchParams.get('verification') ?? '',

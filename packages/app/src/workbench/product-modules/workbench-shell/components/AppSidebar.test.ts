@@ -19,3 +19,9 @@ describe('AppSidebar account menu', () => {
     expect(source).not.toContain('NavigationLayoutSwitch');
   });
 });
+
+describe('AppSidebar desktop window chrome', () => {
+  it('marks the sidebar header as a window drag row', () => {
+    expect(source).toContain('<Sidebar.Header data-window-drag>');
+  });
+});

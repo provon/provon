@@ -86,7 +86,9 @@
     try {
       const result = await signOutOfWorkspace({ callbackUrl: '/login' });
       if (!result.ok) {
-        toast.error('Sign out failed', { description: result.error });
+        if (!result.cancelled) {
+          toast.error('Sign out failed', { description: result.error });
+        }
         return;
       }
       window.location.assign(result.redirectTo);

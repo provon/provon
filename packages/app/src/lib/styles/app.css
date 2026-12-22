@@ -683,3 +683,79 @@ h3 {
     padding-inline: 0.375rem;
   }
 }
+
+/*
+  Desktop window chrome. The desktop preload marks the document with
+  `data-platform`, mirrors native fullscreen through `data-fullscreen`, and
+  injects the host's frame geometry as CSS custom properties:
+
+    --provon-titlebar-height      draggable strip height on entry pages
+    --provon-frame-inset-top      Y below which leading-edge content may start
+    --provon-frame-inset-leading  X at which leading-edge content may start
+
+  Browser deployments set none of them, so every rule below is inert on the
+  web. Only marked chrome rows are draggable: covering overlays, portals and
+  controls keep their own input.
+*/
+:where(html[data-platform] *) {
+  -webkit-app-region: initial;
+}
+
+html[data-platform] [data-window-drag] {
+  -webkit-app-region: drag;
+}
+
+/* One-frame pulse from $lib/desktop-window-drag: the body's box subtracts the
+   drag rows beneath it, while the marked rows inside still win in document
+   order, so the composed surface stays the same and Electron only recollects it. */
+html[data-platform] [data-window-drag-recall] {
+  -webkit-app-region: no-drag;
+}
+
+/* Controls inside a drag row subtract themselves from the window's drag
+   geometry; Electron composes app-regions by geometry, not stacking order. */
+html[data-platform] :where([data-window-drag], [data-window-drag-controls]) :is(
+  button, a, input, select, textarea, summary, [contenteditable='true'], [tabindex],
+  [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], [role='tooltip'],
+  [role='button'], [role='link'], [role='tab'], [role='menuitem'], [role='menuitemcheckbox'],
+  [role='menuitemradio'], [role='option'], [role='checkbox'], [role='radio'], [role='switch'],
+  [role='slider'], [role='combobox'], [role='textbox']
+):where(:not([data-window-drag-exclude] *)) {
+  -webkit-app-region: no-drag;
+}
+
+/* Portals (dialogs, popovers, toasts) mount beside the SvelteKit body wrapper
+   and cover the chrome; they subtract their own boxes from the drag rows. */
+html[data-platform] body > :not(:first-child) {
+  -webkit-app-region: no-drag;
+}
+
+html[data-platform] [inert],
+html[data-platform] [inert] * {
+  -webkit-app-region: initial;
+}
+
+/* Surfaces anchored at the window's leading edge clear the host's injected
+   frame inset. The 0.75rem term mirrors Sidebar.Header's p-3 inset; the tighter
+   bottom padding keeps the first nav row close to the main panel's first row. */
+html[data-platform] [data-slot='sidebar-header'] {
+  padding-top: max(0.75rem, var(--provon-frame-inset-top, 0px));
+  padding-bottom: 0.375rem;
+}
+
+/* When the sidebar is hidden (launcher layout or collapsed offcanvas) the top
+   bar reaches the window's left edge and clears the same frame inset. */
+html[data-platform] header[data-window-drag][data-layout='launcher'],
+html[data-platform]
+  [data-slot='sidebar-wrapper']:has([data-slot='sidebar'][data-state='collapsed'])
+  header[data-window-drag] {
+  padding-left: var(--provon-frame-inset-leading, 0px);
+}
+
+/* Centered dialogs center within the safe area below the native chrome so they
+   never slide under the traffic lights while keeping the same 1rem margin as
+   an unobstructed viewport. */
+html[data-platform] [data-slot='dialog-content'] {
+  top: calc(50% + var(--provon-frame-chrome-bottom, 0px) / 2);
+  max-height: calc(100vh - var(--provon-frame-chrome-bottom, 0px) - 2rem);
+}

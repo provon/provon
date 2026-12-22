@@ -8,6 +8,7 @@ import {
   probeInstalledHookCommands,
   type HookTargetStatus,
 } from './installation-status.js';
+import { installClaudeHooks } from './claude.js';
 import { installPiHooks } from './pi.js';
 
 const dirs: string[] = [];
@@ -22,6 +23,7 @@ function status(partial: Partial<HookTargetStatus>): HookTargetStatus {
     detected: true,
     guard: { installed: false, path: null },
     trace: { installed: false, path: null },
+    binding: null,
     ...partial,
   };
 }
@@ -85,6 +87,32 @@ describe('generated plugin status', () => {
     const pi = hookInstallationStatuses(projectDir).find((entry) => entry.target === 'pi');
     expect(pi?.guard.installed).toBe(true);
     expect(pi?.trace.installed).toBe(true);
+    expect(pi?.binding).toEqual({ projectId: 'p', apiUrl: 'https://api.example.test' });
+  });
+
+  it('reports the project actually baked into shared JSON hook configs', () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-claude-status-'));
+    dirs.push(projectDir);
+    installClaudeHooks(
+      { projectDir, projectId: 'project_a', apiKey: 'secret', apiUrl: 'https://api.example.test' },
+      'guard',
+    );
+
+    const claude = hookInstallationStatuses(projectDir).find((entry) => entry.target === 'claude');
+    expect(claude?.guard.installed).toBe(true);
+    expect(claude?.binding).toEqual({
+      projectId: 'project_a',
+      apiUrl: 'https://api.example.test',
+    });
+    expect(JSON.stringify(claude?.binding)).not.toContain('secret');
+  });
+
+  it('leaves binding empty when no Provon hook is installed', () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-empty-status-'));
+    dirs.push(projectDir);
+    for (const entry of hookInstallationStatuses(projectDir)) {
+      expect(entry.binding).toBeNull();
+    }
   });
 });
 

@@ -23,6 +23,7 @@
   } from '../navigation-route';
   import Icon from '$lib/components/ui/icon/Icon.svelte';
   import AccountMenu from './AccountMenu.svelte';
+  import AgentsToolbarChip from './AgentsToolbarChip.svelte';
 
   type TopbarBreadcrumbItem = {
     label: string;
@@ -118,6 +119,8 @@
 </script>
 
 <header
+  data-window-drag
+  data-layout={layout}
   class="sticky top-0 z-20 flex h-14 min-h-14 shrink-0 items-center gap-2 border-b border-border/80 bg-background/85 px-4 backdrop-blur-[16px] md:px-6"
 >
   <!-- Left: sidebar trigger / workspace switcher / breadcrumb -->
@@ -179,6 +182,8 @@
     {#if topbarActions}
       {@render topbarActions()}
     {/if}
+
+    <AgentsToolbarChip />
 
     {#if layout === 'launcher' && hasLauncherItems}
       <Popover.Root bind:open={launcherOpen}>

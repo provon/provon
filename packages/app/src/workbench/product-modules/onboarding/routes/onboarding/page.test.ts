@@ -4,8 +4,11 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('./page.svelte', import.meta.url), 'utf8');
 
 describe('onboarding page guided path', () => {
-  it('bounds only Connect to the viewport', () => {
-    expect(source).toContain("viewportBound={data.stage === 'connect'}");
+  it('keeps the onboarding card within the viewport for every stage', () => {
+    expect(source).toContain('<EntryPageLayout viewportBound>');
+    expect(source).not.toContain('bounded-shell');
+    expect(source).toMatch(/\.onboarding-shell\s*\{[^}]*max-height:\s*min\(680px, 100%\)/);
+    expect(source).toMatch(/\.onboarding-content\s*\{[^}]*overflow:\s*auto/);
   });
 
   it('sequences Workspace, Connect, Rule and Discover', () => {

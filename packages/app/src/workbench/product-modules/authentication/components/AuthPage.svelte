@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { dev } from '$app/environment';
   import { authErrorMessage } from '$lib/auth/auth-error';
   import { isEmailNotVerifiedError } from '$lib/auth/credential-error';
@@ -13,6 +13,7 @@
   import { registrationErrorView } from '$lib/auth/registration-error';
   import { rememberVerificationIntentInBrowser } from '$lib/auth/verification-intent';
   import { apiClient } from '$lib/api/browser-client';
+  import { getDesktopHost } from '$lib/desktop-host';
   import { configuredSignInNotice } from '$lib/auth/sign-in-notice';
   import { configuredSignInPrefill } from '$lib/auth/sign-in-prefill';
   import { registerPasswordUser, sendEmailVerification, sendPasswordReset } from '$lib/api/auth';
@@ -44,6 +45,7 @@
     data: {
       callbackUrl: string;
       callbackUrlExplicit: boolean;
+      provider?: string;
       email: string;
       mode: 'sign-in' | 'sign-up' | 'forgot-password' | 'check-email';
       verification: string;
@@ -85,9 +87,6 @@
   let loading = $state(false);
   let submitting = $state(false);
   let passwordVisible = $state(false);
-  // A product-preview control only: it changes the selected segment in the
-  // sign-in illustration and never writes guardrail configuration.
-  let guardrailMode = $state('enforce');
   let success = $state(false);
   let delivery = $state('');
   let verificationResent = $state(false);
@@ -164,17 +163,35 @@
     try {
       const provider = [...data.providers, ...data.ssoProviders].find((item) => item.id === providerId);
       if (!provider) throw new Error('Unknown auth provider');
+      // Desktop hosts delegate third-party sign-in to the system browser so the
+      // user's existing provider session is reused and handed back via loopback.
+      const desktopHost = getDesktopHost();
+      if (desktopHost?.signInWithProvider) {
+        await desktopHost.signInWithProvider(providerId, activeCallbackUrl);
+        return;
+      }
       // Remember the method now: the redirect leaves the page before any server
       // action could record it. SSO providers collapse to a single "sso" marker.
       const isSso = data.ssoProviders.some((item: SsoProvider) => item.id === providerId);
       rememberLastAuthMethodInBrowser(isSso ? 'sso' : providerId);
-      await startWorkspaceAuthProvider(provider);
+      await startWorkspaceAuthProvider(provider, { callbackUrl: activeCallbackUrl });
     } catch (signInError) {
       console.error('Provider sign in failed', signInError);
       error = 'Unable to start sign in. Please try again.';
       loading = false;
     }
   }
+
+  let providerAutoStartAttempted = false;
+  onMount(() => {
+    if (providerAutoStartAttempted || data.mode !== 'sign-in') return;
+    const providerId = data.provider?.trim();
+    if (!providerId) return;
+    const known = [...data.providers, ...data.ssoProviders].some((item) => item.id === providerId);
+    if (!known) return;
+    providerAutoStartAttempted = true;
+    void signInWithProvider(providerId);
+  });
 
   async function handleCredentialSignIn(event: SubmitEvent) {
     event.preventDefault();
@@ -433,7 +450,7 @@
       <div class="field-group compact-field">
         <label for="register-email">Email</label>
         <Input class={authInputClass} id="register-email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck={false} required value={formEmail} />
-        <p class="field-help">Use the email your team will recognize.</p>
+        <p class="field-help">Use an email you will recognize.</p>
       </div>
       <div class="field-group">
         <label for="register-password">Password</label>
@@ -656,19 +673,11 @@
           <div class="flow-node">
             <span class="node-icon" aria-hidden="true"><Shield class="size-4" /></span>
             <span class="node-title">Guardrails</span>
-            <span class="mode-switch" role="radiogroup" aria-label="Guardrail mode">
+            <span class="mode-switch" aria-hidden="true">
               {#each GUARDRAIL_MODES as mode (mode.value)}
-                <label class="mode-option" class:mode-option-active={guardrailMode === mode.value}>
-                  <input
-                    class="sr-only"
-                    type="radio"
-                    name="guardrail-mode"
-                    value={mode.value}
-                    checked={guardrailMode === mode.value}
-                    onchange={() => (guardrailMode = mode.value)}
-                  />
+                <span class="mode-option" class:mode-option-active={mode.value === 'enforce'}>
                   {mode.label}
-                </label>
+                </span>
               {/each}
             </span>
           </div>
@@ -1163,21 +1172,7 @@
     line-height: 1;
     font-weight: 500;
     white-space: nowrap;
-    cursor: pointer;
     user-select: none;
-    transition:
-      background-color 0.15s ease,
-      color 0.15s ease;
-  }
-
-  .mode-option:not(.mode-option-active):hover {
-    background: color-mix(in oklab, var(--card) 60%, transparent);
-    color: var(--foreground);
-  }
-
-  .mode-option:focus-within {
-    outline: 2px solid color-mix(in oklab, var(--ring) 40%, transparent);
-    outline-offset: 1px;
   }
 
   .mode-option-active {

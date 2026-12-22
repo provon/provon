@@ -132,4 +132,29 @@ describe('workspace auth client', () => {
       error: 'Unable to sign out.',
     });
   });
+
+  it('lets the desktop host confirm and clean up before signing out', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ redirectTo: '/login' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const prepareSignOut = vi.fn(async () => false);
+    (windowStub as { provonDesktop?: unknown }).provonDesktop = {
+      openAgentManager: () => undefined,
+      prepareSignOut,
+    };
+    try {
+      await expect(signOutOfWorkspace()).resolves.toEqual({
+        ok: false,
+        error: 'Sign out cancelled.',
+        cancelled: true,
+      });
+      expect(prepareSignOut).toHaveBeenCalledOnce();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      prepareSignOut.mockResolvedValue(true);
+      await expect(signOutOfWorkspace()).resolves.toEqual({ ok: true, redirectTo: '/login' });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    } finally {
+      delete (windowStub as { provonDesktop?: unknown }).provonDesktop;
+    }
+  });
 });

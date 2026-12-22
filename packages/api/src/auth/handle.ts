@@ -1,11 +1,10 @@
 import { Auth, isAuthAction, setEnvDefaults } from '@auth/core';
 import { AUTH_BACKEND_BASE_PATH } from '@provon/auth/paths';
-import { authPublicOrigins, createAuthConfig, type CreateAuthConfigOptions } from './config.js';
+import { authPublicRequest, createAuthConfig, type CreateAuthConfigOptions } from './config.js';
 import { projectAuthResponseToWorkbench } from './workbench-redirects.js';
 import { withoutAuthCallbackCookies } from './session-cookies.js';
 import type { CookieOptions } from '../http/cookies.js';
 import { resolveRequestWorkspaceSession } from './request-workspace-session.js';
-import { restoreTrustedPublicOrigin } from './public-origin.js';
 import { getAuthSession, type AuthRequestEvent } from './authjs-session.js';
 import type { WorkspaceSessionProvider } from './workspace-session-provider.js';
 import { enforceAuthRateLimit, type AuthRateLimiter } from './rate-limit.js';
@@ -20,7 +19,6 @@ export function createAuthWorkspaceSessionProvider(
 ): WorkspaceSessionProvider {
   const env = options.env ?? process.env;
   const { config } = createAuthConfig({ ...options, env });
-  const allowedOrigins = authPublicOrigins(env);
   setEnvDefaults(env, config);
 
   const resolveWithCookies: NonNullable<WorkspaceSessionProvider['resolveWithCookies']> = async (
@@ -39,10 +37,7 @@ export function createAuthWorkspaceSessionProvider(
 
     config.basePath ??= AUTH_BACKEND_BASE_PATH;
     setEnvDefaults(env, config);
-    const publicRequest = restoreTrustedPublicOrigin(request, {
-      trustHost: config.trustHost === true,
-      allowedOrigins,
-    });
+    const publicRequest = authPublicRequest(request, env, config.trustHost === true);
     const cookies: Array<{ name: string; value: string; options: CookieOptions }> = [];
     const session = await getAuthSession(
       {
@@ -79,16 +74,12 @@ export interface CreateAuthHandleOptions extends CreateAuthConfigOptions {
 export function createAuthHandle(options: CreateAuthHandleOptions) {
   const env = options.env ?? process.env;
   const { config } = createAuthConfig({ ...options, env });
-  const allowedOrigins = authPublicOrigins(env);
   setEnvDefaults(env, config);
 
   return {
     async handle({ event: incomingEvent, resolve }: AuthRequestHandleInput) {
       setEnvDefaults(env, config);
-      const request = restoreTrustedPublicOrigin(incomingEvent.request, {
-        trustHost: config.trustHost === true,
-        allowedOrigins,
-      });
+      const request = authPublicRequest(incomingEvent.request, env, config.trustHost === true);
       const event =
         request === incomingEvent.request
           ? incomingEvent

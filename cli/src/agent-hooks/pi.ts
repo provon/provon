@@ -22,6 +22,7 @@ import {
   CONFIG_ENV,
   ensureGitignore,
   guardHookConfigEnv,
+  hookLaunchArgv,
   stableNodeExecutable,
   traceConfigElement,
   traceHookConfigEnv,
@@ -112,17 +113,16 @@ const PROJECT = ${JSON.stringify(project)};
 const NODE_DIR = ${JSON.stringify(path.dirname(stableNodeExecutable()))};
 // Stable absolute launcher baked at install time: the Pi host may run with a
 // minimal PATH that contains neither node nor the global \`provon\` shim.
-const NODE_BIN = ${JSON.stringify(stableNodeExecutable())};
-const ENTRY_JS = ${JSON.stringify(process.argv[1] ? path.resolve(process.argv[1]) : '')};
+const LAUNCH = ${JSON.stringify(hookLaunchArgv())};
 const COMPONENT = ${JSON.stringify(component)};
 const OWNERSHIP = \`provon-pi-\${COMPONENT}-project-extension-loaded\`;
 
 function provonCommand() {
-  return ENTRY_JS ? NODE_BIN : "provon";
+  return LAUNCH[0];
 }
 
 function provonArgs(args) {
-  return ENTRY_JS ? [ENTRY_JS, ...args] : args;
+  return [...LAUNCH.slice(1), ...args];
 }
 
 function log(line) {

@@ -119,9 +119,10 @@ export const userAuthorizationCodes = sqliteTable(
     clientId: text('client_id').notNull(),
     redirectUri: text('redirect_uri').notNull(),
     codeChallenge: text('code_challenge').notNull(),
-    defaultProjectId: text('default_project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    defaultProjectId: text('default_project_id').references(() => projects.id, {
+      onDelete: 'cascade',
+      onUpdate: 'cascade',
+    }),
     expiresAt: integer('expires_at').notNull(),
     consumedAt: integer('consumed_at'),
     createdAt: integer('created_at').notNull(),

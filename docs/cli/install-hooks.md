@@ -100,7 +100,9 @@ The evidence event set accepts these recording options (all repeatable where not
 `provon hook status` (add `--project-dir .` for project scope) returns `scope` (`global` or
 `project`), `credential` (`projectId`, `apiUrl`, `projectApiKeyConfigured`), and `agents[]` with
 `agent`, `detected`, and per-component `guard` / `trace` installation state. Read-only and
-offline-safe.
+offline-safe. `provon plugin status dsh` reports DeepSeek Harness detection (`detected`,
+`cliAvailable`) and each dsh profile's bundle, key, project binding, and config paths without
+exposing the key.
 
 ## Runtime entry (hidden)
 
