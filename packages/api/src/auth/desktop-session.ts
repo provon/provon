@@ -28,7 +28,14 @@ export function createDesktopSessionIssuer(input: {
   return {
     async issue(user, request) {
       const issuedAt = now();
-      const publicRequest = authPublicRequest(request, input.env, input.trustHost);
+      // Only the public origin matters for cookie identity. Drop the body so a
+      // request whose form was already consumed by the code exchange can still
+      // be rebuilt when trustHost resolves forwarded headers.
+      const publicRequest = authPublicRequest(
+        new Request(request.url, { headers: request.headers }),
+        input.env,
+        input.trustHost,
+      );
       const cookie = resolveAuthSessionCookie(input.env, new URL(publicRequest.url));
       const token = await encode({
         token: {

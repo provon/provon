@@ -6,6 +6,7 @@ import {
 } from '@provon/auth/oauth/grant-store';
 import type { SessionUser } from '@provon/tenancy/session-user';
 import { describe, expect, it, vi } from 'vitest';
+import { createDesktopSessionIssuer } from '../desktop-session.js';
 import { UserAccessTokenService } from './service.js';
 
 const VERIFIER = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~';
@@ -221,6 +222,50 @@ describe('UserAccessTokenService', () => {
       expect.objectContaining({ id: 'user_1' }),
       request,
     );
+  });
+
+  it('returns a session cookie when the exchange body is consumed under host trust', async () => {
+    const store = userAccessTokenStore({
+      consumeAuthorizationCode: vi.fn(async () => ({
+        userId: 'user_1',
+        defaultProjectId: null,
+      })),
+    });
+    const service = new UserAccessTokenService({
+      store,
+      now: () => 1_700_000_000_000,
+      desktopHandoff: {
+        loadUser: vi.fn(async () => ({
+          id: 'user_1',
+          email: 'user@example.com',
+          name: 'User',
+          emailVerified: null,
+          image: null,
+        })),
+        sessionIssuer: createDesktopSessionIssuer({
+          secret: 'desktop-session-secret',
+          env: {
+            PROVON_AUTH_TRUST_HOST: 'true',
+            PROVON_AUTH_COOKIE_DOMAIN: '.provon.dev',
+            PROVON_AUTH_ORIGIN: 'https://api.provon.dev',
+          },
+          now: () => 1_700_000_000_000,
+        }),
+      },
+    });
+
+    const response = await service.exchangeSession(
+      formRequest('/v1/auth/user-access/session', {
+        client_id: PROVON_DESKTOP_CLIENT_ID,
+        grant_type: 'authorization_code',
+        code: 'uac_provon_code',
+        redirect_uri: 'http://127.0.0.1:4123/callback',
+        code_verifier: VERIFIER,
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('set-cookie')).toContain('__Secure-authjs.session-token=');
   });
 
   it('rejects a replayed desktop authorization code', async () => {

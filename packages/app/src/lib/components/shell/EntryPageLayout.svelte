@@ -1,21 +1,30 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { children, viewportBound = false } = $props<{
+  let { children, viewportBound = false, fullBleed = false } = $props<{
     children: Snippet;
     viewportBound?: boolean;
+    fullBleed?: boolean;
   }>();
 </script>
 
-<div class="entry-page-layout" class:viewport-bound={viewportBound}>
+<div class="entry-page-layout" class:viewport-bound={viewportBound} class:full-bleed={fullBleed}>
   <div class="window-drag-band" data-window-drag aria-hidden="true"></div>
   {@render children()}
 </div>
 
 <style>
-  :global(html:has(.entry-page-layout)),
-  :global(body:has(.entry-page-layout)) {
+  :global(html:has(.entry-page-layout)) {
+    height: auto;
     min-height: 100%;
+    overflow-y: auto;
+    background: var(--page-background);
+  }
+
+  :global(body:has(.entry-page-layout)) {
+    height: auto;
+    min-height: 100svh;
+    overflow: visible;
     background: var(--page-background);
   }
 
@@ -65,6 +74,19 @@
     padding-bottom: max(28px, var(--provon-titlebar-height, 0px), env(safe-area-inset-bottom));
   }
 
+  @media (max-height: 760px) {
+    .entry-page-layout {
+      gap: 12px;
+      padding:
+        max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+
+    :global(html[data-platform]) .entry-page-layout {
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+    }
+  }
+
   @media (max-height: 640px) {
     .entry-page-layout {
       justify-content: flex-start;
@@ -74,5 +96,18 @@
       padding-top: max(12px, env(safe-area-inset-top));
       padding-bottom: max(12px, env(safe-area-inset-bottom));
     }
+  }
+
+  /* Full-bleed pages own their padding and safe areas (e.g. the split sign-in
+     surface) while keeping the shared window drag band and scroll behaviour. */
+  .entry-page-layout.full-bleed {
+    gap: 0;
+    padding: 0;
+    align-items: stretch;
+    justify-content: flex-start;
+  }
+
+  :global(html[data-platform]) .entry-page-layout.full-bleed {
+    padding: 0;
   }
 </style>

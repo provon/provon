@@ -88,6 +88,8 @@ describe('desktop browser authorization helpers', () => {
   });
 });
 
+const SUCCESS_URL = 'https://app.provon.test/open-app?source=login&app_brand=provon';
+
 describe('beginBrowserSignIn', () => {
   it('opens the browser, receives the loopback callback, and exchanges the code', async () => {
     let exchanged: URLSearchParams | null = null;
@@ -116,25 +118,32 @@ describe('beginBrowserSignIn', () => {
     const apiOrigin = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
 
     let browserStatus = 0;
-    let browserBody = '';
+    let browserLocation: string | null = null;
+    let browserHeaders = new Headers();
     const handle = await beginBrowserSignIn({
       apiOrigin,
+      successUrl: SUCCESS_URL,
       timeoutMs: 5000,
       fetchWithSession: fetch,
       openExternal: async (authorizeUrl) => {
         const url = new URL(authorizeUrl);
         const redirectUri = url.searchParams.get('redirect_uri')!;
         const state = url.searchParams.get('state')!;
-        const response = await fetch(`${redirectUri}?code=udh_provon_test&state=${state}`);
+        const response = await fetch(`${redirectUri}?code=udh_provon_test&state=${state}`, {
+          redirect: 'manual',
+        });
         browserStatus = response.status;
-        browserBody = await response.text();
+        browserHeaders = response.headers;
+        browserLocation = response.headers.get('location');
+        await response.text();
       },
     });
 
     await handle.completion;
-    expect(browserStatus).toBe(200);
-    expect(browserBody).toContain('Signed in to Provon Desktop');
-    expect(browserBody).toContain('Signed in as user@example.com');
+    expect(browserStatus).toBe(303);
+    expect(browserLocation).toBe(SUCCESS_URL);
+    expect(browserHeaders.get('cache-control')).toBe('no-store');
+    expect(browserHeaders.get('referrer-policy')).toBe('no-referrer');
     expect(exchanged?.get('client_id')).toBe('provon-desktop');
     expect(exchanged?.get('code')).toBe('udh_provon_test');
     expect(exchanged?.get('grant_type')).toBe('authorization_code');
@@ -151,6 +160,7 @@ describe('beginBrowserSignIn', () => {
     let wrongStatus = 0;
     const handle = await beginBrowserSignIn({
       apiOrigin: 'http://127.0.0.1:1',
+      successUrl: SUCCESS_URL,
       timeoutMs: 5000,
       fetchWithSession: fetch,
       openExternal: async (authorizeUrl) => {
@@ -180,6 +190,7 @@ describe('beginBrowserSignIn', () => {
   it('rejects an error callback that carries the matching state', async () => {
     const handle = await beginBrowserSignIn({
       apiOrigin: 'http://127.0.0.1:1',
+      successUrl: SUCCESS_URL,
       timeoutMs: 5000,
       fetchWithSession: fetch,
       openExternal: async (authorizeUrl) => {
@@ -195,6 +206,7 @@ describe('beginBrowserSignIn', () => {
   it('can be cancelled from the waiting screen', async () => {
     const handle = await beginBrowserSignIn({
       apiOrigin: 'http://127.0.0.1:1',
+      successUrl: SUCCESS_URL,
       timeoutMs: 5000,
       fetchWithSession: fetch,
       openExternal: async () => undefined,
@@ -206,6 +218,7 @@ describe('beginBrowserSignIn', () => {
   it('serves a readable page to a browser that returns after cancellation', async () => {
     const handle = await beginBrowserSignIn({
       apiOrigin: 'http://127.0.0.1:1',
+      successUrl: SUCCESS_URL,
       timeoutMs: 5000,
       fetchWithSession: fetch,
       openExternal: async () => undefined,
@@ -225,6 +238,7 @@ describe('beginBrowserSignIn', () => {
     let browserBody = '';
     const handle = await beginBrowserSignIn({
       apiOrigin: 'http://127.0.0.1:1',
+      successUrl: SUCCESS_URL,
       timeoutMs: 5000,
       fetchWithSession: fetch,
       openExternal: async (authorizeUrl) => {
@@ -238,5 +252,6 @@ describe('beginBrowserSignIn', () => {
     await expect(handle.completion).rejects.toThrow(/access_denied/);
     expect(browserBody).toContain('Sign-in cancelled');
     expect(browserBody).toContain('cancelled in your browser');
+    expect(browserBody).not.toContain('window.close()');
   });
 });

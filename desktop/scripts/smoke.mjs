@@ -492,7 +492,7 @@ async function smoke() {
     async () =>
       (await mainWindow().webContents.executeJavaScript(
         'document.getElementById("title").textContent',
-      )) === 'Waiting for your browser',
+      )) === 'Sign in with Google in your browser',
     'waiting title',
   );
   assert.ok(

@@ -33,10 +33,6 @@
   import History from '@lucide/svelte/icons/history';
   import KeyRound from '@lucide/svelte/icons/key-round';
   import Mail from '@lucide/svelte/icons/mail';
-  import ScanSearch from '@lucide/svelte/icons/scan-search';
-  import Send from '@lucide/svelte/icons/send';
-  import Shield from '@lucide/svelte/icons/shield';
-  import Terminal from '@lucide/svelte/icons/terminal';
 
   type Provider = AuthProviderSummary;
   type SsoProvider = AuthProviderSummary;
@@ -65,11 +61,7 @@
     google: { label: 'Google' },
   };
 
-  const GUARDRAIL_MODES = [
-    { value: 'enforce', label: 'Enforce' },
-    { value: 'audit', label: 'Audit' },
-    { value: 'off', label: 'Off' },
-  ];
+  const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   const signInNotice = configuredSignInNotice();
   const signInPrefill = configuredSignInPrefill();
@@ -84,6 +76,10 @@
   // SSR-rendered inputs; the effect below refills them after in-place data updates.
   let email = $state(untrack(() => formEmail || credentialPrefill?.email || ''));
   let password = $state(untrack(() => credentialPrefill?.password ?? ''));
+  let registerEmail = $state(untrack(() => formEmail));
+  let registerPassword = $state('');
+  let registerEmailError = $state('');
+  let registerPasswordError = $state('');
   let error = $state('');
   let loading = $state(false);
   let submitting = $state(false);
@@ -126,15 +122,8 @@
   );
   let hasSocialProviders = $derived(socialProviders.length > 0);
   let hasSsoProviders = $derived(ssoProviders.length > 0);
-  // When no OAuth/SSO is configured, the email form is the only path and stays open.
+  // Providers render above the always-visible email form when configured.
   let hasAlternativeMethods = $derived(hasSocialProviders || hasSsoProviders);
-  let emailIsLastUsed = $derived(data.lastAuthMethod === 'email');
-  // Email is progressively disclosed: collapsed behind a "Continue with email" entry.
-  // It auto-expands when it is the sole available method or when public defaults
-  // are configured, so prefilled credentials are never hidden behind a collapsed entry.
-  let emailExpanded = $state(false);
-  let emailDefaultOpen = $derived(!hasAlternativeMethods || credentialPrefill !== null);
-  let showEmailForm = $derived(emailExpanded || emailDefaultOpen);
 
   function rankProvider(providerId: string): number {
     if (data.lastAuthMethod && providerId === data.lastAuthMethod) return 0;
@@ -158,7 +147,7 @@
   const authProviderButtonClass = 'relative flex h-11 w-full items-center justify-center gap-2 rounded-full border border-border bg-card px-3 text-label font-medium text-foreground shadow-none hover:bg-muted hover:text-foreground';
 
   $effect(() => {
-    email ||= formEmail || credentialPrefill?.email;
+    email ||= formEmail || credentialPrefill?.email || '';
     error ||= authErrorMessage(data.error);
   });
 
@@ -248,25 +237,64 @@
     }
   }
 
+  function validateRegisterEmail(value: string): string {
+    const normalized = normalizeEmail(value);
+    if (!normalized || !EMAIL_PATTERN.test(normalized)) return 'Enter a valid email address';
+    return '';
+  }
+
+  function validateRegisterPassword(value: string): string {
+    const normalized = normalizeRequiredString(value);
+    if (!normalized || normalized.length < 8) {
+      return 'Password must be at least 8 characters long';
+    }
+    return '';
+  }
+
+  function handleRegisterEmailInput(event: Event) {
+    registerEmail = (event.currentTarget as HTMLInputElement).value;
+    if (registerEmailError) registerEmailError = validateRegisterEmail(registerEmail);
+  }
+
+  function handleRegisterEmailBlur() {
+    if (!registerEmail.trim()) return;
+    registerEmailError = validateRegisterEmail(registerEmail);
+  }
+
+  function handleRegisterPasswordInput(event: Event) {
+    registerPassword = (event.currentTarget as HTMLInputElement).value;
+    if (registerPasswordError) registerPasswordError = validateRegisterPassword(registerPassword);
+  }
+
+  function handleRegisterPasswordBlur() {
+    if (!registerPassword) return;
+    registerPasswordError = validateRegisterPassword(registerPassword);
+  }
+
   async function handleRegister(event: SubmitEvent) {
     event.preventDefault();
     if (submitting || busy) return;
 
     const form = event.currentTarget as HTMLFormElement;
     const formData = new FormData(form);
-    const submittedEmail = normalizeEmail(formData.get('email'));
-    const password = normalizeRequiredString(formData.get('password'));
+    const rawEmail = String(formData.get('email') ?? '');
+    const rawPassword = String(formData.get('password') ?? '');
+    registerEmailError = validateRegisterEmail(rawEmail);
+    registerPasswordError = validateRegisterPassword(rawPassword);
+
+    if (registerEmailError) {
+      form.querySelector<HTMLInputElement>('#register-email')?.focus({ preventScroll: true });
+      return;
+    }
+    if (registerPasswordError) {
+      form.querySelector<HTMLInputElement>('#register-password')?.focus({ preventScroll: true });
+      return;
+    }
+
+    const submittedEmail = normalizeEmail(rawEmail);
+    const password = normalizeRequiredString(rawPassword);
     const callbackUrl = normalizeCallbackUrl(formData.get('callbackUrl')) ?? activeCallbackUrl;
-
-    if (!submittedEmail) {
-      error = 'A valid email is required';
-      return;
-    }
-
-    if (!password || password.length < 8) {
-      error = 'Password must be at least 8 characters long';
-      return;
-    }
+    if (!submittedEmail || !password) return;
 
     submitting = true;
     error = '';
@@ -442,35 +470,56 @@
   {/if}
 {/snippet}
 
-<!-- Email/password, progressively disclosed behind a "Continue with email" entry. -->
-{#snippet emailBlock()}
-  {#if !showEmailForm}
-    <div class="method-stack">
-      <Button
-        class={authProviderButtonClass}
-        type="button"
-        aria-expanded={emailExpanded}
-        onclick={() => (emailExpanded = true)}
-      >
-        <Mail class="size-4" />
-        <span>{isSignUp ? 'Sign up with email' : 'Continue with email'}</span>
-        {#if emailIsLastUsed}
-          {@render lastUsedPill()}
-        {/if}
-      </Button>
-    </div>
-  {:else if isSignUp}
-    <form class="login-form" method="POST" onsubmit={handleRegister}>
+{#snippet emailForm()}
+  {#if isSignUp}
+    <form class="login-form" method="POST" novalidate onsubmit={handleRegister}>
       <Input type="hidden" name="callbackUrl" value={activeCallbackUrl} />
-      <div class="field-group compact-field">
-        <label for="register-email">Email</label>
-        <Input class={authInputClass} id="register-email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck={false} required value={formEmail} />
-        <p class="field-help">Use an email you will recognize.</p>
+      <div class="field-group">
+        <div class="field-label-row">
+          <label for="register-email">Email</label>
+          <span class="field-error" id="register-email-error" aria-live="polite">{registerEmailError}</span>
+        </div>
+        <Input
+          class={authInputClass}
+          id="register-email"
+          name="email"
+          type="email"
+          autocomplete="email"
+          inputmode="email"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck={false}
+          required
+          bind:value={registerEmail}
+          aria-invalid={registerEmailError ? 'true' : undefined}
+          aria-describedby={registerEmailError ? 'register-email-error' : undefined}
+          oninput={handleRegisterEmailInput}
+          onblur={handleRegisterEmailBlur}
+        />
       </div>
       <div class="field-group">
-        <label for="register-password">Password</label>
+        <div class="field-label-row">
+          <label for="register-password">Password</label>
+          <span class="field-error" id="register-password-error" aria-live="polite">{registerPasswordError}</span>
+        </div>
         <div class="password-input">
-          <Input class={`${authInputClass} pr-11`} id="register-password" name="password" type={passwordVisible ? 'text' : 'password'} autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck={false} required minlength={8} />
+          <Input
+            class={`${authInputClass} pr-11`}
+            id="register-password"
+            name="password"
+            type={passwordVisible ? 'text' : 'password'}
+            autocomplete="new-password"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck={false}
+            required
+            minlength={8}
+            bind:value={registerPassword}
+            aria-invalid={registerPasswordError ? 'true' : undefined}
+            aria-describedby={registerPasswordError ? 'register-password-error' : undefined}
+            oninput={handleRegisterPasswordInput}
+            onblur={handleRegisterPasswordBlur}
+          />
           <button
             class="password-toggle"
             type="button"
@@ -482,7 +531,6 @@
           </button>
         </div>
       </div>
-      <p class="password-help">Must be at least 8 characters long.</p>
       <Button class={authPrimaryButtonClass} type="submit" disabled={submitting}>
         {submitting ? 'Creating account...' : 'Create account'}
       </Button>
@@ -491,11 +539,16 @@
     <form class="login-form" method="POST" onsubmit={handleCredentialSignIn}>
       <Input type="hidden" name="callbackUrl" value={activeCallbackUrl} />
       <div class="field-group">
-        <label for="email">Email</label>
+        <div class="field-label-row">
+          <label for="email">Email</label>
+        </div>
         <Input class={authInputClass} id="email" name="email" type="email" bind:value={email} autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck={false} required />
       </div>
       <div class="field-group">
-        <label for="password">Password</label>
+        <div class="field-label-row">
+          <label for="password">Password</label>
+          <a class="field-action" href={authPageHref({ mode: 'forgot-password', email, callbackUrl: data.callbackUrl })}>Forgot your password?</a>
+        </div>
         <div class="password-input">
           <Input class={`${authInputClass} pr-11`} id="password" name="password" type={passwordVisible ? 'text' : 'password'} bind:value={password} autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck={false} required />
           <button
@@ -509,16 +562,51 @@
           </button>
         </div>
       </div>
-      <div class="forgot-row">
-        <a href={authPageHref({ mode: 'forgot-password', email, callbackUrl: data.callbackUrl })}>Forgot your password?</a>
-      </div>
       <Button class={authPrimaryButtonClass} type="submit" disabled={busy}>{submitting ? 'Signing in...' : 'Sign in'}</Button>
     </form>
   {/if}
 {/snippet}
 
-<EntryPageLayout>
+<EntryPageLayout fullBleed>
   <main class="login-shell" aria-labelledby="login-title">
+    <div class="login-visual">
+      <div class="orbital-field" aria-hidden="true">
+        <img class="orbital-art" src="/images/startup-background.webp" alt="" draggable="false" />
+        <div class="orbital-meteors">
+          <span></span>
+          <span></span>
+          <span></span>
+          <span></span>
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
+      </div>
+      <div class="visual-wordmark">
+        <svg
+          class="lockup"
+          viewBox="0 0 391.7 56.7"
+          xmlns="http://www.w3.org/2000/svg"
+          role="img"
+          aria-labelledby="login-lockup-title"
+          focusable="false"
+        >
+          <title id="login-lockup-title">Provon</title>
+          <g transform="translate(-8.1 -14.85) scale(.16875)" shape-rendering="crispEdges">
+            <path d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z" fill="#fff" />
+          </g>
+          <g transform="translate(108.2 0) scale(8.1)" fill="#fff" shape-rendering="crispEdges">
+            <path d="M0 0h1v1h-1z M1 0h1v1h-1z M2 0h1v1h-1z M3 0h1v1h-1z M0 1h1v1h-1z M4 1h1v1h-1z M0 2h1v1h-1z M4 2h1v1h-1z M0 3h1v1h-1z M1 3h1v1h-1z M2 3h1v1h-1z M3 3h1v1h-1z M0 4h1v1h-1z M0 5h1v1h-1z M0 6h1v1h-1z" />
+            <path d="M6 0h1v1h-1z M7 0h1v1h-1z M8 0h1v1h-1z M9 0h1v1h-1z M6 1h1v1h-1z M10 1h1v1h-1z M6 2h1v1h-1z M10 2h1v1h-1z M6 3h1v1h-1z M7 3h1v1h-1z M8 3h1v1h-1z M9 3h1v1h-1z M6 4h1v1h-1z M8 4h1v1h-1z M6 5h1v1h-1z M9 5h1v1h-1z M6 6h1v1h-1z M10 6h1v1h-1z" />
+            <path d="M13 0h1v1h-1z M14 0h1v1h-1z M15 0h1v1h-1z M12 1h1v1h-1z M16 1h1v1h-1z M12 2h1v1h-1z M16 2h1v1h-1z M12 3h1v1h-1z M16 3h1v1h-1z M12 4h1v1h-1z M16 4h1v1h-1z M12 5h1v1h-1z M16 5h1v1h-1z M13 6h1v1h-1z M14 6h1v1h-1z M15 6h1v1h-1z" />
+            <path d="M18 0h1v1h-1z M22 0h1v1h-1z M18 1h1v1h-1z M22 1h1v1h-1z M18 2h1v1h-1z M22 2h1v1h-1z M18 3h1v1h-1z M22 3h1v1h-1z M18 4h1v1h-1z M22 4h1v1h-1z M19 5h1v1h-1z M21 5h1v1h-1z M20 6h1v1h-1z" />
+            <path d="M25 0h1v1h-1z M26 0h1v1h-1z M27 0h1v1h-1z M24 1h1v1h-1z M28 1h1v1h-1z M24 2h1v1h-1z M28 2h1v1h-1z M24 3h1v1h-1z M28 3h1v1h-1z M24 4h1v1h-1z M28 4h1v1h-1z M24 5h1v1h-1z M28 5h1v1h-1z M25 6h1v1h-1z M26 6h1v1h-1z M27 6h1v1h-1z" />
+            <path d="M30 0h1v1h-1z M34 0h1v1h-1z M30 1h1v1h-1z M31 1h1v1h-1z M34 1h1v1h-1z M30 2h1v1h-1z M32 2h1v1h-1z M34 2h1v1h-1z M30 3h1v1h-1z M33 3h1v1h-1z M34 3h1v1h-1z M30 4h1v1h-1z M34 4h1v1h-1z M30 5h1v1h-1z M34 5h1v1h-1z M30 6h1v1h-1z M34 6h1v1h-1z" />
+          </g>
+        </svg>
+      </div>
+    </div>
+
     <section class="login-panel">
       <div class="login-stack">
         <a class="login-brand" href="/" aria-label="Provon home">
@@ -628,18 +716,14 @@
               {submitting ? 'Sending...' : 'Send reset link'}
             </Button>
           </form>
-        {:else if emailIsLastUsed}
-          {@render emailBlock()}
-          {#if hasAlternativeMethods}
-            <div class="divider"><span>or</span></div>
-            {@render alternativeMethods()}
-          {/if}
         {:else}
-          {@render alternativeMethods()}
-          {#if hasAlternativeMethods}
-            <div class="divider"><span>or</span></div>
-          {/if}
-          {@render emailBlock()}
+          <div class="auth-methods">
+            {#if hasAlternativeMethods}
+              {@render alternativeMethods()}
+              <div class="divider"><span>or</span></div>
+            {/if}
+            {@render emailForm()}
+          </div>
         {/if}
 
         <p class="auth-switch">
@@ -655,130 +739,231 @@
           {/if}
         </p>
       </div>
-    </section>
 
-    <section class="visual-panel" aria-label="How Provon guards and diagnoses agent runs">
-      <div class="visual-panel-content">
-        <div class="visual-copy">
-          <h2>Guard every call.<br />Diagnose the whole run.</h2>
-        </div>
-
-        <div class="loop-map">
-          <p class="phase-label">During the run</p>
-
-          <div class="flow-node">
-            <span class="agent-icons" aria-hidden="true">
-              <img src="/icons/claudecode.svg" alt="" />
-              <img src="/icons/codex.svg" alt="" />
-              <img src="/icons/deepseek.svg" alt="" />
-            </span>
-            <span class="node-title">Your agent</span>
-          </div>
-
-          <div class="fork-connector" aria-hidden="true"><span></span></div>
-
-          <div class="entry-row">
-            <div class="flow-node">
-              <span class="brand-icon" aria-hidden="true">
-                <img src="/icons/gateway.svg" alt="" />
-              </span>
-              <span class="node-title">API</span>
-            </div>
-            <div class="flow-node">
-              <span class="brand-icon" aria-hidden="true"><Terminal class="size-4" /></span>
-              <span class="node-title">Agent hooks</span>
-            </div>
-          </div>
-
-          <div class="fork-connector merge-connector" aria-hidden="true"><span></span></div>
-
-          <div class="flow-node">
-            <span class="node-icon" aria-hidden="true"><Shield class="size-4" /></span>
-            <span class="node-title">Guardrails</span>
-            <span class="mode-switch" aria-hidden="true">
-              {#each GUARDRAIL_MODES as mode (mode.value)}
-                <span class="mode-option" class:mode-option-active={mode.value === 'enforce'}>
-                  {mode.label}
-                </span>
-              {/each}
-            </span>
-          </div>
-
-          <div class="phase-break">
-            <p class="phase-label">After the run</p>
-            <span
-              class="flow-connector phase-break-line"
-              style="--flow-delay: 1.6s"
-              aria-hidden="true"
-            ></span>
-          </div>
-
-          <div class="flow-node">
-            <span class="node-icon" aria-hidden="true"><ScanSearch class="size-4" /></span>
-            <span class="node-title">Finding</span>
-            <span class="node-status"><span class="status-dot severity-dot" aria-hidden="true"></span>High</span>
-          </div>
-
-          <span class="flow-connector" style="--flow-delay: 3.2s" aria-hidden="true"></span>
-
-          <div class="flow-node">
-            <span class="node-icon" aria-hidden="true"><Send class="size-4" /></span>
-            <span class="node-title">Handoff</span>
-            <span class="handoff-meta">
-              <span class="tracker-icons" aria-hidden="true">
-                <img class="tracker-icon dark:invert" src="/icons/github.svg" alt="" />
-                <img class="tracker-icon" src="/icons/gitlab.svg" alt="" />
-                <img class="tracker-icon dark:invert" src="/icons/linear.svg" alt="" />
-                <img class="tracker-icon" src="/icons/jira.svg" alt="" />
-              </span>
-              <span class="sr-only">GitHub, GitLab, Linear, Jira</span>
-              <span class="node-status"><span class="status-dot tracked-dot" aria-hidden="true"></span>Tracked</span>
-            </span>
-          </div>
-        </div>
-      </div>
+      <footer class="login-footer">
+        <p class="terms-copy">
+          By continuing, you agree to our
+          <a href="https://provon.dev/terms">Terms of Service</a>
+          and
+          <a href="https://provon.dev/privacy">Privacy Policy</a>.
+        </p>
+      </footer>
     </section>
   </main>
-
-  <p class="terms-copy">
-    By continuing, you agree to our
-    <a href="https://provon.dev/terms">Terms of Service</a>
-    and
-    <a href="https://provon.dev/privacy">Privacy Policy</a>.
-  </p>
 </EntryPageLayout>
 
 <style>
+  /* Full-bleed split: orbital splash on the left, form column on the right.
+     Optical balance: the dark imagery is visually heavier per pixel than the
+     airy form surface, so the form column gets slightly more width instead of
+     mirroring a strict 50/50 split. */
   .login-shell {
-    width: min(100%, 980px);
-    min-height: 520px;
+    box-sizing: border-box;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
     display: grid;
-    grid-template-columns: 0.95fr 1.05fr;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    grid-template-rows: 1fr;
+    padding: 14px;
+  }
+
+  :global(html[data-platform]) .login-shell {
+    padding-top: max(14px, var(--provon-titlebar-height, 0px));
+  }
+
+  /* Left surface mirrors the desktop startup splash: orbital art, meteors and
+     the static Provon lockup (no loading animation on the mark). */
+  .login-visual {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 360px;
     overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    background: var(--card);
-    box-shadow: none;
+    border-radius: 18px;
+    background: #09090c;
+    isolation: isolate;
+  }
+
+  .login-visual::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background:
+      linear-gradient(#09090c1f, #0000 50%, #09090c1f),
+      radial-gradient(#0000 55%, #09090c4d 100%);
+  }
+
+  .orbital-field {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  .orbital-art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    user-select: none;
+  }
+
+  .orbital-meteors {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .orbital-meteors span {
+    position: absolute;
+    top: 3%;
+    left: -18%;
+    width: 100px;
+    height: 1px;
+    opacity: 0;
+    border-radius: 50%;
+    background: linear-gradient(90deg, #0000, #cde1ff40 55%, #edf4ff);
+    filter: drop-shadow(0 0 3px #b4d2ff73);
+    transform: rotate(34deg);
+    animation: 14s linear infinite orbital-meteor;
+  }
+
+  .orbital-meteors span::after {
+    content: "";
+    position: absolute;
+    top: -1px;
+    right: 0;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 6px #d2e6ffb3;
+  }
+
+  .orbital-meteors span:nth-child(2) {
+    width: 66px;
+    animation-duration: 19s;
+    animation-delay: -5s;
+    top: -8%;
+    left: 26%;
+  }
+
+  .orbital-meteors span:nth-child(3) {
+    width: 80px;
+    animation-duration: 23s;
+    animation-delay: -10s;
+    top: 34%;
+    left: -24%;
+  }
+
+  .orbital-meteors span:nth-child(4) {
+    width: 58px;
+    animation-duration: 17s;
+    animation-delay: -7s;
+    top: -6%;
+    left: 56%;
+  }
+
+  .orbital-meteors span:nth-child(5) {
+    width: 74px;
+    animation-duration: 21s;
+    animation-delay: -3s;
+    top: 63%;
+    left: -20%;
+  }
+
+  .orbital-meteors span:nth-child(6) {
+    width: 54px;
+    animation-duration: 25s;
+    animation-delay: -16s;
+    top: 29%;
+    left: 39%;
+  }
+
+  .orbital-meteors span:nth-child(7) {
+    width: 86px;
+    animation-duration: 18s;
+    animation-delay: -12s;
+    top: 54%;
+    left: 12%;
+  }
+
+  @keyframes orbital-meteor {
+    0%,
+    2% {
+      opacity: 0;
+      transform: translate(0, 0) rotate(34deg);
+    }
+    3% {
+      opacity: 0.65;
+    }
+    9% {
+      opacity: 0.45;
+    }
+    12%,
+    to {
+      opacity: 0;
+      transform: translate(510px, 344px) rotate(34deg);
+    }
+  }
+
+  .visual-wordmark {
+    position: relative;
+    z-index: 2;
+    width: min(66%, 381px);
+    color: #fff;
+    pointer-events: none;
+  }
+
+  .lockup {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .orbital-field {
+      transition: filter 0.6s;
+    }
+
+    .login-visual:hover .orbital-field {
+      filter: brightness(1.18);
+    }
+
+    .login-visual:hover .visual-wordmark {
+      filter: drop-shadow(0 0 12px #ffffff38);
+    }
   }
 
   .login-panel {
-    padding: 48px 56px;
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    align-items: center;
+    min-width: 0;
+    padding: 28px clamp(20px, 4vw, 48px) 0;
   }
 
-  /* One brand lockup for every breakpoint: the form column owns identity,
-     the visual panel owns the product story. */
+  /* Vertical auto margins center the form in the space above the footer and
+     collapse cleanly when a short viewport has to scroll. */
   .login-stack {
     display: flex;
     flex-direction: column;
     width: min(100%, 340px);
-    margin: 0 auto;
+    margin: auto;
   }
 
+  /* The orbital panel carries the brand on wide layouts; the form shows its
+     own lockup only when that panel is hidden. */
   .login-brand {
-    display: inline-flex;
+    display: none;
     align-self: flex-start;
     margin-bottom: 28px;
     color: var(--foreground);
@@ -845,8 +1030,15 @@
   .check-email-content,
   .status-stack,
   .sign-in-notice,
-  .auth-switch {
+  .auth-switch,
+  .auth-methods {
     width: 100%;
+  }
+
+  .auth-methods {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
   }
 
   .field-group {
@@ -855,31 +1047,51 @@
     margin-bottom: 16px;
   }
 
-  .field-group label {
+  /* Label, inline validation message, and the forgot-password action share one
+     baseline row: messages appear in place without adding vertical space, so
+     natural field spacing is preserved and sign-in/sign-up heights match. */
+  .field-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: 18px;
+  }
+
+  .field-label-row label {
+    flex: 0 0 auto;
     color: var(--foreground);
     font-size: var(--text-label);
     font-weight: 500;
+    line-height: 18px;
     letter-spacing: 0;
     text-transform: none;
   }
 
-  /* Forgot password sits below the password input (not on the label row),
-     so DOM order = visual order = tab order: Email → Password → Forgot. */
-  .forgot-row {
-    display: flex;
-    justify-content: flex-end;
-    margin: -8px 0 16px;
+  .field-error,
+  .field-action {
+    min-width: 0;
+    font-size: var(--text-caption);
+    line-height: 16px;
+    font-weight: 500;
+    white-space: nowrap;
   }
 
-  .forgot-row a {
+  .field-error {
+    overflow: hidden;
+    color: var(--destructive);
+    text-overflow: ellipsis;
+    font-weight: 400;
+  }
+
+  .field-action {
+    flex: 0 0 auto;
     color: var(--muted-foreground);
-    font-size: var(--text-label);
-    font-weight: 500;
     text-decoration: none;
     transition: color 0.15s ease;
   }
 
-  .forgot-row a:hover,
+  .field-action:hover,
   .auth-switch a:hover,
   .terms-copy a:hover {
     color: var(--foreground);
@@ -917,8 +1129,7 @@
     box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 30%, transparent);
   }
 
-  .field-help,
-  .password-help {
+  .field-help {
     margin: 0;
     color: var(--muted-foreground);
     font-size: var(--text-caption);
@@ -956,10 +1167,6 @@
     border-radius: 999px;
     background: color-mix(in oklab, var(--primary) 10%, transparent);
     color: var(--primary);
-  }
-
-  .password-help {
-    margin: 0 0 16px;
   }
 
   .method-stack {
@@ -1023,327 +1230,11 @@
     text-underline-offset: 3px;
   }
 
-  /* Product story: guard during the run, diagnose after it. */
-  .visual-panel {
+  .login-footer {
     display: flex;
-    flex-direction: column;
     justify-content: center;
-    border-left: 1px solid var(--border);
-    background: var(--muted);
-    padding: 40px;
-    color: var(--foreground);
-    overflow: hidden;
-  }
-
-  .visual-panel-content {
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-    width: min(100%, 430px);
-    margin: 0 auto;
-  }
-
-  .visual-copy {
-    animation: panel-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
-  }
-
-  .visual-copy h2 {
-    margin: 0;
-    color: var(--foreground);
-    font-size: var(--text-heading);
-    font-weight: 500;
-    letter-spacing: var(--tracking-tight-title);
-    line-height: var(--leading-panel-title);
-  }
-
-  .loop-map {
-    display: grid;
-    justify-items: stretch;
     width: 100%;
-    animation: panel-rise 560ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
-  }
-
-  .phase-label {
-    margin: 0 0 8px;
-    color: var(--muted-foreground);
-    font-size: var(--text-micro);
-    line-height: var(--text-micro--line-height);
-    font-weight: 500;
-  }
-
-  /* The phase label sits beside the spine instead of interrupting it, so the
-     connector stays continuous from the gateway into the trace. */
-  .phase-break {
-    position: relative;
-    display: flex;
-    align-items: center;
-    min-height: 32px;
-  }
-
-  .phase-break .phase-label {
-    margin: 0;
-  }
-
-  .entry-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    width: 100%;
-  }
-
-  .fork-connector {
-    position: relative;
-    width: calc(50% + 5px);
-    height: 18px;
-    margin: 0 auto;
-  }
-
-  .fork-connector::before {
-    content: "";
-    position: absolute;
-    top: 8px;
-    right: 0;
-    left: 0;
-    border-top: 1px solid var(--border);
-  }
-
-  .fork-connector::after {
-    content: "";
-    position: absolute;
-    top: 8px;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    border-right: 1px solid var(--border);
-    border-left: 1px solid var(--border);
-  }
-
-  .fork-connector span {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    height: 9px;
-    border-left: 1px solid var(--border);
-  }
-
-  .merge-connector {
-    transform: rotate(180deg);
-  }
-
-  .flow-node {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    min-height: 44px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--card);
-    padding: 0 12px;
-    color: var(--foreground);
-    line-height: 1;
-  }
-
-  .node-title {
-    font-size: var(--text-caption);
-    font-weight: 500;
-    line-height: 1.15;
-  }
-
-  .agent-icons {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    flex: 0 0 auto;
-  }
-
-  .agent-icons img {
-    width: 16px;
-    height: 16px;
-    object-fit: contain;
-  }
-
-  .brand-icon,
-  .node-icon {
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    flex: 0 0 auto;
-    border-radius: 5px;
-  }
-
-  .brand-icon img {
-    width: 16px;
-    height: 16px;
-    object-fit: contain;
-  }
-
-  .node-icon {
-    background: color-mix(in oklab, var(--primary) 9%, transparent);
-    color: var(--primary);
-  }
-
-  .mode-switch {
-    display: inline-flex;
-    align-items: center;
-    height: 26px;
-    margin-left: auto;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--muted);
-  }
-
-  .mode-option {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    height: 100%;
-    padding: 0 8px;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    color: var(--muted-foreground);
-    font-size: var(--text-micro);
-    line-height: 1;
-    font-weight: 500;
-    white-space: nowrap;
-    user-select: none;
-  }
-
-  .mode-option-active {
-    border-color: var(--border);
-    background: var(--card);
-    color: var(--foreground);
-    box-shadow: var(--shadow-xs);
-  }
-
-  .node-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    margin-left: auto;
-    color: var(--muted-foreground);
-    font-size: var(--text-micro);
-    line-height: var(--text-micro--line-height);
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
-  .handoff-meta {
-    display: inline-flex;
-    align-items: center;
-    gap: 12px;
-    margin-left: auto;
-  }
-
-  .handoff-meta .node-status {
-    margin-left: 0;
-  }
-
-  .tracker-icons {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-  }
-
-  .tracker-icon {
-    width: 14px;
-    height: 14px;
-    object-fit: contain;
-  }
-
-  .status-dot {
-    width: 5px;
-    height: 5px;
-    flex: 0 0 auto;
-    border-radius: 999px;
-  }
-
-  .severity-dot {
-    background: var(--warning);
-    animation: status-breathe 4.6s ease-in-out infinite;
-  }
-
-  .tracked-dot {
-    background: var(--muted-foreground);
-    animation: status-breathe 4.6s ease-in-out 2.3s infinite;
-  }
-
-  .flow-connector {
-    position: relative;
-    display: block;
-    width: 1px;
-    height: 12px;
-    margin: 0 auto;
-    background: var(--border);
-  }
-
-  /* The phase break keeps the spine centered across the taller label row. */
-  .flow-connector.phase-break-line {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 50%;
-    height: auto;
-    margin: 0;
-    transform: translateX(-50%);
-    --flow-travel: 28px;
-  }
-
-  /* A single low-contrast packet travels down the spine, then rests. */
-  .flow-connector::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 50%;
-    width: 4px;
-    height: 4px;
-    margin-left: -2px;
-    border-radius: 999px;
-    background: var(--muted-foreground);
-    opacity: 0;
-    animation: flow-packet 9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-    animation-delay: var(--flow-delay, 0s);
-  }
-
-  @keyframes panel-rise {
-    from {
-      transform: translateY(8px);
-    }
-    to {
-      transform: translateY(0);
-    }
-  }
-
-  @keyframes flow-packet {
-    0%,
-    4% {
-      opacity: 0;
-      transform: translateY(0);
-    }
-    8% {
-      opacity: 0.55;
-    }
-    16% {
-      opacity: 0.55;
-      transform: translateY(var(--flow-travel, 8px));
-    }
-    20%,
-    100% {
-      opacity: 0;
-      transform: translateY(var(--flow-travel, 8px));
-    }
-  }
-
-  @keyframes status-breathe {
-    0%,
-    100% {
-      opacity: 0.45;
-    }
-    50% {
-      opacity: 1;
-    }
+    padding: 16px 0 10px;
   }
 
   .terms-copy {
@@ -1351,32 +1242,48 @@
     color: var(--muted-foreground);
     text-align: center;
     font-size: var(--text-label);
+    text-wrap: balance;
   }
 
-  /* Below 960px the 430px diagram stops fitting inside the split. The form
-     column keeps the brand, so no second lockup is needed. */
-  @media (max-width: 959.98px) {
+  /* Narrow windows drop the splash and keep the form column with its own
+     lockup; the page stays scrollable on short viewports. */
+  @media (max-width: 900px) {
     .login-shell {
-      grid-template-columns: 1fr;
-      min-height: auto;
+      grid-template-columns: minmax(0, 1fr);
+      padding:
+        max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+        max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    }
+
+    :global(html[data-platform]) .login-shell {
+      padding-top: max(20px, var(--provon-titlebar-height, 0px));
+    }
+
+    .login-visual {
+      display: none;
     }
 
     .login-panel {
-      padding: 32px 24px;
+      padding: 0;
     }
 
-    .visual-panel {
-      display: none;
+    .login-brand {
+      display: inline-flex;
+    }
+
+    .login-footer {
+      padding-top: 12px;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .visual-copy,
-    .loop-map,
-    .flow-connector::after,
-    .severity-dot,
-    .tracked-dot {
-      animation: none;
+    .orbital-field,
+    .visual-wordmark {
+      transition: none;
+    }
+
+    .orbital-meteors {
+      display: none;
     }
   }
 

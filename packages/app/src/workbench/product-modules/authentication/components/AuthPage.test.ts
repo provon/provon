@@ -90,7 +90,7 @@ describe('sign-in credential prefill', () => {
     },
   );
 
-  it('expands the email form by default when prefill is configured alongside SSO', () => {
+  it('renders the email form with prefilled credentials alongside providers', () => {
     vi.stubGlobal('__PROVON_SIGN_IN_PREFILL__', prefill);
     const html = render(AuthPage, {
       props: {
@@ -100,7 +100,6 @@ describe('sign-in credential prefill', () => {
         },
       },
     }).body;
-    // Collapsed state renders only the "Continue with email" button, not the form.
     expect(html).toContain('id="password"');
     expect(html).toContain('value="provon123"');
   });
@@ -113,6 +112,11 @@ describe('provider sign-in callback preservation', () => {
     expect(source).toContain(
       'startWorkspaceAuthProvider(provider, { callbackUrl: activeCallbackUrl })',
     );
+  });
+
+  it('keeps the email state a string when no email or prefill is configured', () => {
+    const source = readFileSync(new URL('./AuthPage.svelte', import.meta.url), 'utf8');
+    expect(source).toContain("email ||= formEmail || credentialPrefill?.email || '';");
   });
 
   it('lets the browser login page choose a method instead of auto-starting the provider', () => {
@@ -147,22 +151,99 @@ describe('provider sign-in callback preservation', () => {
   });
 });
 
-describe('sign-in product panel', () => {
+describe('method switcher layout', () => {
+  const providers = [
+    { id: 'github', name: 'GitHub', canLinkAccount: true },
+    { id: 'google', name: 'Google', canLinkAccount: true },
+  ];
+
+  it('shows provider buttons above the email form on sign-in', () => {
+    const html = render(AuthPage, { props: { data: { ...data, providers } } }).body;
+    expect(html).toContain('id="email"');
+    expect(html).toContain('id="password"');
+    expect(html.indexOf('Continue with GitHub')).toBeLessThan(html.indexOf('id="email"'));
+    expect(html).not.toContain('Continue with email');
+    expect(html).not.toContain('Other options');
+  });
+
+  it('shows provider buttons above the email form on sign-up', () => {
+    const html = render(AuthPage, {
+      props: { data: { ...data, mode: 'sign-up', providers } },
+    }).body;
+    expect(html).toContain('id="register-email"');
+    expect(html).toContain('id="register-password"');
+    expect(html.indexOf('Continue with GitHub')).toBeLessThan(html.indexOf('id="register-email"'));
+    expect(html).not.toContain('Sign up with email');
+    expect(html).not.toContain('Other options');
+  });
+
+  it('keeps the email form visible when no providers are configured', () => {
+    const html = render(AuthPage, { props: { data } }).body;
+    expect(html).toContain('id="email"');
+  });
+
+  it('switches to a single-column layout on narrow viewports', () => {
+    const source = readFileSync(new URL('./AuthPage.svelte', import.meta.url), 'utf8');
+    expect(source).toContain('@media (max-width: 900px)');
+  });
+});
+
+describe('inline field validation', () => {
+  it('hides sign-up helper copy until a field is invalid', () => {
+    const html = render(AuthPage, { props: { data: { ...data, mode: 'sign-up' } } }).body;
+    expect(html).not.toContain('Use an email you will recognize.');
+    expect(html).not.toContain('Must be at least 8 characters long.');
+    expect(html).toContain('id="register-email-error"');
+    expect(html).toContain('id="register-password-error"');
+  });
+
+  it('validates sign-up fields on blur and submit without native bubbles', () => {
+    const source = readFileSync(new URL('./AuthPage.svelte', import.meta.url), 'utf8');
+    expect(source).toContain('novalidate');
+    expect(source).toContain('validateRegisterEmail');
+    expect(source).toContain('validateRegisterPassword');
+    expect(source).toContain('aria-invalid={registerEmailError');
+    expect(source).toContain('aria-describedby={registerPasswordError');
+  });
+
+  it('keeps inline validation in the label row so field spacing stays natural', () => {
+    const source = readFileSync(new URL('./AuthPage.svelte', import.meta.url), 'utf8');
+    expect(source).not.toContain('field-feedback');
+    expect(source).toContain('field-label-row');
+    const signIn = render(AuthPage, { props: { data } }).body;
+    const signUp = render(AuthPage, { props: { data: { ...data, mode: 'sign-up' } } }).body;
+    expect(signIn.match(/class="field-label-row/g)?.length).toBe(2);
+    expect(signUp.match(/class="field-label-row/g)?.length).toBe(2);
+  });
+});
+
+describe('sign-in visual panel', () => {
   function body(): string {
     return render(AuthPage, { props: { data } }).body;
   }
 
-  it('states the positioning and both phases of the run', () => {
+  it('shows the startup orbital art with the Provon lockup', () => {
     const html = body();
-    expect(html).toContain('Guard every call.');
-    expect(html).toContain('Diagnose the whole run.');
-    expect(html).toContain('During the run');
-    expect(html).toContain('After the run');
+    expect(html).toContain('login-visual');
+    expect(html).toContain('/images/startup-background.webp');
+    expect(html).toContain('orbital-meteors');
+    expect(html).toContain('aria-labelledby="login-lockup-title"');
+    expect(html).toContain(
+      'M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z',
+    );
   });
 
-  it('does not claim a self-improving repair loop the product does not run', () => {
+  it('keeps the mark static instead of replaying the startup loading animation', () => {
+    const source = readFileSync(new URL('./AuthPage.svelte', import.meta.url), 'utf8');
+    expect(source).not.toContain('mark-frame');
+    expect(source).not.toContain('mark-snake');
+  });
+
+  it('reuses the form column and keeps a brand lockup for narrow viewports', () => {
     const html = body();
-    expect(html).not.toContain('Self-improving');
-    expect(html).not.toContain('PR · CI · Merge');
+    expect(html).toContain('login-stack');
+    expect(html).toContain('login-brand');
+    expect(html).toContain('Sign in to Provon');
+    expect(html).toContain('Terms of Service');
   });
 });

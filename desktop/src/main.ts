@@ -53,6 +53,12 @@ import {
   type RemoteSettingsResult,
   type RemoteSettingsState,
 } from './remote-settings-window.js';
+import {
+  buildDesktopOpenAppUrl,
+  DESKTOP_PROTOCOL,
+  findProvonProtocolUrl,
+  isProvonProtocolUrl,
+} from './protocol-links.js';
 import { createDesktopTray } from './tray.js';
 import { internalWorkbenchPath, navigation, projectOnPage } from './workbench.js';
 import { relayFullscreen, windowBackgroundColor } from './window-chrome.js';
@@ -83,7 +89,7 @@ const preloadPath = join(assets, 'preload.cjs');
 const stateStore = new ConnectionStateStore(join(dir, 'agent-connections.json'));
 const PARTITION = 'persist:provon-cloud';
 
-type AuthStatus = { state: 'idle' | 'waiting' | 'error'; message?: string };
+type AuthStatus = { state: 'idle' | 'waiting' | 'error'; provider?: string; message?: string };
 
 let win: BrowserWindow | undefined;
 let ses: Session | undefined;
@@ -102,6 +108,8 @@ let pendingCallbackUrl: string | null = null;
 let lastProjectRef: string | null = null;
 let lastPageUrl: string | undefined;
 let trayHintShown = false;
+let readyForProtocolFocus = false;
+let pendingProtocolUrl: string | undefined;
 
 function windowBackground(): string {
   return windowBackgroundColor(nativeTheme.shouldUseDarkColors);
@@ -112,6 +120,32 @@ function show(): void {
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
+}
+
+function focusMainWindow(): void {
+  show();
+  if (process.platform === 'darwin') app.focus({ steal: true });
+}
+
+function registerProtocolClient(): void {
+  // A development launch on macOS shares the generic Electron.app bundle; letting
+  // it own `provon://` would hijack the scheme for every Electron app. Packaged
+  // builds declare the scheme in Info.plist through electron-builder `protocols`.
+  if (process.defaultApp && process.platform === 'darwin') return;
+  if (process.defaultApp) {
+    app.setAsDefaultProtocolClient(DESKTOP_PROTOCOL, process.execPath, [app.getAppPath()]);
+  } else {
+    app.setAsDefaultProtocolClient(DESKTOP_PROTOCOL);
+  }
+}
+
+function handleProtocolUrl(url: string | undefined): void {
+  if (!url || !isProvonProtocolUrl(url)) return;
+  if (!readyForProtocolFocus) {
+    pendingProtocolUrl = url;
+    return;
+  }
+  focusMainWindow();
 }
 
 function initialBounds(): Electron.Rectangle | { width: number; height: number } {
@@ -310,10 +344,7 @@ async function startProviderBrowserSignIn(providerId: string): Promise<void> {
   signingIn = true;
   pendingProviderId = providerId;
   const name = providerLabel(providerId, pendingProviderName);
-  setAuthStatus({
-    state: 'waiting',
-    message: `Finish signing in with ${name} in your browser. This window will continue automatically.`,
-  });
+  setAuthStatus({ state: 'waiting', provider: name });
   try {
     if (win && !win.isDestroyed() && !isWaitingPageLoaded()) {
       await win.loadFile(join(assets, 'sign-in.html'));
@@ -321,6 +352,7 @@ async function startProviderBrowserSignIn(providerId: string): Promise<void> {
     const handle = await beginBrowserSignIn({
       apiOrigin: api,
       providerId,
+      successUrl: buildDesktopOpenAppUrl(workbench),
       openExternal: (url) => shell.openExternal(url),
       fetchWithSession: (url, init) => ses!.fetch(url, init),
     });
@@ -758,6 +790,7 @@ function registerIpc(): void {
 
 async function start(): Promise<void> {
   app.setAboutPanelOptions({ applicationName: 'Provon', applicationVersion: app.getVersion() });
+  registerProtocolClient();
   try {
     const saved = await remoteStore.read();
     const resolution = resolveRemote({ argv: process.argv, env, saved });
@@ -826,6 +859,11 @@ async function start(): Promise<void> {
   });
 
   await loadWorkbench();
+  readyForProtocolFocus = true;
+  if (pendingProtocolUrl) {
+    pendingProtocolUrl = undefined;
+    focusMainWindow();
+  }
 }
 
 if (app.requestSingleInstanceLock()) {
@@ -841,7 +879,16 @@ if (app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => undefined);
   app.on('activate', show);
-  app.on('second-instance', show);
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    handleProtocolUrl(url);
+  });
+  app.on('second-instance', (_event, argv) => {
+    const link = findProvonProtocolUrl(argv);
+    if (link) handleProtocolUrl(link);
+    else show();
+  });
+  handleProtocolUrl(findProvonProtocolUrl(process.argv));
   process.on('SIGTERM', () => app.quit());
   process.on('SIGINT', () => app.quit());
   void app

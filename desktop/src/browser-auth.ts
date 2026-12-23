@@ -133,6 +133,8 @@ export async function exchangeDesktopCode(input: {
 export interface BrowserSignInOptions {
   apiOrigin: string;
   providerId?: string;
+  /** Hosted result page the browser lands on after the loopback exchange succeeds. */
+  successUrl: string;
   openExternal(url: string): Promise<unknown> | unknown;
   fetchWithSession(url: string, init?: RequestInit): Promise<Response>;
   timeoutMs?: number;
@@ -238,9 +240,8 @@ export async function beginBrowserSignIn(
         finish(new Error(parsed.error));
         return;
       }
-      let user: DesktopSignInUser | null = null;
       try {
-        user = await exchangeDesktopCode({
+        await exchangeDesktopCode({
           apiOrigin: options.apiOrigin,
           code: parsed.code,
           redirectUri,
@@ -253,10 +254,14 @@ export async function beginBrowserSignIn(
         finish(error instanceof Error ? error : new Error(message));
         return;
       }
-      const signedInMessage = user?.email
-        ? `Signed in as ${user.email}. You can close this tab and return to Provon Desktop.`
-        : 'You are signed in. You can close this tab and return to Provon Desktop.';
-      respondHtml(response, 200, 'Signed in to Provon Desktop', signedInMessage);
+      response.writeHead(303, {
+        location: options.successUrl,
+        'cache-control': 'no-store',
+        pragma: 'no-cache',
+        'referrer-policy': 'no-referrer',
+        'x-content-type-options': 'nosniff',
+      });
+      response.end();
       finish();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -319,13 +324,16 @@ function respondHtml(
   response.writeHead(status, {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
+    pragma: 'no-cache',
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
   });
   response.end(`<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
     <title>${escapeHtml(title)}</title>
     <style>
       :root { color-scheme: light dark; --bg: #f9f9f9; --card: #ffffff; --fg: #0d0d0d; --muted: #5d5d5d; --border: rgb(0 0 0 / 10%); }

@@ -9,8 +9,9 @@
     />
     <title>Sign in · Provon</title>
     <style>
-      /* Mirrors the Workbench auth entry card: 20px card on the canvas, ink-first
-         typography, 44px pill actions and the same brand lockup as BrandLockup.svelte. */
+      /* Waiting screen for browser sign-in: a borderless centered column with the
+         Workbench brand lockup, one 44px pill decision per state and quiet text
+         fallbacks underneath. */
       :root {
         color-scheme: light dark;
         --font-sans:
@@ -86,12 +87,12 @@
       html[data-fullscreen] body {
         padding-top: 24px;
       }
-      .card {
-        width: min(420px, 100%);
-        padding: 36px 32px;
-        border: 1px solid var(--border);
-        border-radius: 20px;
-        background: var(--card);
+      .panel {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: min(360px, 100%);
+        text-align: center;
       }
       .brand {
         display: inline-flex;
@@ -115,41 +116,19 @@
       }
       h1 {
         margin: 0 0 8px;
+        color: var(--muted-foreground);
         font-size: var(--text-panel-title);
-        line-height: 1.25;
+        line-height: 1.3;
         font-weight: 500;
-        letter-spacing: -0.02em;
+        letter-spacing: -0.01em;
+        text-wrap: balance;
       }
-      .status-heading {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 8px;
-      }
-      .status-heading h1 {
-        margin: 0;
-      }
-      .spinner {
-        width: 16px;
-        height: 16px;
-        flex: 0 0 auto;
-        border: 2px solid var(--border);
-        border-top-color: var(--foreground);
-        border-radius: 999px;
-        animation: spin 0.9s linear infinite;
+      html[data-auth-state='error'] h1,
+      html[data-auth-state='idle'] h1 {
+        color: var(--foreground);
       }
       [hidden] {
         display: none !important;
-      }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .spinner {
-          animation: none;
-        }
       }
       .message {
         min-height: 42px;
@@ -161,9 +140,19 @@
       .actions {
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        align-items: center;
+        gap: 18px;
+        width: 100%;
       }
       button {
+        font: inherit;
+        cursor: pointer;
+        transition:
+          background-color 120ms ease,
+          color 120ms ease,
+          opacity 120ms ease;
+      }
+      .pill {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -172,30 +161,69 @@
         padding: 0 16px;
         border: 1px solid transparent;
         border-radius: 9999px;
-        font: inherit;
         font-weight: 500;
-        cursor: pointer;
-        transition:
-          background-color 120ms ease,
-          opacity 120ms ease;
       }
-      button.primary {
+      .pill.primary {
         border: 0;
         background: var(--primary);
         color: var(--primary-foreground);
         font-size: var(--text-body);
       }
-      button.primary:hover:not(:disabled) {
+      .pill.primary:hover:not(:disabled) {
         opacity: 0.9;
       }
-      button.outline {
+      .pill.outline {
         border-color: var(--border);
         background: var(--card);
-        color: var(--foreground);
-        font-size: var(--text-label);
+        color: var(--muted-foreground);
+        font-size: var(--text-body);
       }
-      button.outline:hover:not(:disabled) {
+      .pill.outline:hover:not(:disabled) {
         background: var(--muted);
+        color: var(--foreground);
+      }
+      .quiet {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--muted-foreground);
+        font-size: var(--text-label);
+        line-height: 1.4;
+      }
+      .quiet:hover:not(:disabled) {
+        color: var(--foreground);
+      }
+      .quiet .icon {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 auto;
+      }
+      .quiet .icon .sheet-back {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.3;
+      }
+      .quiet .icon .sheet-front {
+        fill: var(--background);
+        stroke: currentColor;
+        stroke-width: 1.3;
+      }
+      .fallback {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        color: var(--muted-foreground);
+        font-size: var(--text-label);
+        line-height: 1.4;
+      }
+      .fallback-dot {
+        opacity: 0.45;
       }
       button:disabled {
         opacity: 0.5;
@@ -209,7 +237,7 @@
   </head>
   <body>
     <div class="titlebar-drag" aria-hidden="true"></div>
-    <main class="card">
+    <main class="panel">
       <div class="brand" aria-hidden="true">
         <svg class="mark" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
           <defs>
@@ -264,17 +292,23 @@
           />
         </svg>
       </div>
-      <div class="status-heading">
-        <span id="spinner" class="spinner" aria-hidden="true"></span>
-        <h1 id="title">Waiting for your browser</h1>
-      </div>
-      <p id="message" class="message" role="status">
-        Finish signing in in your browser. This window will continue automatically.
-      </p>
+      <h1 id="title">Continue in your browser</h1>
+      <p id="message" class="message" role="status">This window will continue automatically.</p>
       <div class="actions">
-        <button id="retry" type="button" class="primary">Open browser again</button>
-        <button id="copy" type="button" class="outline">Copy sign-in link</button>
-        <button id="back" type="button" class="outline">Cancel sign-in</button>
+        <button id="retry" type="button" class="pill primary" hidden>Try again</button>
+        <button id="back" type="button" class="pill outline">Cancel sign-in</button>
+        <div id="fallback" class="fallback">
+          <span>Browser didn't open?</span>
+          <button id="reopen" type="button" class="quiet">Reopen</button>
+          <span class="fallback-dot" aria-hidden="true">·</span>
+          <button id="copy" type="button" class="quiet">
+            <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <rect class="sheet-back" x="2" y="1.5" width="8.5" height="9.5" rx="1.5" />
+              <rect class="sheet-front" x="5.5" y="4.5" width="8" height="9" rx="1.5" />
+            </svg>
+            <span id="copy-label">Copy sign-in link</span>
+          </button>
+        </div>
       </div>
     </main>
     <script src="sign-in.js"></script>

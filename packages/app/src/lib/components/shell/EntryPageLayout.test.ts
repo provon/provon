@@ -11,4 +11,18 @@ describe('EntryPageLayout desktop window chrome', () => {
     expect(source).toContain('html[data-platform]');
     expect(source).toContain('html[data-platform][data-fullscreen]');
   });
+
+  it('lets entry pages scroll when the viewport is shorter than the content', () => {
+    expect(source).toContain('overflow-y: auto');
+    expect(source).toContain('overflow: visible');
+  });
+
+  it('tightens the entry spacing on short viewports', () => {
+    expect(source).toContain('@media (max-height: 760px)');
+  });
+
+  it('lets full-bleed entry pages own their padding', () => {
+    expect(source).toContain('class:full-bleed={fullBleed}');
+    expect(source).toContain('.entry-page-layout.full-bleed');
+  });
 });

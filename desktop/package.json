@@ -25,6 +25,14 @@
       "output": "release",
       "buildResources": "assets"
     },
+    "protocols": [
+      {
+        "name": "Provon",
+        "schemes": [
+          "provon"
+        ]
+      }
+    ],
     "files": [
       "dist/**/*",
       "package.json"

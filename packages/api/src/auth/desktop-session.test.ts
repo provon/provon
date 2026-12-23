@@ -92,6 +92,44 @@ describe('desktop session issuer', () => {
     expect(setCookie).toContain('Secure');
   });
 
+  it('issues a cookie after the exchange request form body was consumed', async () => {
+    const secret = 'desktop-session-secret';
+    const issuer = createDesktopSessionIssuer({
+      secret,
+      env: {
+        PROVON_AUTH_COOKIE_DOMAIN: '.provon.dev',
+        PROVON_AUTH_TRUST_HOST: 'true',
+        PROVON_AUTH_ORIGIN: 'https://api.provon.dev',
+      },
+      now: () => NOW,
+    });
+    const request = new Request('https://api.provon.dev/v1/auth/user-access/session', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'x-forwarded-host': 'api.provon.dev',
+        'x-forwarded-proto': 'https',
+      },
+      body: 'grant_type=authorization_code&client_id=provon-desktop',
+    });
+    await request.formData();
+
+    const { setCookie } = await issuer.issue(
+      {
+        id: 'user_1',
+        email: 'user@example.com',
+        name: 'User',
+        emailVerified: NOW,
+        image: null,
+      },
+      request,
+    );
+
+    expect(setCookie).toContain(`${DEFAULT_SECURE_SESSION_COOKIE_NAME}=`);
+    expect(setCookie).toContain('Domain=.provon.dev');
+    expect(setCookie).toContain('Secure');
+  });
+
   it('prefers an explicitly configured session cookie name', async () => {
     const issuer = createDesktopSessionIssuer({
       secret: 'secret',
