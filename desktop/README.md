@@ -27,6 +27,18 @@ A custom Workbench URL without an API URL at the same or a higher precedence lev
 
 Changing servers signs out and disconnects the agents this app connected on this computer, clears the desktop CLI profile, clears the browser session, and rewrites the bundled CLI launchers for the new API origin. Integrations installed separately from a terminal are left untouched.
 
+## Updates
+
+Packaged builds check the application's update feed silently at launch, when a window gains focus, after the computer wakes, and periodically with randomized delays. Focus and resume events start a check only after the polling deadline has passed. Failed checks double the delay up to the configured cap (one hour by default, never below the interval) and reset after a successful check. Automatic checks never download a package or open dialogs.
+
+Choose **Check for Updates…** from the Provon application menu (or **Help** outside macOS), or select the update item in the tray menu. The tray item reflects the current state: an available version, download progress, verification, readiness to restart, or a retry after a failed installation. A manual check reports that Provon is up to date, offers **Download Update** when a newer version exists, and keeps the app usable while the download runs; closing the status dialog does not cancel it, and the dialog shows the state at the time it opens. When the download finishes, Provon asks for confirmation again before **Restart and Install**. Installation quits and reopens the app; it never runs automatically on quit, and a postponed confirmation stays available from the menu and tray. After an installation failure, **Check for Updates…** or the tray's **Retry Update…** item asks for restart confirmation again without rechecking the feed.
+
+Failure dialogs show a classified summary and recovery guidance. Raw updater messages, error codes, and filesystem paths stay out of the summary and are available only through **View Technical Details…**.
+
+The update feed is the latest GitHub Release of this repository, using the `publish` configuration in `desktop/package.json`. Publishing a desktop release requires attaching the generated `Provon-<version>-<arch>-mac.zip`, its `.blockmap`, and `latest-mac.yml` from `desktop/release/` to the GitHub Release; a release without these assets fails the update check. The DMG is for first-time downloads and is not used by the updater. Installed clients compare the release's semantic version with their own and never downgrade.
+
+Development builds have no packaged update feed: automatic checks are skipped and **Check for Updates…** reports that updates are unavailable. The polling environment variables `PROVON_DESKTOP_UPDATE_CHECK_INTERVAL_MS` (default `600000`), `PROVON_DESKTOP_UPDATE_CHECK_MAX_BACKOFF_MS` (default one hour, at least the interval), and `PROVON_DESKTOP_UPDATE_CHECK_JITTER` (`0`–`1`, default `0.2`) configure the interval, retry cap, and jitter in milliseconds or fraction; `PROVON_DESKTOP_UPDATE_HTTP_IDLE_TIMEOUT_MS` bounds inactive update connections in milliseconds (default `60000`). Invalid values stop startup with an error dialog.
+
 ## Development
 
 From the `provon` repository root:

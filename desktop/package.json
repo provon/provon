@@ -60,16 +60,28 @@
     "dmg": {
       "artifactName": "Provon-${version}-${arch}.${ext}",
       "title": "Provon ${version}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "provon",
+        "repo": "provon"
+      }
+    ]
   },
   "devDependencies": {
     "@provon/api": "workspace:*",
     "@provon/cli": "workspace:*",
-    "esbuild": "^0.28.2",
     "@types/node": "^22.19.17",
+    "@types/semver": "^7.8.0",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
+    "esbuild": "^0.28.2",
     "typescript": "^6.0.3",
     "vitest": "^4.1.5"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "semver": "^7.8.5"
   }
 }

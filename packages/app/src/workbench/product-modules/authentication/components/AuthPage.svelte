@@ -63,6 +63,9 @@
 
   const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+  const LOCKUP_WIDTH = 391.7;
+  const LOCKUP_HEIGHT = 56.7;
+
   const signInNotice = configuredSignInNotice();
   const signInPrefill = configuredSignInPrefill();
   let formEmail = $derived(data.email);
@@ -80,6 +83,51 @@
   let registerPassword = $state('');
   let registerEmailError = $state('');
   let registerPasswordError = $state('');
+  let visualEl = $state<HTMLDivElement | undefined>();
+  let reflectionEl = $state<SVGRadialGradientElement | undefined>();
+  let reflecting = $state(false);
+
+  function setLockupReflection(x: number, y: number) {
+    reflectionEl?.setAttribute(
+      'gradientTransform',
+      `translate(${LOCKUP_WIDTH * (0.5 + 0.48 * x)} ${LOCKUP_HEIGHT * (0.5 + 0.3 * y)}) scale(${0.48 * LOCKUP_WIDTH} ${1.2 * LOCKUP_HEIGHT})`,
+    );
+  }
+
+  function resetVisualParallax() {
+    if (!visualEl) return;
+    reflecting = false;
+    visualEl.style.setProperty('--parallax-x', '0px');
+    visualEl.style.setProperty('--parallax-y', '0px');
+    setLockupReflection(0, 0);
+  }
+
+  function handleVisualPointerMove(event: PointerEvent) {
+    if (!visualEl || event.pointerType !== 'mouse') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const rect = visualEl.getBoundingClientRect();
+    const x = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
+    const y = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
+    visualEl.style.setProperty('--parallax-x', `${12 * x}px`);
+    visualEl.style.setProperty('--parallax-y', `${10 * y}px`);
+    reflecting = true;
+    setLockupReflection(x, y);
+  }
+
+  // Bind the pointer listeners directly like startup.js so the decorative
+  // visual stays a plain aria-hidden surface instead of an interactive widget.
+  $effect(() => {
+    const el = visualEl;
+    if (!el) return;
+    el.addEventListener('pointermove', handleVisualPointerMove);
+    el.addEventListener('pointerleave', resetVisualParallax);
+    el.addEventListener('pointercancel', resetVisualParallax);
+    return () => {
+      el.removeEventListener('pointermove', handleVisualPointerMove);
+      el.removeEventListener('pointerleave', resetVisualParallax);
+      el.removeEventListener('pointercancel', resetVisualParallax);
+    };
+  });
   let error = $state('');
   let loading = $state(false);
   let submitting = $state(false);
@@ -569,7 +617,11 @@
 
 <EntryPageLayout fullBleed>
   <main class="login-shell" aria-labelledby="login-title">
-    <div class="login-visual">
+    <div
+      class="login-visual"
+      bind:this={visualEl}
+      data-reflect={reflecting ? 'true' : undefined}
+    >
       <div class="orbital-field" aria-hidden="true">
         <img class="orbital-art" src="/images/startup-background.webp" alt="" draggable="false" />
         <div class="orbital-meteors">
@@ -592,6 +644,35 @@
           focusable="false"
         >
           <title id="login-lockup-title">Provon</title>
+          <defs>
+            <radialGradient
+              id="login-lockup-reflection"
+              bind:this={reflectionEl}
+              gradientUnits="userSpaceOnUse"
+              cx="0"
+              cy="0"
+              r="1"
+              gradientTransform="translate(195.85 28.35) scale(188.016 68.04)"
+            >
+              <stop offset="0" stop-color="#61b1e6" stop-opacity=".85" />
+              <stop offset=".32" stop-color="#9fd3f6" stop-opacity=".6" />
+              <stop offset=".58" stop-color="#dbedfa" stop-opacity=".2" />
+              <stop offset=".82" stop-color="#dbedfa" stop-opacity="0" />
+            </radialGradient>
+            <mask id="login-lockup-shine-mask">
+              <g transform="translate(-8.1 -14.85) scale(.16875)" shape-rendering="crispEdges">
+                <path d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z" fill="#fff" />
+              </g>
+              <g transform="translate(108.2 0) scale(8.1)" fill="#fff" shape-rendering="crispEdges">
+                <path d="M0 0h1v1h-1z M1 0h1v1h-1z M2 0h1v1h-1z M3 0h1v1h-1z M0 1h1v1h-1z M4 1h1v1h-1z M0 2h1v1h-1z M4 2h1v1h-1z M0 3h1v1h-1z M1 3h1v1h-1z M2 3h1v1h-1z M3 3h1v1h-1z M0 4h1v1h-1z M0 5h1v1h-1z M0 6h1v1h-1z" />
+                <path d="M6 0h1v1h-1z M7 0h1v1h-1z M8 0h1v1h-1z M9 0h1v1h-1z M6 1h1v1h-1z M10 1h1v1h-1z M6 2h1v1h-1z M10 2h1v1h-1z M6 3h1v1h-1z M7 3h1v1h-1z M8 3h1v1h-1z M9 3h1v1h-1z M6 4h1v1h-1z M8 4h1v1h-1z M6 5h1v1h-1z M9 5h1v1h-1z M6 6h1v1h-1z M10 6h1v1h-1z" />
+                <path d="M13 0h1v1h-1z M14 0h1v1h-1z M15 0h1v1h-1z M12 1h1v1h-1z M16 1h1v1h-1z M12 2h1v1h-1z M16 2h1v1h-1z M12 3h1v1h-1z M16 3h1v1h-1z M12 4h1v1h-1z M16 4h1v1h-1z M12 5h1v1h-1z M16 5h1v1h-1z M13 6h1v1h-1z M14 6h1v1h-1z M15 6h1v1h-1z" />
+                <path d="M18 0h1v1h-1z M22 0h1v1h-1z M18 1h1v1h-1z M22 1h1v1h-1z M18 2h1v1h-1z M22 2h1v1h-1z M18 3h1v1h-1z M22 3h1v1h-1z M18 4h1v1h-1z M22 4h1v1h-1z M19 5h1v1h-1z M21 5h1v1h-1z M20 6h1v1h-1z" />
+                <path d="M25 0h1v1h-1z M26 0h1v1h-1z M27 0h1v1h-1z M24 1h1v1h-1z M28 1h1v1h-1z M24 2h1v1h-1z M28 2h1v1h-1z M24 3h1v1h-1z M28 3h1v1h-1z M24 4h1v1h-1z M28 4h1v1h-1z M24 5h1v1h-1z M28 5h1v1h-1z M25 6h1v1h-1z M26 6h1v1h-1z M27 6h1v1h-1z" />
+                <path d="M30 0h1v1h-1z M34 0h1v1h-1z M30 1h1v1h-1z M31 1h1v1h-1z M34 1h1v1h-1z M30 2h1v1h-1z M32 2h1v1h-1z M34 2h1v1h-1z M30 3h1v1h-1z M33 3h1v1h-1z M34 3h1v1h-1z M30 4h1v1h-1z M34 4h1v1h-1z M30 5h1v1h-1z M34 5h1v1h-1z M30 6h1v1h-1z M34 6h1v1h-1z" />
+              </g>
+            </mask>
+          </defs>
           <g transform="translate(-8.1 -14.85) scale(.16875)" shape-rendering="crispEdges">
             <path d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z" fill="#fff" />
           </g>
@@ -602,6 +683,9 @@
             <path d="M18 0h1v1h-1z M22 0h1v1h-1z M18 1h1v1h-1z M22 1h1v1h-1z M18 2h1v1h-1z M22 2h1v1h-1z M18 3h1v1h-1z M22 3h1v1h-1z M18 4h1v1h-1z M22 4h1v1h-1z M19 5h1v1h-1z M21 5h1v1h-1z M20 6h1v1h-1z" />
             <path d="M25 0h1v1h-1z M26 0h1v1h-1z M27 0h1v1h-1z M24 1h1v1h-1z M28 1h1v1h-1z M24 2h1v1h-1z M28 2h1v1h-1z M24 3h1v1h-1z M28 3h1v1h-1z M24 4h1v1h-1z M28 4h1v1h-1z M24 5h1v1h-1z M28 5h1v1h-1z M25 6h1v1h-1z M26 6h1v1h-1z M27 6h1v1h-1z" />
             <path d="M30 0h1v1h-1z M34 0h1v1h-1z M30 1h1v1h-1z M31 1h1v1h-1z M34 1h1v1h-1z M30 2h1v1h-1z M32 2h1v1h-1z M34 2h1v1h-1z M30 3h1v1h-1z M33 3h1v1h-1z M34 3h1v1h-1z M30 4h1v1h-1z M34 4h1v1h-1z M30 5h1v1h-1z M34 5h1v1h-1z M30 6h1v1h-1z M34 6h1v1h-1z" />
+          </g>
+          <g class="lockup-shine" aria-hidden="true" mask="url(#login-lockup-shine-mask)">
+            <rect width="391.7" height="56.7" fill="url(#login-lockup-reflection)" />
           </g>
         </svg>
       </div>
@@ -929,9 +1013,37 @@
     height: auto;
   }
 
+  .lockup-shine {
+    opacity: 0;
+    transition: opacity 0.65s;
+  }
+
+  .login-visual[data-reflect] .lockup-shine {
+    opacity: 0.72;
+  }
+
+  .login-visual[data-reflect] .visual-wordmark {
+    filter: drop-shadow(0 0 5px #93cffb2e);
+  }
+
   @media (hover: hover) and (pointer: fine) {
-    .orbital-field {
-      transition: filter 0.6s;
+    .login-visual .orbital-field {
+      inset: -18px;
+      transform: translate3d(
+        calc(var(--parallax-x, 0px) * -0.65),
+        calc(var(--parallax-y, 0px) * -0.65),
+        0
+      );
+      transition:
+        transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1),
+        filter 0.6s;
+    }
+
+    .login-visual .visual-wordmark {
+      transform: translate3d(var(--parallax-x, 0px), var(--parallax-y, 0px), 0);
+      transition:
+        transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1),
+        filter 0.6s;
     }
 
     .login-visual:hover .orbital-field {
@@ -1277,8 +1389,9 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .orbital-field,
-    .visual-wordmark {
+    .login-visual .orbital-field,
+    .login-visual .visual-wordmark {
+      transform: none !important;
       transition: none;
     }
 

@@ -6,8 +6,10 @@ import {
   ipcMain,
   nativeTheme,
   Notification,
+  powerMonitor,
   screen,
   shell,
+  type MessageBoxOptions,
   type Session,
 } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -60,6 +62,11 @@ import {
   isProvonProtocolUrl,
 } from './protocol-links.js';
 import { createDesktopTray } from './tray.js';
+import { packagedUpdateSource, UpdateCoordinator } from './update-coordinator.js';
+import { createUpdatePrompts, type UpdatePrompts } from './update-prompts.js';
+import { resolveUpdateScheduleConfig, UpdateSchedule } from './update-schedule.js';
+import type { UpdateState } from './update-state.js';
+import { leaveFullscreenForUpdate } from './update-window.js';
 import { internalWorkbenchPath, navigation, projectOnPage } from './workbench.js';
 import { relayFullscreen, windowBackgroundColor } from './window-chrome.js';
 
@@ -96,6 +103,11 @@ let ses: Session | undefined;
 let tray: ReturnType<typeof createDesktopTray> | undefined;
 let agents: ReturnType<typeof createAgentWindowController> | undefined;
 let remoteSettings: RemoteSettingsController | undefined;
+let updates: UpdateCoordinator | undefined;
+let updateSchedule: UpdateSchedule | undefined;
+let updatePrompts: UpdatePrompts | undefined;
+let automaticUpdateCheck: (() => void) | undefined;
+let updateInstalling = false;
 let quitting = false;
 let launcherReady = false;
 let authFlow: BrowserSignInHandle | undefined;
@@ -268,7 +280,7 @@ function ensureMainWindow(): BrowserWindow {
     } catch {
       /* Saving bounds must not prevent quitting. */
     }
-    if (!quitting) {
+    if (!quitting && !updateInstalling) {
       event.preventDefault();
       window.hide();
       showTrayHint();
@@ -529,6 +541,52 @@ function launcherOptions() {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function updateParentWindow(): BrowserWindow | undefined {
+  if (win && !win.isDestroyed()) return win;
+  return BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+}
+
+function showUpdateMessageBox(
+  parent: BrowserWindow | undefined,
+  options: MessageBoxOptions,
+): Promise<{ response: number }> {
+  return parent && !parent.isDestroyed()
+    ? dialog.showMessageBox(parent, options)
+    : dialog.showMessageBox(options);
+}
+
+function publishUpdateState(state: UpdateState): UpdateState {
+  updateInstalling = state.phase === 'installing';
+  const progress =
+    state.phase === 'downloading' && state.percent !== undefined
+      ? Math.max(0, Math.min(1, state.percent / 100))
+      : -1;
+  if (win && !win.isDestroyed()) {
+    try {
+      win.setProgressBar(progress);
+    } catch {
+      /* Dock progress is best effort and must never interrupt the update. */
+    }
+  }
+  tray?.setUpdateState(state);
+  if (state.phase === 'error' && state.failedOperation === 'install' && !quitting) {
+    void updatePrompts?.reportFailure(state).catch((error: unknown) => {
+      console.warn('[desktop] update failure dialog:', errorMessage(error));
+    });
+  }
+  return state;
+}
+
+async function beforeUpdateRestart(): Promise<boolean> {
+  authFlow?.cancel();
+  authFlow = undefined;
+  return true;
+}
+
+function checkForUpdates(): void {
+  void updatePrompts?.checkForUpdates();
 }
 
 function sanitizeText(value: unknown, maxLength: number): string | undefined {
@@ -844,10 +902,29 @@ async function start(): Promise<void> {
     reset: resetRemoteSettings,
   });
 
+  const updateSourceAvailable = packagedUpdateSource();
+  updates = new UpdateCoordinator({
+    publish: publishUpdateState,
+    beforeRestart: beforeUpdateRestart,
+    enabled: () => updateSourceAvailable,
+  });
+  updateSchedule = new UpdateSchedule(updates, resolveUpdateScheduleConfig(env));
+  updatePrompts = createUpdatePrompts({
+    coordinator: updates,
+    schedule: updateSchedule,
+    currentVersion: () => app.getVersion(),
+    parentWindow: updateParentWindow,
+    prepareWindow: (window) => leaveFullscreenForUpdate(window),
+    ensureVisible: show,
+    showMessageBox: showUpdateMessageBox,
+    isQuitting: () => quitting,
+  });
+
   installDesktopMenu({
     openWorkbench: show,
     openAgents: () => agents?.open(),
     openServerSettings: () => void openRemoteSettings(),
+    checkForUpdates,
     devTools: dev,
   });
   tray = createDesktopTray({
@@ -855,8 +932,22 @@ async function start(): Promise<void> {
     version: app.getVersion(),
     showWindow: show,
     openAgents: () => agents?.open(),
+    checkForUpdates,
     quit: () => app.quit(),
   });
+
+  if (updateSourceAvailable) {
+    automaticUpdateCheck = () => {
+      if (!quitting) {
+        void updateSchedule?.check().catch((error: unknown) => {
+          console.warn('[desktop] update check:', errorMessage(error));
+        });
+      }
+    };
+    powerMonitor.on('resume', automaticUpdateCheck);
+    app.on('browser-window-focus', automaticUpdateCheck);
+    automaticUpdateCheck();
+  }
 
   await loadWorkbench();
   readyForProtocolFocus = true;
@@ -870,6 +961,16 @@ if (app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true;
     authFlow?.cancel();
+    if (automaticUpdateCheck) {
+      powerMonitor.off('resume', automaticUpdateCheck);
+      app.off('browser-window-focus', automaticUpdateCheck);
+      automaticUpdateCheck = undefined;
+    }
+    updateSchedule?.dispose();
+    updateSchedule = undefined;
+    updates?.dispose();
+    updates = undefined;
+    updatePrompts = undefined;
     tray?.destroy();
     tray = undefined;
     agents?.destroy();

@@ -4,6 +4,7 @@ export interface DesktopMenuOptions {
   readonly openAgents: () => void;
   readonly openWorkbench: () => void;
   readonly openServerSettings: () => void;
+  readonly checkForUpdates: () => void;
   readonly devTools: boolean;
 }
 
@@ -16,6 +17,8 @@ export function installDesktopMenu(options: DesktopMenuOptions): void {
             label: app.name,
             submenu: [
               { role: 'about' as const },
+              { type: 'separator' as const },
+              { label: 'Check for Updates…', click: options.checkForUpdates },
               { type: 'separator' as const },
               { role: 'services' as const },
               { type: 'separator' as const },
@@ -77,6 +80,12 @@ export function installDesktopMenu(options: DesktopMenuOptions): void {
     {
       label: 'Help',
       submenu: [
+        ...(isMac
+          ? []
+          : [
+              { label: 'Check for Updates…', click: options.checkForUpdates },
+              { type: 'separator' as const },
+            ]),
         {
           label: 'Documentation',
           click: () => void shell.openExternal('https://docs.provon.dev'),

@@ -151,6 +151,9 @@ async function smoke() {
     if (url.pathname === '/settings') {
       return res.end('<title>Settings</title><p>Settings</p>');
     }
+    if (url.pathname === '/open-app') {
+      return res.end('<title>Provon Desktop</title><p>Signed in to Provon Desktop</p>');
+    }
     res.writeHead(404);
     res.end('<title>Not found</title>');
   });
@@ -839,6 +842,31 @@ async function smoke() {
 
   // 11. Server settings accept custom origins, validate URLs, and respect active overrides.
   const { Menu } = await import('electron');
+  const applicationMenu = Menu.getApplicationMenu();
+  if (process.platform === 'darwin') {
+    const checkUpdates = applicationMenu.items
+      .find((item) => item.label === 'Provon')
+      ?.submenu.items.find((item) => item.label === 'Check for Updates…');
+    assert.ok(checkUpdates, 'Check for Updates… menu item');
+    let updateDialog;
+    const originalShowMessageBox = dialog.showMessageBox;
+    dialog.showMessageBox = async (...args) => {
+      const options = args[args.length - 1];
+      if (options?.title === 'Software Update') {
+        updateDialog = options;
+        return { response: options.cancelId ?? 0, checkboxChecked: false };
+      }
+      return originalShowMessageBox.apply(dialog, args);
+    };
+    try {
+      checkUpdates.click();
+      await until(() => updateDialog, 'unavailable update dialog');
+      assert.equal(updateDialog.message, 'Could not check for updates.');
+      assert.match(updateDialog.detail, /not available/);
+    } finally {
+      dialog.showMessageBox = originalShowMessageBox;
+    }
+  }
   const workspaceMenu = Menu.getApplicationMenu().items.find((item) => item.label === 'Workspace');
   workspaceMenu.submenu.items.find((item) => item.label === 'Change Server…').click();
   await until(() => serverWindow()?.webContents.getTitle() === 'Server · Provon', 'Server window');
