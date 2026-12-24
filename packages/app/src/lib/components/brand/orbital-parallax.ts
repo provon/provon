@@ -1,15 +1,14 @@
 const LOCKUP_WIDTH = 391.7;
 const LOCKUP_HEIGHT = 56.7;
 
-export function splashParallax(node: HTMLElement): { destroy(): void } {
-  const reflection = node.querySelector('#lockup-reflection');
+export function orbitalParallax(node: HTMLElement): { destroy(): void } {
+  const reflection = node.querySelector('[data-lockup-reflection]');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  if (!reflection) return { destroy: () => {} };
 
   const setReflection = (x: number, y: number): void => {
     const cx = LOCKUP_WIDTH * (0.5 + 0.48 * x);
     const cy = LOCKUP_HEIGHT * (0.5 + 0.3 * y);
-    reflection.setAttribute(
+    reflection?.setAttribute(
       'gradientTransform',
       `translate(${cx} ${cy}) scale(${0.48 * LOCKUP_WIDTH} ${1.2 * LOCKUP_HEIGHT})`,
     );

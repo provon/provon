@@ -26,6 +26,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import BrandLockup from '$lib/components/brand/BrandLockup.svelte';
+  import ProvonOrbitalVisual from '$lib/components/brand/ProvonOrbitalVisual.svelte';
   import EntryPageLayout from '$lib/components/shell/EntryPageLayout.svelte';
   import type { AuthProviderSummary } from '@provon/api/auth/types';
   import Eye from '@lucide/svelte/icons/eye';
@@ -63,9 +64,6 @@
 
   const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-  const LOCKUP_WIDTH = 391.7;
-  const LOCKUP_HEIGHT = 56.7;
-
   const signInNotice = configuredSignInNotice();
   const signInPrefill = configuredSignInPrefill();
   let formEmail = $derived(data.email);
@@ -83,51 +81,6 @@
   let registerPassword = $state('');
   let registerEmailError = $state('');
   let registerPasswordError = $state('');
-  let visualEl = $state<HTMLDivElement | undefined>();
-  let reflectionEl = $state<SVGRadialGradientElement | undefined>();
-  let reflecting = $state(false);
-
-  function setLockupReflection(x: number, y: number) {
-    reflectionEl?.setAttribute(
-      'gradientTransform',
-      `translate(${LOCKUP_WIDTH * (0.5 + 0.48 * x)} ${LOCKUP_HEIGHT * (0.5 + 0.3 * y)}) scale(${0.48 * LOCKUP_WIDTH} ${1.2 * LOCKUP_HEIGHT})`,
-    );
-  }
-
-  function resetVisualParallax() {
-    if (!visualEl) return;
-    reflecting = false;
-    visualEl.style.setProperty('--parallax-x', '0px');
-    visualEl.style.setProperty('--parallax-y', '0px');
-    setLockupReflection(0, 0);
-  }
-
-  function handleVisualPointerMove(event: PointerEvent) {
-    if (!visualEl || event.pointerType !== 'mouse') return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const rect = visualEl.getBoundingClientRect();
-    const x = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
-    const y = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
-    visualEl.style.setProperty('--parallax-x', `${12 * x}px`);
-    visualEl.style.setProperty('--parallax-y', `${10 * y}px`);
-    reflecting = true;
-    setLockupReflection(x, y);
-  }
-
-  // Bind the pointer listeners directly like startup.js so the decorative
-  // visual stays a plain aria-hidden surface instead of an interactive widget.
-  $effect(() => {
-    const el = visualEl;
-    if (!el) return;
-    el.addEventListener('pointermove', handleVisualPointerMove);
-    el.addEventListener('pointerleave', resetVisualParallax);
-    el.addEventListener('pointercancel', resetVisualParallax);
-    return () => {
-      el.removeEventListener('pointermove', handleVisualPointerMove);
-      el.removeEventListener('pointerleave', resetVisualParallax);
-      el.removeEventListener('pointercancel', resetVisualParallax);
-    };
-  });
   let error = $state('');
   let loading = $state(false);
   let submitting = $state(false);
@@ -617,78 +570,8 @@
 
 <EntryPageLayout fullBleed>
   <main class="login-shell" aria-labelledby="login-title">
-    <div
-      class="login-visual"
-      bind:this={visualEl}
-      data-reflect={reflecting ? 'true' : undefined}
-    >
-      <div class="orbital-field" aria-hidden="true">
-        <img class="orbital-art" src="/images/startup-background.webp" alt="" draggable="false" />
-        <div class="orbital-meteors">
-          <span></span>
-          <span></span>
-          <span></span>
-          <span></span>
-          <span></span>
-          <span></span>
-          <span></span>
-        </div>
-      </div>
-      <div class="visual-wordmark">
-        <svg
-          class="lockup"
-          viewBox="0 0 391.7 56.7"
-          xmlns="http://www.w3.org/2000/svg"
-          role="img"
-          aria-labelledby="login-lockup-title"
-          focusable="false"
-        >
-          <title id="login-lockup-title">Provon</title>
-          <defs>
-            <radialGradient
-              id="login-lockup-reflection"
-              bind:this={reflectionEl}
-              gradientUnits="userSpaceOnUse"
-              cx="0"
-              cy="0"
-              r="1"
-              gradientTransform="translate(195.85 28.35) scale(188.016 68.04)"
-            >
-              <stop offset="0" stop-color="#61b1e6" stop-opacity=".85" />
-              <stop offset=".32" stop-color="#9fd3f6" stop-opacity=".6" />
-              <stop offset=".58" stop-color="#dbedfa" stop-opacity=".2" />
-              <stop offset=".82" stop-color="#dbedfa" stop-opacity="0" />
-            </radialGradient>
-            <mask id="login-lockup-shine-mask">
-              <g transform="translate(-8.1 -14.85) scale(.16875)" shape-rendering="crispEdges">
-                <path d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z" fill="#fff" />
-              </g>
-              <g transform="translate(108.2 0) scale(8.1)" fill="#fff" shape-rendering="crispEdges">
-                <path d="M0 0h1v1h-1z M1 0h1v1h-1z M2 0h1v1h-1z M3 0h1v1h-1z M0 1h1v1h-1z M4 1h1v1h-1z M0 2h1v1h-1z M4 2h1v1h-1z M0 3h1v1h-1z M1 3h1v1h-1z M2 3h1v1h-1z M3 3h1v1h-1z M0 4h1v1h-1z M0 5h1v1h-1z M0 6h1v1h-1z" />
-                <path d="M6 0h1v1h-1z M7 0h1v1h-1z M8 0h1v1h-1z M9 0h1v1h-1z M6 1h1v1h-1z M10 1h1v1h-1z M6 2h1v1h-1z M10 2h1v1h-1z M6 3h1v1h-1z M7 3h1v1h-1z M8 3h1v1h-1z M9 3h1v1h-1z M6 4h1v1h-1z M8 4h1v1h-1z M6 5h1v1h-1z M9 5h1v1h-1z M6 6h1v1h-1z M10 6h1v1h-1z" />
-                <path d="M13 0h1v1h-1z M14 0h1v1h-1z M15 0h1v1h-1z M12 1h1v1h-1z M16 1h1v1h-1z M12 2h1v1h-1z M16 2h1v1h-1z M12 3h1v1h-1z M16 3h1v1h-1z M12 4h1v1h-1z M16 4h1v1h-1z M12 5h1v1h-1z M16 5h1v1h-1z M13 6h1v1h-1z M14 6h1v1h-1z M15 6h1v1h-1z" />
-                <path d="M18 0h1v1h-1z M22 0h1v1h-1z M18 1h1v1h-1z M22 1h1v1h-1z M18 2h1v1h-1z M22 2h1v1h-1z M18 3h1v1h-1z M22 3h1v1h-1z M18 4h1v1h-1z M22 4h1v1h-1z M19 5h1v1h-1z M21 5h1v1h-1z M20 6h1v1h-1z" />
-                <path d="M25 0h1v1h-1z M26 0h1v1h-1z M27 0h1v1h-1z M24 1h1v1h-1z M28 1h1v1h-1z M24 2h1v1h-1z M28 2h1v1h-1z M24 3h1v1h-1z M28 3h1v1h-1z M24 4h1v1h-1z M28 4h1v1h-1z M24 5h1v1h-1z M28 5h1v1h-1z M25 6h1v1h-1z M26 6h1v1h-1z M27 6h1v1h-1z" />
-                <path d="M30 0h1v1h-1z M34 0h1v1h-1z M30 1h1v1h-1z M31 1h1v1h-1z M34 1h1v1h-1z M30 2h1v1h-1z M32 2h1v1h-1z M34 2h1v1h-1z M30 3h1v1h-1z M33 3h1v1h-1z M34 3h1v1h-1z M30 4h1v1h-1z M34 4h1v1h-1z M30 5h1v1h-1z M34 5h1v1h-1z M30 6h1v1h-1z M34 6h1v1h-1z" />
-              </g>
-            </mask>
-          </defs>
-          <g transform="translate(-8.1 -14.85) scale(.16875)" shape-rendering="crispEdges">
-            <path d="M148 100h264v48H148zM100 148h48v216h-48zM364 148h48v216h-48zM48 232h168v48H48zM296 232h168v48H296zM100 364h264v48H100z" fill="#fff" />
-          </g>
-          <g transform="translate(108.2 0) scale(8.1)" fill="#fff" shape-rendering="crispEdges">
-            <path d="M0 0h1v1h-1z M1 0h1v1h-1z M2 0h1v1h-1z M3 0h1v1h-1z M0 1h1v1h-1z M4 1h1v1h-1z M0 2h1v1h-1z M4 2h1v1h-1z M0 3h1v1h-1z M1 3h1v1h-1z M2 3h1v1h-1z M3 3h1v1h-1z M0 4h1v1h-1z M0 5h1v1h-1z M0 6h1v1h-1z" />
-            <path d="M6 0h1v1h-1z M7 0h1v1h-1z M8 0h1v1h-1z M9 0h1v1h-1z M6 1h1v1h-1z M10 1h1v1h-1z M6 2h1v1h-1z M10 2h1v1h-1z M6 3h1v1h-1z M7 3h1v1h-1z M8 3h1v1h-1z M9 3h1v1h-1z M6 4h1v1h-1z M8 4h1v1h-1z M6 5h1v1h-1z M9 5h1v1h-1z M6 6h1v1h-1z M10 6h1v1h-1z" />
-            <path d="M13 0h1v1h-1z M14 0h1v1h-1z M15 0h1v1h-1z M12 1h1v1h-1z M16 1h1v1h-1z M12 2h1v1h-1z M16 2h1v1h-1z M12 3h1v1h-1z M16 3h1v1h-1z M12 4h1v1h-1z M16 4h1v1h-1z M12 5h1v1h-1z M16 5h1v1h-1z M13 6h1v1h-1z M14 6h1v1h-1z M15 6h1v1h-1z" />
-            <path d="M18 0h1v1h-1z M22 0h1v1h-1z M18 1h1v1h-1z M22 1h1v1h-1z M18 2h1v1h-1z M22 2h1v1h-1z M18 3h1v1h-1z M22 3h1v1h-1z M18 4h1v1h-1z M22 4h1v1h-1z M19 5h1v1h-1z M21 5h1v1h-1z M20 6h1v1h-1z" />
-            <path d="M25 0h1v1h-1z M26 0h1v1h-1z M27 0h1v1h-1z M24 1h1v1h-1z M28 1h1v1h-1z M24 2h1v1h-1z M28 2h1v1h-1z M24 3h1v1h-1z M28 3h1v1h-1z M24 4h1v1h-1z M28 4h1v1h-1z M24 5h1v1h-1z M28 5h1v1h-1z M25 6h1v1h-1z M26 6h1v1h-1z M27 6h1v1h-1z" />
-            <path d="M30 0h1v1h-1z M34 0h1v1h-1z M30 1h1v1h-1z M31 1h1v1h-1z M34 1h1v1h-1z M30 2h1v1h-1z M32 2h1v1h-1z M34 2h1v1h-1z M30 3h1v1h-1z M33 3h1v1h-1z M34 3h1v1h-1z M30 4h1v1h-1z M34 4h1v1h-1z M30 5h1v1h-1z M34 5h1v1h-1z M30 6h1v1h-1z M34 6h1v1h-1z" />
-          </g>
-          <g class="lockup-shine" aria-hidden="true" mask="url(#login-lockup-shine-mask)">
-            <rect width="391.7" height="56.7" fill="url(#login-lockup-reflection)" />
-          </g>
-        </svg>
-      </div>
+    <div class="login-visual">
+      <ProvonOrbitalVisual lockupId="login-lockup" />
     </div>
 
     <section class="login-panel">
@@ -856,203 +739,13 @@
     padding-top: max(14px, var(--provon-titlebar-height, 0px));
   }
 
-  /* Left surface mirrors the desktop startup splash: orbital art, meteors and
-     the static Provon lockup (no loading animation on the mark). */
   .login-visual {
     position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     min-width: 0;
     min-height: 360px;
     overflow: hidden;
     border-radius: 18px;
     background: #09090c;
-    isolation: isolate;
-  }
-
-  .login-visual::after {
-    content: "";
-    pointer-events: none;
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background:
-      linear-gradient(#09090c1f, #0000 50%, #09090c1f),
-      radial-gradient(#0000 55%, #09090c4d 100%);
-  }
-
-  .orbital-field {
-    pointer-events: none;
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-  }
-
-  .orbital-art {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center;
-    user-select: none;
-  }
-
-  .orbital-meteors {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    pointer-events: none;
-  }
-
-  .orbital-meteors span {
-    position: absolute;
-    top: 3%;
-    left: -18%;
-    width: 100px;
-    height: 1px;
-    opacity: 0;
-    border-radius: 50%;
-    background: linear-gradient(90deg, #0000, #cde1ff40 55%, #edf4ff);
-    filter: drop-shadow(0 0 3px #b4d2ff73);
-    transform: rotate(34deg);
-    animation: 14s linear infinite orbital-meteor;
-  }
-
-  .orbital-meteors span::after {
-    content: "";
-    position: absolute;
-    top: -1px;
-    right: 0;
-    width: 3px;
-    height: 3px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 0 6px #d2e6ffb3;
-  }
-
-  .orbital-meteors span:nth-child(2) {
-    width: 66px;
-    animation-duration: 19s;
-    animation-delay: -5s;
-    top: -8%;
-    left: 26%;
-  }
-
-  .orbital-meteors span:nth-child(3) {
-    width: 80px;
-    animation-duration: 23s;
-    animation-delay: -10s;
-    top: 34%;
-    left: -24%;
-  }
-
-  .orbital-meteors span:nth-child(4) {
-    width: 58px;
-    animation-duration: 17s;
-    animation-delay: -7s;
-    top: -6%;
-    left: 56%;
-  }
-
-  .orbital-meteors span:nth-child(5) {
-    width: 74px;
-    animation-duration: 21s;
-    animation-delay: -3s;
-    top: 63%;
-    left: -20%;
-  }
-
-  .orbital-meteors span:nth-child(6) {
-    width: 54px;
-    animation-duration: 25s;
-    animation-delay: -16s;
-    top: 29%;
-    left: 39%;
-  }
-
-  .orbital-meteors span:nth-child(7) {
-    width: 86px;
-    animation-duration: 18s;
-    animation-delay: -12s;
-    top: 54%;
-    left: 12%;
-  }
-
-  @keyframes orbital-meteor {
-    0%,
-    2% {
-      opacity: 0;
-      transform: translate(0, 0) rotate(34deg);
-    }
-    3% {
-      opacity: 0.65;
-    }
-    9% {
-      opacity: 0.45;
-    }
-    12%,
-    to {
-      opacity: 0;
-      transform: translate(510px, 344px) rotate(34deg);
-    }
-  }
-
-  .visual-wordmark {
-    position: relative;
-    z-index: 2;
-    width: min(66%, 381px);
-    color: #fff;
-    pointer-events: none;
-  }
-
-  .lockup {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-
-  .lockup-shine {
-    opacity: 0;
-    transition: opacity 0.65s;
-  }
-
-  .login-visual[data-reflect] .lockup-shine {
-    opacity: 0.72;
-  }
-
-  .login-visual[data-reflect] .visual-wordmark {
-    filter: drop-shadow(0 0 5px #93cffb2e);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .login-visual .orbital-field {
-      inset: -18px;
-      transform: translate3d(
-        calc(var(--parallax-x, 0px) * -0.65),
-        calc(var(--parallax-y, 0px) * -0.65),
-        0
-      );
-      transition:
-        transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1),
-        filter 0.6s;
-    }
-
-    .login-visual .visual-wordmark {
-      transform: translate3d(var(--parallax-x, 0px), var(--parallax-y, 0px), 0);
-      transition:
-        transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1),
-        filter 0.6s;
-    }
-
-    .login-visual:hover .orbital-field {
-      filter: brightness(1.18);
-    }
-
-    .login-visual:hover .visual-wordmark {
-      filter: drop-shadow(0 0 12px #ffffff38);
-    }
   }
 
   .login-panel {
@@ -1387,17 +1080,4 @@
       padding-top: 12px;
     }
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    .login-visual .orbital-field,
-    .login-visual .visual-wordmark {
-      transform: none !important;
-      transition: none;
-    }
-
-    .orbital-meteors {
-      display: none;
-    }
-  }
-
 </style>
