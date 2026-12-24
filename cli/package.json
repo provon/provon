@@ -28,6 +28,7 @@
   "dependencies": {
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
+    "@provon/agent-catalog": "workspace:*",
     "@provon/connectors": "workspace:*",
     "@provon/diagnostics": "workspace:*",
     "@provon/gateway": "workspace:*",

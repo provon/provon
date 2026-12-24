@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { hostname as osHostname } from 'node:os';
-import { dirname, join } from 'node:path';
+import { homedir, hostname as osHostname } from 'node:os';
+import { dirname, join, sep } from 'node:path';
 import type {
   CreatedProjectApiKey,
   ProjectApiKeysView,
@@ -9,16 +9,31 @@ import type {
 import {
   snapshotFiles,
   restoreFiles,
+  type AgentConnectionsState,
   type ConnectionStateStore,
   type DeviceKeyRecord,
 } from './connection-state.js';
 
-export interface HookAgentStatus {
-  agent: string;
-  detected: boolean;
+export type AgentPresence = 'installed' | 'config-only' | 'not-found';
+
+interface HookInstallationStatus {
+  presence: AgentPresence;
+  connectable: boolean;
   guard: { installed: boolean; path: string | null };
   trace: { installed: boolean; path: string | null };
-  binding?: { projectId: string; apiUrl: string | null } | null;
+  binding: AgentBinding | null;
+}
+
+export interface HookEditionStatus extends HookInstallationStatus {
+  edition: string;
+  label: string;
+}
+
+export interface HookAgentStatus extends HookInstallationStatus {
+  agent: string;
+  target: string;
+  editions: HookEditionStatus[];
+  selectedEdition: string | null;
 }
 
 export interface DshProfileStatus {
@@ -35,7 +50,8 @@ export interface DshProfileStatus {
 }
 
 export interface DshPluginStatus {
-  detected: boolean;
+  presence: AgentPresence;
+  connectable: boolean;
   cliAvailable: boolean;
   profiles: string[];
   selectedProfile: string | null;
@@ -53,16 +69,33 @@ export interface AgentProfileConnection {
   installed: boolean;
   projectId: string | null;
   apiUrl: string | null;
+  configPath: string | null;
+}
+
+export interface AgentEditionConnection {
+  edition: string;
+  label: string;
+  presence: AgentPresence;
+  connectable: boolean;
+  installed: boolean;
+  projectId: string | null;
+  apiUrl: string | null;
+  configPath: string | null;
 }
 
 export interface AgentConnection {
   agent: string;
-  detected: boolean;
+  presence: AgentPresence;
+  connectable: boolean;
   installed: boolean;
   projectId: string | null;
   apiUrl: string | null;
+  /** Injected hook/plugin location with the home directory compacted to `~`. */
+  configPath: string | null;
   profile?: string | null;
   profiles?: AgentProfileConnection[];
+  edition?: string | null;
+  editions?: AgentEditionConnection[];
 }
 
 export interface LocalAgentConnection {
@@ -83,6 +116,7 @@ export interface AgentConnectionsView {
   project: WorkspaceProjectRef | null;
   projects: WorkspaceProjectRef[];
   workspaceError: string | null;
+  scanError: string | null;
   signedOut: boolean;
 }
 
@@ -100,20 +134,23 @@ export interface ConnectAgentsInput {
   agents: readonly string[];
   /** Harness profile chosen for an agent, e.g. `deepseek-harness` → `web`. */
   profiles?: Record<string, string>;
+  /** Hook configuration edition chosen for an agent, e.g. `workbuddy` → `international`. */
+  editions?: Record<string, string>;
 }
 
 export interface DisconnectAgentsInput {
   agents: readonly string[];
   projectRef?: string | null;
   profiles?: Record<string, string>;
+  editions?: Record<string, string>;
 }
 
 interface HookStatusPayload {
-  agents?: HookAgentStatus[];
+  agents: HookAgentStatus[];
 }
 
 interface PluginStatusPayload {
-  dsh?: DshPluginStatus;
+  dsh: DshPluginStatus;
 }
 
 interface HookInstallPayload {
@@ -132,28 +169,44 @@ interface AgentBinding {
   apiUrl: string | null;
 }
 
-interface ManagedProfileStatus {
-  profile: string;
+interface ManagedInstallationStatus {
   installed: boolean;
   binding: AgentBinding | null;
-  bindingKnown: boolean;
+  configPath: string | null;
   snapshotPaths: string[];
 }
 
-interface ManagedAgentStatus {
+interface ManagedProfileStatus extends ManagedInstallationStatus {
+  profile: string;
+}
+
+interface ManagedEditionStatus extends ManagedInstallationStatus {
+  edition: string;
+  label: string;
+  presence: AgentPresence;
+  connectable: boolean;
+}
+
+interface ManagedAgentStatus extends ManagedInstallationStatus {
   agent: string;
-  detected: boolean;
-  installed: boolean;
-  binding: AgentBinding | null;
-  bindingKnown: boolean;
-  snapshotPaths: string[];
+  presence: AgentPresence;
+  connectable: boolean;
   profiles?: ManagedProfileStatus[];
   selectedProfile?: string | null;
+  editions?: ManagedEditionStatus[];
+  selectedEdition?: string | null;
 }
 
-interface DisconnectTarget {
+interface AgentStatusScan {
+  statuses: ManagedAgentStatus[];
+  hookError: string | null;
+  pluginError: string | null;
+}
+
+interface AgentActionTarget {
   status: ManagedAgentStatus;
   profile: string | null;
+  edition: string | null;
 }
 
 /**
@@ -165,8 +218,8 @@ export async function listConnections(
   deps: ConnectionDeps,
   projectRef?: string | null,
 ): Promise<AgentConnectionsView> {
-  const statuses = await fetchAgentStatuses(deps);
-  const agents = statuses.map(toAgentConnection);
+  const scan = await scanAgentStatuses(deps);
+  const agents = scan.statuses.map(toAgentConnection);
   let projects: WorkspaceProjectRef[] = [];
   let project: WorkspaceProjectRef | null = null;
   let workspaceError: string | null = null;
@@ -183,7 +236,7 @@ export async function listConnections(
     if (error instanceof WorkspaceSignInRequiredError) signedOut = true;
     else workspaceError = errorMessage(error);
   }
-  return { agents, project, projects, workspaceError, signedOut };
+  return { agents, project, projects, workspaceError, scanError: scanError(scan), signedOut };
 }
 
 /**
@@ -191,17 +244,30 @@ export async function listConnections(
  * Workbench can preview them without loading the workspace.
  */
 export function localAgentConnections(agents: readonly AgentConnection[]): LocalAgentConnection[] {
-  return agents
-    .filter((agent) => agent.installed)
-    .map((agent) => ({ agent: agent.agent, projectId: agent.projectId }));
+  const connections = new Map<string, LocalAgentConnection>();
+  for (const agent of agents) {
+    const installations = agent.editions?.length
+      ? agent.editions
+      : agent.profiles?.length
+        ? agent.profiles
+        : [agent];
+    for (const installation of installations) {
+      if (!installation.installed) continue;
+      const { projectId } = installation;
+      connections.set(JSON.stringify([agent.agent, projectId]), { agent: agent.agent, projectId });
+    }
+  }
+  return [...connections.values()];
 }
 
 /** Lists the agents whose Provon integration is currently installed on this computer. */
 export async function listLocalAgentConnections(
   deps: ConnectionDeps,
 ): Promise<LocalAgentConnection[]> {
-  const statuses = await fetchAgentStatuses(deps);
-  return localAgentConnections(statuses.map(toAgentConnection));
+  const scan = await scanAgentStatuses(deps);
+  const failure = scanError(scan);
+  if (failure) throw new Error(failure);
+  return localAgentConnections(scan.statuses.map(toAgentConnection));
 }
 
 /**
@@ -224,30 +290,25 @@ export async function connectAgents(
   const project = findProject(workspace, input.projectRef);
   if (!project) throw new Error('Open a project you can access and try again.');
 
-  const statuses = await fetchAgentStatuses(deps);
-  const byAgent = new Map(statuses.map((entry) => [entry.agent, entry]));
-  const chosenProfiles = new Map<string, string | null>();
-  for (const agent of selected) {
-    const entry = byAgent.get(agent);
-    if (!entry) throw new Error(`Unknown agent: ${agent}.`);
-    if (!entry.detected) throw new Error(`${agent} is not detected on this computer.`);
-    if (entry.profiles) {
-      chosenProfiles.set(agent, chooseProfile(entry, input.profiles?.[agent]));
-    }
-  }
+  const scan = await scanAgentStatuses(deps);
+  const targets = selected.map((agent): AgentActionTarget => {
+    const status = requireScannedAgent(scan, agent);
+    const profile = status.profiles ? chooseProfile(status, input.profiles?.[agent]) : null;
+    const edition = chooseEdition(status, input.editions?.[agent]);
+    const connectable = edition ? editionEntry(status, edition)?.connectable : status.connectable;
+    if (!connectable) throw new Error(`${agent} cannot be connected with this local installation.`);
+    return { status, profile, edition };
+  });
 
   const snapshotPaths = new Set<string>([deps.cliConfigPath, deps.stateStore.filePath]);
-  for (const agent of selected) {
-    const entry = byAgent.get(agent)!;
-    for (const path of snapshotPathsFor(entry, chosenProfiles.get(agent) ?? null)) {
-      snapshotPaths.add(path);
-    }
+  for (const target of targets) {
+    for (const path of installationFor(target)?.snapshotPaths ?? []) snapshotPaths.add(path);
   }
   const snapshots = await snapshotFiles([...snapshotPaths]);
 
   const state = await deps.stateStore.read();
   const key = await resolveProjectKey(deps, project, state.keys[project.id]);
-  const newlyInstalledDshProfiles: string[] = [];
+  const newlyInstalledDshProfiles: Array<string | null> = [];
   let installed = false;
   try {
     const installEnv = {
@@ -255,28 +316,29 @@ export async function connectAgents(
       PROVON_API_KEY: key.secret,
       PROVON_API_URL: deps.apiOrigin,
     };
-    const hookAgents = selected.filter((agent) => !byAgent.get(agent)!.profiles);
-    const dshAgents = selected.filter((agent) => Boolean(byAgent.get(agent)!.profiles));
-    if (hookAgents.length > 0) {
+    const dshTargets = targets.filter(({ status }) => status.profiles);
+    for (const group of hookCommandGroups(targets)) {
       const result = await deps.cli<HookInstallPayload>(
-        ['hook', 'install', '--agent', hookAgents.join(',')],
+        ['hook', 'install', ...group.args],
         installEnv,
       );
-      if (result.skipped?.length || result.installed?.length !== hookAgents.length * 2) {
+      if (result.skipped?.length || result.installed?.length !== group.count * 2) {
         throw new Error(
           'Some hooks could not be installed. Check the agent configuration and retry.',
         );
       }
     }
-    for (const agent of dshAgents) {
-      const entry = byAgent.get(agent)!;
-      const profile = chosenProfiles.get(agent) ?? null;
+    for (const target of dshTargets) {
+      const { status: entry, profile } = target;
       const result = await deps.cli<DshInstallPayload>(
         ['plugin', 'install', 'dsh', ...(profile ? ['--dsh-profile', profile] : [])],
         installEnv,
       );
-      if (result?.installed && result.profile && !profileWasInstalled(entry, result.profile)) {
-        newlyInstalledDshProfiles.push(result.profile);
+      if (
+        result?.installed &&
+        (result.profile ? !profileWasInstalled(entry, result.profile) : true)
+      ) {
+        newlyInstalledDshProfiles.push(result.profile ?? null);
       }
       if (!result?.installed || !result?.verified) {
         throw new Error(
@@ -288,17 +350,22 @@ export async function connectAgents(
           `DeepSeek Harness was installed into an unexpected profile: ${result.profile}.`,
         );
       }
-      if (result.profile) chosenProfiles.set(agent, result.profile);
+      if (result.profile) target.profile = result.profile;
     }
     installed = true;
     await deps.cli(['auth', 'token', 'set', '--project', project.id], {
       PROVON_API_KEY: key.secret,
       PROVON_API_URL: deps.apiOrigin,
     });
-    const nextProfiles = { ...state.profiles };
-    for (const agent of dshAgents) {
-      const profile = chosenProfiles.get(agent);
-      if (profile) nextProfiles[agent] = [...new Set([...(nextProfiles[agent] ?? []), profile])];
+    const profiles = { ...state.profiles };
+    const editions = { ...state.editions };
+    for (const {
+      status: { agent },
+      profile,
+      edition,
+    } of targets) {
+      if (profile) profiles[agent] = [...new Set([...(profiles[agent] ?? []), profile])];
+      if (edition) editions[agent] = [...new Set([...(editions[agent] ?? []), edition])];
     }
     await deps.stateStore.write({
       version: 1,
@@ -307,16 +374,24 @@ export async function connectAgents(
         [project.id]: { keyId: key.keyId, secret: key.secret, name: key.name },
       },
       agents: [...new Set([...state.agents, ...selected])],
-      profiles: nextProfiles,
+      profiles,
+      editions,
     });
   } catch (error) {
     const rollbackErrors: string[] = [];
     for (const profile of newlyInstalledDshProfiles) {
       try {
-        await deps.cli(['plugin', 'uninstall', 'dsh', '--dsh-profile', profile]);
+        await deps.cli([
+          'plugin',
+          'uninstall',
+          'dsh',
+          ...(profile ? ['--dsh-profile', profile] : []),
+        ]);
       } catch (uninstallError) {
         rollbackErrors.push(
-          `remove DeepSeek Harness plugin from ${profile}: ${errorMessage(uninstallError)}`,
+          profile
+            ? `remove DeepSeek Harness plugin from ${profile}: ${errorMessage(uninstallError)}`
+            : `remove DeepSeek Harness plugin: ${errorMessage(uninstallError)}`,
         );
       }
     }
@@ -363,50 +438,39 @@ export async function disconnectAgents(
   const selected = normalizeAgents(input.agents);
   if (selected.length === 0) throw new Error('Select at least one agent to disconnect.');
 
-  const statuses = await fetchAgentStatuses(deps);
-  const byAgent = new Map(statuses.map((entry) => [entry.agent, entry]));
-  const state = await deps.stateStore.read();
-  const targets: DisconnectTarget[] = [];
-  for (const agent of selected) {
-    const entry = byAgent.get(agent);
-    if (!entry) throw new Error(`Unknown agent: ${agent}.`);
-    if (!entry.profiles) {
-      if (entry.installed) targets.push({ status: entry, profile: null });
-      continue;
-    }
-    const requested = normalizeProfile(input.profiles?.[agent]);
-    let profileNames: string[];
-    if (requested) {
-      if (!entry.profiles.some((candidate) => candidate.profile === requested)) {
-        throw new Error(`Unknown DeepSeek Harness profile: ${requested}.`);
-      }
-      profileNames = [requested];
-    } else {
-      const managed = (state.profiles[agent] ?? []).filter((profile) =>
-        entry.profiles!.some((candidate) => candidate.profile === profile && candidate.installed),
-      );
-      if (managed.length > 0) profileNames = managed;
-      else if (entry.selectedProfile) profileNames = [entry.selectedProfile];
-      else profileNames = entry.profiles.map((candidate) => candidate.profile);
-    }
-    for (const profile of profileNames) {
-      if (installedFor(entry, profile)) targets.push({ status: entry, profile });
-    }
-  }
-  if (targets.length === 0) return listConnections(deps, input.projectRef ?? null);
+  const scan = await scanAgentStatuses(deps);
+  const targets = selected.map((agent): AgentActionTarget => {
+    const status = requireScannedAgent(scan, agent);
+    return {
+      status,
+      profile: status.profiles ? chooseProfile(status, input.profiles?.[agent]) : null,
+      edition: chooseEdition(status, input.editions?.[agent]),
+    };
+  });
+  return disconnectTargets(
+    deps,
+    targets.filter((target) => installationFor(target)?.installed),
+    input.projectRef ?? null,
+  );
+}
+
+async function disconnectTargets(
+  deps: ConnectionDeps,
+  targets: readonly AgentActionTarget[],
+  projectRef: string | null,
+): Promise<AgentConnectionsView> {
+  if (targets.length === 0) return listConnections(deps, projectRef);
 
   const snapshotPaths = new Set<string>([deps.cliConfigPath, deps.stateStore.filePath]);
   for (const target of targets) {
-    for (const path of snapshotPathsFor(target.status, target.profile)) snapshotPaths.add(path);
+    for (const path of installationFor(target)?.snapshotPaths ?? []) snapshotPaths.add(path);
   }
   const snapshots = await snapshotFiles([...snapshotPaths]);
 
   try {
-    const hookAgents = targets
-      .filter((target) => !target.status.profiles)
-      .map((target) => target.status.agent);
-    if (hookAgents.length > 0) {
-      await deps.cli(['hook', 'uninstall', '--agent', hookAgents.join(',')]);
+    for (const group of hookCommandGroups(targets)) {
+      const result = await deps.cli<{ skipped?: unknown[] }>(['hook', 'uninstall', ...group.args]);
+      if (result.skipped?.length) throw new Error('Some hooks could not be removed.');
     }
     for (const target of targets.filter((entry) => Boolean(entry.status.profiles))) {
       await deps.cli([
@@ -416,19 +480,21 @@ export async function disconnectAgents(
         ...(target.profile ? ['--dsh-profile', target.profile] : []),
       ]);
     }
-    const after = await fetchAgentStatuses(deps);
+    const after = await scanAgentStatuses(deps);
     const stillInstalled = targets.filter((target) => {
-      const entry = after.find((candidate) => candidate.agent === target.status.agent);
-      return !entry || installedFor(entry, target.profile);
+      const entry = requireScannedAgent(after, target.status.agent);
+      const installation = installationFor({ ...target, status: entry });
+      return !installation || installation.installed;
     });
     if (stillInstalled.length > 0) {
-      const labels = stillInstalled.map((target) =>
-        target.profile ? `${target.status.agent} (${target.profile})` : target.status.agent,
-      );
+      const labels = stillInstalled.map(({ status, profile, edition }) => {
+        const variant = profile ?? edition;
+        return variant ? `${status.agent} (${variant})` : status.agent;
+      });
       throw new Error(`Could not remove the Provon integration for ${labels.join(', ')}.`);
     }
-    await syncProfileAndKeys(deps, after);
     await forgetManagedAgents(deps, targets);
+    await syncProfileAndKeys(deps, after);
   } catch (error) {
     const rollbackErrors: string[] = [];
     for (const target of targets) {
@@ -452,7 +518,7 @@ export async function disconnectAgents(
     throw new Error(`${errorMessage(error)}${suffix}`);
   }
 
-  return listConnections(deps, input.projectRef ?? null);
+  return listConnections(deps, projectRef);
 }
 
 /**
@@ -462,18 +528,36 @@ export async function disconnectAgents(
  * untouched.
  */
 export async function listDesktopManagedAgents(deps: ConnectionDeps): Promise<string[]> {
+  const targets = await desktopManagedTargets(deps);
+  return [...new Set(targets.map(({ status }) => status.agent))];
+}
+
+export async function disconnectDesktopManagedAgents(
+  deps: ConnectionDeps,
+): Promise<AgentConnectionsView> {
+  return disconnectTargets(deps, await desktopManagedTargets(deps), null);
+}
+
+async function desktopManagedTargets(deps: ConnectionDeps): Promise<AgentActionTarget[]> {
   const state = await deps.stateStore.read();
   if (state.agents.length === 0) return [];
-  const statuses = await fetchAgentStatuses(deps);
-  const byAgent = new Map(statuses.map((entry) => [entry.agent, entry]));
-  return state.agents.filter((agent) => {
-    const entry = byAgent.get(agent);
-    if (!entry) return false;
-    if (entry.profiles) {
-      const managed = state.profiles[agent] ?? [];
-      if (managed.length > 0) return managed.some((profile) => installedFor(entry, profile));
+  const scan = await scanAgentStatuses(deps);
+  return state.agents.flatMap((agent): AgentActionTarget[] => {
+    const status = requireScannedAgent(scan, agent);
+    const undiscovered = (state.editions[agent] ?? []).find(
+      (edition) => !editionEntry(status, edition),
+    );
+    if (undiscovered) {
+      throw new Error(
+        `Could not locate the managed ${agent} edition (${undiscovered}). Restore the agent's configuration environment and try again.`,
+      );
     }
-    return entry.installed;
+    const targets: AgentActionTarget[] = status.profiles
+      ? (state.profiles[agent] ?? []).map((profile) => ({ status, profile, edition: null }))
+      : status.editions?.length
+        ? (state.editions[agent] ?? []).map((edition) => ({ status, profile: null, edition }))
+        : [{ status, profile: null, edition: null }];
+    return targets.filter((target) => installationFor(target)?.installed);
   });
 }
 
@@ -486,7 +570,9 @@ export async function listDesktopManagedAgents(deps: ConnectionDeps): Promise<st
  */
 export async function clearDesktopCredentials(deps: ConnectionDeps): Promise<void> {
   const state = await deps.stateStore.read();
-  const bound = boundProjects(await fetchAgentStatuses(deps));
+  const scan = await scanAgentStatuses(deps);
+  const bound = boundProjects(scan, state);
+  const ownershipKnown = !scanError(scan) && !undiscoveredManagedEdition(scan, state);
   await deps.cli(['auth', 'logout']).catch((error) => {
     console.warn('[desktop] CLI profile cleanup failed', error);
   });
@@ -506,46 +592,161 @@ export async function clearDesktopCredentials(deps: ConnectionDeps): Promise<voi
       });
   }
   if (
-    state.agents.length > 0 ||
-    Object.keys(state.profiles).length > 0 ||
+    (ownershipKnown &&
+      (state.agents.length > 0 ||
+        Object.keys(state.profiles).length > 0 ||
+        Object.keys(state.editions).length > 0)) ||
     Object.keys(state.keys).length !== Object.keys(retainedKeys).length
   ) {
     await deps.stateStore.write({
-      version: 1,
+      ...state,
       keys: retainedKeys,
-      agents: [],
-      profiles: {},
+      ...(ownershipKnown ? { agents: [], profiles: {}, editions: {} } : {}),
     });
   }
 }
 
-async function fetchAgentStatuses(deps: ConnectionDeps): Promise<ManagedAgentStatus[]> {
-  const [hooks, plugins] = await Promise.all([
-    deps.cli<HookStatusPayload>(['hook', 'status']),
-    deps.cli<PluginStatusPayload>(['plugin', 'status', 'dsh']),
+const DSH_AGENT = 'deepseek-harness';
+
+async function scanAgentStatuses(deps: ConnectionDeps): Promise<AgentStatusScan> {
+  const [hooks, plugin] = await Promise.allSettled([
+    deps.cli<HookStatusPayload>(['hook', 'status']).then(hookStatuses),
+    deps.cli<PluginStatusPayload>(['plugin', 'status', 'dsh']).then(({ dsh }) => dshStatus(dsh)),
   ]);
-  return [...hookStatuses(hooks), dshStatus(plugins.dsh)];
+  return {
+    statuses: [
+      ...(hooks.status === 'fulfilled' ? hooks.value : []),
+      ...(plugin.status === 'fulfilled' ? [plugin.value] : []),
+    ],
+    hookError:
+      hooks.status === 'rejected'
+        ? `Could not scan hook agents: ${errorMessage(hooks.reason)}`
+        : null,
+    pluginError:
+      plugin.status === 'rejected'
+        ? `Could not scan DeepSeek Harness: ${errorMessage(plugin.reason)}`
+        : null,
+  };
 }
 
-function hookStatuses(payload: HookStatusPayload): ManagedAgentStatus[] {
-  return (payload.agents ?? []).map((entry) => ({
-    agent: entry.agent,
-    detected: entry.detected,
-    installed: Boolean(entry.guard.installed || entry.trace.installed),
-    binding: entry.binding ?? null,
-    bindingKnown: entry.binding !== undefined,
-    snapshotPaths: hookSnapshotPaths(entry.agent, [entry.guard.path, entry.trace.path]),
-  }));
+function scanError(scan: AgentStatusScan): string | null {
+  return [scan.hookError, scan.pluginError].filter(Boolean).join('\n') || null;
+}
+
+function requireScannedAgent(scan: AgentStatusScan, agent: string): ManagedAgentStatus {
+  const failure = agent === DSH_AGENT ? scan.pluginError : scan.hookError;
+  if (failure) throw new Error(failure);
+  const status = scan.statuses.find((entry) => entry.agent === agent);
+  if (!status) throw new Error(`Unknown agent: ${agent}.`);
+  return status;
+}
+
+function checkPresence(entry: { presence: AgentPresence; connectable: boolean }): void {
+  if (
+    !entry ||
+    !['installed', 'config-only', 'not-found'].includes(entry.presence) ||
+    typeof entry.connectable !== 'boolean'
+  ) {
+    throw new Error('The bundled CLI returned an invalid agent presence.');
+  }
+}
+
+function hookInstallation(agent: string, entry: HookInstallationStatus): ManagedInstallationStatus {
+  checkPresence(entry);
+  const { guard, trace } = entry;
+  if (
+    ![guard, trace].every(
+      (component) =>
+        component &&
+        typeof component.installed === 'boolean' &&
+        (component.path === null || typeof component.path === 'string'),
+    ) ||
+    entry.binding === undefined
+  ) {
+    throw new Error(`The bundled CLI returned an invalid hook status for ${agent}.`);
+  }
+  const paths = [guard.path, trace.path];
+  return {
+    installed: guard.installed || trace.installed,
+    binding: entry.binding,
+    configPath: compactHomePath(commonConfigPath(paths)),
+    snapshotPaths: hookSnapshotPaths(agent, paths),
+  };
+}
+
+function hookStatuses({ agents }: HookStatusPayload): ManagedAgentStatus[] {
+  if (!Array.isArray(agents) || agents.length === 0) {
+    throw new Error('The bundled CLI did not return hook agent statuses.');
+  }
+  const seenAgents = new Set<string>();
+  return agents.map((entry) => {
+    const { agent, presence, connectable, selectedEdition } = entry;
+    if (!agent || agent === DSH_AGENT || seenAgents.has(agent) || !Array.isArray(entry.editions)) {
+      throw new Error('The bundled CLI returned an invalid hook agent.');
+    }
+    seenAgents.add(agent);
+    const seenEditions = new Set<string>();
+    const editions: ManagedEditionStatus[] = entry.editions.map((edition) => {
+      if (!edition.edition || !edition.label || seenEditions.has(edition.edition)) {
+        throw new Error(`The bundled CLI returned an invalid edition for ${agent}.`);
+      }
+      seenEditions.add(edition.edition);
+      return {
+        edition: edition.edition,
+        label: edition.label,
+        presence: edition.presence,
+        connectable: edition.connectable,
+        ...hookInstallation(agent, edition),
+      };
+    });
+    if (selectedEdition !== null && !seenEditions.has(selectedEdition)) {
+      throw new Error(`The bundled CLI did not identify the selected edition for ${agent}.`);
+    }
+    return {
+      agent,
+      presence,
+      connectable,
+      editions,
+      selectedEdition,
+      ...hookInstallation(agent, entry),
+    };
+  });
+}
+
+/**
+ * One injected location for display: shared config files resolve to the file;
+ * extension hosts that generate one file per component collapse to their
+ * shared directory.
+ */
+function commonConfigPath(paths: readonly (string | null | undefined)[]): string | null {
+  const unique = [...new Set(paths.filter((value): value is string => Boolean(value)))];
+  if (unique.length === 0) return null;
+  if (unique.length === 1) return unique[0]!;
+  const directories = new Set(unique.map((file) => dirname(file)));
+  return directories.size === 1 ? [...directories][0]! : unique[0]!;
+}
+
+function compactHomePath(file: string | null): string | null {
+  if (!file) return null;
+  const home = homedir();
+  if (file === home) return '~';
+  return file.startsWith(`${home}${sep}`) ? `~${file.slice(home.length)}` : file;
 }
 
 /**
  * Some hook integrations rewrite files beside the component config reported by
  * `provon hook status`. Codex keeps its hook trust hashes in `config.toml` next
- * to `hooks.json`, so a rollback that restores only `hooks.json` would leave
- * the previous commands untrusted.
+ * to `hooks.json`, and Hermes generates wrapper scripts that bake the project
+ * key under `agent-hooks/` beside `config.yaml`; a rollback that restores only
+ * the reported config would leave the previous commands untrusted or the new
+ * key behind in a wrapper script.
  */
 const HOOK_COMPANION_FILES: Record<string, (componentPath: string) => string[]> = {
   codex: (componentPath) => [join(dirname(componentPath), 'config.toml')],
+  hermes: (componentPath) => {
+    const scripts = join(dirname(componentPath), 'agent-hooks');
+    return [join(scripts, 'provon-guard.sh'), join(scripts, 'provon-trace.sh')];
+  },
 };
 
 function hookSnapshotPaths(agent: string, componentPaths: readonly (string | null)[]): string[] {
@@ -560,41 +761,41 @@ function hookSnapshotPaths(agent: string, componentPaths: readonly (string | nul
   return [...files];
 }
 
-function dshStatus(status: DshPluginStatus | undefined): ManagedAgentStatus {
-  const profiles: ManagedProfileStatus[] = (status?.profileStatuses ?? []).map((entry) => ({
+function dshStatus(status: DshPluginStatus): ManagedAgentStatus {
+  checkPresence(status);
+  const profiles: ManagedProfileStatus[] = status.profileStatuses.map((entry) => ({
     profile: entry.profile,
     installed: entry.bundleInstalled,
     binding: entry.projectId ? { projectId: entry.projectId, apiUrl: entry.apiOrigin } : null,
-    bindingKnown: true,
+    configPath: compactHomePath(entry.configPath),
     snapshotPaths: [entry.configPath, entry.manifestPath, entry.lockfilePath].filter(
       (path): path is string => Boolean(path),
     ),
   }));
-  const selected = selectProfile(profiles, status?.selectedProfile ?? null);
-  const detected = status?.detected ?? (Boolean(status?.cliAvailable) || profiles.length > 0);
+  const selected = selectProfile(profiles, status.selectedProfile);
   if (selected) {
     return {
-      agent: 'deepseek-harness',
-      detected,
+      agent: DSH_AGENT,
+      presence: status.presence,
+      connectable: status.connectable,
       installed: selected.installed,
       binding: selected.binding,
-      bindingKnown: true,
+      configPath: selected.configPath,
       snapshotPaths: selected.snapshotPaths,
       profiles,
       selectedProfile: selected.profile,
     };
   }
   return {
-    agent: 'deepseek-harness',
-    detected,
-    installed: Boolean(status?.bundleInstalled),
-    binding: status?.projectId
-      ? { projectId: status.projectId, apiUrl: status.apiOrigin ?? null }
-      : null,
-    bindingKnown: true,
+    agent: DSH_AGENT,
+    presence: status.presence,
+    connectable: status.connectable,
+    installed: status.bundleInstalled,
+    binding: status.projectId ? { projectId: status.projectId, apiUrl: status.apiOrigin } : null,
+    configPath: null,
     snapshotPaths: [],
     profiles,
-    selectedProfile: null,
+    selectedProfile: status.selectedProfile,
   };
 }
 
@@ -622,30 +823,57 @@ function chooseProfile(status: ManagedAgentStatus, preferred: string | undefined
   return status.selectedProfile ?? profiles[0]!.profile;
 }
 
-function profileEntry(
+function editionEntry(
   status: ManagedAgentStatus,
-  profile: string | null,
-): ManagedProfileStatus | undefined {
-  if (!status.profiles || status.profiles.length === 0) return undefined;
-  if (profile) return status.profiles.find((entry) => entry.profile === profile);
-  return status.profiles[0];
+  edition: string,
+): ManagedEditionStatus | undefined {
+  return status.editions?.find((entry) => entry.edition === edition);
 }
 
-function installedFor(status: ManagedAgentStatus, profile: string | null): boolean {
-  if (status.profiles) {
-    if (status.profiles.length === 0) return status.installed;
-    return Boolean(profileEntry(status, profile)?.installed);
+function chooseEdition(status: ManagedAgentStatus, preferred: string | undefined): string | null {
+  const requested = preferred?.trim();
+  if (requested) {
+    if (!editionEntry(status, requested))
+      throw new Error(`Unknown ${status.agent} edition: ${requested}.`);
+    return requested;
   }
-  return status.installed;
+  if (!status.editions?.length) return null;
+  if (status.selectedEdition) return status.selectedEdition;
+  throw new Error(`Choose an edition of ${status.agent} first.`);
+}
+
+function installationFor({
+  status,
+  profile,
+  edition,
+}: AgentActionTarget): ManagedInstallationStatus | undefined {
+  if (edition) return editionEntry(status, edition);
+  if (profile) return status.profiles?.find((entry) => entry.profile === profile);
+  return status;
+}
+
+/** A versioned target must remain pinned between scan, snapshot, and mutation. */
+function hookCommandGroups(
+  targets: readonly AgentActionTarget[],
+): { args: string[]; count: number }[] {
+  const unversioned: string[] = [];
+  const groups: { args: string[]; count: number }[] = [];
+  for (const { status, edition } of targets) {
+    if (status.profiles) continue;
+    if (edition) {
+      groups.push({ args: ['--agent', status.agent, '--edition', edition], count: 1 });
+    } else {
+      unversioned.push(status.agent);
+    }
+  }
+  if (unversioned.length > 0) {
+    groups.unshift({ args: ['--agent', unversioned.join(',')], count: unversioned.length });
+  }
+  return groups;
 }
 
 function profileWasInstalled(status: ManagedAgentStatus, profile: string): boolean {
   return Boolean(status.profiles?.find((entry) => entry.profile === profile)?.installed);
-}
-
-function snapshotPathsFor(status: ManagedAgentStatus, profile: string | null): string[] {
-  if (status.profiles) return profileEntry(status, profile)?.snapshotPaths ?? [];
-  return status.snapshotPaths;
 }
 
 function normalizeProfile(value: string | undefined): string | undefined {
@@ -659,44 +887,39 @@ function normalizeAgents(agents: readonly string[]): string[] {
 
 async function forgetManagedAgents(
   deps: ConnectionDeps,
-  targets: readonly DisconnectTarget[],
+  targets: readonly AgentActionTarget[],
 ): Promise<void> {
   const state = await deps.stateStore.read();
   const nextAgents = new Set(state.agents);
-  const nextProfiles: Record<string, string[]> = {};
-  for (const [agent, profiles] of Object.entries(state.profiles)) {
-    nextProfiles[agent] = [...profiles];
-  }
+  const profiles = { ...state.profiles };
+  const editions = { ...state.editions };
   let changed = false;
-  for (const target of targets) {
-    const agent = target.status.agent;
-    if (target.status.profiles) {
-      if (!target.profile) continue;
-      const current = nextProfiles[agent] ?? [];
-      const remaining = current.filter((profile) => profile !== target.profile);
-      if (remaining.length === 0) {
-        if (nextProfiles[agent]) {
-          delete nextProfiles[agent];
-          changed = true;
-        }
-        if (nextAgents.delete(agent)) changed = true;
-      } else if (remaining.length !== current.length) {
-        nextProfiles[agent] = remaining;
-        changed = true;
+  for (const {
+    status: { agent },
+    profile,
+    edition,
+  } of targets) {
+    const variant = profile ?? edition;
+    const ownership = profile ? profiles : editions;
+    if (variant) {
+      const current = ownership[agent] ?? [];
+      const remaining = current.filter((entry) => entry !== variant);
+      if (remaining.length === current.length) continue;
+      changed = true;
+      if (remaining.length > 0) {
+        ownership[agent] = remaining;
+        continue;
       }
-      continue;
+      delete ownership[agent];
     }
     if (nextAgents.delete(agent)) changed = true;
-    if (nextProfiles[agent]) {
-      delete nextProfiles[agent];
-      changed = true;
-    }
   }
   if (!changed) return;
   await deps.stateStore.write({
     ...state,
     agents: state.agents.filter((agent) => nextAgents.has(agent)),
-    profiles: nextProfiles,
+    profiles,
+    editions,
   });
 }
 
@@ -709,10 +932,12 @@ class WorkspaceSignInRequiredError extends Error {
 function toAgentConnection(entry: ManagedAgentStatus): AgentConnection {
   const connection: AgentConnection = {
     agent: entry.agent,
-    detected: entry.detected,
+    presence: entry.presence,
+    connectable: entry.connectable,
     installed: entry.installed,
     projectId: entry.binding?.projectId ?? null,
     apiUrl: entry.binding?.apiUrl ?? null,
+    configPath: entry.configPath,
   };
   if (entry.profiles) {
     connection.profile = entry.selectedProfile ?? null;
@@ -721,6 +946,20 @@ function toAgentConnection(entry: ManagedAgentStatus): AgentConnection {
       installed: profile.installed,
       projectId: profile.binding?.projectId ?? null,
       apiUrl: profile.binding?.apiUrl ?? null,
+      configPath: profile.configPath,
+    }));
+  }
+  if (entry.editions) {
+    connection.edition = entry.selectedEdition ?? null;
+    connection.editions = entry.editions.map((edition) => ({
+      edition: edition.edition,
+      label: edition.label,
+      presence: edition.presence,
+      connectable: edition.connectable,
+      installed: edition.installed,
+      projectId: edition.binding?.projectId ?? null,
+      apiUrl: edition.binding?.apiUrl ?? null,
+      configPath: edition.configPath,
     }));
   }
   return connection;
@@ -821,10 +1060,9 @@ function deviceKeyName(hostname: string): string {
 }
 
 async function pruneUnusedKeys(deps: ConnectionDeps, activeProjectId: string): Promise<void> {
-  const statuses = await fetchAgentStatuses(deps);
-  const bound = boundProjects(statuses);
-  if (!bound.known) return;
   const state = await deps.stateStore.read();
+  const bound = boundProjects(await scanAgentStatuses(deps), state);
+  if (!bound.known) return;
   const nextKeys: Record<string, DeviceKeyRecord> = {};
   const revoked: DeviceKeyRecord[] = [];
   const revokedProjects: string[] = [];
@@ -840,10 +1078,8 @@ async function pruneUnusedKeys(deps: ConnectionDeps, activeProjectId: string): P
   }
   if (changed) {
     await deps.stateStore.write({
-      version: 1,
+      ...state,
       keys: nextKeys,
-      agents: state.agents,
-      profiles: state.profiles,
     });
   }
   for (let index = 0; index < revoked.length; index += 1) {
@@ -858,12 +1094,9 @@ async function pruneUnusedKeys(deps: ConnectionDeps, activeProjectId: string): P
   }
 }
 
-async function syncProfileAndKeys(
-  deps: ConnectionDeps,
-  statuses: readonly ManagedAgentStatus[],
-): Promise<void> {
-  const bound = boundProjects(statuses);
+async function syncProfileAndKeys(deps: ConnectionDeps, scan: AgentStatusScan): Promise<void> {
   const state = await deps.stateStore.read();
+  const bound = boundProjects(scan, state);
   const currentProfileProject = await readActiveCliProject(deps.cliConfigPath);
 
   let nextProfileProject: string | null = null;
@@ -905,10 +1138,8 @@ async function syncProfileAndKeys(
   }
   if (changed) {
     await deps.stateStore.write({
-      version: 1,
+      ...state,
       keys: nextKeys,
-      agents: state.agents,
-      profiles: state.profiles,
     });
   }
   for (let index = 0; index < revoked.length; index += 1) {
@@ -923,30 +1154,36 @@ async function syncProfileAndKeys(
   }
 }
 
-function boundProjects(agents: readonly ManagedAgentStatus[]): {
+function undiscoveredManagedEdition(scan: AgentStatusScan, state: AgentConnectionsState): boolean {
+  // A custom edition may drop out of status entirely when Finder no longer sees
+  // its env override. Its hooks and project key may still be in use.
+  return Object.entries(state.editions).some(([id, editions]) => {
+    const status = scan.statuses.find((agent) => agent.agent === id);
+    return !status || editions.some((edition) => !editionEntry(status, edition));
+  });
+}
+
+function boundProjects(
+  scan: AgentStatusScan,
+  state: AgentConnectionsState,
+): {
   known: boolean;
   projects: Set<string>;
 } {
   const projects = new Set<string>();
-  let known = true;
-  for (const agent of agents) {
-    if (agent.profiles && agent.profiles.length > 0) {
-      for (const profile of agent.profiles) {
-        if (!profile.installed) continue;
-        if (!profile.bindingKnown) {
-          known = false;
-          continue;
-        }
-        if (profile.binding?.projectId) projects.add(profile.binding.projectId);
-      }
-      continue;
+  let known = !scanError(scan) && !undiscoveredManagedEdition(scan, state);
+  for (const agent of scan.statuses) {
+    const installations = agent.editions?.length
+      ? agent.editions
+      : agent.profiles?.length
+        ? agent.profiles
+        : [agent];
+    for (const installation of installations) {
+      if (!installation.installed) continue;
+      const projectId = installation.binding?.projectId;
+      if (projectId) projects.add(projectId);
+      else known = false;
     }
-    if (!agent.installed) continue;
-    if (!agent.bindingKnown) {
-      known = false;
-      continue;
-    }
-    if (agent.binding?.projectId) projects.add(agent.binding.projectId);
   }
   return { known, projects };
 }

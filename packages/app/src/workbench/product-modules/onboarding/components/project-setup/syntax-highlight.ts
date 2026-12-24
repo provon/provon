@@ -1,4 +1,4 @@
-export type HighlightLanguage = 'javascript' | 'python' | 'shell';
+export type HighlightLanguage = 'javascript' | 'python' | 'go' | 'shell';
 
 export type HighlightToken = {
   text: string;
@@ -44,6 +44,30 @@ const javascriptKeywords = new Set([
   'new',
   'return',
 ]);
+const goKeywords = new Set([
+  'case',
+  'chan',
+  'const',
+  'default',
+  'defer',
+  'else',
+  'for',
+  'func',
+  'go',
+  'if',
+  'import',
+  'interface',
+  'map',
+  'nil',
+  'package',
+  'range',
+  'return',
+  'select',
+  'struct',
+  'switch',
+  'type',
+  'var',
+]);
 const shellKeywords = new Set(['curl', 'export']);
 
 export function highlightCode(code: string, language: HighlightLanguage): HighlightToken[][] {
@@ -62,11 +86,15 @@ function highlightLine(line: string, language: HighlightLanguage): HighlightToke
       tokens.push({ text: line.slice(index), className: tokenClass.comment });
       break;
     }
-    if (language === 'javascript' && char === '/' && nextChar === '/') {
+    if ((language === 'javascript' || language === 'go') && char === '/' && nextChar === '/') {
       tokens.push({ text: line.slice(index), className: tokenClass.comment });
       break;
     }
-    if (char === '"' || char === "'" || (language === 'javascript' && char === '`')) {
+    if (
+      char === '"' ||
+      char === "'" ||
+      ((language === 'javascript' || language === 'go') && char === '`')
+    ) {
       const stringEnd = scanStringEnd(line, index, char);
       tokens.push({
         text: line.slice(index, stringEnd),
@@ -140,7 +168,9 @@ function tokenClassForWord(
       ? pythonKeywords
       : language === 'javascript'
         ? javascriptKeywords
-        : shellKeywords;
+        : language === 'go'
+          ? goKeywords
+          : shellKeywords;
   const nextMeaningfulChar = line.slice(end).trimStart()[0];
   const previousChar = line[start - 1];
 

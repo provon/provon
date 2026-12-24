@@ -67,6 +67,57 @@ export function recordItemId(
   return `${recordKey}:${part}:${index}`;
 }
 
+/**
+ * Host session id encoded in a transcript path. Each host lays out transcript
+ * directories differently (`agent-transcripts/<id>/<id>.jsonl`, Copilot's
+ * `session-state/<id>/events.jsonl`, Antigravity's `brain/<id>/...`, MiniMax's
+ * `session_<base64url>` directory, Claude's `<id>.jsonl`). Both the parsers and
+ * the guard conversation resolver go through this one rule so the two sides
+ * can never infer different identities from the same file.
+ */
+export function transcriptSessionIdFromPath(
+  source: string,
+  filePath: string | undefined,
+): string | null {
+  if (!filePath) return null;
+  const segments = filePath.split(/[\\/]/).filter((segment) => segment.length > 0);
+  const basename = segments.at(-1) ?? '';
+  const withoutExtension = basename.replace(/\.(?:jsonl|json)$/i, '');
+  const segmentAfter = (marker: string, offset = 1): string | null => {
+    const index = segments.indexOf(marker);
+    if (index < 0) return null;
+    const candidate = segments[index + offset];
+    return candidate && candidate.length > 0 ? candidate : null;
+  };
+  if (source === 'cursor') {
+    return segmentAfter('agent-transcripts') ?? nonGenericBasename(withoutExtension, 'transcript');
+  }
+  if (source === 'copilot') {
+    return segmentAfter('session-state') ?? nonGenericBasename(withoutExtension, 'events');
+  }
+  if (source === 'antigravity') return segmentAfter('brain');
+  if (source === 'kimi') return segmentAfter('sessions', 2);
+  if (source === 'minimax') {
+    const encodedSegment = segments.find((segment) => segment.includes('session_'));
+    if (!encodedSegment) return null;
+    const marker = encodedSegment.indexOf('session_');
+    const encoded = encodedSegment.slice(marker + 'session_'.length);
+    if (!encoded) return null;
+    try {
+      const decoded = Buffer.from(encoded, 'base64url').toString('utf8');
+      if (decoded && /^[\x20-\x7E]+$/.test(decoded)) return decoded;
+    } catch {
+      /* fall through to raw segment */
+    }
+    return encoded;
+  }
+  return withoutExtension.length > 0 ? withoutExtension : null;
+}
+
+function nonGenericBasename(basename: string, genericName: string): string | null {
+  return basename.length > 0 && basename !== genericName ? basename : null;
+}
+
 /** Render a fixed-width 16-character lowercase FNV-1a 64 hex digest. */
 function fnv1a64(input: string): string {
   let hash = FNV_OFFSET_BASIS;

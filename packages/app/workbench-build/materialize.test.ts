@@ -225,6 +225,9 @@ describe('Workbench materialization', () => {
 
     expect(slotsByHost).toMatchInlineSnapshot(`
       {
+        "desktop": {
+          "gatewayProvider": "src/workbench/product-modules/providers/provider-behavior.ts",
+        },
         "node": {
           "gatewayProvider": "src/workbench/product-modules/providers/provider-behavior.ts",
         },
@@ -251,6 +254,12 @@ describe('Workbench materialization', () => {
 
     expect(capabilitiesByHost).toMatchInlineSnapshot(`
       {
+        "desktop": {
+          "accountSettings": false,
+          "authentication": false,
+          "mcp": false,
+          "organizationSettings": false,
+        },
         "node": {
           "accountSettings": true,
           "authentication": true,

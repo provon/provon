@@ -26,6 +26,8 @@ export interface ParsePiTranscriptInput {
   text: string;
   filePath?: string;
   source?: AgentTranscriptSource;
+  fallbackTimestampMs?: number;
+  fallbackSessionId?: string;
   sanitization?: TranscriptSanitizationOptions;
 }
 
@@ -98,8 +100,15 @@ export function parsePiTranscript(input: ParsePiTranscriptInput): AgentTranscrip
   }
 
   const pairedEvents = dropUnmatchedToolResults(events, warnings);
-  const resolvedSessionId = sessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
-  const normalized = normalizeTranscriptEvents(pairedEvents, { cwd, version });
+  const resolvedSessionId =
+    sessionId ?? input.fallbackSessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
+  const normalized = normalizeTranscriptEvents(pairedEvents, {
+    cwd,
+    version,
+    ...(input.fallbackTimestampMs !== undefined
+      ? { fallbackTimestampMs: input.fallbackTimestampMs }
+      : {}),
+  });
   const conversationId = transcriptConversationId(source, resolvedSessionId);
 
   return {
@@ -127,10 +136,14 @@ function eventsFromPiRecord(input: {
   currentProvider: string | null;
   ctx: ParseContext;
 }): AgentTranscriptEvent[] {
-  const timestampMs = timestampMsFromValue(
-    input.record.timestamp ?? input.record.createdAt ?? input.record.time,
-  );
   const message = objectField(input.record, 'message');
+  const timestampMs = timestampMsFromValue(
+    input.record.timestamp ??
+      input.record.createdAt ??
+      input.record.time ??
+      message?.timestamp ??
+      message?.createdAt,
+  );
   const id =
     stringField(input.record, 'id') ??
     stringField(input.record, 'uuid') ??

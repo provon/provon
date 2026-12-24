@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { onDestroy } from 'svelte';
   import { page } from '$app/state';
   import { toast } from 'svelte-sonner';
@@ -14,7 +15,7 @@
   import CodeExamplePanel from './CodeExamplePanel.svelte';
   import DesktopAgentAction from './DesktopAgentAction.svelte';
   import SetupStatusHover from './SetupStatusHover.svelte';
-  import { apiKeySetupCheck, type SetupCheck } from './setup-status';
+  import { apiKeySetupCheck, projectTrafficSetupCheck, type SetupCheck } from './setup-status';
   import {
     apiSdkExample,
     dshExample,
@@ -31,14 +32,20 @@
     maskedApiKey = null,
     defaultGuide = 'hooks',
     statusChecks = undefined,
+    projectActivatedAt = undefined,
+    tabRowAction = undefined,
   }: {
     projectId: string;
     apiBaseUrl: string;
     apiKey?: string | null;
     maskedApiKey?: string | null;
     defaultGuide?: QuickstartGuide;
-    /** Connection checks to surface on the guide tabs; defaults to the API key check. */
+    /** Connection checks to surface on the guide tabs; defaults to API key + first traffic. */
     statusChecks?: SetupCheck[];
+    /** When provided, adds a verified "first trace" check to the default status list. */
+    projectActivatedAt?: number | null;
+    /** Optional action rendered at the far right of the guide tab row. */
+    tabRowAction?: Snippet;
   } = $props();
 
   const desktopHost = getDesktopHost();
@@ -54,12 +61,13 @@
   const effectiveStatusChecks = $derived(
     statusChecks ?? [
       apiKeySetupCheck(effectiveMaskedApiKey, { label: 'API key', href: apiKeysHref }),
+      ...(projectActivatedAt !== undefined ? [projectTrafficSetupCheck(projectActivatedAt)] : []),
     ],
   );
 
   const apiSdkCode = $derived(apiSdkExample(activeApiLanguage, { apiBaseUrl, apiKey }));
-  const hooksCode = $derived(hooksExample({ projectId, apiKey }));
-  const dshCode = $derived(dshExample(apiKey));
+  const hooksCode = $derived(hooksExample({ projectId, apiBaseUrl, apiKey }));
+  const dshCode = $derived(dshExample({ apiBaseUrl, apiKey }));
 
   $effect(() => {
     activeGuide = page.url.pathname.includes('/traces') ? 'hooks' : defaultGuide;
@@ -107,105 +115,141 @@
   function guideContainerClass(guide: QuickstartGuide): string {
     const active = activeGuide === guide;
     return [
-      'inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-label font-medium leading-none transition-colors',
+      'inline-flex h-8 min-w-0 items-center gap-1 rounded-full pl-3 pr-1.5 text-label font-medium leading-none transition-colors',
       active
-        ? 'bg-background text-foreground ring-1 ring-border/70'
-        : 'text-muted-foreground hover:bg-background/50 hover:text-foreground',
+        ? 'bg-foreground/5 text-foreground'
+        : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
     ].join(' ');
   }
 
   const guideTabButtonClass =
-    'inline-flex h-full min-w-0 items-center gap-1.5 rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60';
+    'inline-flex h-full min-w-0 items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/40';
+
+  const guideOrder: QuickstartGuide[] = ['hooks', 'sdk', 'dsh'];
+
+  function handleTabKeydown(event: KeyboardEvent): void {
+    if (
+      event.key !== 'ArrowRight' &&
+      event.key !== 'ArrowLeft' &&
+      event.key !== 'Home' &&
+      event.key !== 'End'
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const index = guideOrder.indexOf(activeGuide);
+    const nextIndex =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? guideOrder.length - 1
+          : (index + (event.key === 'ArrowRight' ? 1 : guideOrder.length - 1)) % guideOrder.length;
+    const next = guideOrder[nextIndex]!;
+    activeGuide = next;
+    requestAnimationFrame(() => {
+      document.getElementById(`quickstart-${next}-tab`)?.focus();
+    });
+  }
 
   const apiLanguageOptions: Array<{ value: ApiSdkLanguage; label: string; icon: string }> = [
     { value: 'sdk-ts', label: 'TypeScript', icon: '/icons/javascript.svg' },
-    { value: 'sdk-python', label: 'Python SDK', icon: '/icons/python.svg' },
+    { value: 'sdk-python', label: 'Python', icon: '/icons/python.svg' },
+    { value: 'sdk-go', label: 'Go', icon: '/icons/go.svg' },
   ];
 </script>
 
-<div class="rounded-md bg-muted/10 p-2.5">
-  <div class="flex items-center gap-0.5" role="tablist" aria-label="Quickstart guide">
-    <div class={guideContainerClass('hooks')}>
-      <button
-        id="quickstart-hooks-tab"
-        type="button"
-        role="tab"
-        aria-selected={activeGuide === 'hooks'}
-        aria-controls="quickstart-hooks-panel"
-        class={guideTabButtonClass}
-        onclick={() => (activeGuide = 'hooks')}
-      >
-        <ShieldCheck class="size-3.5 shrink-0" />
-        <span class="min-w-0 truncate">Agent hooks</span>
-      </button>
-      <SetupStatusHover
-        checks={effectiveStatusChecks}
-        hint="Guard hooks evaluate each tool call against this project's guardrails before the agent runs it."
-      />
-    </div>
+<div class="space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div
+      class="flex flex-wrap items-center gap-1"
+      role="tablist"
+      aria-label="Quickstart guide"
+      tabindex="-1"
+      onkeydown={handleTabKeydown}
+    >
+      <div class={guideContainerClass('hooks')}>
+        <button
+          id="quickstart-hooks-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeGuide === 'hooks'}
+          aria-controls="quickstart-hooks-panel"
+          tabindex={activeGuide === 'hooks' ? 0 : -1}
+          class={guideTabButtonClass}
+          onclick={() => (activeGuide = 'hooks')}
+        >
+          <ShieldCheck class="size-3.5 shrink-0" />
+          <span class="min-w-0 truncate">Agent hooks</span>
+        </button>
+        <SetupStatusHover
+          checks={effectiveStatusChecks}
+          hint="Checks every tool call against this project's rules before it runs."
+        />
+      </div>
 
-    <div class={guideContainerClass('sdk')}>
-      <button
-        id="quickstart-sdk-tab"
-        type="button"
-        role="tab"
-        aria-selected={activeGuide === 'sdk'}
-        aria-controls="quickstart-sdk-panel"
-        class={guideTabButtonClass}
-        onclick={() => (activeGuide = 'sdk')}
-      >
-        <Code class="size-3.5 shrink-0" />
-        <span class="min-w-0 truncate">SDK</span>
-      </button>
-      <SetupStatusHover
-        checks={effectiveStatusChecks}
-        hint="Create a new key in API keys if you need the full secret again."
-      >
-        <div class="mt-2 flex min-w-0 items-center gap-2 rounded-md bg-muted/20 px-2 py-1.5">
-          <Code class="size-3.5 shrink-0 text-muted-foreground" />
-          <span class="shrink-0 text-caption font-medium text-muted-foreground">Base URL</span>
-          <code class="min-w-0 flex-1 truncate font-mono text-caption text-foreground"
-            >{apiBaseUrl}</code
-          >
-          <button
-            type="button"
-            class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
-            aria-label="Copy API base URL"
-            onclick={() => void copyEndpoint()}
-          >
-            {#if copiedEndpoint === 'api'}
-              <Check class="size-3" />
-            {:else}
-              <Copy class="size-3" />
-            {/if}
-          </button>
-        </div>
-      </SetupStatusHover>
-    </div>
+      <div class={guideContainerClass('sdk')}>
+        <button
+          id="quickstart-sdk-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeGuide === 'sdk'}
+          aria-controls="quickstart-sdk-panel"
+          tabindex={activeGuide === 'sdk' ? 0 : -1}
+          class={guideTabButtonClass}
+          onclick={() => (activeGuide = 'sdk')}
+        >
+          <Code class="size-3.5 shrink-0" />
+          <span class="min-w-0 truncate">SDK</span>
+        </button>
+        <SetupStatusHover
+          checks={effectiveStatusChecks}
+          hint="Create a new key in API keys to see the full secret again."
+        >
+          <div class="mt-2 flex min-w-0 items-center gap-2 rounded-md bg-muted/20 px-2 py-1.5">
+            <Code class="size-3.5 shrink-0 text-muted-foreground" />
+            <span class="shrink-0 text-caption font-medium text-muted-foreground">Base URL</span>
+            <code class="min-w-0 flex-1 truncate font-mono text-caption text-foreground"
+              >{apiBaseUrl}</code
+            >
+            <button
+              type="button"
+              class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+              aria-label="Copy API base URL"
+              onclick={() => void copyEndpoint()}
+            >
+              {#if copiedEndpoint === 'api'}
+                <Check class="size-3" />
+              {:else}
+                <Copy class="size-3" />
+              {/if}
+            </button>
+          </div>
+        </SetupStatusHover>
+      </div>
 
-    <div class={guideContainerClass('dsh')}>
-      <button
-        id="quickstart-dsh-tab"
-        type="button"
-        role="tab"
-        aria-selected={activeGuide === 'dsh'}
-        aria-controls="quickstart-dsh-panel"
-        class={guideTabButtonClass}
-        onclick={() => (activeGuide = 'dsh')}
-      >
-        <img src="/icons/deepseek.svg" alt="" class="size-3.5 shrink-0" />
-        <span class="min-w-0 truncate">DSH plugin</span>
-      </button>
+      <div class={guideContainerClass('dsh')}>
+        <button
+          id="quickstart-dsh-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeGuide === 'dsh'}
+          aria-controls="quickstart-dsh-panel"
+          tabindex={activeGuide === 'dsh' ? 0 : -1}
+          class={guideTabButtonClass}
+          onclick={() => (activeGuide = 'dsh')}
+        >
+          <img src="/icons/deepseek.svg" alt="" class="size-3.5 shrink-0" />
+          <span class="min-w-0 truncate">DSH plugin</span>
+        </button>
+      </div>
     </div>
+    {#if tabRowAction}
+      <div class="ml-auto flex shrink-0 items-center">{@render tabRowAction()}</div>
+    {/if}
   </div>
 
   {#if activeGuide === 'hooks'}
-    <div
-      id="quickstart-hooks-panel"
-      class="mt-3"
-      role="tabpanel"
-      aria-labelledby="quickstart-hooks-tab"
-    >
+    <div id="quickstart-hooks-panel" role="tabpanel" aria-labelledby="quickstart-hooks-tab">
       {#if desktopHost}
         <div class="mb-2.5">
           <DesktopAgentAction />
@@ -221,16 +265,14 @@
         ariaLabel="Agent hooks example"
       />
       <p class="mt-2 text-caption leading-4 text-muted-foreground">
-        Runs <code>provon hook install</code> to install the unified Agent Hook for detected
-        agents: PreToolUse decisions plus PostToolUse/Stop trace capture. Each tool call is
-        evaluated against this project's Rules before it runs; decisions and matches are recorded as
-        trace evidence for Findings.
+        Installs hooks for detected agents. Tool calls are checked against your rules and recorded
+        in Traces.
       </p>
     </div>
   {:else if activeGuide === 'sdk'}
     <div
       id="quickstart-sdk-panel"
-      class="mt-3 space-y-2.5"
+      class="space-y-2.5"
       role="tabpanel"
       aria-labelledby="quickstart-sdk-tab"
     >
@@ -243,15 +285,13 @@
         ariaLabel="SDK example language"
       />
       <p class="text-caption leading-4 text-muted-foreground">
-        Install the official SDK, evaluate each pending tool call, and enforce the returned
-        decision. Deterministic rules work without a provider key; model checks need one in
-        Settings → Models.
+        Evaluate each pending tool call and enforce the returned decision.
       </p>
     </div>
   {:else}
     <div
       id="quickstart-dsh-panel"
-      class="mt-3 space-y-2.5"
+      class="space-y-2.5"
       role="tabpanel"
       aria-labelledby="quickstart-dsh-tab"
     >
@@ -264,10 +304,8 @@
         ariaLabel="DeepSeek Harness install example"
       />
       <p class="text-caption leading-4 text-muted-foreground">
-        The <code>@provon/dsh</code> cordis bundle guards tool calls in-process and records one
-        trace per turn from DeepSeek Harness session events. Set the project API key in Settings →
-        Plugins → Provon (or <code>PROVON_API_KEY</code>), restart dsh, then run
-        <code>/provon</code> to verify the connection.
+        Guards tool calls in-process and records one trace per turn. Set the API key in Settings →
+        Plugins → Provon, restart dsh, and run <code>/provon</code>.
       </p>
     </div>
   {/if}

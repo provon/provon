@@ -12,14 +12,15 @@ import { CliCommandInputError } from '../cli-errors.js';
 import type { CliRuntime, GlobalOptions } from '../cli-runtime.js';
 import { writeSuccess } from '../output.js';
 import { collectString } from '../parsing.js';
+import { createAgentDiscovery } from './agent-discovery.js';
+import { hasInstalledHooks, hookTargetStatus } from './installation-status.js';
 import {
   DSH_AGENT_ID,
   HOOK_AGENT_IDS,
   HOOK_AGENT_TARGETS,
   HOOK_TARGETS,
+  hasProjectHookConfig,
   installHookTarget,
-  targetDetected,
-  targetUndetectedReason,
   uninstallHookTarget,
   type TargetName,
 } from './install-targets.js';
@@ -32,7 +33,7 @@ export { HOOK_AGENT_IDS } from './install-targets.js';
 
 export interface HookInstallOptions {
   agent?: string[];
-  all?: boolean;
+  edition?: string;
   projectDir?: string;
   failMode?: 'open' | 'closed';
   mode?: string;
@@ -62,13 +63,15 @@ function stringArray(values?: string[]): string[] | undefined {
   return items.length ? items : undefined;
 }
 
-/** Map `--agent` ids to hook targets; no explicit ids means every detected hook target. */
+/** Map `--agent` ids to hook targets before matching installations. */
 function resolveHookTargets(options: HookInstallOptions): {
   targets: TargetName[];
   explicit: boolean;
 } {
   const ids = (options.agent ?? []).map((id) => id.trim()).filter(Boolean);
-  if (ids.length === 0) return { targets: [...HOOK_TARGETS], explicit: false };
+  if (ids.length === 0 && options.edition === undefined) {
+    return { targets: [...HOOK_TARGETS], explicit: false };
+  }
   const targets: TargetName[] = [];
   for (const id of ids) {
     if (id === DSH_AGENT_ID || id === 'dsh') {
@@ -78,7 +81,7 @@ function resolveHookTargets(options: HookInstallOptions): {
         { details: { pluginCommand: 'provon plugin install dsh' } },
       );
     }
-    const target = HOOK_AGENT_TARGETS[id];
+    const target = Object.hasOwn(HOOK_AGENT_TARGETS, id) ? HOOK_AGENT_TARGETS[id] : undefined;
     if (!target) {
       throw new CliCommandInputError(
         'hook.install.unknown_agent',
@@ -88,7 +91,77 @@ function resolveHookTargets(options: HookInstallOptions): {
     }
     if (!targets.includes(target)) targets.push(target);
   }
+  if (options.edition !== undefined && (targets.length !== 1 || options.projectDir)) {
+    throw new CliCommandInputError(
+      'hook.edition.requires_global_agent',
+      '--edition requires exactly one --agent and cannot be combined with --project-dir.',
+    );
+  }
   return { targets, explicit: true };
+}
+
+type AgentResolution = ReturnType<ReturnType<typeof createAgentDiscovery>['resolve']>;
+type Edition = AgentResolution['editions'][number];
+
+function requireEdition(resolution: AgentResolution, edition: string): Edition {
+  const match = resolution.editions.find((candidate) => candidate.edition === edition);
+  if (match) return match;
+  throw new CliCommandInputError(
+    'hook.edition.unknown',
+    `Unknown edition '${edition}'. See \`provon hook status\` for available editions.`,
+    { details: { editions: resolution.editions.map((candidate) => candidate.edition) } },
+  );
+}
+
+interface HookMutationLocation {
+  configDir?: string;
+}
+
+interface SkippedHookTarget {
+  target: TargetName;
+  reason: string;
+}
+
+function installLocation(
+  target: TargetName,
+  resolution: AgentResolution,
+  options: HookInstallOptions,
+  explicit: boolean,
+): HookMutationLocation | string {
+  if (options.projectDir) {
+    if (!hasProjectHookConfig(target)) return 'This agent supports global hooks only.';
+    if (
+      resolution.connectable ||
+      resolution.editions.some((edition) => edition.connectable) ||
+      (explicit && resolution.presence !== 'installed')
+    ) {
+      return {};
+    }
+  } else {
+    if (options.edition !== undefined) {
+      const edition = requireEdition(resolution, options.edition);
+      return edition.connectable
+        ? { configDir: edition.configDir }
+        : 'This edition is not available for hook installation.';
+    }
+    const selected = resolution.editions.find(
+      (edition) => edition.edition === resolution.selectedEdition,
+    );
+    if (selected?.connectable) return { configDir: selected.configDir };
+    if (resolution.editions.filter((edition) => edition.connectable).length > 1) {
+      return 'Multiple connectable editions found. Select one with --agent and --edition.';
+    }
+    if (resolution.editions.length === 0 && resolution.connectable) return {};
+  }
+
+  switch (resolution.presence) {
+    case 'installed':
+      return 'No supported Hook installation was verified for this agent.';
+    case 'config-only':
+      return 'Only configuration was found; the agent installation was not verified.';
+    case 'not-found':
+      return 'No agent installation was found.';
+  }
 }
 
 function buildHookConfigOptions(
@@ -140,18 +213,19 @@ export async function installHooks(
 
   const hookOpts = buildHookConfigOptions(resolved, options);
   const installed: Array<Record<string, unknown>> = [];
-  const skipped: Array<{ target: string; reason: string }> = [];
+  const skipped: SkippedHookTarget[] = [];
   const warnings: string[] = [];
   const trackedSecretTargets = new Set<string>();
   const configBackups: string[] = [];
 
-  for (const target of targets) {
-    // An explicitly named agent is always installed; a bare run only touches
-    // targets detected on disk unless --all opts into the rest.
-    if (!explicit && options.all !== true && !targetDetected(target)) {
-      skipped.push({ target, reason: targetUndetectedReason(target) });
-      continue;
-    }
+  const discovery = createAgentDiscovery();
+  const planned = targets.flatMap((target) => {
+    const location = installLocation(target, discovery.resolve(target), options, explicit);
+    if (typeof location !== 'string') return [{ target, ...location }];
+    skipped.push({ target, reason: location });
+    return [];
+  });
+  for (const { target, configDir } of planned) {
     // The one Agent Hook integration writes both event sets; install the
     // decision set and the evidence set through the same target installer.
     for (const component of ['guard', 'trace'] as const) {
@@ -161,6 +235,7 @@ export async function installHooks(
           component,
           opts: hookOpts,
           projectDir: options.projectDir,
+          configDir,
         }) as Record<string, unknown>;
         installed.push(result);
         if (typeof result.configBackup === 'string' && result.configBackup) {
@@ -186,7 +261,6 @@ export async function installHooks(
       `Skipped: ${skipped.map((entry) => `${entry.target} (${entry.reason})`).join('; ')}`,
     );
   }
-  if (options.all === true) warnings.push('--all: tool detection skipped.');
 
   for (const backup of configBackups) {
     warnings.push(
@@ -223,19 +297,50 @@ export async function installHooks(
 export function uninstallHooks(runtime: CliRuntime, options: HookInstallOptions): void {
   const { targets } = resolveHookTargets(options);
   const results: UninstallResult[] = [];
+  const skipped: SkippedHookTarget[] = [];
+  const discovery = createAgentDiscovery();
   for (const target of targets) {
+    if (options.projectDir && !hasProjectHookConfig(target)) {
+      skipped.push({ target, reason: 'This agent supports global hooks only.' });
+      continue;
+    }
+    let configDir: string | undefined;
+    if (!options.projectDir) {
+      const resolution = discovery.resolve(target);
+      if (options.edition !== undefined) {
+        configDir = requireEdition(resolution, options.edition).configDir;
+      } else if (resolution.editions.length > 0) {
+        const installed = hookTargetStatus(target, resolution).editions.filter(hasInstalledHooks);
+        if (installed.length > 1) {
+          skipped.push({
+            target,
+            reason: 'Multiple editions have Provon hooks. Select one with --agent and --edition.',
+          });
+          continue;
+        }
+        if (installed.length === 0) continue;
+        configDir = resolution.editions.find(
+          (edition) => edition.edition === installed[0]!.edition,
+        )!.configDir;
+      }
+    }
     for (const component of ['guard', 'trace'] as const) {
       try {
-        results.push(uninstallHookTarget(target, component, options.projectDir));
-      } catch {
-        /* best-effort */
+        results.push(uninstallHookTarget(target, component, options.projectDir, configDir));
+      } catch (error) {
+        skipped.push({ target, reason: `uninstall failed: ${(error as Error).message}` });
       }
     }
   }
-  writeSuccess(runtime, {
-    results,
-    totalRemoved: results.reduce((sum, result) => sum + result.removed, 0),
-  });
+  writeSuccess(
+    runtime,
+    { results, skipped, totalRemoved: results.reduce((sum, result) => sum + result.removed, 0) },
+    {
+      warnings: skipped.length
+        ? [`Skipped: ${skipped.map(({ target, reason }) => `${target} (${reason})`).join('; ')}`]
+        : [],
+    },
+  );
 }
 
 /** Shared agent selection options for `hook install` / `hook uninstall`. */
@@ -243,14 +348,11 @@ export function addAgentOptions(command: Command): Command {
   return command
     .option(
       '--agent <id>',
-      `agent to install for (repeatable or comma-separated): ${HOOK_AGENT_IDS.join(', ')}`,
+      `agent to manage (repeatable or comma-separated): ${HOOK_AGENT_IDS.join(', ')}`,
       collectAgent,
     )
-    .option('--all', 'include agents that are not detected on disk')
-    .option(
-      '--project-dir <path>',
-      'install to project-level directories (default: global user config)',
-    );
+    .option('--edition <id>', 'select an exact edition of one global agent')
+    .option('--project-dir <path>', 'use project-level config (default: global user config)');
 }
 
 /** Trace filtering/reporting options carried by the evidence event set. */

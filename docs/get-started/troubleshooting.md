@@ -20,15 +20,15 @@ a Finding, and a tracker handoff are separate stages.
 
 ## Sign-in, workspace, and the Workbench
 
-| Symptom                                        | Cause                                           | Fix                                                                                                                              |
-| ---------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Cannot sign in or create a workspace (managed) | Wrong deployment URL                            | Confirm you are on the Workbench URL for your deployment                                                                         |
-| Same (self-hosted)                             | Server down or origin mismatch                  | Confirm the server runs and the Workbench origin matches `PROVON_WORKBENCH_ORIGINS`                                              |
-| Behind a reverse proxy                         | Missing forwarding headers                      | Forward the original `Host` and `X-Forwarded-Proto`                                                                              |
-| Discover finds no trace                        | Connect step incomplete or key/project mismatch | Complete **Connect**, run one call/sync, verify the snippet key matches the project                                              |
-| Discover fails in local dev                    | CLI/API points at the Workbench port            | `PROVON_API_URL` must use the API port (`3001` by default), not `3000`                                                           |
-| Workbench loads but API calls fail             | Origin override or proxy                        | Read `pnpm dev` origins; check `PROVON_API_ORIGIN`; forward host/scheme; confirm project membership                              |
-| `provon` not found after install               | PATH not updated                                | Reopen shell or source the installer `env`; from source run `pnpm --filter @provon/cli build` then `node cli/dist/bin.js --help` |
+| Symptom                                        | Cause                                | Fix                                                                                                                              |
+| ---------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Cannot sign in or create a workspace (managed) | Wrong deployment URL                 | Confirm you are on the Workbench URL for your deployment                                                                         |
+| Same (self-hosted)                             | Server down or origin mismatch       | Confirm the server runs and the Workbench origin matches `PROVON_WORKBENCH_ORIGINS`                                              |
+| Behind a reverse proxy                         | Missing forwarding headers           | Forward the original `Host` and `X-Forwarded-Proto`                                                                              |
+| Onboarding baseline check is **allowed**       | Baseline rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Rules → Guardrails**                                  |
+| Findings discovery fails in local dev          | CLI/API points at the Workbench port | `PROVON_API_URL` must use the API port (`3001` by default), not `3000`                                                           |
+| Workbench loads but API calls fail             | Origin override or proxy             | Read `pnpm dev` origins; check `PROVON_API_ORIGIN`; forward host/scheme; confirm project membership                              |
+| `provon` not found after install               | PATH not updated                     | Reopen shell or source the installer `env`; from source run `pnpm --filter @provon/cli build` then `node cli/dist/bin.js --help` |
 
 ## Server startup and installer management
 

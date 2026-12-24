@@ -7,24 +7,34 @@
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { claudeSettingsPath } from './claude.js';
-import { codexHooksPath } from './codex.js';
-import { cursorHooksPath } from './cursor.js';
-import { HOOK_TARGETS, hookAgentId, targetDetected, type TargetName } from './install-targets.js';
+import { createAgentDiscovery } from './agent-discovery.js';
+import { hookComponentPath } from './agent-paths.js';
+import { ANTIGRAVITY_HOOK_SET } from './antigravity.js';
+import { hermesHookEvents, hermesScriptConfigElements } from './hermes.js';
+import {
+  HOOK_TARGETS,
+  hasProjectHookConfig,
+  hookAgentId,
+  type TargetName,
+} from './install-targets.js';
+import { kimiHookEvents } from './kimi.js';
 import {
   entryHooks,
   hookCommandConfigElements,
-  isProvonOwnedCommand,
+  hookCommandText,
+  isComponentCommand,
+  isProvonCommandForTarget,
   provonCommandPhase,
   readHookEvents,
   readJsonObject,
   CONFIG_ENV,
   HOOK_MARKER,
   type HookComponent,
+  type HookEntry,
   type TraceConfigElement,
 } from './merge.js';
-import { opencodePluginPath } from './opencode.js';
-import { PI_HOOK_MARKERS, piExtensionPath } from './pi.js';
+import { OMP_HOOK_MARKERS } from './omp.js';
+import { PI_HOOK_MARKERS } from './pi.js';
 
 export interface HookComponentStatus {
   installed: boolean;
@@ -36,70 +46,141 @@ export interface HookBinding {
   apiUrl: string | null;
 }
 
-export interface HookTargetStatus {
-  agent: string;
-  target: TargetName;
-  detected: boolean;
+type AgentDiscovery = ReturnType<typeof createAgentDiscovery>;
+type AgentResolution = ReturnType<AgentDiscovery['resolve']>;
+
+interface HookConfigurationStatus {
   guard: HookComponentStatus;
   trace: HookComponentStatus;
   /** Project actually baked into the installed hook config, never the CLI profile. */
   binding: HookBinding | null;
 }
 
+export interface HookEditionStatus extends HookConfigurationStatus {
+  edition: string;
+  label: string;
+  presence: AgentResolution['presence'];
+  connectable: boolean;
+}
+
+export interface HookTargetStatus extends HookConfigurationStatus {
+  agent: string;
+  target: TargetName;
+  presence: AgentResolution['presence'];
+  connectable: boolean;
+  editions: HookEditionStatus[];
+  selectedEdition: string | null;
+}
+
 /**
- * Claude/Codex/Cursor share one JSON hooks file, so the generated command text
- * identifies the event set. OpenCode/Pi generate one plugin file per
- * component, so the ownership marker plus the file itself is the evidence.
+ * Hosts that store Provon hooks inside a JSON config file (shared or
+ * Provon-owned). OpenCode/Pi/OMP generate one plugin file per component, so the
+ * ownership marker plus the file itself is their evidence.
  */
-const SHARED_CONFIG_TARGETS: ReadonlySet<TargetName> = new Set(['claude', 'codex', 'cursor']);
+const SHARED_CONFIG_TARGETS: ReadonlySet<TargetName> = new Set([
+  'claude',
+  'codex',
+  'cursor',
+  'codebuddy',
+  'droid',
+  'qwen',
+  'qoder',
+  'antigravity',
+  'copilot',
+  'hermes',
+  'kimi',
+  'zcode',
+  'minimax',
+  'trae',
+  'workbuddy',
+]);
 
-/** Evidence event tokens each shared-config host bakes into `hook invoke`. */
-const EVIDENCE_EVENTS: Partial<Record<TargetName, string[]>> = {
-  claude: [
-    'postToolUse',
-    'stop',
-    'subagentStop',
-    'preCompact',
-    'sessionStart',
-    'userPromptSubmit',
-    'sessionEnd',
-  ],
-  codex: [
-    'postToolUse',
-    'stop',
-    'subagentStop',
-    'preCompact',
-    'postCompact',
-    'sessionStart',
-    'sessionEnd',
-  ],
-  cursor: [
-    'postToolUse',
-    'postToolUseFailure',
-    'stop',
-    'subagentStop',
-    'preCompact',
-    'sessionStart',
-    'beforeSubmitPrompt',
-    'sessionEnd',
-  ],
-};
+export function hookInstallationStatuses(
+  projectDir?: string,
+  discovery: AgentDiscovery = createAgentDiscovery(),
+): HookTargetStatus[] {
+  return HOOK_TARGETS.map((target) =>
+    hookTargetStatus(target, discovery.resolve(target), projectDir),
+  ).sort((left, right) => statusOrder(left) - statusOrder(right));
+}
 
-export function hookInstallationStatuses(projectDir?: string): HookTargetStatus[] {
-  return HOOK_TARGETS.map((target) => {
-    const guard = componentStatus(target, 'guard', projectDir);
-    const trace = componentStatus(target, 'trace', projectDir);
-    return {
-      agent: hookAgentId(target),
-      target,
-      detected: targetDetected(target),
-      guard,
-      trace,
-      binding: SHARED_CONFIG_TARGETS.has(target)
-        ? sharedConfigBinding(target, projectDir)
-        : pluginBinding(target, projectDir),
-    };
-  });
+function emptyHookConfiguration(): HookConfigurationStatus {
+  return {
+    guard: { installed: false, path: null },
+    trace: { installed: false, path: null },
+    binding: null,
+  };
+}
+
+export function hookTargetStatus(
+  target: TargetName,
+  resolution: AgentResolution,
+  projectDir?: string,
+): HookTargetStatus {
+  const editions = projectDir
+    ? []
+    : resolution.editions.map(({ edition, label, presence, connectable, configDir }) => ({
+        edition,
+        label,
+        presence,
+        connectable,
+        ...hookConfigurationStatus(target, undefined, configDir),
+      }));
+  const selected = editions.find((edition) => edition.edition === resolution.selectedEdition);
+  const installed = editions.filter(hasInstalledHooks);
+  const projection = selected ?? (installed.length === 1 ? installed[0] : undefined);
+  const configuration =
+    editions.length > 0
+      ? (projection ?? emptyHookConfiguration())
+      : hookConfigurationStatus(target, projectDir);
+  const { guard, trace, binding } = configuration;
+  return {
+    agent: hookAgentId(target),
+    target,
+    presence: resolution.presence,
+    connectable: projectDir
+      ? hasProjectHookConfig(target) &&
+        (resolution.connectable || resolution.editions.some((edition) => edition.connectable))
+      : resolution.connectable,
+    guard,
+    trace,
+    binding,
+    editions,
+    selectedEdition: selected?.edition ?? null,
+  };
+}
+
+function hookConfigurationStatus(
+  target: TargetName,
+  projectDir?: string,
+  configDir?: string,
+): HookConfigurationStatus {
+  if (projectDir && !hasProjectHookConfig(target)) return emptyHookConfiguration();
+  const guardPath = hookComponentPath(target, 'guard', projectDir, configDir);
+  const tracePath = hookComponentPath(target, 'trace', projectDir, configDir);
+  if (SHARED_CONFIG_TARGETS.has(target)) {
+    const commands = guardPath ? sharedConfigCommands(target, guardPath) : [];
+    const guard = { installed: commands.some(isComponentCommand('guard')), path: guardPath };
+    const trace = { installed: commands.some(isComponentCommand('trace')), path: tracePath };
+    return { guard, trace, binding: sharedConfigBinding(target, commands) };
+  }
+  const guard = componentStatus(target, 'guard', guardPath);
+  const trace = componentStatus(target, 'trace', tracePath);
+  const binding = pluginBinding([guardPath, tracePath]);
+  return { guard, trace, binding };
+}
+
+export function hasInstalledHooks(status: HookConfigurationStatus): boolean {
+  return status.guard.installed || status.trace.installed;
+}
+
+/** Connected agents first, then installed/detected hosts, then the rest; catalog order breaks ties. */
+function statusOrder(status: HookTargetStatus): number {
+  const configurations = [status, ...status.editions];
+  if (configurations.some((entry) => hasInstalledHooks(entry) && entry.binding?.projectId))
+    return 0;
+  if (configurations.some(hasInstalledHooks) || status.presence === 'installed') return 1;
+  return status.presence === 'config-only' ? 2 : 3;
 }
 
 function bindingFromElements(elements: readonly TraceConfigElement[]): HookBinding | null {
@@ -113,26 +194,56 @@ function bindingFromElements(elements: readonly TraceConfigElement[]): HookBindi
   return null;
 }
 
-function sharedConfigBinding(target: TargetName, projectDir?: string): HookBinding | null {
-  const file = componentPath(target, 'guard', projectDir);
-  if (!file) return null;
-  const events = readHookEvents(readJsonObject(file));
+/** Event map at `target`'s layout inside its JSON hook config file. */
+function readTargetHookEvents(target: TargetName, file: string): Record<string, HookEntry[]> {
+  if (target === 'antigravity') {
+    const data = readJsonObject(file);
+    const hookSet = data[ANTIGRAVITY_HOOK_SET];
+    return hookSet && typeof hookSet === 'object' && !Array.isArray(hookSet)
+      ? readHookEvents(hookSet as Record<string, unknown>, [])
+      : {};
+  }
+  if (target === 'hermes') return hermesHookEvents(file);
+  if (target === 'kimi') return kimiHookEvents(file);
+  const data = readJsonObject(file);
+  if (target === 'droid') return readHookEvents(data, []);
+  if (target === 'zcode') return readHookEvents(data, ['hooks', 'events']);
+  return readHookEvents(data);
+}
+
+function sharedConfigCommands(target: TargetName, file: string): string[] {
+  const commands: string[] = [];
+  const events = readTargetHookEvents(target, file);
   for (const entries of Object.values(events)) {
+    if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
       for (const hook of entryHooks(entry)) {
-        const command = hook.command;
-        if (!command || !isProvonOwnedCommand(command)) continue;
-        const binding = bindingFromElements(hookCommandConfigElements(command));
-        if (binding) return binding;
+        const command = hookCommandText(hook);
+        if (command && isProvonCommandForTarget(command, target)) commands.push(command);
       }
     }
+  }
+  return commands;
+}
+
+function sharedConfigBinding(target: TargetName, commands: readonly string[]): HookBinding | null {
+  if (commands.length === 0) return null;
+  if (target === 'hermes') {
+    for (const component of ['guard', 'trace'] as const) {
+      const binding = bindingFromElements(hermesScriptConfigElements(component));
+      if (binding) return binding;
+    }
+    return null;
+  }
+  for (const command of commands) {
+    const binding = bindingFromElements(hookCommandConfigElements(command));
+    if (binding) return binding;
   }
   return null;
 }
 
-function pluginBinding(target: TargetName, projectDir?: string): HookBinding | null {
-  for (const component of ['guard', 'trace'] as const) {
-    const file = componentPath(target, component, projectDir);
+function pluginBinding(files: readonly (string | null)[]): HookBinding | null {
+  for (const file of files) {
     if (!file) continue;
     let source: string;
     try {
@@ -203,36 +314,26 @@ function readJsonObjectAt(source: string, start: number): Record<string, unknown
  * `doctor` can guide a re-install.
  */
 export function guardTraceCompanionWarnings(statuses: readonly HookTargetStatus[]): string[] {
-  return statuses
-    .filter(
-      (status) => status.target !== 'dsh' && status.guard.installed && !status.trace.installed,
-    )
-    .map(
-      (status) =>
-        `Agent ${status.agent} has decision hooks but no evidence capture. Run \`provon hook install --agent ${status.agent}\` to install the complete Agent Hook.`,
-    );
-}
-
-function sharedConfigContains(
-  target: TargetName,
-  component: HookComponent,
-  content: string,
-): boolean {
-  if (component === 'guard') {
-    return /\bhook\s+invoke\s+\S+\s+preToolUse\b/.test(content);
-  }
-  const events = EVIDENCE_EVENTS[target] ?? [];
-  return events.some((event) =>
-    new RegExp(`\\bhook\\s+invoke\\s+${target}\\s+${event}\\b`).test(content),
-  );
+  return statuses.flatMap((status) => {
+    if (status.target === 'dsh') return [];
+    const configurations = status.editions.length
+      ? status.editions
+      : [{ ...status, edition: null }];
+    return configurations
+      .filter((entry) => entry.guard.installed && !entry.trace.installed)
+      .map(({ edition }) => {
+        const selector = `${status.agent}${edition ? ` --edition ${edition}` : ''}`;
+        const label = `${status.agent}${edition ? ` (${edition})` : ''}`;
+        return `Agent ${label} has decision hooks but no evidence capture. Run \`provon hook install --agent ${selector}\` to install the complete Agent Hook.`;
+      });
+  });
 }
 
 function componentStatus(
   target: TargetName,
   component: HookComponent,
-  projectDir?: string,
+  path: string | null,
 ): HookComponentStatus {
-  const path = componentPath(target, component, projectDir);
   if (!path) return { installed: false, path: null };
   let content: string;
   try {
@@ -241,9 +342,7 @@ function componentStatus(
     return { installed: false, path };
   }
   return {
-    installed: SHARED_CONFIG_TARGETS.has(target)
-      ? sharedConfigContains(target, component, content)
-      : generatedPluginContains(target, component, content),
+    installed: generatedPluginContains(target, component, content),
     path,
   };
 }
@@ -256,29 +355,10 @@ function generatedPluginContains(
   if (target === 'pi') {
     return content.includes(PI_HOOK_MARKERS[component]) || content.includes(CONFIG_ENV);
   }
-  return content.includes(HOOK_MARKER) || content.includes(CONFIG_ENV);
-}
-
-function componentPath(
-  target: TargetName,
-  component: HookComponent,
-  projectDir?: string,
-): string | null {
-  switch (target) {
-    case 'claude':
-      return claudeSettingsPath(projectDir);
-    case 'codex':
-      return codexHooksPath(projectDir);
-    case 'cursor':
-      return cursorHooksPath(projectDir);
-    case 'opencode':
-      return opencodePluginPath(projectDir, component);
-    case 'pi':
-      return piExtensionPath(projectDir, component);
-    case 'dsh':
-      // dsh is managed by `provon plugin`, not the hook status surface.
-      return null;
+  if (target === 'omp') {
+    return content.includes(OMP_HOOK_MARKERS[component]) || content.includes(CONFIG_ENV);
   }
+  return content.includes(HOOK_MARKER) || content.includes(CONFIG_ENV);
 }
 
 export interface HookCommandHealth {
@@ -306,26 +386,22 @@ export function probeInstalledHookCommands(projectDir?: string): HookCommandHeal
   if (process.platform === 'win32') return [];
   const results: HookCommandHealth[] = [];
   const seen = new Set<string>();
-  for (const target of SHARED_CONFIG_TARGETS) {
-    const file = componentPath(target, 'guard', projectDir);
-    if (!file) continue;
-    const events = readHookEvents(readJsonObject(file));
-    for (const entries of Object.values(events)) {
-      for (const entry of entries) {
-        for (const hook of entryHooks(entry)) {
-          const command = hook.command;
-          if (!command || !isProvonOwnedCommand(command) || seen.has(command)) continue;
-          seen.add(command);
-          const phase = provonCommandPhase(command);
-          results.push({
-            target,
-            component: phase === 'decision' ? 'guard' : 'trace',
-            command,
-            ...probeHookCommand(command),
-            failClosed: /guard_fail_mode["']?\s*:\s*["']closed["']/.test(command),
-          });
-        }
-      }
+  for (const {
+    target,
+    guard: { path: file },
+  } of hookInstallationStatuses(projectDir)) {
+    if (!SHARED_CONFIG_TARGETS.has(target) || !file) continue;
+    for (const command of sharedConfigCommands(target, file)) {
+      if (seen.has(command)) continue;
+      seen.add(command);
+      const phase = provonCommandPhase(command);
+      results.push({
+        target,
+        component: phase === 'decision' ? 'guard' : 'trace',
+        command,
+        ...probeHookCommand(command),
+        failClosed: /guard_fail_mode["']?\s*:\s*["']closed["']/.test(command),
+      });
     }
   }
   return results;

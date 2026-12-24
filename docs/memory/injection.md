@@ -1,5 +1,5 @@
 ---
-description: Deliver project memories to agents through the file-first MEMORY.md loop in the DSH plugin (with automatic DB sync) and Claude Code/Cursor session hooks.
+description: Deliver project memories to agents through the file-first MEMORY.md loop in the DSH plugin (with automatic DB sync) and coding-agent session hooks.
 updated: 2026-12-19
 ---
 
@@ -108,9 +108,10 @@ Manage entries from the prompt:
 
 ## Automatic injection with hooks
 
-Claude Code and Cursor support a stdout `additionalContext` contract. With the default
-`--memory-mode inject`, the installer registers **two** context events per host: a session-start
-baseline and a per-prompt recall trigger.
+Claude Code, CodeBuddy, Qwen Code, Qoder, and Cursor support a stdout `additionalContext`
+contract (Droid accepts the session-start baseline). With the default `--memory-mode inject`, the
+installer registers a session-start baseline and, on hosts with a prompt-submit event, a per-prompt
+recall trigger.
 
 ```bash
 provon hook install --memory-mode inject          # baseline + per-turn recall (default)
@@ -133,12 +134,16 @@ the mode; it is idempotent and replaces only Provon-owned entries. Switching to 
 removes the per-turn recall event (and the session-start memory path no longer injects), while leaving
 other tools' hooks untouched.
 
-| Host          | Baseline event | Per-turn recall event | Contract                                                              |
-| ------------- | -------------- | --------------------- | --------------------------------------------------------------------- |
-| Claude Code   | `SessionStart` | `UserPromptSubmit`    | `hookSpecificOutput.additionalContext`                                |
-| Cursor        | `sessionStart` | `beforeSubmitPrompt`  | Nested `hookSpecificOutput` (Third Party Hooks)                       |
-| Codex         | —              | —                     | No verified stdout context contract; read `MEMORY.md` or the REST API |
-| OpenCode / Pi | —              | —                     | No context injection yet; read `MEMORY.md` or the REST API            |
+| Host                                        | Baseline event | Per-turn recall event | Contract                                                              |
+| ------------------------------------------- | -------------- | --------------------- | --------------------------------------------------------------------- |
+| Claude Code                                 | `SessionStart` | `UserPromptSubmit`    | `hookSpecificOutput.additionalContext`                                |
+| CodeBuddy / Qwen / Qoder                    | `SessionStart` | `UserPromptSubmit`    | `hookSpecificOutput.additionalContext`                                |
+| Kimi Code / ZCode / MiniMax Code            | `SessionStart` | `UserPromptSubmit`    | `hookSpecificOutput.additionalContext`                                |
+| TRAE / WorkBuddy                            | `SessionStart` | `UserPromptSubmit`    | `hookSpecificOutput.additionalContext`                                |
+| Droid                                       | `SessionStart` | —                     | `hookSpecificOutput.additionalContext`                                |
+| Cursor                                      | `sessionStart` | `beforeSubmitPrompt`  | Nested `hookSpecificOutput` (Third Party Hooks)                       |
+| Codex                                       | —              | —                     | No verified stdout context contract; read `MEMORY.md` or the REST API |
+| OpenCode / Pi / OMP / Antigravity / Copilot | —              | —                     | No context injection yet; read `MEMORY.md` or the REST API            |
 
 > [!NOTE]
 > Per-turn recall is a foreground, bounded fetch (4-second timeout) on each prompt. It reuses the

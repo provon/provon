@@ -1,10 +1,20 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   hookLauncher,
+  isComponentCommand,
   isGitTracked,
   isProvonGuardCommand,
   isProvonOwnedCommand,
@@ -55,6 +65,13 @@ describe('hook command ownership', () => {
     expect(isProvonTraceCommand('node /opt/other/dist/bin.js build')).toBe(false);
   });
 
+  it('resolves quoted source aliases without assigning another target’s hook', () => {
+    const command = `provon hook invoke 'claude-code' 'preToolUse'`;
+    expect(isComponentCommand('guard', 'claude')(command)).toBe(true);
+    expect(isComponentCommand('guard', 'qoder')(command)).toBe(false);
+    expect(isComponentCommand('trace', 'claude')(command)).toBe(false);
+  });
+
   it('builds an absolute launcher from the stable node and entry', () => {
     const launcher = hookLauncher();
     expect(launcher).toContain(stableNodeExecutable());
@@ -98,6 +115,8 @@ describe('writeJsonAndTouch', () => {
     expect(backup).toBeTruthy();
     expect(readFileSync(backup!, 'utf8')).toBe(corrupt);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ hooks: {} });
+    expect(statSync(backup!).mode & 0o777).toBe(0o600);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   it('does not back up a valid file', () => {
@@ -107,6 +126,20 @@ describe('writeJsonAndTouch', () => {
     writeFileSync(file, JSON.stringify({ model: 'x' }));
 
     expect(writeJsonAndTouch(file, { model: 'y' })).toBeNull();
+  });
+
+  it('writes new configs owner-only and tightens existing files', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'provon-private-'));
+    dirs.push(root);
+    const fresh = path.join(root, 'nested', 'settings.json');
+    writeJsonAndTouch(fresh, { hooks: {} });
+    expect(statSync(fresh).mode & 0o777).toBe(0o600);
+
+    const existing = path.join(root, 'existing.json');
+    writeFileSync(existing, JSON.stringify({ model: 'x' }), { mode: 0o644 });
+    chmodSync(existing, 0o644);
+    writeJsonAndTouch(existing, { model: 'y' });
+    expect(statSync(existing).mode & 0o777).toBe(0o600);
   });
 });
 

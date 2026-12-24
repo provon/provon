@@ -7,21 +7,29 @@ import (
 )
 
 // Stable SDK-level error codes. API errors carry the server code instead, for
-// example INVALID_REQUEST, UNAUTHORIZED, or PAYLOAD_TOO_LARGE.
+// example INVALID_GUARD_REQUEST, UNAUTHORIZED, or PAYLOAD_TOO_LARGE.
 const (
-	// CodeInvalidConfiguration is returned when the client is constructed
-	// with an unusable configuration, such as an empty API key.
+	// CodeInvalidConfiguration is returned when the client or session is
+	// constructed with an unusable configuration.
 	CodeInvalidConfiguration = "invalid_configuration"
-	// CodeInvalidRequest is returned when the caller's envelope cannot be
-	// serialized for the wire.
+	// CodeInvalidRequest is returned when caller input is not valid JSON or
+	// violates the request contract before any request is sent.
 	CodeInvalidRequest = "invalid_request"
-	// CodeTimeout is returned when the evaluation exceeds the configured timeout.
+	// CodeAborted is returned when the caller cancels the request context.
+	CodeAborted = "aborted"
+	// CodeTimeout is returned when a request exceeds its deadline.
 	CodeTimeout = "timeout"
 	// CodeNetworkError is returned when the API origin cannot be reached.
 	CodeNetworkError = "network_error"
 	// CodeInvalidResponse is returned when the server responds with a body that
-	// is not a valid evaluation object.
+	// does not match the expected response shape.
 	CodeInvalidResponse = "invalid_response"
+	// CodeSessionConflict is returned when a session store compare-and-set
+	// write detects a concurrent revision change.
+	CodeSessionConflict = "session_conflict"
+	// CodeSessionStoreError is returned when a session store load or save
+	// fails or returns invalid state.
+	CodeSessionStoreError = "session_store_error"
 )
 
 // Error is the single error type returned by every Provon SDK call.
@@ -51,7 +59,7 @@ func (e *Error) Error() string {
 }
 
 // Unwrap returns the underlying cause, when one is available. This lets
-// callers use errors.Is(err, context.DeadlineExceeded) and similar checks.
+// callers use errors.Is(err, context.Canceled) and similar checks.
 func (e *Error) Unwrap() error {
 	return e.cause
 }
@@ -72,6 +80,15 @@ func AsError(err error) (*Error, bool) {
 		return provonErr, true
 	}
 	return nil, false
+}
+
+func isCallerError(err *Error) bool {
+	switch err.Code {
+	case CodeInvalidConfiguration, CodeInvalidRequest, CodeAborted, codeInvalidGuardRequest:
+		return true
+	default:
+		return false
+	}
 }
 
 // parseErrorBody extracts (code, message, field) from an API error body.

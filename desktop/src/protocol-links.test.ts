@@ -8,10 +8,10 @@ import {
 describe('desktop protocol links', () => {
   it('builds the hosted open-app success URL from the configured Workbench', () => {
     expect(buildDesktopOpenAppUrl('https://app.provon.dev')).toBe(
-      'https://app.provon.dev/open-app?source=login&app_brand=provon',
+      'https://app.provon.dev/open-app?source=login',
     );
     expect(buildDesktopOpenAppUrl('http://127.0.0.1:5173')).toBe(
-      'http://127.0.0.1:5173/open-app?source=login&app_brand=provon',
+      'http://127.0.0.1:5173/open-app?source=login',
     );
   });
 

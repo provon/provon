@@ -78,17 +78,29 @@ async function guardResponse(
 ): Promise<string> {
   const parsed = JSON.parse(hookPayload) as {
     tool_name?: string;
+    toolName?: string;
     tool_input?: unknown;
+    toolInput?: unknown;
+    toolArgs?: unknown;
+    toolCall?: { name?: string; args?: unknown };
     command?: string;
     cwd?: string;
+    workspacePaths?: string[];
   };
-  const toolName = parsed.tool_name ?? (parsed.command ? 'Bash' : '');
-  const args = parsed.tool_input ?? (parsed.command ? { command: parsed.command } : {});
+  const toolName =
+    parsed.tool_name ?? parsed.toolName ?? parsed.toolCall?.name ?? (parsed.command ? 'Bash' : '');
+  const args =
+    parsed.tool_input ??
+    parsed.toolInput ??
+    parsed.toolArgs ??
+    parsed.toolCall?.args ??
+    (parsed.command ? { command: parsed.command } : {});
+  const cwd = parsed.cwd ?? parsed.workspacePaths?.[0];
   const pending = pendingToolCallPayload({
     source: 'claude',
     toolName,
     arguments: args,
-    ...(parsed.cwd ? { cwd: parsed.cwd } : {}),
+    ...(cwd ? { cwd } : {}),
   });
   const action: PendingToolAction = {
     kind: pending.kind as PendingToolAction['kind'],
@@ -1200,3 +1212,255 @@ function stubDenyResponse(hookPayload = payload()): void {
     ),
   );
 }
+
+function stubDecisionResponse(decision: 'allow' | 'deny' | 'ask', hookPayload = payload()): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(
+          await guardResponse(
+            {
+              status: 'completed',
+              decision,
+              mode: 'enforce',
+              matched: decision !== 'allow',
+              wouldBlock: decision === 'deny',
+              wouldAsk: decision === 'ask',
+              decisionSource: decision === 'allow' ? 'none' : 'rule',
+              assessment: null,
+              rule:
+                decision === 'allow'
+                  ? null
+                  : {
+                      pluginId:
+                        decision === 'ask'
+                          ? 'provon.guard.action-authorization'
+                          : 'provon.guard.pii',
+                      action: decision === 'ask' ? 'ask' : 'block',
+                    },
+              reason:
+                decision === 'ask'
+                  ? 'Action authorization requires confirmation.'
+                  : decision === 'deny'
+                    ? 'Tool call blocked by Provon guardrail pii.'
+                    : null,
+              failure: null,
+            },
+            hookPayload,
+          ),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    ),
+  );
+}
+
+describe('additional host hook contracts', () => {
+  const antigravityPayload = JSON.stringify({
+    hookEventName: 'PreToolUse',
+    conversationId: 'conv_1',
+    cwd: '/repo',
+    workspacePaths: ['/repo'],
+    toolCall: { id: 'tc_1', name: 'run_command', args: { CommandLine: 'rm -rf /' } },
+  });
+
+  it('answers Antigravity with bare decision/reason and normalizes toolCall payloads', async () => {
+    stubDecisionResponse('deny', antigravityPayload);
+    await dispatchGuard(['antigravity', 'preToolUse'], antigravityPayload);
+    expect(JSON.parse(stdout)).toEqual({
+      decision: 'deny',
+      reason: 'Tool call blocked by Provon guardrail pii.',
+    });
+  });
+
+  it('emits an explicit allow for Antigravity so its default policy does not prompt', async () => {
+    stubDecisionResponse('allow', antigravityPayload);
+    await dispatchGuard(['antigravity', 'preToolUse'], antigravityPayload);
+    expect(JSON.parse(stdout)).toEqual({ decision: 'allow' });
+  });
+
+  it('passes Antigravity ask through as a native confirmation', async () => {
+    stubDecisionResponse('ask', antigravityPayload);
+    await dispatchGuard(['antigravity', 'preToolUse'], antigravityPayload);
+    expect(JSON.parse(stdout)).toEqual({
+      decision: 'ask',
+      reason: 'Action authorization requires confirmation.',
+    });
+  });
+
+  it('answers Copilot CLI with permissionDecision and normalizes camelCase toolArgs', async () => {
+    const copilotPayload = JSON.stringify({
+      sessionId: 'session_1',
+      cwd: '/repo',
+      hook_event_name: 'preToolUse',
+      toolName: 'shell',
+      toolArgs: { command: 'rm -rf /' },
+    });
+    stubDecisionResponse('deny', copilotPayload);
+    await dispatchGuard(['copilot', 'preToolUse'], copilotPayload);
+    expect(JSON.parse(stdout)).toEqual({
+      permissionDecision: 'deny',
+      permissionDecisionReason: 'Tool call blocked by Provon guardrail pii.',
+    });
+  });
+
+  it('passes ask through on Claude-format settings hosts', async () => {
+    for (const source of ['codebuddy', 'droid', 'qwen', 'qoder']) {
+      stdout = '';
+      stubDecisionResponse('ask');
+      await dispatchGuard([source, 'preToolUse'], payload());
+      expect(JSON.parse(stdout)).toEqual({
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'ask',
+          permissionDecisionReason: 'Action authorization requires confirmation.',
+        },
+      });
+    }
+  });
+
+  it('uses the Pi-family block shape for Oh-My-Pi', async () => {
+    stubDecisionResponse('deny', payload({ tool_name: 'bash' }));
+    await dispatchGuard(['omp', 'preToolUse'], payload({ tool_name: 'bash' }));
+    expect(JSON.parse(stdout)).toEqual({
+      block: true,
+      reason: 'Tool call blocked by Provon guardrail pii.',
+    });
+  });
+
+  const hermesPayload = JSON.stringify({
+    hook_event_name: 'pre_tool_call',
+    tool_name: 'terminal',
+    tool_input: { command: 'rm -rf /' },
+    session_id: 'session_h',
+    cwd: '/repo',
+    profile: 'default',
+    extra: {},
+  });
+
+  it('answers Hermes with action block and escalates ask to approval', async () => {
+    stubDecisionResponse('deny', hermesPayload);
+    await dispatchGuard(['hermes', 'preToolUse'], hermesPayload);
+    expect(JSON.parse(stdout)).toEqual({
+      action: 'block',
+      message: 'Tool call blocked by Provon guardrail pii.',
+    });
+
+    stdout = '';
+    stubDecisionResponse('ask', hermesPayload);
+    await dispatchGuard(['hermes', 'preToolUse'], hermesPayload);
+    expect(JSON.parse(stdout)).toEqual({
+      action: 'approve',
+      message: 'Action authorization requires confirmation.',
+    });
+
+    stdout = '';
+    stubDecisionResponse('allow', hermesPayload);
+    await dispatchGuard(['hermes', 'preToolUse'], hermesPayload);
+    expect(stdout).toBe('');
+  });
+
+  it('answers Kimi Code in Claude format and downgrades ask to a denial', async () => {
+    const kimiPayload = JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      session_id: 'session_k',
+      cwd: '/repo',
+      tool_name: 'Bash',
+      tool_input: { command: 'rm -rf /' },
+    });
+    stubDecisionResponse('deny', kimiPayload);
+    await dispatchGuard(['kimi', 'preToolUse'], kimiPayload);
+    expect(JSON.parse(stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: 'Tool call blocked by Provon guardrail pii.',
+      },
+    });
+
+    stdout = '';
+    stubDecisionResponse('ask', kimiPayload);
+    await dispatchGuard(['kimi', 'preToolUse'], kimiPayload);
+    const parsed = JSON.parse(stdout) as {
+      hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+    };
+    expect(parsed.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expect(parsed.hookSpecificOutput?.permissionDecisionReason).toContain('Kimi Code');
+  });
+
+  it('passes ask through for ZCode and MiniMax Code', async () => {
+    const zcodePayload = JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      session_id: 'session_z',
+      cwd: '/repo',
+      tool_name: 'Write',
+      tool_input: { file_path: '.env' },
+    });
+    stubDecisionResponse('ask', zcodePayload);
+    await dispatchGuard(['zcode', 'preToolUse'], zcodePayload);
+    expect(JSON.parse(stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason: 'Action authorization requires confirmation.',
+      },
+    });
+
+    stdout = '';
+    const minimaxPayload = JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      session_id: 'session_m',
+      cwd: '/repo',
+      tool_name: 'bash',
+      tool_input: { command: 'rm -rf /' },
+    });
+    stubDecisionResponse('ask', minimaxPayload);
+    await dispatchGuard(['minimax', 'preToolUse'], minimaxPayload);
+    expect(JSON.parse(stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason: 'Action authorization requires confirmation.',
+      },
+    });
+  });
+
+  it('answers TRAE and WorkBuddy in Claude format including ask', async () => {
+    const traePayload = JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      session_id: 'session_t',
+      cwd: '/repo',
+      workspace_roots: ['/repo'],
+      tool_use_id: 'tool-t1',
+      tool_name: 'RunCommand',
+      tool_input: { command: 'rm -rf /' },
+    });
+    stubDecisionResponse('ask', traePayload);
+    await dispatchGuard(['trae', 'preToolUse'], traePayload);
+    expect(JSON.parse(stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason: 'Action authorization requires confirmation.',
+      },
+    });
+
+    stdout = '';
+    const workbuddyPayload = JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      session_id: 'session_w',
+      cwd: '/repo',
+      tool_name: 'Bash',
+      tool_input: { command: 'rm -rf /' },
+    });
+    stubDecisionResponse('deny', workbuddyPayload);
+    await dispatchGuard(['workbuddy', 'preToolUse'], workbuddyPayload);
+    expect(JSON.parse(stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: 'Tool call blocked by Provon guardrail pii.',
+      },
+    });
+  });
+});

@@ -4,6 +4,7 @@ import { compileSqlObject, type CompiledSqlQuery } from '../sql/query-executor.j
 import { duckDbIdentifier } from '../duckdb/sql.js';
 import { TRACE_SUMMARY_WRITABLE_COLUMNS } from '../summaries/writable-rows.js';
 import {
+  traceSummaryEventDateExpression,
   traceSummaryProjection,
   traceSummaryWritableColumnList,
 } from './trace-summary-projection.js';
@@ -30,6 +31,12 @@ describe('trace summary projection', () => {
     expect(duckdb).toContain('AS root_span_id');
     expect(duckdb).toContain('AS root_span_name');
     expect(duckdb).toContain('AS root_span_started_at');
+    // Non-positive legacy timestamps must not pin the trace start/date to 0/1970.
+    expect(duckdb).toContain('CASE WHEN start_ms > 0 THEN start_ms END');
+    expect(duckdb).toContain('CASE WHEN start_ms > 0 AND end_ms > 0 THEN end_ms END');
+    expect(
+      compileSqlObject(sql`SELECT ${traceSummaryEventDateExpression()} AS event_date`).sql,
+    ).toContain('min(CASE WHEN start_ms > 0 THEN event_date END)');
     // Root identity, name and start must be read off one elected row, never from
     // independent aggregates a multi-rooted trace can answer separately.
     expect(duckdb).not.toContain('min(span_id) FILTER (WHERE is_root_span)');

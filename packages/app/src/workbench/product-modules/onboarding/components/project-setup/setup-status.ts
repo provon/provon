@@ -33,6 +33,23 @@ export function apiKeySetupCheck(
   return { id: 'api-key', label: 'API key', status, action };
 }
 
+/**
+ * Verifiable connection signal: a project only becomes activated once real
+ * traffic reaches it, so this is the point where "connected" stops being a
+ * claim and becomes observed.
+ */
+export function projectTrafficSetupCheck(
+  projectActivatedAt: number | null,
+  action?: SetupCheckAction,
+): SetupCheck {
+  return {
+    id: 'project-traffic',
+    label: 'First trace',
+    status: projectActivatedAt === null ? 'missing' : 'ready',
+    ...(action ? { action } : {}),
+  };
+}
+
 /** Aggregate tone for the status dot: any missing check wins over checking. */
 export function setupCheckTone(checks: readonly SetupCheck[]): SetupCheckStatus {
   if (checks.some((check) => check.status === 'missing')) return 'missing';

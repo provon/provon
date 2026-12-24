@@ -8,6 +8,7 @@
 //                                          detached trace shipper.
 
 import { Command } from 'commander';
+import { AGENT_CATALOG } from '@provon/agent-catalog';
 import type { CliRuntime, GlobalOptions } from '../cli-runtime.js';
 import { configureCommandIo, runCommandAction } from '../command-action.js';
 import { writeSuccess } from '../output.js';
@@ -34,7 +35,7 @@ export function registerHookCommands(program: Command, runtime: CliRuntime): voi
   );
 
   const install = new Command('install').description(
-    'Install the Provon Agent Hook for detected coding agents.',
+    'Install the Provon Agent Hook for connectable coding agents.',
   );
   addAgentOptions(install);
   addTraceOptions(install);
@@ -62,7 +63,7 @@ export function registerHookCommands(program: Command, runtime: CliRuntime): voi
   configureCommandIo(uninstall, runtime);
 
   const status = new Command('status')
-    .description('Show Agent Hook installation state for each supported coding agent.')
+    .description('Show coding agent discovery, connectability, and installed Agent Hooks.')
     .option('--project-dir <path>', 'inspect project-level installs instead of global ones');
   status.action((options: { projectDir?: string }) =>
     runCommandAction(runtime, async () => {
@@ -86,7 +87,7 @@ export function registerHookCommands(program: Command, runtime: CliRuntime): voi
   const invoke = hook
     .command('invoke', { hidden: true })
     .description('Internal runtime entry for installed Agent Hooks. Not for manual use.')
-    .argument('[source]', 'hook source (claude, codex, cursor, opencode, pi)')
+    .argument('[source]', `hook source (${AGENT_CATALOG.map((entry) => entry.source).join(', ')})`)
     .argument('[hook]', 'host hook event name')
     .option('--mode <coding|coding_write|in_repo|all>', 'report mode override')
     .option('--report-level <full|summary>', 'report level override')

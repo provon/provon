@@ -24,6 +24,8 @@
   import Icon from '$lib/components/ui/icon/Icon.svelte';
   import AccountMenu from './AccountMenu.svelte';
   import AgentsToolbarChip from './AgentsToolbarChip.svelte';
+  import DesktopUpdateBadge from './DesktopUpdateBadge.svelte';
+  import DesktopUpdateIndicator from './DesktopUpdateIndicator.svelte';
 
   type TopbarBreadcrumbItem = {
     label: string;
@@ -126,7 +128,11 @@
   <!-- Left: sidebar trigger / workspace switcher / breadcrumb -->
   <div class="flex min-w-0 items-center gap-1">
     {#if layout === 'sidebar'}
-      <SidebarTrigger class="size-9" />
+      <SidebarTrigger class="relative size-9">
+        {#snippet badge()}
+          <DesktopUpdateBadge />
+        {/snippet}
+      </SidebarTrigger>
       {#if sidebarProjectSwitcher}
         <div class="min-w-0">
           {@render sidebarProjectSwitcher()}
@@ -237,6 +243,7 @@
     {/if}
 
     {#if layout === 'launcher'}
+      <DesktopUpdateIndicator variant="topbar" />
       <AccountMenu
         {settingsMenuGroups}
         {authActionsEnabled}

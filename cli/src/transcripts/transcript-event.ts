@@ -65,15 +65,26 @@ export function buildTranscriptEvent(input: TranscriptEventInput): AgentTranscri
   };
 }
 
+/**
+ * Deterministic base for timestamps when neither the records nor the caller
+ * provide a usable time. File-backed callers pass the transcript file time;
+ * this constant keeps re-projection of the same timeless input identical.
+ */
+export const DETERMINISTIC_TRANSCRIPT_BASE_MS = 1;
+
 export function normalizeTranscriptEvents(
   events: readonly AgentTranscriptEvent[],
-  defaults: { cwd?: string | null; version?: string | null } = {},
+  defaults: {
+    cwd?: string | null;
+    version?: string | null;
+    fallbackTimestampMs?: number;
+  } = {},
 ): {
   events: AgentTranscriptEvent[];
   startedAtMs: number;
   endedAtMs: number;
 } {
-  const normalizedEvents = events.map((event) => ({
+  const baseEvents = events.map((event) => ({
     ...event,
     // Adapters that do not distinguish a line key from the item id use the
     // stable event id as the record identity; Claude supplies the line key.
@@ -81,16 +92,52 @@ export function normalizeTranscriptEvents(
     cwd: event.cwd ?? defaults.cwd ?? null,
     version: event.version ?? defaults.version ?? null,
   }));
+  const knownTimes: Array<number | null> = baseEvents.map((event) =>
+    isUsableTimestamp(event.timestampMs) ? event.timestampMs : null,
+  );
+  const nowMs = defaults.fallbackTimestampMs ?? DETERMINISTIC_TRANSCRIPT_BASE_MS;
+  const firstKnownIndex = knownTimes.findIndex((value) => value !== null);
+  let synthesizedBefore: number;
+  if (firstKnownIndex >= 0) {
+    const missingBefore = knownTimes
+      .slice(0, firstKnownIndex)
+      .filter((value) => value === null).length;
+    synthesizedBefore = Math.max(1, knownTimes[firstKnownIndex]! - missingBefore);
+  } else {
+    synthesizedBefore = Math.max(1, Math.floor(nowMs));
+  }
+
+  // Host transcripts that omit timestamps (Cursor, ZCode temp snapshots,
+  // synthetic TRAE/Hermes turns) still need a positive, ordered time base so
+  // spans never land at epoch zero. Real timestamps are always preserved.
+  let previousTime: number | null = null;
+  const normalizedEvents = baseEvents.map((event, index) => {
+    const known = knownTimes[index] ?? null;
+    if (known !== null) {
+      previousTime = known;
+      return event;
+    }
+    const timestampMs = previousTime !== null ? previousTime + 1 : synthesizedBefore + index;
+    previousTime = timestampMs;
+    return { ...event, timestampMs };
+  });
+
   const eventTimes = normalizedEvents
     .map((event) => event.timestampMs)
-    .filter((value): value is number => typeof value === 'number');
-  const startedAtMs = eventTimes.length > 0 ? Math.min(...eventTimes) : 0;
+    .filter((value): value is number => isUsableTimestamp(value));
+  const startedAtMs =
+    eventTimes.length > 0 ? Math.min(...eventTimes) : Math.max(1, Math.floor(nowMs));
+  const endedAtMs = eventTimes.length > 0 ? Math.max(...eventTimes) : startedAtMs;
 
   return {
     events: normalizedEvents,
     startedAtMs,
-    endedAtMs: eventTimes.length > 0 ? Math.max(...eventTimes) : startedAtMs,
+    endedAtMs,
   };
+}
+
+function isUsableTimestamp(value: number | null | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
 export function timestampMsFromValue(value: unknown): number | null {

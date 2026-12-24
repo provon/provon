@@ -174,7 +174,7 @@ class AppendOnlyTraceStore implements TraceStore {
     projectId: string,
     traceId: string,
     opts?: TraceOverviewOptions,
-  ): Promise<TraceOverview> {
+  ): Promise<TraceOverview | null> {
     return (await this.reader(projectId)).getTraceOverview(projectId, traceId, opts);
   }
 

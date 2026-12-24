@@ -27,7 +27,11 @@ import {
   type TelemetrySummaryStatus,
   type TraceSummaryWritableRow,
 } from '../summaries/writable-rows.js';
-import { nonEmptyUnique, traceSummaryProjection } from './trace-summary-projection.js';
+import {
+  nonEmptyUnique,
+  traceSummaryEventDateExpression,
+  traceSummaryProjection,
+} from './trace-summary-projection.js';
 
 export interface TraceSummaryProjectorOptions {
   executor: TelemetryQueryExecutor;
@@ -82,7 +86,7 @@ export class TraceSummaryProjector {
         ...(this.tableShape === 'unique-key'
           ? { traceFilter: traceIdInFilter(normalizedTraceIds) }
           : {}),
-        eventDate: sql`min(event_date)`,
+        eventDate: traceSummaryEventDateExpression(),
         arrayAggregate: 'array_agg',
       })}
       ORDER BY trace_id ASC

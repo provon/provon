@@ -27,7 +27,8 @@ describe('DuckDBTraceSummaryMaterializer', () => {
     await materializer.materializeSummariesForTraceIds(TEST_PROJECT_ID, ['trace_1']);
 
     const insert = queries.find((query) => query.sql.includes('min(event_date)'));
-    expect(insert?.sql).toContain('min(event_date) AS event_date');
+    expect(insert?.sql).toContain('AS event_date');
+    expect(insert?.sql).toContain('min(CASE WHEN start_ms > 0 THEN event_date END)');
     expect(insert?.sql).not.toContain('strftime');
     expect(insert?.sql).not.toContain('to_timestamp');
   });

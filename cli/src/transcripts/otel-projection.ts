@@ -6,6 +6,7 @@ import {
   type SpanKind,
   type SpanStatusCode,
 } from '@provon/telemetry-schema';
+import { agentDisplayLabel } from '@provon/agent-catalog';
 import { deriveTranscriptSpanId } from './ids.js';
 import type {
   AgentTranscript,
@@ -342,14 +343,32 @@ function firstNonNull(values: ReadonlyArray<string | null>): string | undefined 
   return values.find((value): value is string => typeof value === 'string' && value.length > 0);
 }
 
+const SERVICE_NAMES: Partial<Record<AgentTranscriptSource, string>> = {
+  codebuddy: 'codebuddy',
+  codex: 'codex',
+  copilot: 'copilot',
+  cursor: 'cursor',
+  droid: 'droid',
+  pi: 'pi-agent',
+  qwen: 'qwen',
+  antigravity: 'antigravity',
+  hermes: 'hermes',
+  kimi: 'kimi-code',
+  minimax: 'minimax',
+  trae: 'trae',
+  workbuddy: 'workbuddy',
+};
+
 function sourceMetadata(source: AgentTranscriptSource): {
   serviceName: string;
   agentName: string;
 } {
-  if (source === 'codex') return { serviceName: 'codex', agentName: 'Codex' };
-  if (source === 'pi') return { serviceName: 'pi-agent', agentName: 'Pi Agent' };
   if (source === 'generic') {
     return { serviceName: 'generic-agent', agentName: 'Agent' };
   }
-  return { serviceName: 'claude-code', agentName: 'Claude Code' };
+  // One display name per agent, derived from the shared catalog.
+  return {
+    serviceName: SERVICE_NAMES[source] ?? 'claude-code',
+    agentName: agentDisplayLabel(source) ?? 'Claude Code',
+  };
 }

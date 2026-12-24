@@ -215,7 +215,8 @@ describe('dshPluginStatus', () => {
       '- id: provon\n  config:\n    apiKey: sk_secret_value\n    projectId: project_a\n    mode: protect\n',
     );
     const status = dshPluginStatus({ profile: 'web' });
-    expect(status.detected).toBe(true);
+    expect(status.presence).not.toBe('not-found');
+    expect(status.connectable).toBe(status.cliAvailable);
     expect(status.selectedProfile).toBe('web');
     expect(status.keyConfigured).toBe(true);
     expect(status.projectId).toBe('project_a');
@@ -251,7 +252,7 @@ describe('dshPluginStatus', () => {
 
     const status = dshPluginStatus();
 
-    expect(status.detected).toBe(true);
+    expect(status.presence).not.toBe('not-found');
     expect(status.profiles).toEqual(['desktop', 'web']);
     expect(status.selectedProfile).toBeNull();
     expect(status.bundleInstalled).toBe(false);

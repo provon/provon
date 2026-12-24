@@ -34,7 +34,7 @@ flowchart TD
     Sign in at your Workbench; the public demo uses **Open demo** on provon.dev.
   </Step>
   <Step title="Complete onboarding">
-    Follow [Workbench onboarding](./workbench-onboarding.md): workspace, connect, rule, discover.
+    Follow [Workbench onboarding](./workbench-onboarding.md): workspace, connect, rule.
   </Step>
   <Step title="Copy the key">
     The project API key is shown once.
@@ -202,6 +202,6 @@ More: [full troubleshooting](./troubleshooting.md).
 
 <CardGrid columns="3">
   <Card title="Quickstart" icon="rocket" href="./quickstart.md" desc="Working guard loop in ~10 minutes."/>
-  <Card title="Onboarding" icon="sparkles" href="./workbench-onboarding.md" desc="The four-step in-product tour."/>
+  <Card title="Onboarding" icon="sparkles" href="./workbench-onboarding.md" desc="The three-step in-product tour."/>
   <Card title="Core concepts" icon="book-open" href="./core-concepts.md" desc="Projects, traces, rules, findings, memories."/>
 </CardGrid>

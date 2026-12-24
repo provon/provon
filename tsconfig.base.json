@@ -9,6 +9,8 @@
       "@provon/cli": ["cli/src/index.ts"],
       "@provon/cli/*": ["cli/src/*"],
       "@provon/auth/*": ["packages/auth/src/*"],
+      "@provon/agent-catalog": ["packages/agent-catalog/src/index.ts"],
+      "@provon/agent-catalog/*": ["packages/agent-catalog/src/*"],
       "@provon/meta-store": ["packages/meta-store/src/db/meta-db.ts"],
       "@provon/meta-store/*": ["packages/meta-store/src/*"],
       "@provon/metering-store": ["packages/metering-store/src/db/metering-db.ts"],

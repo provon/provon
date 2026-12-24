@@ -11,7 +11,7 @@
 - [Documentation home](./README.md): goal-based map to connect, guard, trace, diagnose, remember, and self-host.
 - [What Provon does](./get-started/index.md): the enforce → learn → improve loop, three rule families, and integration boundaries.
 - [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Traces, Findings, and Memory.
-- [Workbench onboarding](./get-started/workbench-onboarding.md): the built-in Workspace, Connect, Rule, and Discover flow.
+- [Workbench onboarding](./get-started/workbench-onboarding.md): the built-in Workspace, Connect, and Rule flow.
 - [Core concepts](./get-started/core-concepts.md): project, conversation, trace, span, decision, rule, Finding, and Memory object model.
 - [Install Provon](./get-started/install.md): managed instance, installer script, Docker Compose, and source development.
 - [Troubleshooting](./get-started/troubleshooting.md): setup, hook, key, trace, and onboarding failures with fixes.
@@ -20,10 +20,10 @@
 
 - [Connect your agent](./connect/index.md): decision tree and comparison of hooks, SDK, DSH, OTLP, and MCP.
 - [Agent hooks](./connect/agent-hooks.md): PreToolUse blocking plus evidence capture for Claude Code, Codex, Cursor, OpenCode, and Pi; fail modes and memory injection.
-- [SDK overview](./connect/sdks.md): the TypeScript, Python, and Go SDKs for guard decisions, enforcement, sessions, evidence, and memory context.
-- [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `evaluateToolCall`/`enforceToolCall`, `GuardSession`, `memoryContext`, decisions, errors, timeouts.
-- [Python SDK](./connect/python-sdk.md): install `provon`, sync and async clients, `evaluate_tool_call`/`enforce_tool_call`, `GuardSession`, `memory_context`, errors, timeouts.
-- [Go SDK](./connect/go-sdk.md): install the Go module, `EvaluateToolCall`/`EnforceToolCall`, `GuardSession`, `MemoryContext`, contexts, errors, timeouts.
+- [SDK overview](./connect/sdks.md): the TypeScript, Python, and Go SDKs for guard decisions, sessions, decision evidence, memories, and traces.
+- [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `guard.decide`/`GuardSession`, `memories`, `traces`, host failure/ask policies, decisions, errors, timeouts.
+- [Python SDK](./connect/python-sdk.md): install `provon`, sync and async clients, `guard.decide`/`GuardSession`, `memories`, `traces`, host failure/ask policies, errors, timeouts.
+- [Go SDK](./connect/go-sdk.md): install the Go module, `client.Guard.Decide`/`GuardSession`, `Memories`, `Traces`, host failure/ask policies, contexts, errors, timeouts.
 - [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and file-first MEMORY.md memory with DB sync.
 - [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio access to traces, Findings, and rules; opt-in write tools.
 

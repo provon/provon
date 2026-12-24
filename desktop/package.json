@@ -9,8 +9,11 @@
   "main": "dist/main.js",
   "scripts": {
     "start": "corepack pnpm build && electron .",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build": "corepack pnpm prepare:cli && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p preload/tsconfig.json --noEmit && corepack pnpm typecheck:shell",
+    "typecheck:shell": "tsx ../packages/app/workbench-build/prepare-host.ts desktop ./workbench && svelte-check --tsconfig ./workbench/tsconfig.check.json",
+    "build": "corepack pnpm prepare:cli && tsc -p tsconfig.json && corepack pnpm build:preload && corepack pnpm build:shell",
+    "build:preload": "node scripts/build-preload.mjs",
+    "build:shell": "cd workbench && vite build",
     "test": "vitest run",
     "prepare:cli": "corepack pnpm --filter @provon/cli run build && node scripts/prepare-cli.mjs",
     "smoke": "corepack pnpm build && node scripts/smoke.mjs",
@@ -45,6 +48,14 @@
       {
         "from": "assets",
         "to": "desktop-assets"
+      },
+      {
+        "from": "build/shell",
+        "to": "desktop-shell/app"
+      },
+      {
+        "from": "build/preload",
+        "to": "desktop-shell/preload"
       }
     ],
     "mac": {
@@ -71,13 +82,21 @@
   },
   "devDependencies": {
     "@provon/api": "workspace:*",
+    "@provon/app": "workspace:*",
     "@provon/cli": "workspace:*",
+    "@sveltejs/adapter-static": "^3.0.8",
+    "@sveltejs/kit": "^2.59.1",
+    "@sveltejs/vite-plugin-svelte": "^7.1.1",
     "@types/node": "^22.19.17",
     "@types/semver": "^7.8.0",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
+    "svelte": "^5.57.3",
+    "svelte-check": "^4.4.8",
+    "tsx": "^4.19.2",
     "typescript": "^6.0.3",
+    "vite": "^8.0.10",
     "vitest": "^4.1.5"
   },
   "dependencies": {

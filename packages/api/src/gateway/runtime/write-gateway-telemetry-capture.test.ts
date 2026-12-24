@@ -20,7 +20,7 @@ function traceStoreStub(
       spans: [],
       pagination: { limit: 100, nextCursor: null },
     })),
-    getTraceOverview: vi.fn(async () => ({ summary: null, spanSummaries: [] })),
+    getTraceOverview: vi.fn(async () => null),
     getSpan: vi.fn(async () => null),
     listSpans: vi.fn(async () => ({
       spans: [],

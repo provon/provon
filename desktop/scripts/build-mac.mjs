@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyPackagedAgentCatalog } from './packaged-agent-catalog.mjs';
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const builderArgs = process.argv.slice(2);
@@ -50,6 +51,17 @@ if (process.platform === 'darwin') {
     const details = spawnSync('/usr/bin/codesign', ['-dv', appPath], { encoding: 'utf8' });
     if (!details.stderr.includes('Identifier=dev.provon.desktop')) {
       console.error(`[desktop] unexpected bundle identifier in signature: ${appPath}`);
+      process.exit(1);
+    }
+    try {
+      const { hookCount, pluginCount } = await verifyPackagedAgentCatalog(appPath);
+      console.log(
+        `[desktop] verified packaged agent catalog (${hookCount} hooks, ${pluginCount} plugins): ${appPath}`,
+      );
+    } catch (error) {
+      console.error(
+        `[desktop] packaged agent catalog verification failed: ${appPath}\n${error.message}`,
+      );
       process.exit(1);
     }
   }

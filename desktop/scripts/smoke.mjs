@@ -11,6 +11,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 if (!process.versions.electron) {
+  const { tsImport } = await import('tsx/esm/api');
+  const { AGENT_CATALOG } = await tsImport(
+    '../../packages/agent-catalog/src/catalog.ts',
+    import.meta.url,
+  );
   const home = await mkdtemp(join(tmpdir(), 'provon-cloud-smoke-'));
   try {
     await mkdir(join(home, '.claude'), { recursive: true });
@@ -25,6 +30,10 @@ if (!process.versions.electron) {
     await writeFile(join(dshProfile, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
     const bin = join(home, 'bin');
     await mkdir(bin, { recursive: true });
+    // A settings directory alone is not proof of an installed CLI.
+    for (const command of ['claude', 'codex']) {
+      await writeFile(join(bin, command), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    }
     const fakeDsh = join(bin, 'dsh');
     await writeFile(
       fakeDsh,
@@ -67,7 +76,7 @@ esac
     );
     const child = spawn(
       createRequire(import.meta.url)('electron'),
-      [fileURLToPath(import.meta.url)],
+      ['--no-sandbox', '--disable-gpu-sandbox', fileURLToPath(import.meta.url)],
       {
         stdio: 'inherit',
         cwd: home,
@@ -80,6 +89,9 @@ esac
           TMPDIR: tmpdir(),
           PROVON_DESKTOP_USER_DATA: join(home, 'app'),
           PROVON_DESKTOP_CLI_PREFIX: join(home, 'cli'),
+          PROVON_SMOKE_AGENT_CATALOG: JSON.stringify(
+            AGENT_CATALOG.map(({ id, label }) => ({ id, name: label })),
+          ),
         },
       },
     );
@@ -89,6 +101,19 @@ esac
     await rm(home, { recursive: true, force: true });
   }
 } else {
+  // Register synchronously before Electron fires `app.ready`, matching main.ts.
+  createRequire(import.meta.url)('electron').protocol.registerSchemesAsPrivileged([
+    {
+      scheme: 'provon-shell',
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        stream: true,
+        bypassCSP: false,
+      },
+    },
+  ]);
   // Electron marks the app ready after its main module has finished loading.
   void smoke().catch(async (error) => {
     console.error(error);
@@ -98,6 +123,15 @@ esac
 
 async function smoke() {
   const { app, BrowserWindow, shell } = await import('electron');
+  app.on('web-contents-created', (_event, contents) => {
+    const execute = contents.executeJavaScript.bind(contents);
+    contents.executeJavaScript = (code, ...rest) =>
+      execute(code, ...rest).catch((error) => {
+        throw new Error(
+          `executeJavaScript failed on ${contents.getURL()} (${String(code).slice(0, 180)}): ${error?.message ?? error}`,
+        );
+      });
+  });
   const externalUrls = [];
 
   const pages = createServer((req, res) => {
@@ -420,20 +454,28 @@ async function smoke() {
     Object.values(settings.hooks ?? {})
       .flat()
       .flatMap((entry) => (entry.hooks ?? []).map((hook) => String(hook.command ?? '')));
+  const shellPathname = (entry) => {
+    try {
+      const url = new URL(entry.getURL());
+      return url.protocol === 'provon-shell:' && url.hostname === 'app' ? url.pathname : '';
+    } catch {
+      return '';
+    }
+  };
   const mainWindow = () =>
     BrowserWindow.getAllWindows().find(
       (entry) =>
         !entry.isDestroyed() &&
-        !entry.getURL().includes('agents.html') &&
-        !entry.getURL().includes('server.html'),
+        shellPathname(entry) !== '/agents' &&
+        shellPathname(entry) !== '/server',
     );
   const agentsWindow = () =>
     BrowserWindow.getAllWindows().find(
-      (entry) => !entry.isDestroyed() && entry.getURL().includes('agents.html'),
+      (entry) => !entry.isDestroyed() && shellPathname(entry) === '/agents',
     );
   const serverWindow = () =>
     BrowserWindow.getAllWindows().find(
-      (entry) => !entry.isDestroyed() && entry.getURL().includes('server.html'),
+      (entry) => !entry.isDestroyed() && shellPathname(entry) === '/server',
     );
 
   // 1. No session: the Workbench login page renders in the desktop window.
@@ -463,6 +505,12 @@ async function smoke() {
     ),
     'function',
   );
+  assert.equal(
+    await mainWindow().webContents.executeJavaScript(
+      'typeof window.provonShellAuth + typeof window.provonShellAgents + typeof window.provonShellRemote',
+    ),
+    'undefinedundefinedundefined',
+  );
 
   // 2. Email/password sign-in stays in the desktop window.
   await mainWindow().webContents.executeJavaScript(`(() => {
@@ -490,7 +538,10 @@ async function smoke() {
   );
   browserAutoComplete = false;
   await mainWindow().webContents.executeJavaScript('document.getElementById("google").click()');
-  await until(() => mainWindow()?.webContents.getURL().includes('sign-in.html'), 'waiting page');
+  await until(
+    () => mainWindow()?.webContents.getURL() === 'provon-shell://app/browser-sign-in',
+    'waiting page',
+  );
   await until(
     async () =>
       (await mainWindow().webContents.executeJavaScript(
@@ -503,6 +554,12 @@ async function smoke() {
       (url) => url.includes('/v1/auth/user-access/authorize') && url.includes('provider=google'),
     ),
     'third-party sign-in URL was opened in the default browser',
+  );
+  assert.equal(
+    await mainWindow().webContents.executeJavaScript(
+      'typeof window.provonDesktop + "/" + typeof window.provonShellAuth?.back',
+    ),
+    'undefined/function',
   );
   await mainWindow().webContents.executeJavaScript('document.getElementById("back").click()');
   await until(() => mainWindow()?.webContents.getTitle() === 'Sign in', 'back to Workbench login');
@@ -567,20 +624,46 @@ async function smoke() {
     () => agentsWindow()?.webContents.getTitle() === 'Agents on This Computer · Provon',
     'Agents window',
   );
-  await until(
-    async () =>
-      (await agentsWindow().webContents.executeJavaScript(
-        'document.querySelectorAll(".agent:not(.disabled)").length',
-      )) === 3,
-    'detected agent list',
+  const agentRows = () =>
+    agentsWindow().webContents.executeJavaScript(`
+    [...document.querySelectorAll('.agent')].map((row) => ({
+      id: row.dataset.agentId,
+      name: row.querySelector('.name')?.textContent.trim(),
+      meta: row.querySelector('.meta')?.textContent.trim(),
+      status: row.querySelector('.status')?.textContent.trim(),
+      statusTitle: row.querySelector('.status')?.title,
+      selectable: Boolean(row.querySelector('input:not(:disabled)')),
+      hasIcon: Boolean(row.querySelector('img.agent-icon')),
+    }))
+  `);
+  const expectedAgents = JSON.parse(process.env.PROVON_SMOKE_AGENT_CATALOG);
+  await until(async () => (await agentRows()).length === expectedAgents.length, 'agent list');
+  const initialAgents = await agentRows();
+  const byId = (left, right) => left.id.localeCompare(right.id);
+  assert.deepEqual(
+    initialAgents.map(({ id, name }) => ({ id, name })).sort(byId),
+    expectedAgents.sort(byId),
+    'every catalog agent is listed once with its display name',
   );
-  assert.equal(
-    await agentsWindow().webContents.executeJavaScript(
-      '[...document.querySelectorAll(".agent")].every((entry) => Boolean(entry.querySelector("svg.agent-icon")))',
-    ),
-    true,
-    'every agent row shows its agent icon',
+  assert.ok(
+    initialAgents.every(({ hasIcon }) => hasIcon),
+    'every agent shows an icon',
   );
+  const firstAbsent = initialAgents.findIndex(
+    ({ status }) => status === 'Not found' || status === 'Configuration only',
+  );
+  for (const id of ['claude-code', 'codex', 'deepseek-harness']) {
+    const index = initialAgents.findIndex((row) => row.id === id);
+    assert.ok(
+      index >= 0 && (firstAbsent === -1 || index < firstAbsent),
+      `${id} sorts before absent hosts`,
+    );
+    assert.equal(initialAgents[index].status, 'Not connected', `${id} fixture is detected`);
+    assert.equal(initialAgents[index].selectable, true, `${id} fixture is selectable`);
+  }
+  assert.match(initialAgents.find(({ id }) => id === 'codebuddy').meta, /^CLI(?: · |$)/);
+  // A registered WorkBuddy app may select either domestic or international settings.
+  assert.match(initialAgents.find(({ id }) => id === 'workbuddy').meta, /^Desktop app(?: · |$)/);
   const projectBanner = await agentsWindow().webContents.executeJavaScript(
     'document.getElementById("project").textContent',
   );
@@ -620,11 +703,11 @@ async function smoke() {
     'project restored in Agents window',
   );
 
-  async function selectAgent(name) {
+  async function selectAgent(id) {
     await agentsWindow().webContents.executeJavaScript(`(() => {
-      const row = [...document.querySelectorAll('.agent')].find((entry) => entry.querySelector('.name')?.textContent === ${JSON.stringify(name)});
-      if (!row) throw new Error('agent row not found: ' + ${JSON.stringify(name)});
-      const checkbox = row.querySelector('input');
+      const row = [...document.querySelectorAll('.agent')].find((entry) => entry.dataset.agentId === ${JSON.stringify(id)});
+      const checkbox = row?.querySelector('input');
+      if (!checkbox || checkbox.disabled) throw new Error('agent row is not selectable: ' + ${JSON.stringify(id)});
       checkbox.checked = true;
       checkbox.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
@@ -657,7 +740,7 @@ async function smoke() {
   await mainWindow().webContents.executeJavaScript(
     'window.__agentConnections = null; window.provonDesktop.onAgentConnectionsChanged((agents) => { window.__agentConnections = agents; }); true;',
   );
-  await selectAgent('Claude Code');
+  await selectAgent('claude-code');
   await runAgentsAction('connect', 'Connected.');
   assert.equal(creations.length, 1);
   assert.deepEqual(
@@ -688,16 +771,16 @@ async function smoke() {
     0,
     'successful connect clears the selection',
   );
-  const claudeBadge = await agentsWindow().webContents.executeJavaScript(`(() => {
-    const row = [...document.querySelectorAll('.agent')].find((entry) => entry.querySelector('.name')?.textContent === 'Claude Code');
-    return { text: row.querySelector('.status').textContent, title: row.querySelector('.status').title };
-  })()`);
-  assert.equal(claudeBadge.text, 'Connected');
-  assert.match(claudeBadge.title, /Connected to Demo \/ Selected/);
+  const connectedAgents = await agentRows();
+  const claudeIndex = connectedAgents.findIndex(({ id }) => id === 'claude-code');
+  const codexIndex = connectedAgents.findIndex(({ id }) => id === 'codex');
+  assert.ok(claudeIndex >= 0 && claudeIndex < codexIndex, 'connected Claude sorts ahead of Codex');
+  assert.equal(connectedAgents[claudeIndex].status, 'Connected');
+  assert.match(connectedAgents[claudeIndex].statusTitle, /Connected to Demo \/ Selected/);
 
   // 7. Reconnecting to the same project reuses the device key.
   await refreshAgents();
-  await selectAgent('Claude Code');
+  await selectAgent('claude-code');
   await runAgentsAction('connect', 'Connected.');
   assert.equal(creations.length, 1);
 
@@ -718,7 +801,7 @@ async function smoke() {
       ).includes('Demo / Other'),
     'onboarding project in Agents window',
   );
-  await selectAgent('Claude Code');
+  await selectAgent('claude-code');
   await runAgentsAction('connect', 'Connected.');
   assert.equal(creations.length, 2);
   await until(async () => revocations.includes(creations[0].id), 'old key revoked');
@@ -760,7 +843,7 @@ async function smoke() {
   );
 
   // 9. Disconnect removes hooks, clears the desktop CLI profile, and keeps the project banner.
-  await selectAgent('Claude Code');
+  await selectAgent('claude-code');
   await runAgentsAction('disconnect', 'Disconnected.');
   assert.deepEqual(
     await mainWindow().webContents.executeJavaScript('window.provonDesktop.agentConnections()'),
@@ -781,7 +864,7 @@ async function smoke() {
   );
 
   // 10. DeepSeek Harness connects through the plugin surface and disconnects per profile.
-  await selectAgent('DeepSeek Harness');
+  await selectAgent('deepseek-harness');
   await runAgentsAction('connect', 'Connected.');
   assert.equal(creations.length, 3);
   const dshPatchPath = join(process.env.HOME, '.dsh/profiles/desktop/cordis.patch.yml');
@@ -789,26 +872,20 @@ async function smoke() {
   assert.ok(dshPatch.includes('id: provon'));
   assert.ok(dshPatch.includes('projectId: p1'));
   assert.ok(dshPatch.includes(`apiKey: pvk_smoke_${creations[2].id}`));
-  const dshBadge = await agentsWindow().webContents.executeJavaScript(`(() => {
-    const row = [...document.querySelectorAll('.agent')].find((entry) => entry.querySelector('.name')?.textContent === 'DeepSeek Harness');
-    return { text: row.querySelector('.status').textContent, title: row.querySelector('.status').title };
-  })()`);
-  assert.equal(dshBadge.text, 'Connected');
-  assert.match(dshBadge.title, /Connected to Demo \/ Other/);
-  await selectAgent('DeepSeek Harness');
+  const dshConnected = (await agentRows()).find(({ id }) => id === 'deepseek-harness');
+  assert.equal(dshConnected.status, 'Connected');
+  assert.match(dshConnected.statusTitle, /Connected to Demo \/ Other/);
+  await selectAgent('deepseek-harness');
   await runAgentsAction('disconnect', 'Disconnected.');
   await until(async () => revocations.includes(creations[2].id), 'DeepSeek Harness key revoked');
   const clearedPatch = await readFile(dshPatchPath, 'utf8');
   assert.ok(!clearedPatch.includes('id: provon'));
   assert.ok(!clearedPatch.includes('pvk_smoke_'));
-  const dshDisconnected = await agentsWindow().webContents.executeJavaScript(`(() => {
-    const row = [...document.querySelectorAll('.agent')].find((entry) => entry.querySelector('.name')?.textContent === 'DeepSeek Harness');
-    return row.querySelector('.status').textContent;
-  })()`);
-  assert.equal(dshDisconnected, 'Not connected');
+  const dshDisconnected = (await agentRows()).find(({ id }) => id === 'deepseek-harness');
+  assert.equal(dshDisconnected.status, 'Not connected');
 
   // 11. Signing out confirms, disconnects agents, and clears local credentials.
-  await selectAgent('Claude Code');
+  await selectAgent('claude-code');
   await runAgentsAction('connect', 'Connected.');
   assert.equal(creations.length, 4);
   const { dialog } = await import('electron');
@@ -843,35 +920,105 @@ async function smoke() {
   // 11. Server settings accept custom origins, validate URLs, and respect active overrides.
   const { Menu } = await import('electron');
   const applicationMenu = Menu.getApplicationMenu();
+  const updateDialogView = () => {
+    const window = mainWindow();
+    if (!window || window.isDestroyed()) return undefined;
+    return window.contentView.children.find((view) => {
+      const contents = view.webContents;
+      return Boolean(
+        contents && !contents.isDestroyed() && contents.getURL() === 'provon-shell://app/update',
+      );
+    });
+  };
   if (process.platform === 'darwin') {
+    const updateBridge = await mainWindow().webContents.executeJavaScript(`(() => {
+      window.__provonUpdateEvents = [];
+      window.__provonUpdateUnsubscribe = window.provonDesktop.updates.subscribe((state) => {
+        window.__provonUpdateEvents.push(state);
+      });
+      return {
+        status: typeof window.provonDesktop.updates.status,
+        open: typeof window.provonDesktop.updates.open,
+        subscribe: typeof window.provonDesktop.updates.subscribe,
+      };
+    })()`);
+    assert.deepEqual(updateBridge, {
+      status: 'function',
+      open: 'function',
+      subscribe: 'function',
+    });
+    assert.deepEqual(
+      await mainWindow().webContents.executeJavaScript('window.provonDesktop.updates.status()'),
+      { phase: 'idle' },
+    );
     const checkUpdates = applicationMenu.items
       .find((item) => item.label === 'Provon')
       ?.submenu.items.find((item) => item.label === 'Check for Updates…');
     assert.ok(checkUpdates, 'Check for Updates… menu item');
-    let updateDialog;
-    const originalShowMessageBox = dialog.showMessageBox;
-    dialog.showMessageBox = async (...args) => {
-      const options = args[args.length - 1];
-      if (options?.title === 'Software Update') {
-        updateDialog = options;
-        return { response: options.cancelId ?? 0, checkboxChecked: false };
-      }
-      return originalShowMessageBox.apply(dialog, args);
-    };
-    try {
-      checkUpdates.click();
-      await until(() => updateDialog, 'unavailable update dialog');
-      assert.equal(updateDialog.message, 'Could not check for updates.');
-      assert.match(updateDialog.detail, /not available/);
-    } finally {
-      dialog.showMessageBox = originalShowMessageBox;
-    }
+    checkUpdates.click();
+    const updateView = await until(async () => {
+      const view = updateDialogView();
+      if (!view) return undefined;
+      const message = await view.webContents
+        .executeJavaScript('document.getElementById("title")?.textContent ?? ""')
+        .catch(() => '');
+      return message === 'Could not check for updates.' ? view : undefined;
+    }, 'update dialog card');
+    const updateCard = await updateView.webContents.executeJavaScript(`(() => ({
+      visible: document.body.classList.contains('visible'),
+      title: document.getElementById('title').textContent,
+      detail: document.getElementById('detail').textContent,
+      detailsHidden: document.getElementById('technical-details').hidden,
+      detailsLabel: document.getElementById('technical-details-label').textContent,
+      detailsOpen: document.getElementById('technical-details').open,
+      detailsContent: document.getElementById('technical-details-content').textContent,
+      closeLabel: document.getElementById('close').getAttribute('aria-label'),
+      buttons: [...document.querySelectorAll('#actions button')].map((button) => ({
+        label: button.textContent?.trim(),
+        primary: button.classList.contains('primary'),
+      })),
+    }))()`);
+    assert.equal(updateCard.visible, true);
+    assert.equal(updateCard.title, 'Could not check for updates.');
+    assert.equal(updateCard.detail, 'Updates are not available in this build of Provon.');
+    assert.equal(updateCard.detailsHidden, false);
+    assert.equal(updateCard.detailsLabel, 'View technical details');
+    assert.equal(updateCard.detailsOpen, false);
+    assert.match(updateCard.detailsContent, /not available/);
+    assert.equal(updateCard.closeLabel, 'Close');
+    assert.deepEqual(updateCard.buttons, [{ label: 'OK', primary: true }]);
+    await updateView.webContents.executeJavaScript(
+      'document.querySelector("#actions button").click(); true',
+    );
+    await until(() => updateDialogView() === undefined, 'update dialog closed');
+    const updateState = await mainWindow().webContents.executeJavaScript(`(async () => ({
+      status: await window.provonDesktop.updates.status(),
+      events: window.__provonUpdateEvents,
+    }))()`);
+    assert.deepEqual(updateState.status, { phase: 'error', failure: 'unavailable' });
+    assert.deepEqual(updateState.events.at(-1), { phase: 'error', failure: 'unavailable' });
+    await mainWindow().webContents.executeJavaScript('window.provonDesktop.updates.open(); true');
+    const reopenedView = await until(async () => {
+      const view = updateDialogView();
+      if (!view) return undefined;
+      const message = await view.webContents
+        .executeJavaScript('document.getElementById("title")?.textContent ?? ""')
+        .catch(() => '');
+      return message === 'Could not check for updates.' ? view : undefined;
+    }, 'update dialog opened from the Workbench indicator bridge');
+    await reopenedView.webContents.executeJavaScript(
+      'document.querySelector("#actions button").click(); true',
+    );
+    await until(() => updateDialogView() === undefined, 'update dialog closed after bridge open');
+    await mainWindow().webContents.executeJavaScript(
+      '(() => { window.__provonUpdateUnsubscribe?.(); return true; })()',
+    );
   }
   const workspaceMenu = Menu.getApplicationMenu().items.find((item) => item.label === 'Workspace');
   workspaceMenu.submenu.items.find((item) => item.label === 'Change Server…').click();
   await until(() => serverWindow()?.webContents.getTitle() === 'Server · Provon', 'Server window');
   const serverState = await serverWindow().webContents.executeJavaScript(
-    'window.provonLocal.remote.get()',
+    'window.provonShellRemote.get()',
   );
   assert.equal(serverState.ok, true);
   assert.equal(serverState.state.effective.workbench, process.env.PROVON_DESKTOP_WORKBENCH_URL);
@@ -886,14 +1033,14 @@ async function smoke() {
     'server override notice',
   );
   const invalidRemote = await serverWindow().webContents.executeJavaScript(
-    `window.provonLocal.remote.save({ workbenchUrl: 'http://staging.provon.test', apiUrl: '' })`,
+    `window.provonShellRemote.save({ workbenchUrl: 'http://staging.provon.test', apiUrl: '' })`,
   );
   assert.equal(invalidRemote.ok, false);
   assert.match(invalidRemote.error, /https/);
   const mainUrlBefore = mainWindow().webContents.getURL();
   const remoteFile = join(process.env.PROVON_DESKTOP_USER_DATA, 'remote.json');
   const savedRemote = await serverWindow().webContents.executeJavaScript(
-    `window.provonLocal.remote.save({ workbenchUrl: 'https://staging.provon.test', apiUrl: 'https://api.staging.provon.test' })`,
+    `window.provonShellRemote.save({ workbenchUrl: 'https://staging.provon.test', apiUrl: 'https://api.staging.provon.test' })`,
   );
   assert.deepEqual(savedRemote, { ok: true, applied: false });
   assert.deepEqual(JSON.parse(await readFile(remoteFile, 'utf8')), {
@@ -903,7 +1050,7 @@ async function smoke() {
   });
   assert.equal(mainWindow().webContents.getURL(), mainUrlBefore);
   const resetRemote = await serverWindow().webContents.executeJavaScript(
-    'window.provonLocal.remote.reset()',
+    'window.provonShellRemote.reset()',
   );
   assert.deepEqual(resetRemote, { ok: true, applied: false });
   assert.equal(existsSync(remoteFile), false);
@@ -922,8 +1069,12 @@ async function smoke() {
   delete process.env.PROVON_DESKTOP_WORKBENCH_URL;
   delete process.env.PROVON_DESKTOP_API_URL;
   await serverWindow().webContents.executeJavaScript(`(() => {
-    document.getElementById('workbench').value = ${JSON.stringify(altWorkbench)};
-    document.getElementById('api').value = ${JSON.stringify(fixtureApi)};
+    const workbenchInput = document.getElementById('workbench');
+    const apiInput = document.getElementById('api');
+    workbenchInput.value = ${JSON.stringify(altWorkbench)};
+    workbenchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    apiInput.value = ${JSON.stringify(fixtureApi)};
+    apiInput.dispatchEvent(new Event('input', { bubbles: true }));
     document.getElementById('save').click();
   })()`);
   await until(() => serverWindow() === undefined, 'Server window closed after switch');

@@ -162,12 +162,10 @@ export class DuckDBTraceStore implements TraceStore {
     if (this.tableShape === 'append-only') {
       return this.listAppendOnlyTraceSpans(projectId, traceId);
     }
-    const summaryRow = await this.traceSummaryRow(projectId, traceId);
-    const eventDateRange = traceEventDateRange(summaryRow);
     const sourceTable = telemetryReadTable(this.tableShape, this.table, DEDUPED_SPANS_TABLE);
     const ctes = telemetryWithClause(
       appendOnlyTelemetryCtes(this.tableShape, [
-        dedupedSpansCte({ table: this.table, projectId: projectId, eventDateRange }),
+        dedupedSpansCte({ table: this.table, projectId: projectId }),
       ]),
     );
     const { rows } = await this.exec<SpanRow>(sql`
@@ -176,7 +174,6 @@ export class DuckDBTraceStore implements TraceStore {
       FROM ${sourceTable} AS s
       WHERE s.project_id = ${projectId}
         AND s.trace_id = ${traceId}
-        ${eventDateFilter('s', eventDateRange)}
       ORDER BY s.start_ms ASC, s.span_id ASC
     `);
     return rows.map(spanFromRow);
@@ -211,12 +208,6 @@ export class DuckDBTraceStore implements TraceStore {
     const rangeFilter = spanReadRangeFilter('s', opts.range, eventDateRange);
     const appendOnlyCtes = () =>
       telemetryWithClause([
-        dedupedTraceSummariesCte({
-          table: this.traceSummariesTable,
-          projectId,
-          traceIds: normalizedTraceIds,
-          ...(eventDateRange ? { eventDateRange } : {}),
-        }),
         traceScopedDedupedSpansCte({
           table: this.table,
           projectId,
@@ -330,12 +321,14 @@ export class DuckDBTraceStore implements TraceStore {
     }
     const limit = clampLimit(opts.limit);
     const fetchLimit = limit + 1;
-    const summaryRow = await this.traceSummaryRow(projectId, traceId, opts);
-    const eventDateRange = traceEventDateRange(summaryRow);
+    // The summary's single event_date is not a safe bound for trace-scoped
+    // reads: a trace can span UTC days, and stale/legacy spans may have an
+    // earlier (even 1970) day than the guard spans appended later. Read all
+    // spans of the trace and let the keyset cursor paginate them.
     const sourceTable = telemetryReadTable(this.tableShape, this.table, DEDUPED_SPANS_TABLE);
     const ctes = telemetryWithClause(
       appendOnlyTelemetryCtes(this.tableShape, [
-        dedupedSpansCte({ table: this.table, projectId: projectId, eventDateRange }),
+        dedupedSpansCte({ table: this.table, projectId: projectId }),
       ]),
     );
     const cursorFilter = spanListCursorFilter('s', opts.cursor);
@@ -346,7 +339,6 @@ export class DuckDBTraceStore implements TraceStore {
         FROM ${sourceTable} AS s
         WHERE s.project_id = ${projectId}
           AND s.trace_id = ${traceId}
-          ${eventDateFilter('s', eventDateRange)}
           ${cursorFilter}
         ORDER BY s.start_ms ASC, s.span_id ASC
         LIMIT ${fetchLimit}
@@ -367,7 +359,7 @@ export class DuckDBTraceStore implements TraceStore {
     projectId: string,
     traceId: string,
     opts: TraceOverviewOptions = {},
-  ): Promise<TraceOverview> {
+  ): Promise<TraceOverview | null> {
     if (this.tableShape === 'append-only') {
       return this.getAppendOnlyTraceOverview(projectId, traceId, opts);
     }
@@ -375,11 +367,10 @@ export class DuckDBTraceStore implements TraceStore {
     const spanLimit = normalizeTraceSpanLimit(opts.spanLimit);
     const fetchLimit = spanLimit === null ? null : spanLimit + 1;
     const summaryRow = await this.traceSummaryRow(projectId, traceId, opts);
-    const eventDateRange = spanCursor ? eventDateRangeFromMs(spanCursor.startMs, undefined) : {};
     const sourceTable = telemetryReadTable(this.tableShape, this.table, DEDUPED_SPANS_TABLE);
     const ctes = telemetryWithClause(
       appendOnlyTelemetryCtes(this.tableShape, [
-        dedupedSpansCte({ table: this.table, projectId: projectId, eventDateRange }),
+        dedupedSpansCte({ table: this.table, projectId: projectId }),
       ]),
     );
     const cursorFilter = spanCursor
@@ -399,7 +390,6 @@ export class DuckDBTraceStore implements TraceStore {
         FROM ${sourceTable}
         WHERE project_id = ${projectId}
           AND trace_id = ${traceId}
-          ${eventDateFilter('', eventDateRange)}
           ${cursorFilter}
         ORDER BY start_ms ASC, span_id ASC
         ${fetchLimit === null ? sql`` : sql`LIMIT ${fetchLimit}`}
@@ -410,7 +400,7 @@ export class DuckDBTraceStore implements TraceStore {
     const limitedRows = spanLimit === null ? rows : rows.slice(0, spanLimit);
     const aggregate = summaryRow
       ? null
-      : await this.traceOverviewAggregate(projectId, traceId, eventDateRange, opts);
+      : await this.traceOverviewAggregate(projectId, traceId, opts);
     const totalSpanCount =
       nullableNumber(summaryRow?.span_count) ??
       (aggregate ? (nullableNumber(aggregate.span_count) ?? 0) : rows.length);
@@ -423,8 +413,9 @@ export class DuckDBTraceStore implements TraceStore {
           traceId,
           limitedRows,
           aggregate,
-          await this.traceIoPreviewAnchor(projectId, traceId, eventDateRange, opts),
+          await this.traceIoPreviewAnchor(projectId, traceId, opts),
         );
+    if (!summary) return null;
     return {
       summary,
       spanSummaries,
@@ -443,14 +434,11 @@ export class DuckDBTraceStore implements TraceStore {
   private async traceIoPreviewAnchor(
     projectId: string,
     traceId: string,
-    eventDateRange: EventDateRange,
     opts: TraceOverviewOptions,
   ): Promise<TraceIoPreviewAnchor> {
     const sourceTable = telemetryReadTable(this.tableShape, this.table, DEDUPED_SPANS_TABLE);
     const ctes = telemetryWithClause(
-      appendOnlyTelemetryCtes(this.tableShape, [
-        dedupedSpansCte({ table: this.table, projectId, eventDateRange }),
-      ]),
+      appendOnlyTelemetryCtes(this.tableShape, [dedupedSpansCte({ table: this.table, projectId })]),
     );
     const { rows } = await this.exec<{
       input_preview: string | null;
@@ -464,7 +452,6 @@ export class DuckDBTraceStore implements TraceStore {
           FROM ${sourceTable}
           WHERE project_id = ${projectId}
             AND trace_id = ${traceId}
-            ${eventDateFilter('', eventDateRange)}
         ) AS ranked
       `,
       opts,
@@ -558,7 +545,7 @@ export class DuckDBTraceStore implements TraceStore {
     projectId: string,
     traceId: string,
     opts: TraceOverviewOptions,
-  ): Promise<TraceOverview> {
+  ): Promise<TraceOverview | null> {
     const spanCursor = decodeTraceSpanCursor(opts.spanCursor);
     const spanLimit = normalizeTraceSpanLimit(opts.spanLimit);
     const fetchLimit = spanLimit === null ? null : spanLimit + 1;
@@ -619,7 +606,7 @@ export class DuckDBTraceStore implements TraceStore {
     );
     const firstRow = rows[0];
     if (!firstRow || !hasValidAppendOnlySummaryDate(firstRow.summary_event_date)) {
-      return emptyTraceOverview(spanLimit);
+      return null;
     }
     const summaryRow = traceSummaryFromJoinedRow(firstRow);
     const spanRows = rows.flatMap((row) => (row.span_id ? [row as TraceSpanProjectionRow] : []));
@@ -644,11 +631,6 @@ export class DuckDBTraceStore implements TraceStore {
     } = {},
   ): SQL {
     return telemetryWithClause([
-      dedupedTraceSummariesCte({
-        table: this.traceSummariesTable,
-        projectId: projectId,
-        traceIds: [traceId],
-      }),
       traceScopedDedupedSpansCte({
         table: this.table,
         projectId: projectId,
@@ -682,13 +664,12 @@ export class DuckDBTraceStore implements TraceStore {
   private async traceOverviewAggregate(
     projectId: string,
     traceId: string,
-    eventDateRange: EventDateRange = {},
     opts?: TraceReadOptions,
   ): Promise<TraceOverviewAggregateRow | null> {
     const sourceTable = telemetryReadTable(this.tableShape, this.table, DEDUPED_SPANS_TABLE);
     const ctes = telemetryWithClause(
       appendOnlyTelemetryCtes(this.tableShape, [
-        dedupedSpansCte({ table: this.table, projectId: projectId, eventDateRange }),
+        dedupedSpansCte({ table: this.table, projectId: projectId }),
       ]),
     );
     const { rows } = await this.exec<TraceOverviewAggregateRow>(
@@ -702,7 +683,6 @@ export class DuckDBTraceStore implements TraceStore {
         FROM ${sourceTable}
             WHERE project_id = ${projectId}
               AND trace_id = ${traceId}
-              ${eventDateFilter('', eventDateRange)}
       `,
       opts,
     );
@@ -958,13 +938,7 @@ function traceScopedDedupedSpansCte(input: {
   }
   return appendOnlyDedupeCte({
     cte: DEDUPED_SPANS_TABLE,
-    table: sql`
-      ${input.table} AS s
-      INNER JOIN ${DEDUPED_TRACE_SUMMARIES_TABLE} AS ts
-        ON ts.project_id = s.project_id
-        AND ts.trace_id = s.trace_id
-        AND ts.event_date = s.event_date
-    `,
+    table: sql`${input.table} AS s`,
     selection: sql`s.*`,
     rankedAlias: sql`ranked_trace_spans`,
     partitionBy: [sql`s.project_id`, sql`s.id`],
@@ -1044,23 +1018,6 @@ function traceSpanKeyFilter(alias: 's' | '', keys: readonly TraceSpanKey[]): SQL
   )})`;
 }
 
-function traceEventDateRange(row: TraceSummaryRow | null): EventDateRange {
-  const rawEventDate = row?.event_date?.trim();
-  if (!rawEventDate) return {};
-  const eventDate = normalizeEventDate(rawEventDate);
-  if (!eventDate) throw new Error(`Trace summary row has invalid event_date: ${rawEventDate}`);
-  return { startDate: eventDate, endDate: eventDate };
-}
-
-function eventDateFilter(alias: 's' | '', range: EventDateRange): SQL {
-  if (!range.startDate && !range.endDate) return sql``;
-  const column = alias ? sql.raw(`${alias}.event_date`) : sql.raw('event_date');
-  return sql`
-    ${range.startDate ? sql`AND ${column} >= ${range.startDate}` : sql``}
-    ${range.endDate ? sql`AND ${column} <= ${range.endDate}` : sql``}
-  `;
-}
-
 function spanListBoundsFilter(alias: 's' | '', opts: SpanListOptions): SQL {
   if (opts.startMs === undefined && opts.endMs === undefined) return sql``;
   const column = alias ? sql.raw(`${alias}.start_ms`) : sql.raw('start_ms');
@@ -1087,15 +1044,4 @@ function spanListCursorFromRow(
 ): SpanListCursor | null {
   if (!row) return null;
   return { startMs: Math.floor(Number(row.start_ms)), spanId: row.span_id };
-}
-
-function emptyTraceOverview(spanLimit: number | null): TraceOverview {
-  return {
-    summary: null,
-    spanSummaries: [],
-    spanLimit,
-    nextSpanCursor: null,
-    hasMoreSpans: false,
-    totalSpanCount: 0,
-  };
 }

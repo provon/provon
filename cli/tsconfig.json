@@ -20,6 +20,9 @@
       "path": "../packages/telemetry-schema"
     },
     {
+      "path": "../packages/agent-catalog"
+    },
+    {
       "path": "../packages/guardrails"
     },
     {

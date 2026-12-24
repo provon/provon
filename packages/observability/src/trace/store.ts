@@ -157,7 +157,7 @@ export interface TraceStore extends TracePayloadReader {
     projectId: string,
     traceId: string,
     opts?: TraceOverviewOptions,
-  ): Promise<TraceOverview>;
+  ): Promise<TraceOverview | null>;
   /**
    * Resolve the root span id of every requested trace in one read.
    * Traces without a resolvable root are absent from the map.

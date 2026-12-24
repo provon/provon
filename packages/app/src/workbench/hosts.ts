@@ -28,6 +28,19 @@ export const workbenchHosts = {
       gatewayProvider: 'providers',
     }),
   },
+  desktop: {
+    // Shell-only static SPA bundled into the Electron app; never projected by node/worker.
+    productModules: ['desktop-shell'],
+    capabilities: {
+      authentication: false,
+      accountSettings: false,
+      organizationSettings: false,
+      mcp: false,
+    },
+    slots: workbenchSlots({
+      gatewayProvider: 'providers',
+    }),
+  },
   worker: {
     productModules: [
       'workbench-shell',

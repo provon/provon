@@ -14,6 +14,7 @@ vi.mock('../../ingest/otlp-upload.js', () => ({
 const dirs: string[] = [];
 const envKeys = [
   'PI_CODING_AGENT_DIR',
+  'OMP_CODING_AGENT_DIR',
   'PROVON_SESSION_STATE_FILE',
   'PROVON_TRACE_CONFIG',
   'PROVON_TRACE_SYNC',
@@ -79,5 +80,54 @@ describe('Pi nested session resolution', () => {
         0,
       ) ?? 0;
     expect(spanCount).toBeGreaterThan(0);
+  });
+
+  it('resolves omp sessions from PI_CODING_AGENT_DIR ahead of OMP_CODING_AGENT_DIR', async () => {
+    const { root, sessionId } = setupPiSession();
+    const legacyRoot = mkdtempSync(path.join(tmpdir(), 'provon-omp-legacy-'));
+    dirs.push(legacyRoot);
+    for (const key of envKeys) previousEnv.set(key, process.env[key]);
+    process.env.PI_CODING_AGENT_DIR = root;
+    process.env.OMP_CODING_AGENT_DIR = legacyRoot;
+    process.env.PROVON_SESSION_STATE_FILE = path.join(root, 'omp-checkpoints.json');
+    process.env.PROVON_TRACE_CONFIG = JSON.stringify([
+      { project_id: 'p', api_url: 'https://api.example.test', api_key: 'k' },
+    ]);
+    process.env.PROVON_TRACE_SYNC = '1';
+
+    await dispatch(
+      ['omp', 'turn_end'],
+      JSON.stringify({ hook_event_name: 'turn_end', sessionId, cwd: '/demo-project' }),
+    );
+
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    const input = uploadMock.mock.calls[0]![0] as {
+      payload: { resourceSpans?: Array<{ scopeSpans?: Array<{ spans?: unknown[] }> }> };
+    };
+    const spanCount =
+      input.payload.resourceSpans?.[0]?.scopeSpans?.reduce(
+        (count, scope) => count + (scope.spans?.length ?? 0),
+        0,
+      ) ?? 0;
+    expect(spanCount).toBeGreaterThan(0);
+  });
+
+  it('keeps OMP_CODING_AGENT_DIR as the omp fallback when PI_CODING_AGENT_DIR is unset', async () => {
+    const { root, sessionId } = setupPiSession();
+    for (const key of envKeys) previousEnv.set(key, process.env[key]);
+    delete process.env.PI_CODING_AGENT_DIR;
+    process.env.OMP_CODING_AGENT_DIR = root;
+    process.env.PROVON_SESSION_STATE_FILE = path.join(root, 'omp-legacy-checkpoints.json');
+    process.env.PROVON_TRACE_CONFIG = JSON.stringify([
+      { project_id: 'p', api_url: 'https://api.example.test', api_key: 'k' },
+    ]);
+    process.env.PROVON_TRACE_SYNC = '1';
+
+    await dispatch(
+      ['omp', 'turn_end'],
+      JSON.stringify({ hook_event_name: 'turn_end', sessionId, cwd: '/demo-project' }),
+    );
+
+    expect(uploadMock).toHaveBeenCalledTimes(1);
   });
 });

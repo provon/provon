@@ -1,0 +1,5 @@
+{
+  "name": "@provon/desktop-workbench",
+  "private": true,
+  "type": "module"
+}

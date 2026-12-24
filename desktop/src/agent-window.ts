@@ -1,23 +1,19 @@
 import { BrowserWindow, ipcMain, nativeTheme, type IpcMainInvokeEvent } from 'electron';
-import { join } from 'node:path';
-import type { AgentConnectionsView } from './agent-connections.js';
+import type {
+  AgentConnectionsView,
+  ConnectAgentsInput,
+  DisconnectAgentsInput,
+} from './agent-connections.js';
+import { isExactMainFrameSender } from './desktop-shell.js';
 import { agentsWindowFrame, frameInsetsArgument } from './frame-geometry.js';
 import { relayFullscreen, windowBackgroundColor } from './window-chrome.js';
 
 export interface AgentWindowOptions {
-  assetsDir: string;
+  pageUrl: string;
   preloadPath: string;
   getView(): Promise<AgentConnectionsView>;
-  connect(
-    agents: string[],
-    projectRef: string,
-    profiles?: Record<string, string>,
-  ): Promise<AgentConnectionsView>;
-  disconnect(
-    agents: string[],
-    projectRef: string | null,
-    profiles?: Record<string, string>,
-  ): Promise<AgentConnectionsView>;
+  connect(input: ConnectAgentsInput): Promise<AgentConnectionsView>;
+  disconnect(input: DisconnectAgentsInput): Promise<AgentConnectionsView>;
   backgroundColor?: string;
 }
 
@@ -33,10 +29,10 @@ export function createAgentWindowController(options: AgentWindowOptions): AgentW
   let agentsWindow: BrowserWindow | undefined;
 
   const isAgentSender = (event: IpcMainInvokeEvent): boolean =>
-    Boolean(
-      agentsWindow &&
-      !agentsWindow.isDestroyed() &&
-      event.sender.id === agentsWindow.webContents.id,
+    isExactMainFrameSender(
+      event,
+      agentsWindow && !agentsWindow.isDestroyed() ? agentsWindow.webContents : undefined,
+      options.pageUrl,
     );
 
   const run = async (action: () => Promise<AgentConnectionsView>): Promise<AgentActionResult> => {
@@ -61,7 +57,7 @@ export function createAgentWindowController(options: AgentWindowOptions): AgentW
       if (!action) return { ok: false, error: 'Select one or more agents first.' };
       const projectRef = action.projectRef;
       if (!projectRef) return { ok: false, error: 'Open a project to connect an agent.' };
-      return run(() => options.connect(action.agents, projectRef, action.profiles));
+      return run(() => options.connect({ ...action, projectRef }));
     },
   );
   ipcMain.handle(
@@ -71,7 +67,7 @@ export function createAgentWindowController(options: AgentWindowOptions): AgentW
         return { ok: false, error: 'Unavailable outside the Agents window.' };
       const action = parseAgentAction(payload);
       if (!action) return { ok: false, error: 'Select one or more agents first.' };
-      return run(() => options.disconnect(action.agents, action.projectRef, action.profiles));
+      return run(() => options.disconnect(action));
     },
   );
   function open(): void {
@@ -109,10 +105,17 @@ export function createAgentWindowController(options: AgentWindowOptions): AgentW
       },
     });
     relayFullscreen(agentsWindow);
+    agentsWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    agentsWindow.webContents.on('will-navigate', (event, url) => {
+      if (url !== options.pageUrl) event.preventDefault();
+    });
+    agentsWindow.webContents.on('will-redirect', (event) => {
+      event.preventDefault();
+    });
     agentsWindow.on('closed', () => {
       agentsWindow = undefined;
     });
-    void agentsWindow.loadFile(join(options.assetsDir, 'agents.html'));
+    void agentsWindow.loadURL(options.pageUrl);
   }
 
   function refresh(): void {
@@ -131,11 +134,14 @@ export function createAgentWindowController(options: AgentWindowOptions): AgentW
   };
 }
 
-function parseAgentAction(
-  payload: unknown,
-): { agents: string[]; projectRef: string | null; profiles?: Record<string, string> } | null {
+function parseAgentAction(payload: unknown): DisconnectAgentsInput | null {
   if (!payload || typeof payload !== 'object') return null;
-  const raw = payload as { agents?: unknown; projectRef?: unknown; profiles?: unknown };
+  const raw = payload as {
+    agents?: unknown;
+    projectRef?: unknown;
+    profiles?: unknown;
+    editions?: unknown;
+  };
   const agents = parseAgentSelection(raw.agents);
   if (!agents) return null;
   let projectRef: string | null = null;
@@ -146,22 +152,28 @@ function parseAgentAction(
   } else if (raw.projectRef !== undefined && raw.projectRef !== null) {
     return null;
   }
-  const profiles = parseAgentProfiles(raw.profiles);
-  if (profiles === null) return null;
-  return { agents, projectRef, ...(profiles ? { profiles } : {}) };
+  const profiles = parseAgentChoices(raw.profiles);
+  const editions = parseAgentChoices(raw.editions);
+  if (profiles === null || editions === null) return null;
+  return {
+    agents,
+    projectRef,
+    ...(profiles ? { profiles } : {}),
+    ...(editions ? { editions } : {}),
+  };
 }
 
-function parseAgentProfiles(raw: unknown): Record<string, string> | undefined | null {
+function parseAgentChoices(raw: unknown): Record<string, string> | undefined | null {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const profiles: Record<string, string> = {};
+  const choices: [string, string][] = [];
   for (const [agent, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!agent.trim() || agent.length > 64 || typeof value !== 'string') return null;
-    const profile = value.trim();
-    if (!profile || profile.length > 100) return null;
-    profiles[agent] = profile;
+    const choice = value.trim();
+    if (!choice || choice.length > 100) return null;
+    choices.push([agent, choice]);
   }
-  return Object.keys(profiles).length > 0 ? profiles : undefined;
+  return choices.length > 0 ? Object.fromEntries(choices) : undefined;
 }
 
 function parseAgentSelection(raw: unknown): string[] | null {

@@ -4,7 +4,10 @@
   import Check from '@lucide/svelte/icons/check';
   import Copy from '@lucide/svelte/icons/copy';
   import KeyRound from '@lucide/svelte/icons/key-round';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { Button } from '$lib/components/ui/button';
+  import { apiClient } from '$lib/api/browser-client';
+  import { createProjectApiKey } from '$lib/api/project-api-keys';
   import { getDesktopHost } from '$lib/desktop-host';
   import { buildAgentSetupPrompt } from '$lib/project-setup/agent-setup-prompt';
   import ProjectSetupGuide from './project-setup/ProjectSetupGuide.svelte';
@@ -14,18 +17,26 @@
     gatewayBaseUrl,
     apiBaseUrl,
     apiKey = null,
+    projectActivatedAt,
+    onApiKeyCreated,
   } = $props<{
     projectId: string;
     gatewayBaseUrl: string;
     apiBaseUrl: string;
     apiKey?: string | null;
+    projectActivatedAt?: number | null;
+    onApiKeyCreated?: (apiKey: string) => void;
   }>();
 
   const desktopHost = getDesktopHost();
   let copiedPrompt = $state(false);
   let apiKeyCopied = $state(false);
+  let createdApiKey = $state<string | null>(null);
+  let creatingApiKey = $state(false);
+  let apiKeyCreateError = $state<string | null>(null);
   let promptResetTimer: ReturnType<typeof setTimeout> | undefined;
   let keyResetTimer: ReturnType<typeof setTimeout> | undefined;
+  const effectiveApiKey = $derived(apiKey ?? createdApiKey);
 
   const agentLogos = [
     '/icons/claudecode.svg',
@@ -40,9 +51,9 @@
   });
 
   async function copyApiKey(): Promise<void> {
-    if (!apiKey) return;
+    if (!effectiveApiKey) return;
     try {
-      await navigator.clipboard.writeText(apiKey);
+      await navigator.clipboard.writeText(effectiveApiKey);
       apiKeyCopied = true;
       if (keyResetTimer) clearTimeout(keyResetTimer);
       keyResetTimer = setTimeout(() => (apiKeyCopied = false), 1800);
@@ -55,7 +66,7 @@
   async function copyPrompt(): Promise<void> {
     try {
       await navigator.clipboard.writeText(
-        buildAgentSetupPrompt({ projectId, gatewayBaseUrl, apiKey }),
+        buildAgentSetupPrompt({ projectId, gatewayBaseUrl, apiKey: effectiveApiKey }),
       );
       copiedPrompt = true;
       if (promptResetTimer) clearTimeout(promptResetTimer);
@@ -65,18 +76,37 @@
       toast.error('Could not copy the setup prompt.');
     }
   }
+
+  async function createApiKey(): Promise<void> {
+    if (creatingApiKey) return;
+    creatingApiKey = true;
+    apiKeyCreateError = null;
+    try {
+      const created = await createProjectApiKey(apiClient.withProject(projectId), {
+        name: 'Onboarding API key',
+      });
+      createdApiKey = created.secretKey;
+      onApiKeyCreated?.(created.secretKey);
+      toast.success('API key created.');
+    } catch (error) {
+      apiKeyCreateError =
+        error instanceof Error ? error.message : 'Could not create an API key.';
+    } finally {
+      creatingApiKey = false;
+    }
+  }
 </script>
 
 <div class="connect-setup">
-  {#if apiKey}
-    <div class="api-key-row rounded-md border border-primary/20 bg-primary/5 px-3 py-2">
+  {#if effectiveApiKey}
+    <div class="api-key-row rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
       <div class="min-w-0">
         <div class="flex items-center gap-1.5">
           <KeyRound class="size-3.5 shrink-0 text-primary" />
-          <span class="text-label font-semibold">API key</span>
+          <span class="text-label font-medium">API key</span>
           <span class="text-caption text-muted-foreground">Shown once · included in setup</span>
         </div>
-        <code class="mt-1 block truncate font-mono text-caption text-foreground">{apiKey}</code>
+        <code class="mt-1 block truncate font-mono text-caption text-foreground">{effectiveApiKey}</code>
       </div>
       <Button
         type="button"
@@ -89,9 +119,47 @@
         {apiKeyCopied ? 'Copied' : 'Copy'}
       </Button>
     </div>
+  {:else}
+    <div class="api-key-row rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+      <div class="flex min-w-0 items-start gap-1.5">
+        <KeyRound class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+        <div class="min-w-0">
+          <span class="text-label font-medium text-foreground">API key not shown</span>
+          <p class="mt-0.5 text-caption leading-4 text-muted-foreground">
+            One-time keys can't be shown again after a reload or leaving this step. Create a new key
+            to fill the snippets below.
+          </p>
+          {#if apiKeyCreateError}
+            <p class="mt-1 text-caption text-destructive" role="alert">{apiKeyCreateError}</p>
+          {/if}
+        </div>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        class="h-8 shrink-0 gap-1.5 px-2.5 text-label"
+        disabled={creatingApiKey}
+        aria-busy={creatingApiKey}
+        onclick={() => void createApiKey()}
+      >
+        {#if creatingApiKey}
+          <LoaderCircle class="size-3.5 animate-spin" />
+          Creating…
+        {:else}
+          <KeyRound class="size-3.5" />
+          Create key
+        {/if}
+      </Button>
+    </div>
   {/if}
 
-  <ProjectSetupGuide {projectId} {apiBaseUrl} {apiKey} defaultGuide="hooks" />
+  <ProjectSetupGuide
+    {projectId}
+    {apiBaseUrl}
+    apiKey={effectiveApiKey}
+    {projectActivatedAt}
+    defaultGuide="hooks"
+  />
 
   {#if !desktopHost}
     <div class="agent-prompt-row">
@@ -101,15 +169,15 @@
         {/each}
       </span>
       <div class="min-w-0 flex-1">
-        <p class="text-label font-medium text-foreground">Using Claude Code, Codex, or Cursor?</p>
+        <p class="text-label font-medium text-foreground">Install with your coding agent</p>
         <p class="mt-0.5 text-caption leading-4 text-muted-foreground">
-          Paste a setup prompt and let your coding agent install the hooks itself.
+          Paste a setup prompt and let your agent choose an integration path.
         </p>
       </div>
       <Button
         type="button"
         variant={copiedPrompt ? 'secondary' : 'outline'}
-        class="h-9 shrink-0 gap-1.5 rounded-md px-3 text-label"
+        class="h-9 shrink-0 gap-1.5 px-3 text-label"
         onclick={() => void copyPrompt()}
       >
         {#if copiedPrompt}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
@@ -124,14 +192,14 @@
     display: flex;
     flex-direction: column;
     flex: 1;
-    min-height: 220px;
+    min-height: 0;
     flex-shrink: 0;
     gap: 12px;
   }
 
   .api-key-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 80px;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
   }
@@ -140,8 +208,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    border: 1px solid var(--border);
-    border-radius: 14px;
+    border: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+    border-radius: var(--radius-xl);
     background: var(--card);
     padding: 12px 14px;
   }
@@ -155,7 +223,7 @@
     place-items: center;
     gap: 2px;
     padding: 3px;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     background: var(--muted);
   }
 

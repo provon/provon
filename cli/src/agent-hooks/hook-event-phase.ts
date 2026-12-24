@@ -20,14 +20,17 @@ const PRE_COMPACT = 'precompact';
 
 const FORCE_ROOT_TOKENS = new Set([
   'stop',
+  'stopfailure',
   'sessionend',
   'sessionshutdown',
   'agentsettled',
+  'agentstop',
   'sessionidle',
   'turnend',
   'precompact',
   'postcompact',
   'subagentstop',
+  'postllmcall',
 ]);
 
 export function compactHookEvent(event: string | null | undefined): string {

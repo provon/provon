@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,27 @@ function spanCount(payload: unknown): number {
   return (
     p.resourceSpans?.[0]?.scopeSpans?.reduce((n, scope) => n + (scope.spans?.length ?? 0), 0) ?? 0
   );
+}
+
+function uploadedSpans(call: unknown): Array<{ startTimeUnixNano?: string; name?: string }> {
+  const payload = (
+    call as {
+      payload?: {
+        resourceSpans?: Array<{
+          scopeSpans?: Array<{ spans?: Array<{ startTimeUnixNano?: string }> }>;
+        }>;
+      };
+    }
+  )?.payload;
+  return (
+    payload?.resourceSpans?.flatMap((resource) =>
+      (resource.scopeSpans ?? []).flatMap((scope) => scope.spans ?? []),
+    ) ?? []
+  );
+}
+
+function uploadedStartMs(spans: ReturnType<typeof uploadedSpans>): number[] {
+  return spans.map((span) => Number(BigInt(span.startTimeUnixNano ?? '0') / 1_000_000n));
 }
 
 const target: ResolvedTraceTarget = {
@@ -150,6 +171,259 @@ describe('shipProjectedIncremental', () => {
     const uploaded = spanCount((uploadMock.mock.calls[0]![0] as { payload: unknown }).payload);
     // The one new assistant span; the unchanged root and first user span are omitted.
     expect(uploaded).toBe(1);
+  });
+});
+
+describe('new host evidence dispatch', () => {
+  function stubTraceTarget(): void {
+    vi.stubEnv(
+      'PROVON_TRACE_CONFIG',
+      JSON.stringify({
+        project_id: 'proj_new_host',
+        api_url: 'https://api.example.test',
+        otel_url: 'https://otel.example.test/v1',
+        api_key: 'sk_test',
+      }),
+    );
+    vi.stubEnv('PROVON_SESSION_STATE_FILE', path.join(dir, 'new-host-cp.json'));
+    vi.stubEnv('PROVON_TRACE_SYNC', '1');
+  }
+
+  it('projects Hermes v1.0.8 extra-nested post_llm_call payloads', async () => {
+    stubTraceTarget();
+    await dispatch(
+      ['hermes', 'postLlmCall'],
+      JSON.stringify({
+        hook_event_name: 'post_llm_call',
+        tool_name: null,
+        tool_input: null,
+        session_id: 'session_h',
+        cwd: '/repo',
+        profile: 'default',
+        extra: {
+          user_message: 'Run the tests.',
+          assistant_response: 'All tests passed.',
+          conversation_history: [{ role: 'user', content: 'Run the tests.' }],
+          model: 'test-model',
+          platform: 'cli',
+        },
+      }),
+    );
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    const call = uploadMock.mock.calls[0]![0];
+    const uploaded = JSON.stringify(call);
+    expect(uploaded).toContain('hermes:session_h');
+    expect(uploaded).toContain('All tests passed.');
+    const spans = uploadedSpans(call);
+    expect(spans.length).toBeGreaterThan(1);
+    expect(uploadedStartMs(spans).every((start) => start > 0)).toBe(true);
+  });
+
+  it('stays compatible with top-level Hermes fields', async () => {
+    stubTraceTarget();
+    await dispatch(
+      ['hermes', 'postLlmCall'],
+      JSON.stringify({
+        hook_event_name: 'post_llm_call',
+        session_id: 'session_top',
+        cwd: '/repo',
+        model: 'test-model',
+        conversation_history: [{ role: 'user', content: 'Run the tests.' }],
+        assistant_response: 'All tests passed.',
+      }),
+    );
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    const uploaded = JSON.stringify(uploadMock.mock.calls[0]![0]);
+    expect(uploaded).toContain('hermes:session_top');
+    expect(
+      spanCount((uploadMock.mock.calls[0]![0] as { payload: unknown }).payload),
+    ).toBeGreaterThan(1);
+  });
+
+  it('snapshots ZCode temporary transcripts with the payload session identity', async () => {
+    stubTraceTarget();
+    const transcriptPath = path.join(dir, 'zcode-transcript.jsonl');
+    writeFileSync(
+      transcriptPath,
+      JSON.stringify({
+        type: 'user',
+        uuid: 'zcode-u1',
+        timestamp: '2026-12-24T00:00:00.000Z',
+        message: { role: 'user', content: 'Check this file.' },
+      }),
+    );
+    await dispatch(
+      ['zcode', 'postToolUse'],
+      JSON.stringify({
+        hook_event_name: 'PostToolUse',
+        session_id: 'session_z',
+        cwd: '/repo',
+        transcript_path: transcriptPath,
+      }),
+    );
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(uploadMock.mock.calls[0]![0])).toContain('claude-code:session_z');
+  });
+
+  it('resolves Kimi wire transcripts from the session id when no path is present', async () => {
+    stubTraceTarget();
+    const kimiHome = path.join(dir, 'kimi-home');
+    const wireFile = path.join(
+      kimiHome,
+      'sessions',
+      'wd_workspace_abc',
+      'session_abc',
+      'agents',
+      'main',
+      'wire.jsonl',
+    );
+    mkdirSync(path.dirname(wireFile), { recursive: true });
+    writeFileSync(
+      wireFile,
+      JSON.stringify({
+        type: 'context.append_message',
+        message: {
+          role: 'user',
+          content: [{ type: 'text', text: 'Hello Kimi.' }],
+          id: 'msg_k1',
+          origin: { kind: 'user' },
+        },
+      }),
+    );
+    vi.stubEnv('KIMI_CODE_HOME', kimiHome);
+    await dispatch(
+      ['kimi', 'sessionStart'],
+      JSON.stringify({
+        hook_event_name: 'SessionStart',
+        session_id: 'session_abc',
+        cwd: '/repo',
+      }),
+    );
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(uploadMock.mock.calls[0]![0])).toContain('kimi:session_abc');
+  });
+
+  it('synthesizes TRAE event evidence with receive-time timestamps for PostToolUse payloads', async () => {
+    stubTraceTarget();
+    const before = Date.now();
+    await dispatch(
+      ['trae', 'postToolUse'],
+      JSON.stringify({
+        hook_event_name: 'PostToolUse',
+        session_id: 'session_t',
+        cwd: '/repo',
+        workspace_roots: ['/repo'],
+        tool_use_id: 'tool-t1',
+        tool_name: 'RunCommand',
+        tool_input: { command: 'pnpm test' },
+        tool_response: { output: 'tests passed' },
+      }),
+    );
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    const call = uploadMock.mock.calls[0]![0];
+    const uploaded = JSON.stringify(call);
+    expect(uploaded).toContain('trae:session_t');
+    expect(uploaded).toContain('RunCommand');
+    const spans = uploadedSpans(call);
+    expect(spans.length).toBeGreaterThan(1);
+    const starts = uploadedStartMs(spans);
+    expect(Math.min(...starts)).toBeGreaterThanOrEqual(before);
+    expect(new Set(starts).size).toBeGreaterThan(1);
+  });
+
+  it('uses the payload timestamp for TRAE synthetic records when present', async () => {
+    stubTraceTarget();
+    const eventTime = Date.UTC(2026, 11, 24, 1, 2, 3);
+    await dispatch(
+      ['trae', 'stop'],
+      JSON.stringify({
+        hook_event_name: 'Stop',
+        session_id: 'session_t_ts',
+        cwd: '/repo',
+        timestamp: eventTime,
+        last_assistant_message: 'Done.',
+      }),
+    );
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    const call = uploadMock.mock.calls[0]![0];
+    const starts = uploadedStartMs(uploadedSpans(call));
+    expect(Math.min(...starts)).toBe(eventTime);
+  });
+
+  it('projects WorkBuddy tree transcripts with the payload session identity', async () => {
+    stubTraceTarget();
+    const transcriptPath = path.join(dir, 'projects', '-repo', 'sess-w.jsonl');
+    mkdirSync(path.dirname(transcriptPath), { recursive: true });
+    writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({
+          id: 'u1',
+          type: 'message',
+          role: 'user',
+          parentId: '',
+          sessionId: 'parent-sess',
+          content: [{ type: 'input_text', text: 'Run tests.' }],
+        }),
+        JSON.stringify({
+          id: 'a1',
+          type: 'message',
+          role: 'assistant',
+          parentId: 'u1',
+          sessionId: 'parent-sess',
+          content: [{ type: 'output_text', text: 'Done.' }],
+        }),
+      ].join('\n'),
+    );
+    await dispatch(
+      ['workbuddy', 'stop'],
+      JSON.stringify({
+        hook_event_name: 'Stop',
+        session_id: 'sess-w',
+        cwd: '/repo',
+        transcript_path: transcriptPath,
+      }),
+    );
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    const uploaded = JSON.stringify(uploadMock.mock.calls[0]![0]);
+    expect(uploaded).toContain('workbuddy:sess-w');
+    expect(uploaded).toContain('Run tests.');
+  });
+
+  it('projects MiniMax canonical messages.jsonl payloads', async () => {
+    stubTraceTarget();
+    const sessionId = 'mvs_dispatch_1';
+    const encoded = Buffer.from(sessionId, 'utf8').toString('base64url');
+    const transcriptPath = path.join(
+      dir,
+      'v2',
+      'sessions',
+      '2026',
+      '12',
+      '24',
+      `10-00-00-000-session_${encoded}`,
+      'messages.jsonl',
+    );
+    mkdirSync(path.dirname(transcriptPath), { recursive: true });
+    writeFileSync(
+      transcriptPath,
+      JSON.stringify({
+        message_id: 'msg-m1',
+        turn_id: 'turn-1',
+        message: { role: 'user', content: 'Hello MiniMax.', timestamp: 1_700_000_000_000 },
+      }),
+    );
+    await dispatch(
+      ['minimax', 'sessionStart'],
+      JSON.stringify({
+        hook_event_name: 'SessionStart',
+        session_id: sessionId,
+        cwd: '/repo',
+        transcript_path: transcriptPath,
+      }),
+    );
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(uploadMock.mock.calls[0]![0])).toContain(`minimax:${sessionId}`);
   });
 });
 

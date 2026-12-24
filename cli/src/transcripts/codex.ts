@@ -24,6 +24,7 @@ import { sanitizeTranscriptValue, type TranscriptSanitizationOptions } from './s
 export interface ParseCodexJsonlInput {
   text: string;
   filePath?: string;
+  fallbackTimestampMs?: number;
   sanitization?: TranscriptSanitizationOptions;
 }
 
@@ -126,7 +127,13 @@ export function parseCodexJsonlTranscript(input: ParseCodexJsonlInput): AgentTra
     )
     .map(({ event }) => event);
   const resolvedSessionId = sessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
-  const normalized = normalizeTranscriptEvents(events, { cwd, version });
+  const normalized = normalizeTranscriptEvents(events, {
+    cwd,
+    version,
+    ...(input.fallbackTimestampMs !== undefined
+      ? { fallbackTimestampMs: input.fallbackTimestampMs }
+      : {}),
+  });
   const conversationId = transcriptConversationId('codex', resolvedSessionId);
 
   return {

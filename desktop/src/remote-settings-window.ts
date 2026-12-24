@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain, nativeTheme, type IpcMainInvokeEvent } from 'electron';
-import { join } from 'node:path';
+import { isExactMainFrameSender } from './desktop-shell.js';
 import { agentsWindowFrame, frameInsetsArgument } from './frame-geometry.js';
 import type { RemoteInput, RemoteOrigins, RemoteSource, SavedRemote } from './remote-config.js';
 import { relayFullscreen, windowBackgroundColor } from './window-chrome.js';
@@ -19,7 +19,7 @@ export type RemoteSettingsResult =
   | { ok: false; error: string; cancelled?: boolean };
 
 export interface RemoteSettingsOptions {
-  assetsDir: string;
+  pageUrl: string;
   preloadPath: string;
   backgroundColor?: string;
   getState(): Promise<RemoteSettingsState> | RemoteSettingsState;
@@ -41,10 +41,10 @@ export function createRemoteSettingsController(
   let resolveClosed: (() => void) | undefined;
 
   const isSettingsSender = (event: IpcMainInvokeEvent): boolean =>
-    Boolean(
-      settingsWindow &&
-      !settingsWindow.isDestroyed() &&
-      event.sender.id === settingsWindow.webContents.id,
+    isExactMainFrameSender(
+      event,
+      settingsWindow && !settingsWindow.isDestroyed() ? settingsWindow.webContents : undefined,
+      options.pageUrl,
     );
 
   ipcMain.handle('provon:remote:get', async (event) => {
@@ -114,13 +114,20 @@ export function createRemoteSettingsController(
     });
     settingsWindow = window;
     relayFullscreen(window);
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.on('will-navigate', (event, url) => {
+      if (url !== options.pageUrl) event.preventDefault();
+    });
+    window.webContents.on('will-redirect', (event) => {
+      event.preventDefault();
+    });
     window.on('closed', () => {
       if (settingsWindow === window) settingsWindow = undefined;
       resolveClosed?.();
       resolveClosed = undefined;
       closed = undefined;
     });
-    void window.loadFile(join(options.assetsDir, 'server.html'));
+    void window.loadURL(options.pageUrl);
     return closed;
   }
 

@@ -123,8 +123,7 @@ connector OAuth callbacks are documented in user guides and [Workspace](./worksp
 
 Body-limit exceptions: `/v1/guard` (both guard routes) uses **512 KiB**, and the OTLP signal routes
 `/v1/traces`, `/v1/logs`, `/v1/metrics` set their own decoded limit (10 MiB default). Oversized
-bodies receive `413 PAYLOAD_TOO_LARGE` (the guard route itself may return
-`413 GUARD_PAYLOAD_TOO_LARGE`).
+bodies receive `413 PAYLOAD_TOO_LARGE`.
 
 Common error envelope:
 

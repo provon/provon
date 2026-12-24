@@ -1,6 +1,32 @@
+import { isAntigravityTranscriptRecord, parseAntigravityTranscript } from './antigravity.js';
 import { parseClaudeCodeJsonlTranscript } from './claude-code.js';
+import {
+  isCodebuddyTranscriptPath,
+  isCodebuddyTranscriptRecord,
+  parseCodebuddyTranscript,
+} from './codebuddy.js';
 import { parseCodexJsonlTranscript } from './codex.js';
+import {
+  isCopilotEventRecord,
+  isCopilotTranscriptPath,
+  parseCopilotTranscript,
+} from './copilot.js';
+import {
+  isCursorTranscriptPath,
+  isCursorTranscriptRecord,
+  parseCursorTranscript,
+} from './cursor.js';
+import { isDroidTranscriptPath, isDroidTranscriptRecord, parseDroidTranscript } from './droid.js';
+import { isKimiTranscriptRecord, parseKimiTranscript } from './kimi.js';
+import {
+  isMinimaxCompatibleTranscriptPath,
+  isMinimaxCompatibleTranscriptRecord,
+  isMinimaxTranscriptRecord,
+  parseMinimaxTranscript,
+} from './minimax.js';
 import { parsePiTranscript } from './pi.js';
+import { isQwenTranscriptPath, isQwenTranscriptRecord, parseQwenTranscript } from './qwen.js';
+import { isWorkbuddyTranscriptRecord, parseWorkbuddyTranscript } from './workbuddy.js';
 import type { TranscriptSanitizationOptions } from './sanitization.js';
 import type { AgentTranscript, AgentTranscriptSource } from './transcript.js';
 
@@ -9,15 +35,29 @@ export interface ParseAgentTranscriptInput {
   filePath?: string;
   sanitization?: TranscriptSanitizationOptions;
   sourceOverride?: AgentTranscriptSource;
+  /** Fallback identity when a transient transcript carries no host session id. */
+  fallbackSessionId?: string;
+  /** Deterministic base time for records that carry no timestamps (usually file time). */
+  fallbackTimestampMs?: number;
 }
 
 export interface AgentTranscriptDetection {
   source: AgentTranscriptSource;
   format:
     | 'claude-code-jsonl'
+    | 'codebuddy-jsonl'
     | 'codex-jsonl'
+    | 'copilot-jsonl'
+    | 'cursor-jsonl'
+    | 'droid-jsonl'
     | 'pi-jsonl'
     | 'pi-json'
+    | 'qwen-jsonl'
+    | 'antigravity-jsonl'
+    | 'kimi-jsonl'
+    | 'minimax-jsonl'
+    | 'minimax-compatible-jsonl'
+    | 'workbuddy-jsonl'
     | 'generic-json'
     | 'generic-jsonl';
 }
@@ -28,10 +68,24 @@ export function parseAgentTranscript(input: ParseAgentTranscriptInput): AgentTra
 
   if (source === 'codex') return parseCodexJsonlTranscript(input);
   if (source === 'pi') return parsePiTranscript(input);
+  if (source === 'hermes') return parsePiTranscript({ ...input, source: 'hermes' });
+  if (source === 'antigravity') return parseAntigravityTranscript(input);
+  if (source === 'kimi') return parseKimiTranscript(input);
+  if (source === 'minimax') {
+    if (detection.format === 'minimax-jsonl') return parseMinimaxTranscript(input);
+    return parseClaudeCodeJsonlTranscript({ ...input, source: 'minimax' });
+  }
+  if (source === 'codebuddy') return parseCodebuddyTranscript(input);
+  if (source === 'droid') return parseDroidTranscript(input);
+  if (source === 'qwen') return parseQwenTranscript(input);
+  if (source === 'cursor') return parseCursorTranscript(input);
+  if (source === 'copilot') return parseCopilotTranscript(input);
+  if (source === 'trae') return parsePiTranscript({ ...input, source: 'trae' });
+  if (source === 'workbuddy') return parseWorkbuddyTranscript(input);
   if (source === 'generic') {
     return parsePiTranscript({ ...input, source: 'generic' });
   }
-  return parseClaudeCodeJsonlTranscript(input);
+  return parseClaudeCodeJsonlTranscript({ ...input, source: 'claude-code' });
 }
 
 export function detectAgentTranscriptFormat(input: {
@@ -39,16 +93,95 @@ export function detectAgentTranscriptFormat(input: {
   filePath?: string;
 }): AgentTranscriptDetection {
   const records = sampleRecords(input.text);
+  const filePath = input.filePath;
   if (records.some(isCodexRecord)) {
     return {
       source: 'codex',
       format: 'codex-jsonl',
     };
   }
+  if (records.some(isAntigravityTranscriptRecord)) {
+    return {
+      source: 'antigravity',
+      format: 'antigravity-jsonl',
+    };
+  }
+  if (records.some(isKimiTranscriptRecord)) {
+    return {
+      source: 'kimi',
+      format: 'kimi-jsonl',
+    };
+  }
+  if (records.some(isMinimaxTranscriptRecord)) {
+    return {
+      source: 'minimax',
+      format: 'minimax-jsonl',
+    };
+  }
+  if (
+    records.some(isMinimaxCompatibleTranscriptRecord) ||
+    (isMinimaxCompatibleTranscriptPath(filePath) && records.some(isClaudeCodeRecord))
+  ) {
+    return {
+      source: 'minimax',
+      format: 'minimax-compatible-jsonl',
+    };
+  }
+  if (
+    records.some(isCodebuddyTranscriptRecord) ||
+    (isCodebuddyTranscriptPath(filePath) && records.length > 0)
+  ) {
+    return {
+      source: 'codebuddy',
+      format: 'codebuddy-jsonl',
+    };
+  }
+  if (records.some(isWorkbuddyTranscriptRecord)) {
+    return {
+      source: 'workbuddy',
+      format: 'workbuddy-jsonl',
+    };
+  }
+  if (
+    records.some(isDroidTranscriptRecord) ||
+    (isDroidTranscriptPath(filePath) && records.length > 0)
+  ) {
+    return {
+      source: 'droid',
+      format: 'droid-jsonl',
+    };
+  }
+  if (
+    records.some(isQwenTranscriptRecord) ||
+    (isQwenTranscriptPath(filePath) && records.length > 0)
+  ) {
+    return {
+      source: 'qwen',
+      format: 'qwen-jsonl',
+    };
+  }
+  if (
+    records.some(isCopilotEventRecord) ||
+    (isCopilotTranscriptPath(filePath) && records.length > 0)
+  ) {
+    return {
+      source: 'copilot',
+      format: 'copilot-jsonl',
+    };
+  }
+  if (
+    records.some(isCursorTranscriptRecord) ||
+    (isCursorTranscriptPath(filePath) && records.length > 0)
+  ) {
+    return {
+      source: 'cursor',
+      format: 'cursor-jsonl',
+    };
+  }
   if (records.some(isPiRecord)) {
     return {
       source: 'pi',
-      format: input.filePath?.toLowerCase().endsWith('.json') ? 'pi-json' : 'pi-jsonl',
+      format: filePath?.toLowerCase().endsWith('.json') ? 'pi-json' : 'pi-jsonl',
     };
   }
   if (records.some(isClaudeCodeRecord)) {
@@ -60,13 +193,18 @@ export function detectAgentTranscriptFormat(input: {
   if (records.some(isGenericMessageRecord)) {
     return {
       source: 'generic',
-      format: input.filePath?.toLowerCase().endsWith('.json') ? 'generic-json' : 'generic-jsonl',
+      format: filePath?.toLowerCase().endsWith('.json') ? 'generic-json' : 'generic-jsonl',
     };
   }
   return {
     source: 'generic',
-    format: input.filePath?.toLowerCase().endsWith('.json') ? 'generic-json' : 'generic-jsonl',
+    format: filePath?.toLowerCase().endsWith('.json') ? 'generic-json' : 'generic-jsonl',
   };
+}
+
+/** Whether the sampled text contains at least one parseable JSON record. */
+export function hasTranscriptRecords(text: string): boolean {
+  return sampleRecords(text).length > 0;
 }
 
 function sampleRecords(text: string): Record<string, unknown>[] {

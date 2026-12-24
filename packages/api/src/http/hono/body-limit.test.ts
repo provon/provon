@@ -128,6 +128,9 @@ describe('API request body limits', () => {
     });
 
     expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'PAYLOAD_TOO_LARGE' },
+    });
     expect(handler).not.toHaveBeenCalled();
   });
 

@@ -122,6 +122,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@provon/agent-catalog": "workspace:*",
     "@provon/rules": "workspace:*",
     "@provon/telemetry-schema": "workspace:*"
   },

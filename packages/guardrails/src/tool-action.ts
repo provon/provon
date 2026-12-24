@@ -16,6 +16,11 @@ const SHELL_TOOLS = new Set([
   'exec_command_tool',
   'run_terminal_cmd',
   'terminal',
+  'run_command',
+  'runcommand',
+  'execute',
+  'run_shell_command',
+  'run_code',
 ]);
 
 const FILE_WRITE_TOOLS = new Set([
@@ -29,6 +34,8 @@ const FILE_WRITE_TOOLS = new Set([
   'create_file',
   'notebookedit',
   'notebook_edit',
+  'patch',
+  'code_action',
 ]);
 
 const NETWORK_TOOLS = new Set([
@@ -36,7 +43,9 @@ const NETWORK_TOOLS = new Set([
   'web_fetch',
   'websearch',
   'web_search',
+  'search_web',
   'fetch',
+  'fetchurl',
   'http',
 ]);
 
@@ -77,7 +86,7 @@ export function networkToolTarget(argumentsValue: unknown): PendingToolNetworkTa
 
 export function fileWriteTargets(argumentsValue: unknown): string[] {
   if (!isRecord(argumentsValue)) return [];
-  return ['file_path', 'path', 'notebook_path', 'target_file']
+  return ['file_path', 'path', 'notebook_path', 'target_file', 'Path']
     .map((key) => argumentsValue[key])
     .filter((value): value is string => typeof value === 'string' && value.length > 0)
     .slice(0, 32);

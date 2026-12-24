@@ -24,6 +24,10 @@
       "default": "./dist/workbench-build/vite-plugin.js"
     },
     "./workbench-build/*": "./workbench-build/*",
+    "./desktop-shell/bridge": {
+      "types": "./src/lib/desktop-shell/bridge.ts",
+      "default": "./src/lib/desktop-shell/bridge.ts"
+    },
     "./src/*": "./src/*"
   },
   "files": [
@@ -45,6 +49,7 @@
   "dependencies": {
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
+    "@provon/agent-catalog": "workspace:*",
     "@provon/connectors": "workspace:*",
     "@provon/diagnostics": "workspace:*",
     "@provon/gateway": "workspace:*",

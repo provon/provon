@@ -1,12 +1,15 @@
-// Package provon is the official Go client for the Provon guardrail evaluation
-// API. It evaluates a pending tool call before an agent executes it and returns
-// an allow, deny, or ask decision.
+// Package provon is the official Go client for the Provon public HTTP API.
 //
-// The client is a dependency-free integration path over POST /v1/guard. Use
-// Client.EvaluateToolCall or Client.EnforceToolCall with the friendly
-// EvaluateToolCallInput shape, Client.Evaluate or Client.Enforce with a fully
-// assembled EvaluationRequest envelope, GuardSession for incremental
-// conversation state, and Client.MemoryContext for project memory injection.
+// Methods are grouped by HTTP route family:
+//
+//   - Client.Guard: synchronous allow, deny, or ask decisions for a pending
+//     tool call (POST /v1/guard) and GuardSession conversation state.
+//   - Client.Memories: project memory context and memory records (/v1/memories...).
+//   - Client.Traces: OTLP trace ingest and trace reads (/v1/traces...).
+//
+// Pass a ProjectID in per-call options to target the /v1/projects/:projectId/...
+// twin where the API provides one. The client has zero dependencies beyond the
+// Go standard library.
 package provon
 
 import "time"

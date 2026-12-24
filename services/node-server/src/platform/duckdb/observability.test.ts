@@ -728,7 +728,8 @@ describe('real DuckDB span and summary regression behavior', () => {
 
       const reader = new DuckDBTraceStore({ executor: local, tableShape: 'append-only' });
       const overview = await reader.getTraceOverview('p', 'overview-trace');
-      expect(overview.summary?.spanCount).toBe(2);
+      if (!overview) throw new Error('expected trace overview');
+      expect(overview.summary.spanCount).toBe(2);
       expect(overview.spanSummaries.map((item) => item.spanId)).toEqual(['a', 'b']);
       expect(overview.totalSpanCount).toBe(2);
     } finally {

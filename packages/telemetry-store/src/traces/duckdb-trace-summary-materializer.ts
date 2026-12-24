@@ -12,6 +12,7 @@ import { DEFAULT_SPANS_TABLE, DEFAULT_TRACE_SUMMARIES_TABLE } from '../schema/ta
 import {
   nonEmptyUnique,
   textValuesCte,
+  traceSummaryEventDateExpression,
   traceSummaryProjection,
 } from './trace-summary-projection.js';
 
@@ -79,7 +80,7 @@ export class DuckDBTraceSummaryMaterializer {
         sourceTable: this.spansTable,
         projectId,
         traceFilter: traceIdInFilter(normalized),
-        eventDate: sql`min(event_date)`,
+        eventDate: traceSummaryEventDateExpression(),
         arrayAggregate: 'list',
       })}
     `),

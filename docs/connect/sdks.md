@@ -1,18 +1,23 @@
 ---
-description: Official Provon SDKs — TypeScript (@provon/sdk), Python (provon), and Go (github.com/provon/provon/sdk/go) for guard decisions, session state and decision evidence.
-updated: 2026-12-19
+description: Official Provon SDKs — TypeScript (@provon/sdk), Python (provon), and Go (github.com/provon/provon/sdk/go) clients for the public HTTP API grouped by route family: guard, memories, and traces.
+updated: 2026-12-24
 ---
 
 # SDKs
 
-The official SDKs are the supported programmatic way to connect your own runtime to Provon. Construct one with a project API key (and optional base URL); the project is derived from the key. Use `evaluateToolCall` before a tool runs, or `enforceToolCall` to apply the same fail-mode, action-hash and ask policies as installed agent hooks.
+The official SDKs are the supported programmatic way to connect your own runtime to Provon.
+Construct one with a project API key (and optional base URL); the project is derived from the key.
+All three are clients for the Provon public HTTP API organized by HTTP route family: `guard`,
+`memories`, and `traces`. Use `guard.decide(...)` before a tool runs — it validates the request,
+verifies the returned action hash, and applies your host policy (`onFailure`, `onAsk`) to return a
+`GuardVerdict`; `guard.session(...)` adds conversation state. Pass a project id per call to target
+the `/v1/projects/:projectId/...` twin where the API provides one.
 
 ```mermaid
 flowchart LR
-  A["Your app"] --> B["GuardSession / evaluateToolCall()"]
-  A --> C["enforceToolCall()"]
-  B --> E["Guard evaluation"]
-  C --> E
+  A["Your app"] --> B["TypeScript · Python · Go"]
+  B --> G["guard · memories · traces"]
+  G --> E["Provon HTTP API"]
   E --> D{"allow / deny / ask"}
 ```
 
@@ -32,20 +37,30 @@ flowchart LR
 
 ## What the SDKs provide
 
-| Capability                                 | What it does                                                                                                                                                                                                                                                   |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `evaluateToolCall(...)`                    | Friendly typed input for every pending tool-call kind, including `mcp`, `network`, `file_write`, `files` and `argumentsTruncated`. Returns a typed result with `allowed`, `denied`, `requiresConfirmation` helpers.                                            |
-| `enforceToolCall(...)`                     | Applies the agent-hook safety semantics: `failMode` (`open`/`closed`), always deny on `401`/`403`/`413`, action-hash verification, `not_evaluated`/failed-review handling, cursor-rejection recovery and an ask policy (`deny` by default, optional `return`). |
-| `GuardSession`                             | Owns conversation state: cursor, delivered entry ids, retained root instructions and sticky compaction via a pluggable store. Callers can pass the recent transcript window idempotently.                                                                      |
-| `evaluate(envelope)` / `enforce(envelope)` | Low-level raw-envelope escape hatch for host adapters that already assemble the wire contract.                                                                                                                                                                 |
-| Decision evidence                          | Requests opt into Trace decision recording (`x-provon-record-decision`); pass trace/parent-span headers to join your host trace.                                                                                                                               |
-| `memoryContext(...)`                       | Fetches the bounded, pre-framed project memory block for `baseline` or `recall` injection (4s best-effort timeout).                                                                                                                                            |
-| Per-call transport                         | Static/per-call headers, `timeoutMs`/timeout override, caller cancellation (TypeScript `AbortSignal`, Go `context.Context`).                                                                                                                                   |
+| Capability          | TypeScript (`@provon/sdk`)                                                   | Python (`provon`)                                                            | Go module                                                                            |
+| ------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Guard decision      | `guard.decide(request, options?)` returns a `GuardVerdict`                   | `client.guard.decide(request, ...)` returns a `GuardVerdict`                 | `client.Guard.Decide(ctx, request, options...)`                                      |
+| Host failure policy | `failureHandling` / `onFailure`: `'throw'` (default), `'open'`, `'closed'`   | `failure_handling` / `on_failure`: `"throw"` (default), `"open"`, `"closed"` | `WithFailureHandling` / `OnFailure` (`FailureThrow`, `FailureOpen`, `FailureClosed`) |
+| Ask policy          | `onAsk`: `'deny'` (default), `'return'`                                      | `on_ask`: `"deny"` (default), `"return"`                                     | `OnAsk`: `AskPolicyDeny` (default), `AskPolicyReturn`                                |
+| Conversation state  | `guard.session({ conversationId })` with compare-and-set `GuardSessionStore` | `client.guard.session(conversation_id=...)` with CAS store                   | `client.Guard.Session(...)` with CAS store                                           |
+| Raw envelope        | `guard.decideEnvelope(envelope, options?)`                                   | `client.guard.decide_envelope(envelope, ...)`                                | `client.Guard.DecideEnvelope(ctx, envelope, ...)`                                    |
+| Memories            | `memories.context/list/search/sync/get/update/delete`                        | `client.memories.context/list/search/sync/get/update/delete`                 | `client.Memories.Context/List/Search/Sync/Get/Update/Delete`                         |
+| Traces              | `traces.ingest/ingestBytes/list/get/spans`                                   | `client.traces.ingest/ingest_bytes/list/get/spans`                           | `client.Traces.Ingest/IngestBytes/List/Get/Spans`                                    |
+| Decision evidence   | `recordDecision` (default on) plus `traceId` / `parentSpanId`                | `record_decision` plus `trace_id` / `parent_span_id`                         | `WithRecordDecision` plus `TraceID` / `ParentSpanID`                                 |
+| Per-call transport  | `signal`, `timeoutMs`, `headers`, `projectId`                                | `timeout`, `headers`, `project_id`                                           | `context.Context`, `Headers`, `ProjectID`                                            |
+
+`guard.decide` accepts the full pending tool-call contract, including `mcp`, `network`,
+`file_write`, `files` and `argumentsTruncated`, and applies the same safety semantics as installed
+agent hooks: action-hash verification, always deny on `401`/`403`/`413`, `not_evaluated`/failed
+review handling, cursor-rejection recovery and an ask policy. Failure handling defaults to `throw`;
+use `closed` when unguarded execution during an outage is unacceptable.
 
 All three SDKs authenticate with `Authorization: Bearer <project_api_key>` and default the base URL to `https://api.provon.dev`; point it at a self-hosted origin otherwise. They cover the **tool-execution boundary** and do not proxy model traffic.
 
 > [!NOTE]
-> The SDKs include memory context retrieval for agent-side injection. Memory management and sync still use the [Memory REST API](../api/memories.md) and the file-first `MEMORY.md` loop — see [Memory injection](../memory/injection.md).
+> All three SDKs cover the memory management routes and the trace ingest/read routes directly, and
+> validate responses strictly before returning typed objects. For file-first agent injection, see
+> [Memory injection](../memory/injection.md).
 
 ## Not writing code?
 

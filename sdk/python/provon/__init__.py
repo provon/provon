@@ -1,71 +1,127 @@
 """Provon official Python SDK.
 
-Synchronous client and stateful session for the Provon guardrail evaluation
-API.
+The official client for the Provon public HTTP API. Methods are grouped by
+HTTP route family: ``client.guard`` (POST /v1/guard and GuardSession),
+``client.memories`` (/v1/memories...), and ``client.traces`` (/v1/traces...).
 
 Example::
 
-    from provon import Provon
+    from provon import GuardRequest, Provon, ToolCall, user_message
 
-    client = Provon(api_key="pvk_...", fail_mode="closed")
-    decision = client.enforce_tool_call(
-        name="bash",
-        conversation_id="conv_...",
-        kind="shell",
-        arguments={"command": "npm test"},
-        delta=[{"role": "user", "content": "Run the test suite"}],
+    client = Provon(api_key="pvk_...", failure_handling="closed")
+
+    verdict = client.guard.decide(
+        GuardRequest(
+            conversation_id="conv_...",
+            tool_call=ToolCall(
+                kind="shell",
+                name="bash",
+                arguments={"command": "npm test"},
+            ),
+            delta=[user_message("Run the test suite")],
+        )
     )
-    if not decision.allowed:
-        raise RuntimeError(decision.reason)
+    if not verdict.allowed:
+        raise RuntimeError(verdict.reason or "Blocked by Provon")
 """
 
 from ._version import __version__
-from .action_hash import action_hash
-from .async_client import AsyncProvon
-from .async_session import AsyncGuardSession
-from .client import DEFAULT_BASE_URL, Provon
-from .errors import (
-    ProvonAPIError,
-    ProvonError,
-    ProvonNetworkError,
-    ProvonTimeout,
-)
-from .models import (
-    Assessment,
-    EnforcementResult,
-    EvaluateResult,
-    Failure,
-    Location,
-    MemoryContext,
-    Rule,
-)
+from .client import AsyncProvon, Provon
+from .errors import ProvonError
 from .session import (
+    AsyncGuardSession,
     GuardSession,
-    GuardSessionState,
     GuardSessionStore,
-    InMemoryGuardSessionStore,
+    MemoryGuardSessionStore,
+)
+from .types import (
+    AgentInfo,
+    Assessment,
+    EvaluationFailure,
+    GuardEnforcementError,
+    GuardEvaluation,
+    GuardRequest,
+    GuardSessionRecord,
+    GuardSessionState,
+    GuardVerdict,
+    McpTarget,
+    MemoryCitation,
+    MemoryContext,
+    MemoryDeleteResult,
+    MemoryList,
+    MemoryRecord,
+    MemorySyncEntry,
+    MemorySyncResult,
+    MemorySynced,
+    NetworkTarget,
+    ProjectInstruction,
+    RuleDetail,
+    RuleLocation,
+    RuntimeInfo,
+    SessionRequest,
+    ToolCall,
+    TraceIngestResult,
+    TraceList,
+    TraceOverview,
+    TraceOverviewSummary,
+    TracePagination,
+    TraceSpan,
+    TraceSpanEvent,
+    TraceSpanList,
+    TraceSpanSummary,
+    TraceSummary,
+    TranscriptEntry,
+    WorkspaceInfo,
+    assistant_message,
+    user_message,
 )
 
 __all__ = [
     "Provon",
     "AsyncProvon",
-    "AsyncGuardSession",
     "ProvonError",
-    "ProvonAPIError",
-    "ProvonTimeout",
-    "ProvonNetworkError",
-    "EvaluateResult",
-    "EnforcementResult",
-    "MemoryContext",
-    "Assessment",
-    "Rule",
-    "Location",
-    "Failure",
     "GuardSession",
-    "GuardSessionState",
+    "AsyncGuardSession",
     "GuardSessionStore",
-    "InMemoryGuardSessionStore",
-    "action_hash",
-    "DEFAULT_BASE_URL",
+    "MemoryGuardSessionStore",
+    "GuardSessionState",
+    "GuardSessionRecord",
+    "GuardRequest",
+    "SessionRequest",
+    "ToolCall",
+    "TranscriptEntry",
+    "McpTarget",
+    "NetworkTarget",
+    "RuntimeInfo",
+    "AgentInfo",
+    "WorkspaceInfo",
+    "ProjectInstruction",
+    "user_message",
+    "assistant_message",
+    "Assessment",
+    "RuleLocation",
+    "RuleDetail",
+    "EvaluationFailure",
+    "GuardEvaluation",
+    "GuardEnforcementError",
+    "GuardVerdict",
+    "MemoryCitation",
+    "MemoryRecord",
+    "MemoryContext",
+    "MemoryList",
+    "MemorySyncEntry",
+    "MemorySynced",
+    "MemorySyncResult",
+    "MemoryDeleteResult",
+    "TraceIngestResult",
+    "TracePagination",
+    "TraceSummary",
+    "TraceList",
+    "TraceOverviewSummary",
+    "TraceSpanSummary",
+    "TraceOverview",
+    "TraceSpanEvent",
+    "TraceSpan",
+    "TraceSpanList",
     "__version__",
 ]

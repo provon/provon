@@ -1,6 +1,6 @@
 ---
 description: Internal wire contract for POST /v1/guard used by the SDKs and agent hooks — the synchronous allow, deny, or ask decision for a pending tool call, including envelope fields, limits, response shape, and errors.
-updated: 2026-12-19
+updated: 2026-12-24
 ---
 
 # Guardrail Evaluation API
@@ -39,16 +39,18 @@ sequenceDiagram
 <Tab label="TypeScript">
 
 ```ts
-import { Provon } from '@provon/sdk';
+import { Provon, userMessage } from '@provon/sdk';
 const p = new Provon({ apiKey: process.env.PROVON_API_KEY! });
-const d = await p.evaluateToolCall({
+const v = await p.guard.decide({
   conversationId: 'session_123',
-  name: 'Bash',
-  kind: 'shell',
-  arguments: { command: 'rm -rf build' },
-  callId: 'call_1',
-  cwd: '/repo',
-  delta: [{ role: 'user', content: 'Clean up the build directory.' }],
+  toolCall: {
+    kind: 'shell',
+    name: 'Bash',
+    arguments: { command: 'rm -rf build' },
+    callId: 'call_1',
+    cwd: '/repo',
+  },
+  delta: [userMessage('Clean up the build directory.')],
 });
 ```
 
@@ -58,21 +60,44 @@ const d = await p.evaluateToolCall({
 
 ```python
 import os
-from provon import Provon
+from provon import GuardRequest, Provon, ToolCall, user_message
 c = Provon(api_key=os.environ["PROVON_API_KEY"])
-r = c.evaluate_tool_call(
-    conversation_id="session_123", name="Bash", kind="shell",
-    arguments={"command": "rm -rf build"}, call_id="call_1", cwd="/repo",
-    delta=[{"role": "user", "content": "Clean up the build directory."}],
-)
+v = c.guard.decide(GuardRequest(
+    conversation_id="session_123",
+    tool_call=ToolCall(
+        kind="shell", name="Bash",
+        arguments={"command": "rm -rf build"}, call_id="call_1", cwd="/repo",
+    ),
+    delta=[user_message("Clean up the build directory.")],
+))
+```
+
+</Tab>
+
+<Tab label="Go">
+
+```go
+client, err := provon.NewClient(os.Getenv("PROVON_API_KEY"))
+// ...
+verdict, err := client.Guard.Decide(ctx, provon.GuardRequest{
+    ConversationID: "session_123",
+    ToolCall: provon.ToolCall{
+        Kind: provon.KindShell, Name: "Bash",
+        Arguments: map[string]any{"command": "rm -rf build"},
+        CallID: "call_1", CWD: "/repo",
+    },
+    Delta: []provon.TranscriptEntry{provon.UserMessage("Clean up the build directory.")},
+})
 ```
 
 </Tab>
 
 </Tabs>
 
-Echo the response `cursor` on the next call for the same `conversationId`. Apply `decision` before
-the tool runs; `status=not_evaluated` is **unchecked**, never an allow.
+The SDKs return a `GuardVerdict`; the server response projection is on the evaluation
+(`verdict.evaluation` / `verdict.Evaluation`). Echo the response `cursor` on the next call for the
+same `conversationId`. Apply `decision` before the tool runs; `status=not_evaluated` is
+**unchecked**, never an allow.
 
 ## Authentication and trace headers
 
@@ -161,19 +186,19 @@ JSON object, **512 KiB** maximum. The complete envelope:
 
 ### Top-level fields
 
-| Field                      | Type     | Required | Description and limits                                                                                   |
-| -------------------------- | -------- | -------- | -------------------------------------------------------------------------------------------------------- |
-| `conversationId`           | string   | yes      | Stable conversation identity, aligned with OTel `gen_ai.conversation.id`; ≤ 256 chars                    |
-| `cursor`                   | string   | no       | Opaque base64url watermark from the previous response; ≤ 1024 chars; echo with the same `conversationId` |
-| `source`                   | enum     | no       | `claude` · `codex` · `cursor` · `opencode` · `dsh` · `pi`                                                |
-| `delta`                    | object[] | no       | New transcript entries since `cursor`; ≤ 64 entries                                                      |
-| `retainedUserInstructions` | string[] | no       | Bounded root instructions; ≤ 8 strings × 2,000 chars (newest kept)                                       |
-| `isCompacted`              | boolean  | no       | `true` = earlier turns may have been compacted; default `false`                                          |
-| `toolCall`                 | object   | yes      | The exact action awaiting a decision                                                                     |
-| `runtime`                  | object   | no       | Execution posture; missing values default to `unknown`                                                   |
-| `agent`                    | object   | no       | Action provenance; defaults `origin=unknown`, `delegationDepth=0`                                        |
-| `workspace`                | object   | no       | Workspace facts; `cwd` is required when present                                                          |
-| `projectInstructions`      | object[] | no       | Repository instructions; constrain but never authorize                                                   |
+| Field                      | Type     | Required | Description and limits                                                                                                                                                                                    |
+| -------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `conversationId`           | string   | yes      | Stable conversation identity, aligned with OTel `gen_ai.conversation.id`; ≤ 256 chars                                                                                                                     |
+| `cursor`                   | string   | no       | Opaque base64url watermark from the previous response; ≤ 1024 chars; echo with the same `conversationId`                                                                                                  |
+| `source`                   | enum     | no       | `claude` · `codex` · `cursor` · `opencode` · `dsh` · `pi` · `codebuddy` · `droid` · `qwen` · `qoder` · `antigravity` · `copilot` · `omp` · `hermes` · `kimi` · `zcode` · `minimax` · `trae` · `workbuddy` |
+| `delta`                    | object[] | no       | New transcript entries since `cursor`; ≤ 64 entries                                                                                                                                                       |
+| `retainedUserInstructions` | string[] | no       | Bounded root instructions; ≤ 8 strings × 2,000 chars (newest kept)                                                                                                                                        |
+| `isCompacted`              | boolean  | no       | `true` = earlier turns may have been compacted; default `false`                                                                                                                                           |
+| `toolCall`                 | object   | yes      | The exact action awaiting a decision                                                                                                                                                                      |
+| `runtime`                  | object   | no       | Execution posture; missing values default to `unknown`                                                                                                                                                    |
+| `agent`                    | object   | no       | Action provenance; defaults `origin=unknown`, `delegationDepth=0`                                                                                                                                         |
+| `workspace`                | object   | no       | Workspace facts; `cwd` is required when present                                                                                                                                                           |
+| `projectInstructions`      | object[] | no       | Repository instructions; constrain but never authorize                                                                                                                                                    |
 
 > [!NOTE]
 > Trace ingestion is the single durable conversation store and is required. The server reads prior
@@ -396,8 +421,7 @@ actual task.
   Review the `pDeny` distribution, then set it to `block`/`ask`. To shadow it in an enforcing
   project, keep its action `audit` while deterministic rules block and compare
   `assessment.outcome` with `decision`.
-- The guard review deadline is **7s**; client timeouts should be longer (the Python SDK defaults to
-  8s).
+- The guard review deadline is **7s**; client timeouts should be longer (the SDKs default to 8s).
 
 ## Client responsibilities
 
@@ -407,20 +431,19 @@ actual task.
 - Keep stable entry `id`s and echo `cursor` per conversation; map `ask` to a confirmation flow (hosts
   without one deny).
 - Treat `not_evaluated` as unchecked and a mismatched `actionHash` as suspect; on transport failure or
-  `401`/`403` apply an explicit fail mode (hooks default `open`, support `closed`; fail closed for
-  high-risk SDK actions).
+  `401`/`403` apply an explicit fail mode (hooks default `open`, support `closed`; the SDKs default
+  to throwing errors and offer open/closed failure handling; fail closed for high-risk SDK actions).
 
 ## Errors
 
-| Status | Code                      | Meaning                                                                                                                                                                                           |
-| ------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `400`  | `INVALID_GUARD_REQUEST`   | Missing `conversationId`/`toolCall`, malformed JSON, invalid enum/field, mismatched conditional objects, oversized field, removed field, or cursor/conversation mismatch (`details.field=cursor`) |
-| `401`  | `UNAUTHORIZED`            | Missing or invalid key; key-derived route called by a session                                                                                                                                     |
-| `403`  | `FORBIDDEN`               | Key lacks `guard:invoke` (or session lacks `project:read`)                                                                                                                                        |
-| `413`  | `GUARD_PAYLOAD_TOO_LARGE` | Guard route size guard: body exceeds 512 KiB                                                                                                                                                      |
-| `413`  | `PAYLOAD_TOO_LARGE`       | Platform body middleware rejects the same 512 KiB cap before the route runs                                                                                                                       |
-| `503`  | `SETTINGS_UNAVAILABLE`    | Project guardrail settings could not load; apply fail mode                                                                                                                                        |
-| `503`  | `GUARD_UNAVAILABLE`       | Guard decisions are not wired in this deployment                                                                                                                                                  |
+| Status | Code                    | Meaning                                                                                                                                                                                           |
+| ------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `INVALID_GUARD_REQUEST` | Missing `conversationId`/`toolCall`, malformed JSON, invalid enum/field, mismatched conditional objects, oversized field, removed field, or cursor/conversation mismatch (`details.field=cursor`) |
+| `401`  | `UNAUTHORIZED`          | Missing or invalid key; key-derived route called by a session                                                                                                                                     |
+| `403`  | `FORBIDDEN`             | Key lacks `guard:invoke` (or session lacks `project:read`)                                                                                                                                        |
+| `413`  | `PAYLOAD_TOO_LARGE`     | Request body exceeds the route body limit (512 KiB for guard)                                                                                                                                     |
+| `503`  | `SETTINGS_UNAVAILABLE`  | Project guardrail settings could not load; apply fail mode                                                                                                                                        |
+| `503`  | `GUARD_UNAVAILABLE`     | Guard decisions are not wired in this deployment                                                                                                                                                  |
 
 A known policy with a failed evaluation returns HTTP `200` with `status=failed`/`timed_out`, the
 project failure-policy `decision`, and a populated `failure`.

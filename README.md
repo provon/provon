@@ -101,7 +101,7 @@ Create a project in the Workbench and copy its API key, then choose how your age
 
   ```bash
   provon auth token set --api-key <PROVON_API_KEY> --project <PROJECT_ID>
-  provon hook install                 # or --agent claude-code / cursor / codex / opencode / pi
+  provon hook install                 # or --agent claude-code / cursor / codex / opencode / pi / qwen / droid / copilot / hermes / kimi / zcode / minimax / trae / workbuddy / …
   ```
 
 - **Your own runtime** — use the official [TypeScript](./docs/connect/typescript-sdk.md),

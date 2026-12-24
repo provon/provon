@@ -4,6 +4,7 @@
 // its format, parse it, and project it into OTel spans. This module
 // wraps that pipeline so the two paths share one implementation.
 
+import { statSync } from 'node:fs';
 import { projectAgentTranscriptToSpans } from '../transcripts/otel-projection.js';
 import {
   applyTranscriptToolOutputMode,
@@ -26,6 +27,20 @@ export interface ProjectTranscriptOptions {
   includeToolOutput?: ToolOutputMode;
   resourceAttributes?: OTelResourceAttributes;
   sourceOverride?: AgentTranscriptSource;
+  fallbackSessionId?: string;
+  /** Deterministic base time for transcripts without record timestamps. */
+  fallbackTimestampMs?: number;
+}
+
+function transcriptFileTimestampMs(filePath: string | undefined): number | undefined {
+  if (!filePath) return undefined;
+  try {
+    const info = statSync(filePath);
+    const base = info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs;
+    return Number.isFinite(base) && base > 0 ? Math.floor(base) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface ProjectedTranscript {
@@ -45,10 +60,14 @@ export function projectTranscriptText(
   options: ProjectTranscriptOptions = {},
 ): ProjectedTranscript {
   const includeToolOutput = options.includeToolOutput ?? 'truncated';
+  const fallbackTimestampMs =
+    options.fallbackTimestampMs ?? transcriptFileTimestampMs(options.filePath);
   const transcript = parseAgentTranscript({
     text,
     filePath: options.filePath,
     sourceOverride: options.sourceOverride,
+    ...(options.fallbackSessionId ? { fallbackSessionId: options.fallbackSessionId } : {}),
+    ...(fallbackTimestampMs !== undefined ? { fallbackTimestampMs } : {}),
   });
   const sanitized = applyTranscriptToolOutputMode(transcript, includeToolOutput);
   const detection = detectAgentTranscriptFormat({ text, filePath: options.filePath });

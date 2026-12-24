@@ -7,9 +7,10 @@ import {
   nativeTheme,
   Notification,
   powerMonitor,
+  protocol,
   screen,
+  session,
   shell,
-  type MessageBoxOptions,
   type Session,
 } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -21,6 +22,7 @@ import {
   clearDesktopCredentials,
   connectAgents,
   disconnectAgents,
+  disconnectDesktopManagedAgents,
   listConnections,
   listDesktopManagedAgents,
   listLocalAgentConnections,
@@ -37,6 +39,15 @@ import {
 } from './browser-auth.js';
 import { cliRunner, ensureShellPath, installLauncher } from './cli-launcher.js';
 import { ConnectionStateStore } from './connection-state.js';
+import {
+  createShellProtocolHandler,
+  isExactMainFrameSender,
+  isHostedMainFrameSender,
+  isShellPageUrl,
+  SHELL_PATHS,
+  SHELL_SCHEME,
+  shellPageUrl,
+} from './desktop-shell.js';
 import { frameInsetsArgument, mainWindowFrame } from './frame-geometry.js';
 import { removeLegacyLocalServerData } from './legacy-data.js';
 import {
@@ -63,6 +74,8 @@ import {
 } from './protocol-links.js';
 import { createDesktopTray } from './tray.js';
 import { packagedUpdateSource, UpdateCoordinator } from './update-coordinator.js';
+import { createUpdateDialog, type UpdateDialog } from './update-dialog.js';
+import { presentUpdateState } from './update-presentation.js';
 import { createUpdatePrompts, type UpdatePrompts } from './update-prompts.js';
 import { resolveUpdateScheduleConfig, UpdateSchedule } from './update-schedule.js';
 import type { UpdateState } from './update-state.js';
@@ -71,6 +84,23 @@ import { internalWorkbenchPath, navigation, projectOnPage } from './workbench.js
 import { relayFullscreen, windowBackgroundColor } from './window-chrome.js';
 
 app.setName('Provon');
+// Must run before the app ready event so Chromium treats the local shell origin
+// as a standard, secure origin without relaxing CSP. Smoke harnesses that yield
+// before importing main register the scheme themselves before ready.
+if (!app.isReady()) {
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: SHELL_SCHEME,
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        stream: true,
+        bypassCSP: false,
+      },
+    },
+  ]);
+}
 // Electron also reports `app.isPackaged` as true when the app is launched with
 // a directory (`electron .`); `process.defaultApp` identifies that development
 // launch, where repository assets and local environment overrides apply.
@@ -91,10 +121,17 @@ const cliEntry = dev
 const cliHome = join(dir, 'cloud-cli');
 const cliLauncher = join(cliHome, 'bin', 'provon');
 const cliConfigPath = join(cliHome, 'config.json');
+const preloadDir = dev
+  ? fileURLToPath(new URL('../build/preload/', import.meta.url))
+  : join(process.resourcesPath, 'desktop-shell/preload');
+const shellDir = dev
+  ? fileURLToPath(new URL('../build/shell/', import.meta.url))
+  : join(process.resourcesPath, 'desktop-shell/app');
 const boundsPath = join(dir, 'window-bounds.json');
-const preloadPath = join(assets, 'preload.cjs');
+const mainWindowPreload = join(preloadDir, 'workbench-preload.cjs');
 const stateStore = new ConnectionStateStore(join(dir, 'agent-connections.json'));
 const PARTITION = 'persist:provon-cloud';
+const shellProtocolSessions = new WeakSet<Session>();
 
 type AuthStatus = { state: 'idle' | 'waiting' | 'error'; provider?: string; message?: string };
 
@@ -105,6 +142,7 @@ let agents: ReturnType<typeof createAgentWindowController> | undefined;
 let remoteSettings: RemoteSettingsController | undefined;
 let updates: UpdateCoordinator | undefined;
 let updateSchedule: UpdateSchedule | undefined;
+let updateDialog: UpdateDialog | undefined;
 let updatePrompts: UpdatePrompts | undefined;
 let automaticUpdateCheck: (() => void) | undefined;
 let updateInstalling = false;
@@ -185,8 +223,13 @@ function initialBounds(): Electron.Rectangle | { width: number; height: number }
 
 function isWaitingPageLoaded(): boolean {
   if (!win || win.isDestroyed()) return false;
-  const url = win.webContents.getURL();
-  return url.startsWith('file://') && url.includes('sign-in.html');
+  return isShellPageUrl(win.webContents.getURL(), SHELL_PATHS.browserSignIn);
+}
+
+function installShellProtocol(target: Session): void {
+  if (shellProtocolSessions.has(target)) return;
+  shellProtocolSessions.add(target);
+  target.protocol.handle('provon-shell', createShellProtocolHandler(shellDir));
 }
 
 function showTrayHint(): void {
@@ -228,7 +271,7 @@ function ensureMainWindow(): BrowserWindow {
       : {}),
     webPreferences: {
       partition: PARTITION,
-      preload: preloadPath,
+      preload: mainWindowPreload,
       additionalArguments: [
         `--provon-workbench-origin=${workbench}`,
         ...(process.platform === 'darwin' ? [frameInsetsArgument(mainWindowFrame)] : []),
@@ -240,6 +283,7 @@ function ensureMainWindow(): BrowserWindow {
   });
   win = window;
   ses = window.webContents.session;
+  installShellProtocol(ses);
   const contents = window.webContents;
   relayFullscreen(window);
 
@@ -252,12 +296,19 @@ function ensureMainWindow(): BrowserWindow {
   ses.setPermissionCheckHandler((_wc, permission, origin) => allowPermission(permission, origin));
 
   contents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith(`${SHELL_SCHEME}:`)) return { action: 'deny' };
     const action = navigation(url, workbench);
     if (action === 'inside') void window.loadURL(url).catch(() => {});
     else if (action === 'outside') void shell.openExternal(url);
     return { action: 'deny' };
   });
+  // Programmatic loadURL calls from the main process do not emit will-navigate;
+  // any renderer-initiated attempt to reach the local shell scheme is blocked.
   const handleNavigation = (event: Electron.Event, target: string) => {
+    if (target.startsWith(`${SHELL_SCHEME}:`)) {
+      event.preventDefault();
+      return;
+    }
     const action = navigation(target, workbench);
     if (action === 'inside') return;
     event.preventDefault();
@@ -282,6 +333,10 @@ function ensureMainWindow(): BrowserWindow {
     }
     if (!quitting && !updateInstalling) {
       event.preventDefault();
+      if (updateDialog?.isOpen) {
+        updateDialog.focus();
+        return;
+      }
       window.hide();
       showTrayHint();
     }
@@ -359,7 +414,7 @@ async function startProviderBrowserSignIn(providerId: string): Promise<void> {
   setAuthStatus({ state: 'waiting', provider: name });
   try {
     if (win && !win.isDestroyed() && !isWaitingPageLoaded()) {
-      await win.loadFile(join(assets, 'sign-in.html'));
+      await win.loadURL(shellPageUrl(SHELL_PATHS.browserSignIn));
     }
     const handle = await beginBrowserSignIn({
       apiOrigin: api,
@@ -462,7 +517,7 @@ function sendAgentConnections(agents: readonly LocalAgentConnection[]): void {
 
 /** Pushes the locally installed agents to the hosted Workbench after a view loads or changes. */
 function publishAgentConnections(view: AgentConnectionsView): AgentConnectionsView {
-  sendAgentConnections(localAgentConnections(view.agents));
+  if (!view.scanError) sendAgentConnections(localAgentConnections(view.agents));
   return view;
 }
 
@@ -524,7 +579,7 @@ async function prepareDesktopSignOut(): Promise<boolean> {
       ? await dialog.showMessageBox(parent, options)
       : await dialog.showMessageBox(options);
     if (response !== 0) return false;
-    publishAgentConnections(await disconnectAgents(deps, { agents: managed, projectRef: null }));
+    publishAgentConnections(await disconnectDesktopManagedAgents(deps));
   }
   await clearDesktopCredentials(deps);
   return true;
@@ -548,15 +603,6 @@ function updateParentWindow(): BrowserWindow | undefined {
   return BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
 }
 
-function showUpdateMessageBox(
-  parent: BrowserWindow | undefined,
-  options: MessageBoxOptions,
-): Promise<{ response: number }> {
-  return parent && !parent.isDestroyed()
-    ? dialog.showMessageBox(parent, options)
-    : dialog.showMessageBox(options);
-}
-
 function publishUpdateState(state: UpdateState): UpdateState {
   updateInstalling = state.phase === 'installing';
   const progress =
@@ -571,6 +617,9 @@ function publishUpdateState(state: UpdateState): UpdateState {
     }
   }
   tray?.setUpdateState(state);
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('provon:updates:presentation', presentUpdateState(state));
+  }
   if (state.phase === 'error' && state.failedOperation === 'install' && !quitting) {
     void updatePrompts?.reportFailure(state).catch((error: unknown) => {
       console.warn('[desktop] update failure dialog:', errorMessage(error));
@@ -735,15 +784,18 @@ function ensureTerminalLauncher(): Promise<void> {
 }
 
 function registerIpc(): void {
-  const fromMainWindow = (event: Electron.IpcMainInvokeEvent): boolean =>
-    Boolean(win && !win.isDestroyed() && event.sender.id === win.webContents.id);
+  const mainWindowContents = () => (win && !win.isDestroyed() ? win.webContents : undefined);
+  const fromSignInShell = (event: Electron.IpcMainInvokeEvent): boolean =>
+    isExactMainFrameSender(event, mainWindowContents(), shellPageUrl(SHELL_PATHS.browserSignIn));
+  const fromHostedWorkbench = (event: Electron.IpcMainInvokeEvent): boolean =>
+    isHostedMainFrameSender(event, mainWindowContents(), workbench);
 
   ipcMain.handle('provon:auth:state', (event) => {
-    if (!fromMainWindow(event)) return { state: 'idle' as const };
+    if (!fromSignInShell(event)) return { state: 'idle' as const };
     return authStatus;
   });
   ipcMain.handle('provon:auth:provider', (event, payload: unknown) => {
-    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
     if (!payload || typeof payload !== 'object') {
       return { ok: false, error: 'Unknown sign-in provider.' };
     }
@@ -766,14 +818,14 @@ function registerIpc(): void {
     return { ok: true };
   });
   ipcMain.handle('provon:auth:copy-link', (event) => {
-    if (!fromMainWindow(event)) return { ok: false };
+    if (!fromSignInShell(event)) return { ok: false };
     const url = authFlow?.authorizeUrl;
     if (!url) return { ok: false };
     clipboard.writeText(url);
     return { ok: true };
   });
   ipcMain.handle('provon:auth:connect-provider', async (event, payload: unknown) => {
-    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
     if (!payload || typeof payload !== 'object') {
       return { ok: false, error: 'Unknown sign-in provider.' };
     }
@@ -791,7 +843,7 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('provon:auth:signout-prepare', async (event) => {
-    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
     try {
       const proceed = await prepareDesktopSignOut();
       return proceed ? { ok: true } : { ok: false, cancelled: true };
@@ -800,7 +852,7 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('provon:auth:retry', async (event) => {
-    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    if (!fromSignInShell(event)) return { ok: false, error: 'Unavailable.' };
     try {
       await reopenBrowser();
       return { ok: true };
@@ -809,30 +861,36 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('provon:auth:back', (event) => {
-    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    if (!fromSignInShell(event)) return { ok: false, error: 'Unavailable.' };
     setImmediate(() => backToSignIn());
     return { ok: true };
   });
-  ipcMain.handle('provon:app:quit', (event) => {
-    if (fromMainWindow(event)) app.quit();
-  });
   ipcMain.handle('provon:agents:open', (event) => {
-    if (!fromMainWindow(event)) return { ok: false };
+    if (!fromHostedWorkbench(event)) return { ok: false };
     agents?.open();
     return { ok: true };
   });
   ipcMain.handle('provon:agents:connections', async (event) => {
-    if (!fromMainWindow(event)) return { ok: false, error: 'Unavailable.' };
+    if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
     try {
       return { ok: true, agents: await listLocalAgentConnections(connectionDeps()) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
+  ipcMain.handle('provon:updates:status', (event) => {
+    if (!fromHostedWorkbench(event)) return { phase: 'idle' as const };
+    return presentUpdateState(updates?.state ?? { phase: 'idle' });
+  });
+  ipcMain.handle('provon:updates:open', async (event) => {
+    if (!fromHostedWorkbench(event)) return;
+    await updatePrompts?.checkForUpdates();
+  });
   // The preload mirrors the page's resolved color scheme so native window
   // surfaces (resize fill, rounded corners) follow the in-page theme.
   ipcMain.on('provon:window:appearance', (event, appearance: unknown) => {
     if (appearance !== 'light' && appearance !== 'dark') return;
+    if (event.senderFrame !== event.sender.mainFrame) return;
     const target = BrowserWindow.fromWebContents(event.sender);
     if (!target || target.isDestroyed()) return;
     target.setBackgroundColor(windowBackgroundColor(appearance === 'dark'));
@@ -842,6 +900,7 @@ function registerIpc(): void {
   ipcMain.on('provon:window:theme-source', (event, source: unknown) => {
     if (source !== 'light' && source !== 'dark' && source !== 'system') return;
     if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+    if (event.senderFrame !== win.webContents.mainFrame) return;
     nativeTheme.themeSource = source;
   });
 }
@@ -864,8 +923,10 @@ async function start(): Promise<void> {
   } catch (error) {
     console.warn('[desktop] legacy data cleanup:', (error as Error).message);
   }
+  installShellProtocol(session.defaultSession);
+  installShellProtocol(session.fromPartition(PARTITION));
   const window = ensureMainWindow();
-  await window.loadFile(join(assets, 'startup.html'));
+  await window.loadURL(shellPageUrl(SHELL_PATHS.startup));
   if (process.platform === 'darwin') app.dock?.setIcon(join(assets, 'icon.png'));
   try {
     await prepareAppLauncher();
@@ -875,28 +936,19 @@ async function start(): Promise<void> {
   await ensureTerminalLauncher();
 
   agents = createAgentWindowController({
-    assetsDir: assets,
-    preloadPath,
+    pageUrl: shellPageUrl(SHELL_PATHS.agents),
+    preloadPath: join(preloadDir, 'agents-preload.cjs'),
     getView: async () =>
       publishAgentConnections(await listConnections(connectionDeps(), currentProjectRef())),
-    connect: async (selected, projectRef, profiles) =>
-      publishAgentConnections(
-        await connectAgents(connectionDeps(), {
-          projectRef,
-          agents: selected,
-          profiles,
-        }),
-      ),
-    disconnect: async (selected, projectRef, profiles) =>
-      publishAgentConnections(
-        await disconnectAgents(connectionDeps(), { agents: selected, projectRef, profiles }),
-      ),
+    connect: async (input) => publishAgentConnections(await connectAgents(connectionDeps(), input)),
+    disconnect: async (input) =>
+      publishAgentConnections(await disconnectAgents(connectionDeps(), input)),
   });
   lastProjectRef = currentProjectRef();
   registerIpc();
   remoteSettings = createRemoteSettingsController({
-    assetsDir: assets,
-    preloadPath,
+    pageUrl: shellPageUrl(SHELL_PATHS.server),
+    preloadPath: join(preloadDir, 'remote-settings-preload.cjs'),
     getState: remoteSettingsState,
     save: saveRemoteSettings,
     reset: resetRemoteSettings,
@@ -909,6 +961,10 @@ async function start(): Promise<void> {
     enabled: () => updateSourceAvailable,
   });
   updateSchedule = new UpdateSchedule(updates, resolveUpdateScheduleConfig(env));
+  updateDialog = createUpdateDialog({
+    pageUrl: shellPageUrl(SHELL_PATHS.update),
+    preloadPath: join(preloadDir, 'update-preload.cjs'),
+  });
   updatePrompts = createUpdatePrompts({
     coordinator: updates,
     schedule: updateSchedule,
@@ -916,7 +972,7 @@ async function start(): Promise<void> {
     parentWindow: updateParentWindow,
     prepareWindow: (window) => leaveFullscreenForUpdate(window),
     ensureVisible: show,
-    showMessageBox: showUpdateMessageBox,
+    dialog: updateDialog,
     isQuitting: () => quitting,
   });
 
@@ -971,6 +1027,8 @@ if (app.requestSingleInstanceLock()) {
     updates?.dispose();
     updates = undefined;
     updatePrompts = undefined;
+    updateDialog?.dispose();
+    updateDialog = undefined;
     tray?.destroy();
     tray = undefined;
     agents?.destroy();

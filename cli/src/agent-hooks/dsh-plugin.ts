@@ -8,11 +8,11 @@
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { CliCommandInputError } from '../cli-errors.js';
-import { dshConfigPresent, dshHome, listDshProfiles } from './dsh.js';
+import { createAgentDiscovery, type AgentPresence } from './agent-discovery.js';
+import { dshHome, listDshProfiles } from './dsh.js';
 
 export const DSH_PLUGIN_PACKAGE = '@provon/dsh';
 
@@ -28,9 +28,13 @@ export interface DshRunResult {
 
 export type DshRunner = (args: string[], options?: { timeoutMs?: number }) => DshRunResult;
 
-function defaultRunner(args: string[], options: { timeoutMs?: number } = {}): DshRunResult {
+function runDsh(
+  executable: string,
+  args: string[],
+  options: { timeoutMs?: number } = {},
+): DshRunResult {
   try {
-    const result = spawnSync(resolveDshCli() ?? 'dsh', args, {
+    const result = spawnSync(executable, args, {
       encoding: 'utf8',
       timeout: options.timeoutMs ?? 120_000,
       env: process.env,
@@ -51,38 +55,10 @@ function defaultRunner(args: string[], options: { timeoutMs?: number } = {}): Ds
   }
 }
 
-/**
- * Resolves the `dsh` CLI. A PATH entry wins; otherwise the macOS app bundle's
- * bundled CLI is used, because installing DeepSeek Harness.app does not put
- * `dsh` on PATH but the app still ships the official CLI entry.
- */
-export function resolveDshCli(): string | null {
-  const result = spawnSync('sh', ['-c', 'command -v dsh || which dsh'], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  const fromPath = result.status === 0 ? (result.stdout ?? '').trim() : '';
-  if (fromPath) return fromPath;
-  for (const candidate of [
-    '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh',
-    path.join(
-      os.homedir(),
-      'Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh',
-    ),
-  ]) {
-    try {
-      fs.accessSync(candidate, fs.constants.X_OK);
-      return candidate;
-    } catch {
-      /* try the next location */
-    }
-  }
-  return null;
-}
-
-/** Whether a `dsh` executable is reachable on PATH or in the macOS app bundle. */
-export function dshCliAvailable(): boolean {
-  return resolveDshCli() !== null;
+/** Resolve once and run only for explicit plugin mutations, never discovery. */
+function discoveredDshRunner(): DshRunner | null {
+  const cli = createAgentDiscovery().resolve('dsh').cli;
+  return cli ? (args, options) => runDsh(cli, args, options) : null;
 }
 
 export interface ResolvedDshProfile {
@@ -256,11 +232,11 @@ export interface InstallDshPluginOptions extends DshPluginConfigOverrides {
 }
 
 export function installDshPlugin(options: InstallDshPluginOptions): DshPluginInstallResult {
-  const run = options.runner ?? defaultRunner;
-  if (!options.runner && !dshCliAvailable()) {
+  const run = options.runner ?? discoveredDshRunner();
+  if (!run) {
     throw new CliCommandInputError(
       'plugin.dsh.cli_missing',
-      'The `dsh` CLI was not found on PATH. Install DeepSeek Harness first, then run `provon plugin install dsh`.',
+      'The `dsh` CLI could not be located. Install DeepSeek Harness first, then run `provon plugin install dsh`.',
     );
   }
 
@@ -349,7 +325,7 @@ export interface DshPluginUninstallResult {
 export function uninstallDshPlugin(
   options: { profile?: string; runner?: DshRunner } = {},
 ): DshPluginUninstallResult {
-  const run = options.runner ?? defaultRunner;
+  const run = options.runner ?? discoveredDshRunner();
   const resolved = resolveDshProfile(options.profile);
   if (!options.profile && resolved.profiles.length > 1) {
     throw new CliCommandInputError(
@@ -361,7 +337,7 @@ export function uninstallDshPlugin(
 
   let removedFromDsh = false;
   let outputTailText = '';
-  if (options.runner || dshCliAvailable()) {
+  if (run) {
     const args = [
       'plugin',
       ...(resolved.profile ? ['--profile', resolved.profile] : []),
@@ -395,7 +371,8 @@ export interface DshProfileStatus {
 }
 
 export interface DshPluginStatus {
-  detected: boolean;
+  presence: AgentPresence;
+  connectable: boolean;
   cliAvailable: boolean;
   profiles: string[];
   selectedProfile: string | null;
@@ -460,10 +437,11 @@ export function dshPluginStatus(options: { profile?: string } = {}): DshPluginSt
   const resolved = resolveDshProfile(options.profile);
   const profile = options.profile?.trim() || resolved.profile;
   const config = readProvonConfig(profile);
-  const cliAvailable = dshCliAvailable();
+  const discovery = createAgentDiscovery().resolve('dsh');
   return {
-    detected: dshConfigPresent() || cliAvailable || resolved.profiles.length > 0,
-    cliAvailable,
+    presence: discovery.presence,
+    connectable: discovery.connectable,
+    cliAvailable: discovery.cli !== null,
     profiles: resolved.profiles,
     selectedProfile: profile,
     bundleInstalled: dshBundlePresent(profile),

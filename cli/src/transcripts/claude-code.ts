@@ -22,6 +22,7 @@ import type {
   AgentTranscript,
   AgentTranscriptEvent,
   AgentTranscriptLifecycleType,
+  AgentTranscriptSource,
   AgentTranscriptTokenUsage,
 } from './transcript.js';
 import { sanitizeTranscriptValue, type TranscriptSanitizationOptions } from './sanitization.js';
@@ -29,7 +30,17 @@ import { sanitizeTranscriptValue, type TranscriptSanitizationOptions } from './s
 export interface ParseClaudeCodeJsonlInput {
   text: string;
   filePath?: string;
+  fallbackTimestampMs?: number;
   sanitization?: TranscriptSanitizationOptions;
+  fallbackSessionId?: string;
+  /** Host attribution for Claude-compatible transcripts (Claude Code, MiniMax compatible, ...). */
+  source?: AgentTranscriptSource;
+  /**
+   * Field-level record dialect: Claude Code uses `uuid`/`parentUuid` and an
+   * Anthropic message block stream; Droid uses `id`/`parentId` with
+   * `type: "message"` wrappers around the same block shapes.
+   */
+  recordFormat?: 'claude-code' | 'droid';
 }
 
 type ParseContext = TranscriptEventContext;
@@ -66,9 +77,14 @@ const TRANSPORT_TYPES = new Set([
   'permission-mode',
   'attachment',
   'mode',
+  'session_start',
+  'agent_turn_outcome',
+  'agent_turn_figures',
 ]);
 
 export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput): AgentTranscript {
+  const source = input.source ?? 'claude-code';
+  const recordFormat = input.recordFormat ?? 'claude-code';
   const warnings: string[] = [];
   const ctx: ParseContext = {
     ...(input.filePath ? { filePath: input.filePath } : {}),
@@ -79,6 +95,7 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
   let sessionId: string | null = null;
   let projectPath: string | null = null;
   let cwd: string | null = null;
+  let fallbackCwd: string | null = null;
 
   const parsedLines: ParsedClaudeLine[] = [];
   const lines = input.text.split(/\r?\n/);
@@ -92,10 +109,24 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
     parsedLines.push({ record: parsed, lineNumber, rawLine: line.trim() });
   }
 
-  const identity = identityFromClaudeRecords(
-    parsedLines.map(({ record }) => record),
-    input.filePath,
-  );
+  const identity =
+    recordFormat === 'droid'
+      ? droidIdentityFromRecords(
+          parsedLines.map(({ record }) => record),
+          input.filePath,
+        )
+      : identityFromClaudeRecords(
+          parsedLines.map(({ record }) => record),
+          input.filePath,
+        );
+  if (recordFormat === 'droid') {
+    for (const { record } of parsedLines) {
+      if (stringField(record, 'type') === 'session_start') {
+        fallbackCwd ??= stringField(record, 'cwd');
+        break;
+      }
+    }
+  }
 
   // Claude records the tool name on the assistant `tool_use` block and only the
   // id on the later user `tool_result`. Join them file-wide so result events
@@ -111,7 +142,9 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
 
   for (const { record: parsed, lineNumber, rawLine } of parsedLines) {
     const type = stringField(parsed, 'type');
-    const recordKey = canonicalRecordKey(stringField(parsed, 'uuid'), rawLine);
+    const hostRecordId =
+      stringField(parsed, 'uuid') ?? (recordFormat === 'droid' ? stringField(parsed, 'id') : null);
+    const recordKey = canonicalRecordKey(hostRecordId, rawLine);
     if (parsed.isSidechain === true && !identity.standaloneSidechain) {
       warnings.push(`Line ${lineNumber}: dropped Claude Code sidechain record.`);
       continue;
@@ -123,7 +156,9 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
     if (type && TRANSPORT_TYPES.has(type)) continue;
     const parsedSessionId =
       identity.standaloneAgentId ??
-      stringField(parsed, 'sessionId') ??
+      identity.recordSessionId ??
+      (recordFormat === 'droid' ? null : stringField(parsed, 'sessionId')) ??
+      input.fallbackSessionId ??
       inferSessionIdFromPath(input.filePath);
     if (parsedSessionId) sessionId ??= parsedSessionId;
     const lineCwd = stringField(parsed, 'cwd');
@@ -137,20 +172,36 @@ export function parseClaudeCodeJsonlTranscript(input: ParseClaudeCodeJsonlInput)
       continue;
     }
 
-    events.push(...eventsFromClaudeLine(parsed, lineNumber, ctx, toolNamesById, recordKey));
+    events.push(
+      ...eventsFromClaudeLine(
+        parsed,
+        lineNumber,
+        ctx,
+        toolNamesById,
+        recordKey,
+        recordFormat === 'droid' ? fallbackCwd : null,
+      ),
+    );
   }
 
-  const resolvedSessionId = sessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
-  const normalized = normalizeTranscriptEvents(events);
-  const conversationId = transcriptConversationId('claude-code', resolvedSessionId);
+  const resolvedSessionId =
+    sessionId ?? input.fallbackSessionId ?? inferSessionIdFromPath(input.filePath) ?? 'unknown';
+  const normalized = normalizeTranscriptEvents(events, {
+    cwd: cwd ?? fallbackCwd,
+    version: null,
+    ...(input.fallbackTimestampMs !== undefined
+      ? { fallbackTimestampMs: input.fallbackTimestampMs }
+      : {}),
+  });
+  const conversationId = transcriptConversationId(source, resolvedSessionId);
 
   return {
-    source: 'claude-code',
+    source,
     sessionId: resolvedSessionId,
     conversationId,
-    traceId: deriveTranscriptTraceId('claude-code', resolvedSessionId),
-    projectPath,
-    cwd,
+    traceId: deriveTranscriptTraceId(source, resolvedSessionId),
+    projectPath: projectPath ?? fallbackCwd,
+    cwd: cwd ?? fallbackCwd,
     startedAtMs: normalized.startedAtMs,
     endedAtMs: normalized.endedAtMs,
     sourceFiles,
@@ -166,14 +217,19 @@ function eventsFromClaudeLine(
   ctx: ParseContext,
   toolNamesById: ReadonlyMap<string, string> = new Map(),
   recordKey: string = `line-${lineNumber}`,
+  fallbackCwd: string | null = null,
 ): AgentTranscriptEvent[] {
   const type = stringField(record, 'type');
   const message = objectField(record, 'message');
-  const role = roleFromValue(stringField(message, 'role') ?? type);
+  const rawRole = stringField(message, 'role') ?? type;
+  const role = roleFromValue(rawRole === 'model' ? 'assistant' : rawRole);
   const timestampMs = timestampMsFromValue(record.timestamp);
-  const parentId = stringField(record, 'parentUuid');
-  const cwd = stringField(record, 'cwd');
-  const model = stringField(message, 'model') ?? stringField(record, 'model');
+  const parentId = stringField(record, 'parentUuid') ?? stringField(record, 'parentId');
+  const cwd = stringField(record, 'cwd') ?? fallbackCwd;
+  const model =
+    stringField(message, 'model') ??
+    stringField(message, 'modelId') ??
+    stringField(record, 'model');
   const requestId = stringField(record, 'requestId');
   const version = stringField(record, 'version');
   const baseAttributes = lineAttributes(record);
@@ -184,7 +240,9 @@ function eventsFromClaudeLine(
   const usage = usageFromMessage(message);
   const out: AgentTranscriptEvent[] = [];
 
-  const content = message.content ?? record.content;
+  // Qwen Code stores message blocks under `message.parts` rather than
+  // `message.content`; the text/thought part shapes otherwise match.
+  const content = message.content ?? record.content ?? message.parts;
   const text = textFromMessageContent(content);
   const reasoningParts = reasoningPartsFromContent(content);
   for (let index = 0; index < reasoningParts.length; index += 1) {
@@ -283,7 +341,7 @@ function eventsFromClaudeLine(
     );
   }
 
-  if (out.length === 0 && type) {
+  if (out.length === 0 && type && type !== 'message') {
     out.push(
       buildTranscriptEvent({
         lineNumber,
@@ -432,6 +490,7 @@ function textFromMessageContent(value: unknown): string | null {
     const record = part as Record<string, unknown>;
     const type = stringField(record, 'type');
     if (type === 'thinking' || type === 'tool_use' || type === 'tool_result') continue;
+    if (record.thought === true) continue;
     const text = stringField(record, 'text') ?? stringField(record, 'content');
     if (text) textParts.push(text);
     else if (type === 'image') textParts.push('[image]');
@@ -446,7 +505,7 @@ function reasoningPartsFromContent(value: unknown): string[] {
   for (const part of value) {
     if (!part || typeof part !== 'object' || Array.isArray(part)) continue;
     const record = part as Record<string, unknown>;
-    if (stringField(record, 'type') !== 'thinking') continue;
+    if (stringField(record, 'type') !== 'thinking' && record.thought !== true) continue;
     const text = stringField(record, 'thinking') ?? stringField(record, 'text');
     if (text) out.push(text);
   }
@@ -622,6 +681,12 @@ export interface ClaudeCodeIdentity {
   standaloneSidechain: boolean;
   /** The single subagent id for a standalone sidechain transcript, else null. */
   standaloneAgentId: string | null;
+  /**
+   * Session id carried by the transcript records themselves. Excludes the
+   * filename fallback so the guard does not let a temporary file name such as
+   * `transcript.jsonl` override the hook payload's session id.
+   */
+  recordSessionId: string | null;
   /** Resolved raw session id (never empty; `unknown` fallback). */
   resolvedSessionId: string;
 }
@@ -665,16 +730,34 @@ function identityFromClaudeRecords(
     throw new Error(`Claude Code subagent transcript contains multiple agent ids.`);
   }
   const standaloneAgentId = [...standaloneAgentIds][0] ?? null;
-  let sessionId: string | null = null;
+  let sessionId: string | null = standaloneAgentId;
   for (const record of records) {
-    const candidate =
-      standaloneAgentId ?? stringField(record, 'sessionId') ?? inferSessionIdFromPath(filePath);
-    if (candidate) sessionId ??= candidate;
+    if (sessionId) break;
+    sessionId ??= stringField(record, 'sessionId');
   }
   return {
     standaloneSidechain,
     standaloneAgentId,
+    recordSessionId: sessionId,
     resolvedSessionId: sessionId ?? inferSessionIdFromPath(filePath) ?? 'unknown',
+  };
+}
+
+function droidIdentityFromRecords(
+  records: readonly Record<string, unknown>[],
+  filePath: string | undefined,
+): ClaudeCodeIdentity {
+  let recordSessionId: string | null = null;
+  for (const record of records) {
+    if (stringField(record, 'type') !== 'session_start') continue;
+    recordSessionId = stringField(record, 'id');
+    if (recordSessionId) break;
+  }
+  return {
+    standaloneSidechain: false,
+    standaloneAgentId: null,
+    recordSessionId,
+    resolvedSessionId: recordSessionId ?? inferSessionIdFromPath(filePath) ?? 'unknown',
   };
 }
 

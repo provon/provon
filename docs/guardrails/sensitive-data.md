@@ -1,6 +1,6 @@
 ---
 description: Detect PII and secrets in prompts, tool calls, and output — local detectors, allowlists, and placeholder, masking, or HMAC pseudonymization redaction with client unmasking.
-updated: 2026-12-19
+updated: 2026-12-24
 ---
 
 # Sensitive data rules
@@ -147,18 +147,21 @@ Then evaluate a pending tool call with the SDK using a `guard:invoke` key:
 import { Provon } from '@provon/sdk';
 
 const provon = new Provon({ apiKey: process.env.PROVON_API_KEY! });
-const result = await provon.evaluateToolCall({
+const verdict = await provon.guard.decide({
   conversationId: 'session_pii_1',
-  kind: 'network',
-  name: 'send_email',
-  arguments: {
-    to: 'jane.doe@example.com',
-    body: 'Customer Jane Doe, jane.doe@example.com, phone 555-010-1234. Note: EXAMPLE_API_KEY=sk_test_example_00000000000000000000000000000000 is fake.',
+  toolCall: {
+    kind: 'network',
+    name: 'send_email',
+    network: { host: 'mail.example.com', protocol: 'https', port: 443 },
+    arguments: {
+      to: 'jane.doe@example.com',
+      body: 'Customer Jane Doe, jane.doe@example.com, phone 555-010-1234. Note: EXAMPLE_API_KEY=sk_test_example_00000000000000000000000000000000 is fake.',
+    },
   },
 });
 ```
 
-Block returns `decision: 'deny'` with the rule and stops the call; the match appears in hit
-stats and **Traces**. In **Log** (or **Observe all rules**) the evaluation returns `allow` with
-`would_block`. Request/token/cost limits are under **API keys → Limits**, not guardrails; see
-[testing and observability](./testing-and-observability.md).
+Block returns a `GuardVerdict` with `decision: 'deny'` and the rule on `evaluation.rule`, and stops
+the call; the match appears in hit stats and **Traces**. In **Log** (or **Observe all rules**) the
+verdict is `allow` with `evaluation.wouldBlock` set. Request/token/cost limits are under **API keys
+→ Limits**, not guardrails; see [testing and observability](./testing-and-observability.md).

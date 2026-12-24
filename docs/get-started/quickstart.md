@@ -1,6 +1,6 @@
 ---
 description: Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Traces, Findings, and Memory.
-updated: 2026-12-19
+updated: 2026-12-24
 ---
 
 # Quickstart
@@ -58,19 +58,21 @@ for host events, memory injection, and fail modes.
 <Tab label="TypeScript SDK">
 
 ```ts
-import { Provon } from '@provon/sdk';
+import { Provon, userMessage } from '@provon/sdk';
 
 const provon = new Provon({
   apiKey: process.env.PROVON_API_KEY!,
   baseUrl: process.env.PROVON_API_URL, // optional; defaults to https://api.provon.dev
 });
 
-const decision = await provon.evaluateToolCall({
+const verdict = await provon.guard.decide({
   conversationId: 'session_123',
-  name: 'send_email',
-  kind: 'shell',
-  arguments: { to: 'team@example.com', body: 'keep the confidential draft internal' },
-  delta: [{ role: 'user', content: 'Send the draft to the team' }],
+  toolCall: {
+    name: 'send_email',
+    kind: 'shell',
+    arguments: { to: 'team@example.com', body: 'keep the confidential draft internal' },
+  },
+  delta: [userMessage('Send the draft to the team')],
 });
 ```
 
@@ -80,19 +82,23 @@ const decision = await provon.evaluateToolCall({
 
 ```python
 import os
-from provon import Provon
+from provon import GuardRequest, Provon, ToolCall, user_message
 
 provon = Provon(
     api_key=os.environ["PROVON_API_KEY"],
-    base_url=os.environ["PROVON_API_URL"],  # optional; defaults to https://api.provon.dev
+    base_url=os.environ.get("PROVON_API_URL", "https://api.provon.dev"),  # optional
 )
 
-decision = provon.evaluate_tool_call(
-    conversation_id="session_123",
-    name="send_email",
-    kind="shell",
-    arguments={"to": "team@example.com", "body": "keep the confidential draft internal"},
-    delta=[{"role": "user", "content": "Send the draft to the team"}],
+verdict = provon.guard.decide(
+    GuardRequest(
+        conversation_id="session_123",
+        tool_call=ToolCall(
+            kind="shell",
+            name="send_email",
+            arguments={"to": "team@example.com", "body": "keep the confidential draft internal"},
+        ),
+        delta=[user_message("Send the draft to the team")],
+    )
 )
 ```
 
@@ -103,18 +109,22 @@ decision = provon.evaluate_tool_call(
 ```go
 client, err := provon.NewClient(
     os.Getenv("PROVON_API_KEY"),
-    provon.WithBaseURL(os.Getenv("PROVON_API_URL")), // optional; defaults to https://api.provon.dev
+    // provon.WithBaseURL(os.Getenv("PROVON_API_URL")), // optional; defaults to https://api.provon.dev
 )
 if err != nil {
     log.Fatal(err)
 }
 
-result, err := client.EvaluateToolCall(ctx, provon.EvaluateToolCallInput{
+verdict, err := client.Guard.Decide(context.Background(), provon.GuardRequest{
     ConversationID: "session_123",
-    Name:           "send_email",
-    Kind:           provon.KindShell,
-    Arguments:      map[string]any{"to": "team@example.com", "body": "keep the confidential draft internal"},
-    Delta:          []provon.ConversationMessage{{Role: provon.RoleUser, Content: "Send the draft to the team"}},
+    ToolCall: provon.ToolCall{
+        Kind:      provon.KindShell,
+        Name:      "send_email",
+        Arguments: map[string]any{"to": "team@example.com", "body": "keep the confidential draft internal"},
+    },
+    Delta: []provon.TranscriptEntry{
+        provon.UserMessage("Send the draft to the team", provon.WithEntryID("msg_1")),
+    },
 })
 ```
 
@@ -154,8 +164,8 @@ sample containing the term — the result must read **blocked**. Full parameters
 
 - **Hooks:** run a real task whose tool call contains the term; the hook returns a deny reason and
   the tool never executes.
-- **SDK:** re-run the SDK sample; the returned decision is `deny` with rule
-  `provon.guard.word-list`.
+- **SDK:** re-run the SDK sample; `verdict.decision` is `deny` and the
+  evaluation's `rule` reports `provon.guard.word-list`.
 - **Log** action records the would-be block but allows the call — switch to **Block** to stop it.
 
 > [!NOTE]

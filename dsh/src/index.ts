@@ -75,35 +75,40 @@ export function apply(ctx: Context, config: Config): void {
  * admission re-evaluates the `systemPrompt.context()` providers, and computes
  * the query-ranked recall block for the current turn. The baseline is registered
  * before recall so the stable prefix stays cacheable; the dynamic recall block
- * follows it. When the host lacks the system-prompt registry the feature is
- * skipped without affecting guard/trace.
+ * follows it.
+ *
+ * Profile plugins mount concurrently, so the `systemPrompt` service can become
+ * active after this plugin applies. A Cordis injected child fiber keeps this
+ * wiring dormant until the service is ready, tears it down if the provider
+ * unloads, and never loads on hosts without the service, leaving guard/trace
+ * unaffected.
  */
 function registerMemoryInjection(ctx: Context, runtime: ProvonRuntime): void {
   if (runtime.config.memoryMode !== 'inject') return;
-  const systemPrompt = ctx.get('systemPrompt');
-  if (!systemPrompt) {
-    runtime.logger.warn(
-      'Provon memory injection skipped: this dsh host exposes no systemPrompt context registry.',
+
+  ctx.inject(['systemPrompt'], (scope) => {
+    const systemPrompt = scope.get('systemPrompt');
+    if (!systemPrompt) return;
+
+    scope.effect(() =>
+      systemPrompt.context({
+        name: MEMORY_CONTEXT_NAME,
+        order: MEMORY_CONTEXT_ORDER,
+        interpolate: false,
+        text: (assembly) => runtime.memoryContext.baselineTextFor(assembly?.session?.id),
+      }),
     );
-    return;
-  }
+    scope.effect(() =>
+      systemPrompt.context({
+        name: MEMORY_RECALL_CONTEXT_NAME,
+        order: MEMORY_RECALL_CONTEXT_ORDER,
+        interpolate: false,
+        text: (assembly) => runtime.memoryContext.recallTextFor(assembly?.session?.id),
+      }),
+    );
 
-  ctx.effect(() =>
-    systemPrompt.context({
-      name: MEMORY_CONTEXT_NAME,
-      order: MEMORY_CONTEXT_ORDER,
-      interpolate: false,
-      text: (assembly) => runtime.memoryContext.baselineTextFor(assembly?.session?.id),
-    }),
-  );
-  ctx.effect(() =>
-    systemPrompt.context({
-      name: MEMORY_RECALL_CONTEXT_NAME,
-      order: MEMORY_RECALL_CONTEXT_ORDER,
-      interpolate: false,
-      text: (assembly) => runtime.memoryContext.recallTextFor(assembly?.session?.id),
-    }),
-  );
-
-  ctx.on('agent/pre-step', (payload, next) => runtime.memoryContext.handlePreStep(payload, next));
+    scope.on('agent/pre-step', (payload, next) =>
+      runtime.memoryContext.handlePreStep(payload, next),
+    );
+  });
 }

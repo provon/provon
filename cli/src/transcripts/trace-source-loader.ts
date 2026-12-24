@@ -60,6 +60,7 @@ export async function loadTraceSource(input: {
     file: sourcePath,
     bytes: await readFile(sourcePath),
     format,
+    mtimeMs: info.mtimeMs,
   });
 }
 
@@ -92,6 +93,7 @@ async function loadTraceDirectory(
       const transcript = parseAgentTranscript({
         text: await readTranscriptFileText(file),
         filePath: file.path,
+        fallbackTimestampMs: file.mtimeMs,
       });
       spans.push(...projectAgentTranscriptToSpans(transcript));
       warnings.push(...transcript.warnings.map((warning) => `${file.path}: ${warning}`));
@@ -113,12 +115,13 @@ async function loadTraceFile(input: {
   file: string;
   bytes: Uint8Array;
   format: TraceSourceInputFormat;
+  mtimeMs?: number;
 }): Promise<TraceSourceLoadResult> {
   if (input.bytes.byteLength === 0) {
     throw new Error(`Trace source is empty: ${input.file}`);
   }
   if (input.format === 'transcript') {
-    return loadTranscriptBytes(input.file, input.bytes);
+    return loadTranscriptBytes(input.file, input.bytes, input.mtimeMs);
   }
   if (input.format !== 'auto') {
     return loadImportedBytes(input.file, input.bytes, input.format);
@@ -135,13 +138,18 @@ async function loadTraceFile(input: {
   if (recognizedImport(imported, input.bytes)) {
     return importedResult(input.file, imported);
   }
-  return loadTranscriptBytes(input.file, input.bytes);
+  return loadTranscriptBytes(input.file, input.bytes, input.mtimeMs);
 }
 
-function loadTranscriptBytes(file: string, bytes: Uint8Array): TraceSourceLoadResult {
+function loadTranscriptBytes(
+  file: string,
+  bytes: Uint8Array,
+  mtimeMs?: number,
+): TraceSourceLoadResult {
   const transcript = parseAgentTranscript({
     text: new TextDecoder().decode(bytes),
     filePath: file === '<stdin>' ? undefined : file,
+    ...(mtimeMs !== undefined ? { fallbackTimestampMs: mtimeMs } : {}),
   });
   return completeResult({
     source: file,

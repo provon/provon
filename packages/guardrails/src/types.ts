@@ -1,3 +1,4 @@
+import { AGENT_CATALOG, type AgentCatalogSource } from '@provon/agent-catalog';
 import type { AttributeValue } from '@provon/telemetry-schema';
 
 /**
@@ -151,9 +152,12 @@ export type GuardrailUserAuthorization = 'unknown' | 'low' | 'medium' | 'high';
 
 /* ---------- agent hook evidence ---------- */
 
-export const AGENT_HOOK_SOURCES = ['claude', 'codex', 'cursor', 'opencode', 'dsh', 'pi'] as const;
+/** Wire source vocabulary derived from the canonical agent catalog. */
+export const AGENT_HOOK_SOURCES: readonly AgentHookSource[] = AGENT_CATALOG.map(
+  (entry) => entry.source,
+);
 
-export type AgentHookSource = (typeof AGENT_HOOK_SOURCES)[number];
+export type AgentHookSource = AgentCatalogSource;
 
 export const PENDING_TOOL_CALL_KINDS = [
   'shell',

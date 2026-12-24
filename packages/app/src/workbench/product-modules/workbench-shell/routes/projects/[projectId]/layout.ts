@@ -10,7 +10,7 @@ export const load = (async ({ fetch, params, parent, url }) => {
   const parentData = (await parent()) as WorkbenchPageData;
   const { projectId, projectSlug, project } = requirePageProject(parentData, url, params.projectId);
 
-  // The quickstart's first-rule card owns its initial read here so the
+  // The quickstart's baseline-rules card owns its initial read here so the
   // component stays route-data driven; failure is retried inside the card.
   let initialGuardrails: RulesDocument['guardrails'] | null = null;
   let rulesLoadError: string | null = null;

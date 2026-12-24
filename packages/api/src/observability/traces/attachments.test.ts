@@ -76,10 +76,7 @@ function traceStoreStub() {
     spans: [],
     pagination: { limit: 100, nextCursor: null },
   }));
-  const getTraceOverview: Mock<TraceStore['getTraceOverview']> = vi.fn(async () => ({
-    summary: null,
-    spanSummaries: [],
-  }));
+  const getTraceOverview: Mock<TraceStore['getTraceOverview']> = vi.fn(async () => null);
   const getSpan: Mock<TraceStore['getSpan']> = vi.fn(async () => null);
   const listSpans: Mock<TraceStore['listSpans']> = vi.fn(async () => ({
     spans: [],
@@ -614,6 +611,17 @@ describe('trace attachment route', () => {
     expect(store.getTraceOverview.mock.calls[1]![2]).toMatchObject({
       spanLimit: 2,
       spanCursor: '2\tspan_2',
+    });
+  });
+
+  it('returns 404 TRACE_NOT_FOUND when the trace overview is missing', async () => {
+    const app = appFor(summaryStub(), traceStoreStub());
+
+    const res = await app.request(`${DEFAULT_PROJECT_API_PATH}/traces/trace_missing`);
+
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toEqual({
+      error: { code: 'TRACE_NOT_FOUND', message: 'Trace not found', details: {} },
     });
   });
 

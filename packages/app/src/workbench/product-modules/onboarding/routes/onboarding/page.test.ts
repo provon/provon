@@ -11,10 +11,11 @@ describe('onboarding page guided path', () => {
     expect(source).toMatch(/\.onboarding-content\s*\{[^}]*overflow:\s*auto/);
   });
 
-  it('sequences Workspace, Connect, Rule and Discover', () => {
-    expect(source).toContain("const steps = ['Workspace', 'Connect', 'Rule', 'Discover'] as const");
+  it('sequences Workspace, Connect and Rule without a separate Discover step', () => {
+    expect(source).toContain('const steps = ONBOARDING_STEPS;');
     expect(source).toContain("data.stage === 'rule'");
-    expect(source).toContain('<FirstRuleSetup');
+    expect(source).toContain('<BaselineRulesCheck');
+    expect(source).not.toContain("'discover'");
   });
 
   it('keeps Continue and do-later outside the scrolling main for Connect and Rule', () => {
@@ -24,15 +25,31 @@ describe('onboarding page guided path', () => {
     const footer = source.slice(footerStart, footerEnd);
     expect(footerStart).toBeGreaterThan(mainEnd);
     expect(source.slice(mainEnd, footerStart)).toContain(
-      "{#if data.stage === 'connect' || data.stage === 'rule'}",
+      "{#if data.stage === 'connect' || (data.stage === 'rule' && !ruleVerified)}",
     );
-    expect(footer).toContain('data.ruleHref');
-    expect(footer).toContain('data.discoverHref');
-    expect(footer).toContain('href={data.homeHref}');
+    expect(footer).toContain('ruleHref');
+    expect(footer).toContain('href={homeHref}');
+    expect(footer).toContain('Continue');
+    expect(footer).not.toContain('discoverHref');
   });
 
-  it('leads the final step to Traces and Findings', () => {
+  it('reveals the completion state with Traces and Findings once the check passes', () => {
+    expect(source).toContain('ruleVerified');
+    expect(source).toContain("'Your guard loop is live'");
     expect(source).toContain('workspaceProjectRoutes.traces(data.project.slug)');
     expect(source).toContain('workspaceProjectRoutes.findings(data.project.slug)');
+    expect(source).toContain('Open workspace');
+  });
+
+  it('re-checks project activation and delegates baseline verification', () => {
+    expect(source).toContain('checkProjectActivation');
+    expect(source).toContain('baselineRulesActive');
+    expect(source).toContain('onVerifiedChange');
+  });
+
+  it('resets step state and remounts content when the step or project changes', () => {
+    expect(source).toContain('function stageProjectIdentity');
+    expect(source).toContain('{#key stageProjectIdentity(data)}');
+    expect(source).toContain('if (identity === renderedIdentity) return;');
   });
 });

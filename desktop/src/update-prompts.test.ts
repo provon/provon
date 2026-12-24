@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { BrowserWindow, MessageBoxOptions } from 'electron';
+import type { BrowserWindow } from 'electron';
+import type { UpdateDialogOptions } from './update-dialog.js';
 import { UpdatePreparationError } from './update-error.js';
 import type { UpdateState } from './update-state.js';
 import { createUpdatePrompts, updateFailureCopy } from './update-prompts.js';
+
+interface PendingShow {
+  readonly options: UpdateDialogOptions;
+  readonly resolve: (value: { response: number }) => void;
+}
 
 function fixture(initial: UpdateState = { phase: 'idle' }) {
   let state: UpdateState = initial;
@@ -13,14 +19,35 @@ function fixture(initial: UpdateState = { phase: 'idle' }) {
     async (version: string): Promise<UpdateState> => ({ phase: 'installing', version }),
   );
   const check = vi.fn(async (_manual?: boolean, _force?: boolean): Promise<UpdateState> => state);
-  const dialogs: MessageBoxOptions[] = [];
+  const dialogs: UpdateDialogOptions[] = [];
   const responses: Array<number | undefined> = [];
-  const showMessageBox = vi.fn(
-    async (_window: BrowserWindow | undefined, options: MessageBoxOptions) => {
-      dialogs.push(options);
-      return { response: responses.shift() ?? options.cancelId ?? 0 };
+  let pendingChecking: PendingShow | undefined;
+  let dialogOpen = false;
+  const show = vi.fn((_parent: BrowserWindow | undefined, options: UpdateDialogOptions) => {
+    dialogs.push(options);
+    if (pendingChecking !== undefined) {
+      const previous = pendingChecking;
+      pendingChecking = undefined;
+      dialogOpen = false;
+      previous.resolve({ response: previous.options.cancelId ?? 0 });
+    }
+    if (options.message === 'Checking for updates…') {
+      dialogOpen = true;
+      return new Promise<{ response: number }>((resolve) => {
+        pendingChecking = { options, resolve };
+      });
+    }
+    const response = responses.shift() ?? options.cancelId ?? 0;
+    return Promise.resolve({ response });
+  });
+  const focus = vi.fn();
+  const dialog = {
+    get isOpen() {
+      return dialogOpen;
     },
-  );
+    show,
+    focus,
+  };
   const ensureVisible = vi.fn();
   const prepareWindow = vi.fn(async () => true);
   let parent: BrowserWindow | undefined;
@@ -38,7 +65,7 @@ function fixture(initial: UpdateState = { phase: 'idle' }) {
     parentWindow: () => parent,
     prepareWindow,
     ensureVisible,
-    showMessageBox,
+    dialog,
     isQuitting: () => quitting,
   });
   return {
@@ -48,6 +75,7 @@ function fixture(initial: UpdateState = { phase: 'idle' }) {
     check,
     dialogs,
     responses,
+    focus,
     ensureVisible,
     prepareWindow,
     setState(next: UpdateState) {
@@ -59,22 +87,55 @@ function fixture(initial: UpdateState = { phase: 'idle' }) {
     setQuitting(value: boolean) {
       quitting = value;
     },
+    setDialogOpen(value: boolean) {
+      dialogOpen = value;
+    },
+    dismissChecking() {
+      const pending = pendingChecking;
+      if (pending === undefined) throw new Error('No checking dialog is open.');
+      pendingChecking = undefined;
+      dialogOpen = false;
+      pending.resolve({ response: pending.options.cancelId ?? 0 });
+    },
   };
 }
 
 describe('update prompts', () => {
-  it('shows the installed version when no update is available', async () => {
+  it('shows a checking card and replaces it with the up-to-date card', async () => {
     const f = fixture();
     await f.prompts.checkForUpdates();
     expect(f.check).toHaveBeenCalledWith(true);
-    expect(f.dialogs).toHaveLength(1);
+    expect(f.dialogs.map((dialog) => dialog.message)).toEqual([
+      'Checking for updates…',
+      'Provon is up to date',
+    ]);
     expect(f.dialogs[0]).toMatchObject({
-      type: 'info',
-      message: 'Provon is up to date.',
-      detail: expect.stringContaining('Provon 1.0.0'),
+      title: 'Provon Update',
+      buttons: ['Later'],
+      cancelId: 0,
+    });
+    expect(f.dialogs[1]).toMatchObject({
+      detail: 'Current version: 1.0.0',
       buttons: ['OK'],
+      cancelId: 0,
     });
     expect(f.download).not.toHaveBeenCalled();
+  });
+
+  it('cancels waiting for a check when the user dismisses the checking card', async () => {
+    const f = fixture();
+    const pendingCheck = Promise.withResolvers<UpdateState>();
+    f.check.mockImplementationOnce(() => pendingCheck.promise);
+    const pending = f.prompts.checkForUpdates();
+    expect(f.dialogs).toHaveLength(1);
+    expect(f.dialogs[0]?.message).toBe('Checking for updates…');
+    f.dismissChecking();
+    await pending;
+    expect(f.dialogs).toHaveLength(1);
+    pendingCheck.resolve({ phase: 'idle' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(f.dialogs).toHaveLength(1);
   });
 
   it('downloads only after confirmation and prompts for installation separately', async () => {
@@ -83,17 +144,26 @@ describe('update prompts', () => {
     await f.prompts.checkForUpdates();
     expect(f.check).toHaveBeenCalledWith(true);
     expect(f.dialogs.map((dialog) => dialog.message)).toEqual([
-      'Provon 1.1.0 is available.',
-      'Restart to update Provon to 1.1.0?',
+      'Checking for updates…',
+      'Provon 1.1.0 is available',
+      'Version 1.1.0 is ready to install',
     ]);
-    expect(f.dialogs[0]?.buttons).toEqual(['Download Update', 'Later']);
-    expect(f.dialogs[1]?.buttons).toEqual(['Restart and Install', 'Later']);
+    expect(f.dialogs[1]).toMatchObject({
+      detail: 'Once the download is complete, you can install the update and restart the app.',
+      buttons: ['Download Update'],
+      cancelId: 1,
+    });
+    expect(f.dialogs[2]).toMatchObject({
+      detail: 'Provon will close during the update and reopen automatically when it is complete.',
+      buttons: ['Install and Restart'],
+      cancelId: 1,
+    });
     expect(f.download).toHaveBeenCalledWith('1.1.0');
     expect(f.install).toHaveBeenCalledWith('1.1.0');
     expect(f.ensureVisible).toHaveBeenCalled();
   });
 
-  it('leaves the update available when the user declines downloading', async () => {
+  it('leaves the update available when the user closes the available card', async () => {
     const f = fixture({ phase: 'available', version: '1.1.0' });
     f.responses.push(1);
     await f.prompts.checkForUpdates();
@@ -107,7 +177,7 @@ describe('update prompts', () => {
     await f.prompts.checkForUpdates();
     expect(f.check).not.toHaveBeenCalled();
     expect(f.install).not.toHaveBeenCalled();
-    expect(f.dialogs[0]?.message).toBe('Restart to update Provon to 1.1.0?');
+    expect(f.dialogs[0]?.message).toBe('Version 1.1.0 is ready to install');
   });
 
   it('retries a failed installation without rechecking the feed', async () => {
@@ -121,7 +191,7 @@ describe('update prompts', () => {
     await f.prompts.checkForUpdates();
     expect(f.check).not.toHaveBeenCalled();
     expect(f.dialogs.map((dialog) => dialog.message)).toEqual([
-      'Restart to update Provon to 1.1.0?',
+      'Version 1.1.0 is ready to install',
     ]);
     expect(f.install).toHaveBeenCalledWith('1.1.0');
     expect(f.ensureVisible).toHaveBeenCalled();
@@ -156,9 +226,9 @@ describe('update prompts', () => {
     f.responses.push(0);
     await f.prompts.checkForUpdates();
     expect(f.dialogs.at(-1)).toMatchObject({
-      type: 'error',
       message: 'The update could not be installed.',
       detail: 'Choose Check for Updates to try again.',
+      technicalDetails: 'second failure',
     });
     expect(f.dialogs.at(-1)?.detail).not.toContain('second failure');
     f.setState(failure);
@@ -174,15 +244,35 @@ describe('update prompts', () => {
     expect(f.install).toHaveBeenCalledWith('1.1.0');
   });
 
-  it('shows download progress when checked during an active download', async () => {
+  it('shows a downloading status card when checked during an active download', async () => {
     const f = fixture({ phase: 'downloading', version: '1.1.0', percent: 42.9 });
     await f.prompts.checkForUpdates();
     expect(f.check).not.toHaveBeenCalled();
     expect(f.ensureVisible).toHaveBeenCalled();
     expect(f.dialogs[0]).toMatchObject({
-      message: 'Downloading Provon 1.1.0…',
-      detail: expect.stringContaining('42% downloaded'),
+      message: 'Downloading update',
+      detail: 'The update is downloading in the background. You can continue using the app.',
+      buttons: ['Close'],
+      cancelId: 0,
     });
+  });
+
+  it('shows a verifying status card during verification', async () => {
+    const f = fixture({ phase: 'verifying', version: '1.1.0' });
+    await f.prompts.checkForUpdates();
+    expect(f.dialogs[0]).toMatchObject({
+      message: 'Verifying update files…',
+      detail: '',
+      buttons: ['Close'],
+    });
+  });
+
+  it('focuses an already open update dialog instead of opening a duplicate', async () => {
+    const f = fixture({ phase: 'downloading', version: '1.1.0', percent: 42.9 });
+    f.setDialogOpen(true);
+    await f.prompts.checkForUpdates();
+    expect(f.focus).toHaveBeenCalledOnce();
+    expect(f.dialogs).toEqual([]);
   });
 
   it('reports a download failure once and does not offer installation', async () => {
@@ -199,10 +289,15 @@ describe('update prompts', () => {
     await f.prompts.checkForUpdates();
     await f.prompts.reportFailure(failure);
     expect(f.install).not.toHaveBeenCalled();
-    expect(f.dialogs).toHaveLength(2);
-    expect(f.dialogs[1]).toMatchObject({
-      type: 'error',
-      message: 'Provon 1.1.0 could not be downloaded because the disk is full.',
+    expect(f.dialogs.map((dialog) => dialog.message)).toEqual([
+      'Checking for updates…',
+      'Provon 1.1.0 is available',
+      'Provon 1.1.0 could not be downloaded because the disk is full.',
+    ]);
+    expect(f.dialogs[2]).toMatchObject({
+      detail: 'Free up disk space, then choose Check for Updates to try again.',
+      buttons: ['OK'],
+      technicalDetails: 'disk full',
     });
   });
 
@@ -220,10 +315,10 @@ describe('update prompts', () => {
     expect(f.install).not.toHaveBeenCalled();
     expect(f.dialogs).toHaveLength(1);
     expect(f.dialogs[0]).toMatchObject({
-      type: 'error',
       message: 'The update could not be installed.',
       detail: 'Exit fullscreen and try again.',
-      buttons: ['OK', 'View Technical Details…'],
+      buttons: ['OK'],
+      technicalDetails: 'Provon could not leave fullscreen. Exit fullscreen and try again.',
     });
   });
 
@@ -243,13 +338,13 @@ describe('update prompts', () => {
     await f.prompts.checkForUpdates();
     expect(f.install).not.toHaveBeenCalled();
     expect(f.dialogs.at(-1)).toMatchObject({
-      type: 'error',
       message: 'Provon 1.1.0 could not be downloaded.',
       detail: 'Choose Check for Updates to try again.',
+      technicalDetails: 'The selected update is no longer current.',
     });
   });
 
-  it('keeps raw download diagnostics behind an explicit details request', async () => {
+  it('keeps raw download diagnostics inside the collapsible technical details', async () => {
     const f = fixture();
     const failure: UpdateState = {
       phase: 'error',
@@ -259,23 +354,16 @@ describe('update prompts', () => {
       message: 'disk full',
       technicalDetails: 'ENOSPC\n/tmp/Provon.zip',
     };
-    f.responses.push(1, 0);
     await f.prompts.reportFailure(failure);
-    expect(f.dialogs).toHaveLength(2);
+    expect(f.dialogs).toHaveLength(1);
     expect(f.dialogs[0]).toMatchObject({
-      type: 'error',
       message: 'Provon 1.1.0 could not be downloaded because the disk is full.',
       detail: 'Free up disk space, then choose Check for Updates to try again.',
-      buttons: ['OK', 'View Technical Details…'],
-    });
-    expect(f.dialogs[0]?.detail).not.toContain('/tmp/Provon.zip');
-    expect(f.dialogs[1]).toMatchObject({
-      type: 'info',
-      message: 'Technical Details',
       buttons: ['OK'],
     });
-    expect(f.dialogs[1]?.detail).toContain('ENOSPC');
-    expect(f.dialogs[1]?.detail).toContain('/tmp/Provon.zip');
+    expect(f.dialogs[0]?.detail).not.toContain('/tmp/Provon.zip');
+    expect(f.dialogs[0]?.technicalDetails).toContain('ENOSPC');
+    expect(f.dialogs[0]?.technicalDetails).toContain('/tmp/Provon.zip');
   });
 
   it('deduplicates repeated failure reports for the same state object', async () => {

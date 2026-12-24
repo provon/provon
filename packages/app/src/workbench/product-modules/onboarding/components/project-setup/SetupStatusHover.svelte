@@ -32,9 +32,11 @@
 
 <HoverCard.Root openDelay={120} closeDelay={160}>
   <HoverCard.Trigger
-    class={`block size-1.5 shrink-0 rounded-full ${dotClass(tone)}`}
+    class="inline-flex size-4 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
     aria-label={`Setup status: ${summary}`}
-  />
+  >
+    <span class={`size-1.5 rounded-full ${dotClass(tone)}`} aria-hidden="true"></span>
+  </HoverCard.Trigger>
   <HoverCard.Content
     side="bottom"
     align="start"

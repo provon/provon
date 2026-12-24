@@ -35,7 +35,7 @@ sequenceDiagram
     bake a key, so a browser-only login is rejected with `hook.install.missing_project_api_key`.
   </Step>
   <Step title="Install for your agents">
-    `provon hook install` for every detected agent, `--agent claude-code` for one, or
+    `provon hook install` for verified, connectable installations, `--agent claude-code` for one, or
     `--agent opencode,pi` (repeatable / comma-separated).
   </Step>
   <Step title="Verify and approve">
@@ -47,30 +47,54 @@ Re-running is idempotent: Provon-owned entries are replaced; other tools' hooks 
 
 ## Targets and selection
 
-| Agent id      | Host        |
-| ------------- | ----------- |
-| `claude-code` | Claude Code |
-| `codex`       | Codex       |
-| `cursor`      | Cursor      |
-| `opencode`    | OpenCode    |
-| `pi`          | Pi          |
+| Agent id      | Host                                    |
+| ------------- | --------------------------------------- |
+| `claude-code` | Claude Code                             |
+| `codex`       | Codex                                   |
+| `cursor`      | Cursor                                  |
+| `opencode`    | OpenCode                                |
+| `pi`          | Pi                                      |
+| `codebuddy`   | CodeBuddy                               |
+| `droid`       | Factory Droid                           |
+| `qwen`        | Qwen Code                               |
+| `qoder`       | Qoder                                   |
+| `antigravity` | Antigravity desktop app and CLI (`agy`) |
+| `copilot`     | GitHub Copilot CLI                      |
+| `omp`         | Oh-My-Pi (`omp`)                        |
+| `hermes`      | Hermes Agent                            |
+| `kimi`        | Kimi Code CLI                           |
+| `zcode`       | ZCode                                   |
+| `minimax`     | MiniMax Code (`mcode`)                  |
+| `trae`        | TRAE / TRAE CN                          |
+| `workbuddy`   | WorkBuddy                               |
 
-| Flag                   | Effect                                                                                        |
-| ---------------------- | --------------------------------------------------------------------------------------------- |
-| `--agent <id>`         | Target agent; repeatable and comma-separated. An explicit id is installed even if undetected. |
-| `--all`                | Include every supported agent, skipping on-disk detection.                                    |
-| `--project-dir <path>` | Write project-level config instead of the global user config.                                 |
+Hermes and Kimi Code read user-level configuration only and are skipped for `--project-dir`.
+ZCode workspace hooks require Trust inside ZCode, and MiniMax Code workspace hooks must be enabled per
+project in MiniMax Code settings. TRAE also requires enabling hooks in TRAE settings.
 
-Omitting `--agent` installs only **detected** agents; skipped targets and reasons appear in the
-`skipped` array and warnings. `deepseek-harness` / `dsh` is rejected with
+Qoder, TRAE, and WorkBuddy have separate global directories for `international` and `cn` editions.
+Provon chooses the only connectable edition, or uses the explicit configuration directory if set
+(`$QODER_CONFIG_DIR`, `$TRAE_HOME`, or `$WORKBUDDY_CONFIG_DIR`). If multiple editions are connectable
+and there is no override, use `--edition`. A directory left behind by an uninstalled edition cannot
+be used as installation evidence. CodeBuddy CLI remains a separate agent; the Antigravity app and CLI
+share [the same hook files](https://antigravity.google/docs/hooks).
+
+| Flag                   | Effect                                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `--agent <id>`         | Target agent; repeatable and comma-separated. Global installs still require a connectable installation.          |
+| `--edition <id>`       | Select an exact global edition for one `--agent`. See `hook status` for edition IDs.                             |
+| `--project-dir <path>` | Write project-level config. With explicit `--agent`, allows provisioning project hooks before installing a host. |
+
+Skipped targets and their reasons appear in the `skipped` array and warnings.
+`deepseek-harness` / `dsh` is rejected with
 `hook.install.dsh_uses_plugin` — use `provon plugin install dsh` (see [DSH](../connect/dsh.md)).
 
 ## Decision and memory flags
 
-| Flag            | Values           | Default  | Meaning                                                                                                                                                                                                                                        |
-| --------------- | ---------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--fail-mode`   | `open`, `closed` | `open`   | `open` allows on API outage and records the failure; `closed` denies. Missing key and `401`/`403` always deny.                                                                                                                                 |
-| `--memory-mode` | `off`, `inject`  | `inject` | `inject` bakes session-start baseline context plus per-prompt recall (Claude `UserPromptSubmit` / Cursor `beforeSubmitPrompt`) from the DB projection of the `MEMORY.md` loop; `off` registers no memory path and prunes a prior recall event. |
+| Flag            | Values           | Default  | Meaning                                                                                                                                                                                                                                              |
+| --------------- | ---------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--fail-mode`   | `open`, `closed` | `open`   | `open` allows on API outage and records the failure; `closed` denies. Missing key and `401`/`403` always deny.                                                                                                                                       |
+| `--memory-mode` | `off`, `inject`  | `inject` | `inject` bakes session-start baseline context plus per-prompt recall (Claude-style `UserPromptSubmit` / Cursor `beforeSubmitPrompt`) from the DB projection of the `MEMORY.md` loop; `off` registers no memory path and prunes a prior recall event. |
 
 ```bash
 provon hook install --fail-mode closed --memory-mode inject
@@ -99,9 +123,12 @@ The evidence event set accepts these recording options (all repeatable where not
 
 `provon hook status` (add `--project-dir .` for project scope) returns `scope` (`global` or
 `project`), `credential` (`projectId`, `apiUrl`, `projectApiKeyConfigured`), and `agents[]` with
-`agent`, `detected`, and per-component `guard` / `trace` installation state. Read-only and
-offline-safe. `provon plugin status dsh` reports DeepSeek Harness detection (`detected`,
-`cliAvailable`) and each dsh profile's bundle, key, project binding, and config paths without
+`agent`, `target`, `presence` (`installed`, `config-only`, or `not-found`), and `connectable`. Agent
+presence is independent of the `guard` / `trace` hook state and its `binding`. Global status also
+includes `editions` and `selectedEdition`; the top-level hook state represents the selected edition
+or, if nothing was selected, the sole edition with Provon hooks. Project status uses each agent's
+workspace layout without edition selection. Status is read-only and works offline.
+`provon plugin status dsh` reports DeepSeek Harness discovery and profile-specific state without
 exposing the key.
 
 ## Runtime entry (hidden)
@@ -123,19 +150,20 @@ stderr.
 
 ## Uninstall
 
-`provon hook uninstall` removes Provon-owned `guard` and `trace` entries together; add
-`--agent codex`, `--all`, or `--project-dir .` with the same filters as install. For dsh use
-`provon plugin uninstall dsh`.
+`provon hook uninstall` removes Provon-owned `guard` and `trace` entries together even if the agent
+is no longer installed. Add `--agent codex` or `--project-dir .` to narrow the removal. If more than
+one global edition contains Provon hooks, specify one with `--agent` and `--edition` instead of
+letting the CLI guess. For dsh use `provon plugin uninstall dsh`.
 
 ## Troubleshooting
 
 | Symptom / code                         | Cause                                             | Fix                                                                  |
 | -------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
-| `hook.install.unknown_agent`           | Unsupported id                                    | Use one of the five ids above; dsh uses the plugin.                  |
+| `hook.install.unknown_agent`           | Unsupported id                                    | Use one of the supported ids above; dsh uses the plugin.             |
 | `hook.install.dsh_uses_plugin`         | Passed `deepseek-harness` to hooks                | `provon plugin install dsh`.                                         |
 | `hook.install.missing_project_api_key` | Only a browser credential resolved                | `auth token set --api-key <key> --project <id>`, then reinstall.     |
 | `MISSING_PROJECT_ID`                   | No project in flags, env, or profile              | `provon project use <id>` or `--project <id>`.                       |
-| Target in `skipped`                    | Agent not detected on disk                        | Verify the host or pass `--agent` / `--all`.                         |
+| Target in `skipped`                    | Agent unavailable, incompatible, or ambiguous     | Check `provon hook status`; select an edition when needed.           |
 | Installed but never denies             | No enabled Block rule or key lacks `guard:invoke` | Check **Rules → Guardrails**; use a default-capability key.          |
 | Denies everything                      | Broad Block rule or `closed` during outage        | Set the rule to Log; check origin reachability from the agent shell. |
 | Codex hooks stay pending trust         | Codex was running during install                  | Re-run `provon hook install --agent codex`.                          |

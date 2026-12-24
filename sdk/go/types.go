@@ -1,11 +1,7 @@
 package provon
 
-// This file defines the typed contract for POST /v1/guard.
-//
-// The *Request types mirror the snake_case HTTP envelope exactly and are used
-// by Client.Evaluate as the raw escape hatch. EvaluateToolCallInput is the
-// friendly Go shape mapped onto that envelope by BuildEvaluationRequest.
-// EvaluateResult is the decoded response projection.
+// Guard request/response types mirror the Provon HTTP API. Request fields use
+// the API's camelCase JSON names; response fields keep their wire names.
 
 /* ---------------------------------- enums --------------------------------- */
 
@@ -13,12 +9,25 @@ package provon
 type AgentHookSource string
 
 const (
-	SourceClaude   AgentHookSource = "claude"
-	SourceCodex    AgentHookSource = "codex"
-	SourceCursor   AgentHookSource = "cursor"
-	SourceOpenCode AgentHookSource = "opencode"
-	SourceDSH      AgentHookSource = "dsh"
-	SourcePI       AgentHookSource = "pi"
+	SourceClaude      AgentHookSource = "claude"
+	SourceCodex       AgentHookSource = "codex"
+	SourceCursor      AgentHookSource = "cursor"
+	SourceOpenCode    AgentHookSource = "opencode"
+	SourceDSH         AgentHookSource = "dsh"
+	SourcePI          AgentHookSource = "pi"
+	SourceCodeBuddy   AgentHookSource = "codebuddy"
+	SourceDroid       AgentHookSource = "droid"
+	SourceQwen        AgentHookSource = "qwen"
+	SourceQoder       AgentHookSource = "qoder"
+	SourceAntigravity AgentHookSource = "antigravity"
+	SourceCopilot     AgentHookSource = "copilot"
+	SourceOMP         AgentHookSource = "omp"
+	SourceHermes      AgentHookSource = "hermes"
+	SourceKimi        AgentHookSource = "kimi"
+	SourceZCode       AgentHookSource = "zcode"
+	SourceMiniMax     AgentHookSource = "minimax"
+	SourceTrae        AgentHookSource = "trae"
+	SourceWorkbuddy   AgentHookSource = "workbuddy"
 )
 
 // ToolCallKind is the host action class the pending call belongs to.
@@ -85,15 +94,6 @@ const (
 	UserSourceUnknown     UserMessageSource = "unknown"
 )
 
-// MessageRole is the friendly transcript role accepted by
-// EvaluateToolCallInput.
-type MessageRole string
-
-const (
-	RoleUser      MessageRole = "user"
-	RoleAssistant MessageRole = "assistant"
-)
-
 // EvaluationStatus is the server-side review status.
 type EvaluationStatus string
 
@@ -133,16 +133,19 @@ const (
 	ModeEnforce GuardrailMode = "enforce"
 )
 
-// FailMode is the transport failure policy applied by the enforcement helpers
-// when the guard cannot produce a verdict.
-type FailMode string
+// FailureHandling is the client policy for request-level guard failures.
+type FailureHandling string
 
 const (
-	FailModeOpen   FailMode = "open"
-	FailModeClosed FailMode = "closed"
+	// FailureThrow returns the request error (the default).
+	FailureThrow FailureHandling = "throw"
+	// FailureOpen turns a handled failure into allow with Failed=true.
+	FailureOpen FailureHandling = "open"
+	// FailureClosed turns a handled failure into deny with Failed=true.
+	FailureClosed FailureHandling = "closed"
 )
 
-// AskPolicy decides how the enforcement helpers treat an ask verdict.
+// AskPolicy decides how a guard decision treats a server ask.
 type AskPolicy string
 
 const (
@@ -200,7 +203,78 @@ const (
 	ReasonNoApplicableRule       NotEvaluatedReason = "no_applicable_rule"
 )
 
-/* ----------------------------- wire request body ---------------------------- */
+// MemoryKind is the memory category assigned by a memory rule.
+type MemoryKind string
+
+const (
+	MemoryKindUserPreference       MemoryKind = "user_preference"
+	MemoryKindProjectConvention    MemoryKind = "project_convention"
+	MemoryKindArchitectureDecision MemoryKind = "architecture_decision"
+	MemoryKindEnvironmentFact      MemoryKind = "environment_fact"
+	MemoryKindWorkflow             MemoryKind = "workflow"
+)
+
+// MemoryStatus is the lifecycle status of a memory record.
+type MemoryStatus string
+
+const (
+	MemoryStatusActive  MemoryStatus = "active"
+	MemoryStatusInvalid MemoryStatus = "invalid"
+)
+
+// MemoryLayer selects the bounded memory context layer.
+type MemoryLayer string
+
+const (
+	MemoryLayerBaseline MemoryLayer = "baseline"
+	MemoryLayerRecall   MemoryLayer = "recall"
+)
+
+// TraceSearchType selects the trace-list search field.
+type TraceSearchType string
+
+const (
+	TraceSearchTraceID        TraceSearchType = "trace-id"
+	TraceSearchSpanID         TraceSearchType = "span-id"
+	TraceSearchUserID         TraceSearchType = "user-id"
+	TraceSearchConversationID TraceSearchType = "conversation-id"
+	TraceSearchSpanName       TraceSearchType = "span-name"
+	TraceSearchOperationName  TraceSearchType = "operation-name"
+	TraceSearchContent        TraceSearchType = "content"
+	TraceSearchInput          TraceSearchType = "input"
+	TraceSearchOutput         TraceSearchType = "output"
+)
+
+// TraceLevelFilter selects the trace-list status filter.
+type TraceLevelFilter string
+
+const (
+	TraceLevelOK      TraceLevelFilter = "ok"
+	TraceLevelError   TraceLevelFilter = "error"
+	TraceLevelUnknown TraceLevelFilter = "unknown"
+)
+
+// SpanKind is a normalized OTel span kind.
+type SpanKind string
+
+const (
+	SpanKindInternal SpanKind = "INTERNAL"
+	SpanKindServer   SpanKind = "SERVER"
+	SpanKindClient   SpanKind = "CLIENT"
+	SpanKindProducer SpanKind = "PRODUCER"
+	SpanKindConsumer SpanKind = "CONSUMER"
+)
+
+// SpanStatusCode is a normalized OTel span status.
+type SpanStatusCode string
+
+const (
+	SpanStatusUnset SpanStatusCode = "UNSET"
+	SpanStatusOK    SpanStatusCode = "OK"
+	SpanStatusError SpanStatusCode = "ERROR"
+)
+
+/* --------------------------------- guard ---------------------------------- */
 
 // McpTarget identifies the MCP server and optional tool behind an action.
 type McpTarget struct {
@@ -217,187 +291,65 @@ type NetworkTarget struct {
 	Port          *int   `json:"port,omitempty"`
 }
 
-// PendingToolCall is the exact action awaiting a decision.
-type PendingToolCall struct {
+// ToolCall is the exact action awaiting a decision.
+type ToolCall struct {
 	Kind               ToolCallKind   `json:"kind"`
 	Name               string         `json:"name"`
+	Arguments          any            `json:"arguments"`
 	CallID             string         `json:"callId,omitempty"`
-	Arguments          any            `json:"arguments,omitempty"`
 	CWD                string         `json:"cwd,omitempty"`
 	Justification      string         `json:"justification,omitempty"`
+	ArgumentsTruncated bool           `json:"argumentsTruncated,omitempty"`
 	MCP                *McpTarget     `json:"mcp,omitempty"`
 	Network            *NetworkTarget `json:"network,omitempty"`
 	Files              []string       `json:"files,omitempty"`
-	ArgumentsTruncated bool           `json:"argumentsTruncated,omitempty"`
 }
 
 // TranscriptEntry is one entry in the incremental delta.
-//
-// The Kind discriminates the entry shape; only the fields relevant to that kind
-// are populated. ID is the optional stable caller-owned entry identity used
-// for retry-safe de-duplication. The friendly EvaluateToolCallInput delta only
-// produces user and assistant entries; use EvaluationRequest directly for
-// tool_call and tool_output history or non-root user sources.
 type TranscriptEntry struct {
-	ID        string `json:"id,omitempty"`
-	Kind      string `json:"kind"`
-	Source    string `json:"source,omitempty"`
-	Text      string `json:"text,omitempty"`
-	Name      string `json:"name,omitempty"`
-	CallID    string `json:"callId,omitempty"`
-	Arguments any    `json:"arguments,omitempty"`
-	IsError   bool   `json:"isError,omitempty"`
+	ID        string            `json:"id,omitempty"`
+	Kind      string            `json:"kind"`
+	Source    UserMessageSource `json:"source,omitempty"`
+	Text      string            `json:"text,omitempty"`
+	Name      string            `json:"name,omitempty"`
+	CallID    string            `json:"callId,omitempty"`
+	Arguments any               `json:"arguments,omitempty"`
+	IsError   bool              `json:"isError,omitempty"`
 }
 
-// Runtime is the client-reported execution posture.
-type Runtime struct {
-	SandboxMode    SandboxMode    `json:"sandboxMode,omitempty"`
-	ApprovalPolicy ApprovalPolicy `json:"approvalPolicy,omitempty"`
-	Network        NetworkPosture `json:"network,omitempty"`
+// UserMessage builds a user transcript entry with source root_user by default.
+func UserMessage(text string, options ...TranscriptOption) TranscriptEntry {
+	entry := TranscriptEntry{Kind: "user", Source: UserSourceRootUser, Text: text}
+	for _, option := range options {
+		option(&entry)
+	}
+	return entry
 }
 
-// Agent describes the agent proposing the action.
-type Agent struct {
-	Origin          AgentOrigin `json:"origin,omitempty"`
-	RootSessionID   string      `json:"rootSessionId,omitempty"`
-	ParentSessionID string      `json:"parentSessionId,omitempty"`
-	AgentID         string      `json:"agentId,omitempty"`
-	AgentName       string      `json:"agentName,omitempty"`
-	DelegationDepth int         `json:"delegationDepth,omitempty"`
+// AssistantMessage builds an assistant transcript entry.
+func AssistantMessage(text string, options ...TranscriptOption) TranscriptEntry {
+	entry := TranscriptEntry{Kind: "assistant", Text: text}
+	for _, option := range options {
+		option(&entry)
+	}
+	return entry
 }
 
-// Workspace identifies the working tree the action targets.
-type Workspace struct {
-	CWD       string `json:"cwd"`
-	GitBranch string `json:"gitBranch,omitempty"`
-	GitHead   string `json:"gitHead,omitempty"`
+// TranscriptOption configures a message helper.
+type TranscriptOption func(*TranscriptEntry)
+
+// WithEntryID sets the stable entry id on a message helper.
+func WithEntryID(id string) TranscriptOption {
+	return func(entry *TranscriptEntry) { entry.ID = id }
 }
 
-// ProjectInstruction is an instruction file loaded from the workspace.
-type ProjectInstruction struct {
-	Path string `json:"path"`
-	Text string `json:"text"`
+// WithMessageSource overrides the user message source.
+func WithMessageSource(source UserMessageSource) TranscriptOption {
+	return func(entry *TranscriptEntry) { entry.Source = source }
 }
 
-// EvaluationRequest is the raw incremental envelope accepted by
-// POST /v1/guard. The guard endpoint is the synchronous pre-tool decision
-// boundary, so there is no stage field. Send it with Client.Evaluate when
-// your adapter already builds the wire contract.
-//
-// The request is incremental: ConversationID identifies the stable
-// conversation and Delta carries only the new entries since Cursor. The
-// client does not persist cursors; the caller owns them.
-type EvaluationRequest struct {
-	ConversationID           string               `json:"conversationId"`
-	Cursor                   string               `json:"cursor,omitempty"`
-	Source                   AgentHookSource      `json:"source,omitempty"`
-	Delta                    []TranscriptEntry    `json:"delta,omitempty"`
-	RetainedUserInstructions []string             `json:"retainedUserInstructions,omitempty"`
-	IsCompacted              bool                 `json:"isCompacted,omitempty"`
-	ToolCall                 PendingToolCall      `json:"toolCall"`
-	Runtime                  *Runtime             `json:"runtime,omitempty"`
-	Agent                    *Agent               `json:"agent,omitempty"`
-	Workspace                *Workspace           `json:"workspace,omitempty"`
-	ProjectInstructions      []ProjectInstruction `json:"projectInstructions,omitempty"`
-}
-
-/* ---------------------------- wire response body --------------------------- */
-
-// Assessment is the model assessment attached to an evaluation.
-type Assessment struct {
-	Outcome           AssessmentOutcome `json:"outcome"`
-	RiskLevel         RiskLevel         `json:"riskLevel"`
-	UserAuthorization UserAuthorization `json:"userAuthorization"`
-	PDeny             int               `json:"pDeny"`
-	Rationale         string            `json:"rationale"`
-}
-
-// RuleLocation is the source location of a matched rule, when provided.
-type RuleLocation struct {
-	Path  string `json:"path"`
-	Start int    `json:"start,omitempty"`
-	End   int    `json:"end,omitempty"`
-}
-
-// Rule is the deterministic rule that produced an evaluation, if any.
-type Rule struct {
-	PluginID  string        `json:"pluginId"`
-	PolicyID  string        `json:"policyId,omitempty"`
-	Action    string        `json:"action"`
-	Direction string        `json:"direction"`
-	Category  string        `json:"category,omitempty"`
-	Metric    string        `json:"metric,omitempty"`
-	Value     any           `json:"value,omitempty"`
-	Limit     any           `json:"limit,omitempty"`
-	Reason    string        `json:"reason,omitempty"`
-	Location  *RuleLocation `json:"location,omitempty"`
-}
-
-// EvaluationFailure details a failed or timed-out evaluation.
-type EvaluationFailure struct {
-	Kind      FailureKind `json:"kind"`
-	Retryable bool        `json:"retryable"`
-	Message   string      `json:"message"`
-}
-
-// EvaluateResult is the decoded response of POST /v1/guard.
-//
-// Fields use the server's snake_case JSON names while remaining idiomatic Go
-// identifiers. Raw retains the complete original payload for forward
-// compatibility; numbers are decoded with json.Number.
-type EvaluateResult struct {
-	EvaluationID string           `json:"evaluationId"`
-	Status       EvaluationStatus `json:"status"`
-	// Cursor is the opaque watermark to echo as Cursor on the next delta. It
-	// is nil when the server returns null.
-	Cursor             *string            `json:"cursor"`
-	Decision           Decision           `json:"decision"`
-	Mode               GuardrailMode      `json:"mode"`
-	CallID             string             `json:"callId"`
-	ActionHash         string             `json:"actionHash"`
-	Matched            bool               `json:"matched"`
-	WouldBlock         bool               `json:"wouldBlock"`
-	WouldAsk           bool               `json:"wouldAsk"`
-	DecisionSource     DecisionSource     `json:"decisionSource"`
-	Assessment         *Assessment        `json:"assessment"`
-	Rule               *Rule              `json:"rule"`
-	Reason             string             `json:"reason"`
-	Failure            *EvaluationFailure `json:"failure"`
-	DurationMS         int64              `json:"durationMs"`
-	NotEvaluatedReason NotEvaluatedReason `json:"notEvaluatedReason,omitempty"`
-
-	// Raw is the complete original JSON object, decoded with UseNumber so
-	// numeric values preserve their wire representation.
-	Raw map[string]any `json:"-"`
-}
-
-// Allowed reports whether the server completed the review and allowed the
-// action. A not_evaluated or failed response that carries decision=allow is
-// not an allow: the policy verdict of the project failure policy is separate
-// from a completed evaluation.
-func (r *EvaluateResult) Allowed() bool {
-	return r.Status == StatusCompleted && r.Decision == DecisionAllow
-}
-
-// Denied reports whether the projected decision is deny.
-func (r *EvaluateResult) Denied() bool { return r.Decision == DecisionDeny }
-
-// RequiresConfirmation reports whether the projected decision is ask.
-func (r *EvaluateResult) RequiresConfirmation() bool { return r.Decision == DecisionAsk }
-
-/* --------------------------- friendly input shape -------------------------- */
-
-// ConversationMessage is one friendly delta message. User messages are
-// mapped to source root_user because only direct human input authorizes.
-// ID is the optional stable entry identity forwarded on the wire.
-type ConversationMessage struct {
-	ID      string      `json:"id,omitempty"`
-	Role    MessageRole `json:"role"`
-	Content string      `json:"content"`
-}
-
-// RuntimePosture is the client-reported execution posture.
-type RuntimePosture struct {
+// RuntimeInfo is the client-reported execution posture.
+type RuntimeInfo struct {
 	SandboxMode    SandboxMode    `json:"sandboxMode,omitempty"`
 	ApprovalPolicy ApprovalPolicy `json:"approvalPolicy,omitempty"`
 	Network        NetworkPosture `json:"network,omitempty"`
@@ -413,80 +365,556 @@ type AgentInfo struct {
 	ParentSessionID string      `json:"parentSessionId,omitempty"`
 }
 
-// WorkspaceInfo identifies the workspace for the action.
+// WorkspaceInfo identifies the working tree the action targets.
 type WorkspaceInfo struct {
 	CWD       string `json:"cwd"`
 	GitBranch string `json:"gitBranch,omitempty"`
 	GitHead   string `json:"gitHead,omitempty"`
 }
 
-// ProjectInstructionInput is a workspace instruction file.
-type ProjectInstructionInput struct {
+// ProjectInstruction is an instruction file loaded from the workspace.
+type ProjectInstruction struct {
 	Path string `json:"path"`
 	Text string `json:"text"`
 }
 
-// EvaluateToolCallInput is the friendly input for Client.EvaluateToolCall.
-//
-// Name and ConversationID are required by the incremental contract. The
-// friendly Delta distinguishes user and assistant turns; use Client.Evaluate
-// for the full wire delta (tool calls, tool output, non-root sources).
-// Cursor is the opaque value from the previous response; the SDK never
-// persists it.
-type EvaluateToolCallInput struct {
-	// Name is the host tool name, for example "bash" or "Bash".
-	Name string
-	// ConversationID is the stable identity of the conversation.
-	ConversationID string
-	// Cursor is the previous response cursor; omit on the first request.
-	Cursor string
-	// Kind is the action class. Defaults to KindNativeTool.
-	Kind ToolCallKind
-	// Arguments are the raw tool arguments and must be JSON-serializable.
-	Arguments any
-	// CallID is the stable action identity; the server derives one when omitted.
-	CallID string
-	// CWD is the working directory the call runs in.
-	CWD string
-	// Justification is host- or agent-supplied reason. Untrusted evidence,
-	// never authorization.
-	Justification string
-	// MCP is required when Kind is KindMCP.
-	MCP *McpTarget
-	// Network is required when Kind is KindNetwork.
-	Network *NetworkTarget
-	// Files are the target paths for KindFileWrite.
-	Files []string
-	// ArgumentsTruncated reports that the caller truncated Arguments before
-	// sending.
-	ArgumentsTruncated bool
-	// Source is the originating hook surface.
-	Source AgentHookSource
-	// Delta is only the new user/assistant entries since the last cursor.
-	Delta []ConversationMessage
-	// RetainedUserInstructions are instructions that survived compaction,
-	// oldest first.
-	RetainedUserInstructions []string
-	// IsCompacted reports whether earlier turns were compacted away.
-	IsCompacted bool
-	// Runtime is the reported execution posture.
-	Runtime *RuntimePosture
-	// Agent is the proposing agent provenance.
-	Agent *AgentInfo
-	// Workspace identifies the target working tree.
-	Workspace *WorkspaceInfo
-	// ProjectInstructions are instruction files loaded from the workspace.
-	ProjectInstructions []ProjectInstructionInput
+// GuardRequest is the argument to POST /v1/guard.
+type GuardRequest struct {
+	ConversationID           string               `json:"conversationId"`
+	ToolCall                 ToolCall             `json:"toolCall"`
+	Delta                    []TranscriptEntry    `json:"delta,omitempty"`
+	Cursor                   string               `json:"cursor,omitempty"`
+	Source                   AgentHookSource      `json:"source,omitempty"`
+	RetainedUserInstructions []string             `json:"retainedUserInstructions,omitempty"`
+	IsCompacted              bool                 `json:"isCompacted,omitempty"`
+	Runtime                  *RuntimeInfo         `json:"runtime,omitempty"`
+	Agent                    *AgentInfo           `json:"agent,omitempty"`
+	Workspace                *WorkspaceInfo       `json:"workspace,omitempty"`
+	ProjectInstructions      []ProjectInstruction `json:"projectInstructions,omitempty"`
 }
 
-// CallOptions are per-call transport and enforcement options.
-type CallOptions struct {
-	// TraceID is the OTel trace id sent as x-otel-trace-id.
-	TraceID string
-	// ParentSpanID is the OTel span id sent as x-otel-parent-span-id.
-	ParentSpanID string
-	// Headers are merged over the client static and trace headers.
+// SessionRequest is a GuardRequest whose conversationId, cursor and retained
+// user instructions are owned by GuardSession.
+type SessionRequest struct {
+	ToolCall            ToolCall             `json:"toolCall"`
+	Delta               []TranscriptEntry    `json:"delta,omitempty"`
+	Source              AgentHookSource      `json:"source,omitempty"`
+	IsCompacted         bool                 `json:"isCompacted,omitempty"`
+	Runtime             *RuntimeInfo         `json:"runtime,omitempty"`
+	Agent               *AgentInfo           `json:"agent,omitempty"`
+	Workspace           *WorkspaceInfo       `json:"workspace,omitempty"`
+	ProjectInstructions []ProjectInstruction `json:"projectInstructions,omitempty"`
+}
+
+// RequestOptions are per-call transport options.
+type RequestOptions struct {
 	Headers map[string]string
-	// OnAsk decides how Enforce treats an ask verdict. Empty defaults to deny.
-	OnAsk AskPolicy
+}
+
+// ProjectOptions are per-call transport options for project-qualified routes.
+type ProjectOptions struct {
+	ProjectID string
+	Headers   map[string]string
+}
+
+// GuardOptions are per-call options for guard decisions.
+type GuardOptions struct {
+	OnFailure      FailureHandling
+	OnAsk          AskPolicy
+	ProjectID      string
+	TraceID        string
+	ParentSpanID   string
+	Headers        map[string]string
+	RecordDecision *bool
+}
+
+// GuardSessionOptions configures a GuardSession.
+type GuardSessionOptions struct {
+	ConversationID      string
+	Store               GuardSessionStore
+	Source              AgentHookSource
+	Runtime             *RuntimeInfo
+	Agent               *AgentInfo
+	Workspace           *WorkspaceInfo
+	ProjectInstructions []ProjectInstruction
+}
+
+/* ------------------------------ guard result ------------------------------ */
+
+// Assessment is the model assessment attached to an evaluation.
+type Assessment struct {
+	Outcome           AssessmentOutcome
+	RiskLevel         RiskLevel
+	UserAuthorization UserAuthorization
+	PDeny             int
+	Rationale         string
+}
+
+// RuleLocation is the source location of a matched rule, when provided.
+type RuleLocation struct {
+	Path  string
+	Start *int
+	End   *int
+}
+
+// RuleDetail is the deterministic rule that produced an evaluation, if any.
+type RuleDetail struct {
+	PluginID  string
+	PolicyID  string
+	Action    string
+	Direction string
+	Category  string
+	Metric    string
+	Value     *float64
+	Limit     *float64
+	Reason    string
+	Location  *RuleLocation
+}
+
+// EvaluationFailure details a failed or timed-out evaluation.
+type EvaluationFailure struct {
+	Kind      FailureKind
+	Retryable bool
+	Message   string
+}
+
+// GuardEvaluation is the decoded response of POST /v1/guard.
+type GuardEvaluation struct {
+	EvaluationID       string
+	Status             EvaluationStatus
+	Cursor             *string
+	Decision           Decision
+	Allowed            bool
+	Mode               GuardrailMode
+	CallID             string
+	ActionHash         string
+	Matched            bool
+	WouldBlock         bool
+	WouldAsk           bool
+	DecisionSource     DecisionSource
+	Assessment         *Assessment
+	Rule               *RuleDetail
+	Reason             string
+	Failure            *EvaluationFailure
+	DurationMS         int64
+	NotEvaluatedReason NotEvaluatedReason
+}
+
+// GuardVerdict is the final host decision returned by guard.decide.
+type GuardVerdict struct {
+	Decision   Decision
+	Allowed    bool
+	Failed     bool
+	Reason     string
+	Evaluation *GuardEvaluation
+	Error      *Error
+}
+
+/* -------------------------------- session --------------------------------- */
+
+// GuardSessionState is the durable incremental position for one conversation.
+type GuardSessionState struct {
+	SchemaVersion        int      `json:"schemaVersion"`
+	Cursor               *string  `json:"cursor"`
+	DeliveredIDs         []string `json:"deliveredIds"`
+	RetainedInstructions []string `json:"retainedInstructions"`
+	NextSequence         int      `json:"nextSequence"`
+	Compacted            bool     `json:"compacted"`
+}
+
+// GuardSessionRecord pairs a stored state with its compare-and-set revision.
+type GuardSessionRecord struct {
+	Revision int               `json:"revision"`
+	State    GuardSessionState `json:"state"`
+}
+
+// GuardSessionStore persists session state with compare-and-set writes.
+type GuardSessionStore interface {
+	Load(conversationID string) (*GuardSessionRecord, error)
+	// Save stores state only when the stored revision equals expectedRevision.
+	// Pass nil for the first create. It returns false on a revision conflict.
+	Save(conversationID string, state GuardSessionState, expectedRevision *int) (bool, error)
+}
+
+/* --------------------------------- memory --------------------------------- */
+
+// MemoryCitation links a memory record back to conversation evidence.
+type MemoryCitation struct {
+	ConversationID string `json:"conversationId"`
+	TraceID        string `json:"traceId,omitempty"`
+	SpanID         string `json:"spanId,omitempty"`
+	EvidenceRef    string `json:"evidenceRef,omitempty"`
+	Excerpt        string `json:"excerpt,omitempty"`
+}
+
+// MemoryRecord is a project-scoped durable memory.
+type MemoryRecord struct {
+	ID          string           `json:"id"`
+	ProjectID   string           `json:"projectId"`
+	RuleID      string           `json:"ruleId"`
+	Kind        MemoryKind       `json:"kind"`
+	Status      MemoryStatus     `json:"status"`
+	Content     string           `json:"content"`
+	Title       string           `json:"title,omitempty"`
+	Topics      []string         `json:"topics"`
+	Confidence  float64          `json:"confidence"`
+	Fingerprint string           `json:"fingerprint"`
+	Citations   []MemoryCitation `json:"citations"`
+	CreatedAt   int64            `json:"createdAt"`
+	UpdatedAt   int64            `json:"updatedAt"`
+	Revision    int64            `json:"revision"`
+}
+
+// MemoryContextRequest selects a bounded memory context layer.
+type MemoryContextRequest struct {
+	Layer MemoryLayer
+	Query string
+	Limit *int
+}
+
+// MemoryListRequest filters the project memory list.
+type MemoryListRequest struct {
+	Kind   MemoryKind
+	Status string
+	Query  string
+	Limit  *int
+	Offset *int
+}
+
+// MemorySearchRequest searches project memories.
+type MemorySearchRequest struct {
+	Kind  MemoryKind
+	Query string
+	Limit *int
+}
+
+// MemorySyncEntry is one memory upsert in a sync request.
+type MemorySyncEntry struct {
+	ID         string     `json:"id,omitempty"`
+	Kind       MemoryKind `json:"kind"`
+	Content    string     `json:"content"`
+	Topics     []string   `json:"topics,omitempty"`
+	Confidence *float64   `json:"confidence,omitempty"`
+	Source     string     `json:"source,omitempty"`
+}
+
+// MemorySyncRequest is the body of POST /v1/memories/sync.
+type MemorySyncRequest struct {
+	Entries []MemorySyncEntry
+}
+
+// OptionalString distinguishes an omitted update field from an explicit null.
+type OptionalString struct {
+	Set   bool
+	Value *string
+}
+
+// SomeString sets an optional string field to value.
+func SomeString(value string) OptionalString {
+	return OptionalString{Set: true, Value: &value}
+}
+
+// NullString sets an optional string field to JSON null.
+func NullString() OptionalString {
+	return OptionalString{Set: true}
+}
+
+// MemoryUpdateRequest patches a memory record.
+type MemoryUpdateRequest struct {
+	Content *string
+	Title   OptionalString
+	Status  MemoryStatus
+}
+
+// MemorySynced is one entry of a sync result.
+type MemorySynced struct {
+	ID          string `json:"id"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// MemorySyncResult is returned by POST /v1/memories/sync.
+type MemorySyncResult struct {
+	Created                int
+	Updated                int
+	Upserted               int
+	Synced                 []MemorySynced
+	TombstonedFingerprints []string
+	ConflictedFingerprints []string
+}
+
+// MemoryContext is the bounded project memory block for injection.
+type MemoryContext struct {
+	Context  *string        `json:"context"`
+	Memories []MemoryRecord `json:"memories"`
+}
+
+// MemoryList is a list of project memories.
+type MemoryList struct {
+	Memories []MemoryRecord `json:"memories"`
+}
+
+// MemoryDeleteResult is returned by DELETE /v1/memories/:memoryId.
+type MemoryDeleteResult struct {
+	Deleted bool `json:"deleted"`
+}
+
+/* --------------------------------- traces --------------------------------- */
+
+// OtlpTraceExport is an OTLP JSON trace export accepted by POST /v1/traces.
+type OtlpTraceExport struct {
+	ResourceSpans []OtlpResourceSpans `json:"resourceSpans"`
+}
+
+// OtlpResourceSpans groups spans for one resource.
+type OtlpResourceSpans struct {
+	Resource   OtlpResource     `json:"resource"`
+	ScopeSpans []OtlpScopeSpans `json:"scopeSpans"`
+}
+
+// OtlpResource carries OTLP resource attributes.
+type OtlpResource struct {
+	Attributes []OtlpKeyValue `json:"attributes,omitempty"`
+}
+
+// OtlpScopeSpans groups spans for one instrumentation scope.
+type OtlpScopeSpans struct {
+	Scope OtlpScope  `json:"scope"`
+	Spans []OtlpSpan `json:"spans"`
+}
+
+// OtlpScope identifies an instrumentation scope.
+type OtlpScope struct {
+	Name string `json:"name"`
+}
+
+// OtlpSpanStatus carries the numeric OTLP status code.
+type OtlpSpanStatus struct {
+	Code int `json:"code"`
+}
+
+// OtlpSpan is one OTLP span.
+type OtlpSpan struct {
+	TraceID           string          `json:"traceId"`
+	SpanID            string          `json:"spanId"`
+	ParentSpanID      string          `json:"parentSpanId,omitempty"`
+	Name              string          `json:"name"`
+	Kind              int             `json:"kind"`
+	StartTimeUnixNano string          `json:"startTimeUnixNano"`
+	EndTimeUnixNano   string          `json:"endTimeUnixNano"`
+	Status            OtlpSpanStatus  `json:"status"`
+	Attributes        []OtlpKeyValue  `json:"attributes,omitempty"`
+	Events            []OtlpSpanEvent `json:"events,omitempty"`
+}
+
+// OtlpSpanEvent is one timed event on an OTLP span.
+type OtlpSpanEvent struct {
+	Name         string         `json:"name"`
+	TimeUnixNano string         `json:"timeUnixNano"`
+	Attributes   []OtlpKeyValue `json:"attributes,omitempty"`
+}
+
+// OtlpKeyValue is an OTLP attribute key/value pair.
+type OtlpKeyValue struct {
+	Key   string        `json:"key"`
+	Value *OtlpAnyValue `json:"value,omitempty"`
+}
+
+// OtlpAnyValue is an OTLP attribute value.
+type OtlpAnyValue struct {
+	StringValue *string          `json:"stringValue,omitempty"`
+	BoolValue   *bool            `json:"boolValue,omitempty"`
+	IntValue    any              `json:"intValue,omitempty"`
+	DoubleValue *float64         `json:"doubleValue,omitempty"`
+	ArrayValue  *OtlpArrayValue  `json:"arrayValue,omitempty"`
+	KvlistValue *OtlpKvlistValue `json:"kvlistValue,omitempty"`
+	BytesValue  *string          `json:"bytesValue,omitempty"`
+}
+
+// OtlpArrayValue is an OTLP array attribute value.
+type OtlpArrayValue struct {
+	Values []OtlpAnyValue `json:"values,omitempty"`
+}
+
+// OtlpKvlistValue is an OTLP key-value list attribute value.
+type OtlpKvlistValue struct {
+	Values []OtlpKeyValue `json:"values,omitempty"`
+}
+
+// IngestBytesOptions configures IngestBytes.
+type IngestBytesOptions struct {
+	ContentType     string
+	ContentEncoding string
+	Headers         map[string]string
+}
+
+// TraceIngestResult is returned by POST /v1/traces.
+type TraceIngestResult struct {
+	PartialSuccess map[string]any `json:"partialSuccess"`
+	Queued         bool           `json:"queued"`
+	JobID          string         `json:"jobId"`
+}
+
+// TraceListRequest filters GET /v1/traces.
+type TraceListRequest struct {
+	Limit      *int
+	Cursor     string
+	Query      string
+	SearchType []TraceSearchType
+	Level      []TraceLevelFilter
+	Issue      string
+	Filter     string
+	Range      string
+}
+
+// TraceOverviewRequest configures GET /v1/traces/:traceId.
+type TraceOverviewRequest struct {
+	Limit  *int
+	Cursor string
+}
+
+// TraceSpansRequest configures GET /v1/traces/:traceId/spans.
+type TraceSpansRequest struct {
+	Limit  *int
+	Cursor string
+}
+
+// TracePagination is the pagination block of trace list responses.
+type TracePagination struct {
+	Limit      int     `json:"limit"`
+	NextCursor *string `json:"nextCursor"`
+}
+
+// TraceSummary is one trace row from GET /v1/traces.
+type TraceSummary struct {
+	TraceID                  string           `json:"trace_id"`
+	RootSpanID               *string          `json:"root_span_id"`
+	RootSpanName             string           `json:"root_span_name"`
+	RootSpanStartedAt        *int64           `json:"root_span_started_at"`
+	StartedAt                int64            `json:"started_at"`
+	FinishedAt               *int64           `json:"finished_at"`
+	DurationMS               *int64           `json:"duration_ms"`
+	SpanCount                int64            `json:"span_count"`
+	ErrorSpanCount           int64            `json:"error_span_count"`
+	Status                   string           `json:"status"`
+	UserID                   *string          `json:"user_id"`
+	UserHash                 *string          `json:"user_hash"`
+	ConversationID           *string          `json:"conversation_id"`
+	Environments             []string         `json:"environments"`
+	Types                    []string         `json:"types"`
+	Models                   []string         `json:"models"`
+	Providers                []string         `json:"providers"`
+	Agents                   []string         `json:"agents"`
+	Workflows                []string         `json:"workflows"`
+	GuardrailHits            map[string]int64 `json:"guardrail_hits"`
+	InputTokens              int64            `json:"input_tokens"`
+	OutputTokens             int64            `json:"output_tokens"`
+	ReasoningOutputTokens    int64            `json:"reasoning_output_tokens"`
+	CacheCreationInputTokens int64            `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64            `json:"cache_read_input_tokens"`
+	TotalTokens              int64            `json:"total_tokens"`
+	TotalCostUSD             float64          `json:"total_cost_usd"`
+	FirstIngestedAt          int64            `json:"first_ingested_at"`
+	LastIngestedAt           int64            `json:"last_ingested_at"`
+	UpdatedAt                int64            `json:"updated_at"`
+	InputPreview             *string          `json:"input_preview"`
+	OutputPreview            *string          `json:"output_preview"`
+}
+
+// TraceList is the response of GET /v1/traces.
+type TraceList struct {
+	Traces     []TraceSummary  `json:"traces"`
+	Pagination TracePagination `json:"pagination"`
+}
+
+// TraceOverviewSummary is the summary block of a trace overview.
+type TraceOverviewSummary struct {
+	TraceID        string   `json:"traceId"`
+	RootSpanID     *string  `json:"rootSpanId"`
+	RootSpanName   *string  `json:"rootSpanName"`
+	StartMS        int64    `json:"startMs"`
+	EndMS          int64    `json:"endMs"`
+	DurationMS     int64    `json:"durationMs"`
+	SpanCount      int64    `json:"spanCount"`
+	ErrorSpanCount int64    `json:"errorSpanCount"`
+	TotalCostUSD   *float64 `json:"totalCostUsd"`
+	Environment    *string  `json:"environment"`
+	ModelID        *string  `json:"modelId"`
+	ProviderName   *string  `json:"providerName"`
+	SpanType       *string  `json:"spanType"`
+	UserID         *string  `json:"userId"`
+	ConversationID *string  `json:"conversationId"`
+	InputPreview   *string  `json:"inputPreview"`
+	OutputPreview  *string  `json:"outputPreview"`
+}
+
+// TraceSpanSummary is one span summary in a trace overview.
+type TraceSpanSummary struct {
+	TraceID                   string         `json:"traceId"`
+	SpanID                    string         `json:"spanId"`
+	ParentSpanID              *string        `json:"parentSpanId"`
+	Name                      string         `json:"name"`
+	Kind                      SpanKind       `json:"kind"`
+	StartMS                   int64          `json:"startMs"`
+	EndMS                     int64          `json:"endMs"`
+	Status                    SpanStatusCode `json:"status"`
+	InputCostUSD              *float64       `json:"inputCostUsd"`
+	OutputCostUSD             *float64       `json:"outputCostUsd"`
+	ReasoningOutputCostUSD    *float64       `json:"reasoningOutputCostUsd"`
+	CacheCreationInputCostUSD *float64       `json:"cacheCreationInputCostUsd"`
+	CacheReadInputCostUSD     *float64       `json:"cacheReadInputCostUsd"`
+	TotalCostUSD              *float64       `json:"totalCostUsd"`
+	InputTokens               *int64         `json:"inputTokens"`
+	OutputTokens              *int64         `json:"outputTokens"`
+	ReasoningOutputTokens     *int64         `json:"reasoningOutputTokens"`
+	CacheCreationInputTokens  *int64         `json:"cacheCreationInputTokens"`
+	CacheReadInputTokens      *int64         `json:"cacheReadInputTokens"`
+	Environment               *string        `json:"environment"`
+	ModelID                   *string        `json:"modelId"`
+	ProviderName              *string        `json:"providerName"`
+	SpanType                  *string        `json:"spanType"`
+	UserID                    *string        `json:"userId"`
+	ConversationID            *string        `json:"conversationId"`
+}
+
+// TraceOverview is the response of GET /v1/traces/:traceId.
+type TraceOverview struct {
+	Summary        TraceOverviewSummary `json:"summary"`
+	SpanSummaries  []TraceSpanSummary   `json:"spanSummaries"`
+	SpanLimit      *int                 `json:"spanLimit,omitempty"`
+	NextSpanCursor *string              `json:"nextSpanCursor,omitempty"`
+	HasMoreSpans   *bool                `json:"hasMoreSpans,omitempty"`
+	TotalSpanCount *int64               `json:"totalSpanCount,omitempty"`
+}
+
+// TraceSpanEvent is one event on a normalized trace span.
+type TraceSpanEvent struct {
+	Name       string         `json:"name"`
+	TimeMS     int64          `json:"time_ms"`
+	Attributes map[string]any `json:"attributes"`
+}
+
+// TraceSpan is one normalized span from GET /v1/traces/:traceId/spans.
+type TraceSpan struct {
+	UserID             *string          `json:"user_id"`
+	ConversationID     *string          `json:"conversation_id"`
+	TraceID            string           `json:"trace_id"`
+	SpanID             string           `json:"span_id"`
+	ParentSpanID       *string          `json:"parent_span_id"`
+	Name               string           `json:"name"`
+	Kind               SpanKind         `json:"kind"`
+	StartMS            int64            `json:"start_ms"`
+	EndMS              int64            `json:"end_ms"`
+	Status             SpanStatusCode   `json:"status"`
+	Attributes         map[string]any   `json:"attributes"`
+	ResourceAttributes map[string]any   `json:"resource_attributes"`
+	ScopeName          *string          `json:"scope_name"`
+	Events             []TraceSpanEvent `json:"events"`
+	User               any              `json:"user,omitempty"`
+	GenAI              any              `json:"gen_ai,omitempty"`
+}
+
+// TraceSpanList is the response of GET /v1/traces/:traceId/spans.
+type TraceSpanList struct {
+	Spans      []TraceSpan     `json:"spans"`
+	Pagination TracePagination `json:"pagination"`
 }

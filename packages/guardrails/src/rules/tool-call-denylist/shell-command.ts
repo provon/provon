@@ -48,7 +48,17 @@ export function shellCommandText(value: unknown): string | null {
     return null;
   }
   if (!isRecord(value)) return null;
-  for (const key of ['command', 'cmd', 'shell_command', 'script', 'code', 'argv', 'args']) {
+  for (const key of [
+    'command',
+    'CommandLine',
+    'commandLine',
+    'cmd',
+    'shell_command',
+    'script',
+    'code',
+    'argv',
+    'args',
+  ]) {
     if (key in value) {
       const text = shellCommandText(value[key]);
       if (text) return text;

@@ -17,11 +17,19 @@ describe('ConnectSetup', () => {
   });
 
   it('keeps secret copying and prompt generation intact', () => {
-    expect(source).toContain('navigator.clipboard.writeText(apiKey)');
-    expect(source).toContain('buildAgentSetupPrompt({ projectId, gatewayBaseUrl, apiKey })');
+    expect(source).toContain('navigator.clipboard.writeText(effectiveApiKey)');
+    expect(source).toContain(
+      'buildAgentSetupPrompt({ projectId, gatewayBaseUrl, apiKey: effectiveApiKey })',
+    );
     expect(source).toContain('Shown once · included in setup');
     expect(source).toContain('clearTimeout(promptResetTimer)');
     expect(source).toContain('clearTimeout(keyResetTimer)');
+  });
+
+  it('offers an inline replacement when the one-time key is no longer available', () => {
+    expect(source).toContain('API key not shown');
+    expect(source).toContain('createProjectApiKey');
+    expect(source).toContain('onApiKeyCreated');
   });
 
   it('leads with the desktop agent manager inside the desktop app', () => {

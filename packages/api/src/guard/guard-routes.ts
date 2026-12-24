@@ -7,7 +7,6 @@ import {
   resolveRequestContext,
 } from '../auth/request-authorization.js';
 import { jsonErrorResponse } from '../http/hono/responses.js';
-import { GUARD_BODY_LIMIT_BYTES } from '../http/hono/body-limit.js';
 import { buildToolCallEvidence, parseGuardRequest } from './guard-request.js';
 import {
   decodeGuardCursor,
@@ -23,7 +22,6 @@ import {
 export interface GuardRoutesOptions {
   authResolver?: AuthResolver;
   toolCallPre?: ToolCallPreEvaluationOptions;
-  maxBodyBytes?: number;
 }
 
 export function createGuardRoutes(options: GuardRoutesOptions): Hono {
@@ -61,7 +59,7 @@ async function handleGuard(
   );
   if (accessError) return accessError;
 
-  const body = await readBody(c, options.maxBodyBytes ?? GUARD_BODY_LIMIT_BYTES);
+  const body = await readBody(c);
   if (isResponse(body)) return body;
 
   const parsed = parseGuardRequest(body);
@@ -131,15 +129,9 @@ function guardUnavailableResponse(): Response {
   );
 }
 
-async function readBody(c: Context, maxBodyBytes: number): Promise<unknown | Response> {
-  const contentLength = Number(c.req.header('content-length') ?? '');
-  if (Number.isFinite(contentLength) && contentLength > maxBodyBytes)
-    return jsonErrorResponse(413, 'GUARD_PAYLOAD_TOO_LARGE', 'Guard request is too large');
+async function readBody(c: Context): Promise<unknown | Response> {
   try {
-    const raw = await c.req.text();
-    if (new TextEncoder().encode(raw).byteLength > maxBodyBytes)
-      return jsonErrorResponse(413, 'GUARD_PAYLOAD_TOO_LARGE', 'Guard request is too large');
-    return JSON.parse(raw);
+    return JSON.parse(await c.req.text());
   } catch {
     return jsonErrorResponse(400, 'INVALID_GUARD_REQUEST', 'Guard request must be JSON');
   }

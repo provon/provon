@@ -77,7 +77,7 @@ export interface TraceSpanSummary {
 }
 
 export interface TraceOverview {
-  summary: TraceOverviewSummary | null;
+  summary: TraceOverviewSummary;
   spanSummaries: TraceSpanSummary[];
   spanLimit?: number | null;
   nextSpanCursor?: string | null;

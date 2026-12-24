@@ -8,7 +8,9 @@
 // stays near the node cold-start floor.
 
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
@@ -17,6 +19,7 @@ import {
   type OTelResourceAttributes,
   type ProjectedTranscript,
 } from '../../ingest/transcript-projection.js';
+import { timestampMsFromValue } from '../../transcripts/transcript-event.js';
 import {
   createSessionCheckpointStore,
   targetCheckpointKey,
@@ -34,6 +37,7 @@ import {
   renderMemoryContextOutput,
 } from './memory-context-output.js';
 import { normalizeOpencodeMessages } from './opencode-payload.js';
+import { findKimiWireFile } from './kimi-session-files.js';
 import { findPiSessionFile } from './pi-session-files.js';
 import {
   debugLog,
@@ -135,6 +139,14 @@ function detachWanted(): boolean {
  * shares one network budget instead of `per-target timeout × target count`.
  */
 export const BARRIER_TOTAL_BUDGET_MS = 11_000;
+/**
+ * MiniMax caps every installed handler timeout at 10s, so its PreCompact
+ * barrier must finish the same ~4s startup/read/write reserve inside that
+ * tighter host window.
+ */
+const BARRIER_TOTAL_BUDGET_BY_SOURCE_MS: Partial<Record<string, number>> = {
+  minimax: 6_000,
+};
 /** Per-request cap preserved for the common single-target barrier. */
 const BARRIER_PER_TARGET_CAP_MS = 6_000;
 const DETACHED_UPLOAD_TIMEOUT_MS = 30_000;
@@ -305,29 +317,56 @@ async function handleTranscriptPayload(
   target: ResolvedTraceTarget,
   ship: ProjectedShipper,
 ): Promise<void> {
-  const transcriptPath = payload?.transcript_path || payload?.transcriptPath;
-  if (!transcriptPath || typeof transcriptPath !== 'string') {
+  const sessionId = payloadSessionId(payload);
+  let transcriptPath: string | undefined =
+    typeof payload?.transcript_path === 'string' && payload.transcript_path
+      ? payload.transcript_path
+      : typeof payload?.transcriptPath === 'string' && payload.transcriptPath
+        ? payload.transcriptPath
+        : undefined;
+  if (!transcriptPath && source === 'kimi' && sessionId) {
+    transcriptPath = findKimiWireFile(sessionId) ?? undefined;
+  }
+  if (!transcriptPath && source === 'copilot' && sessionId) {
+    const candidate = copilotSessionEventsPath(sessionId);
+    if (candidate && fs.existsSync(candidate)) transcriptPath = candidate;
+  }
+  const inlineText =
+    typeof payload?.__provon_transcript_text === 'string'
+      ? payload.__provon_transcript_text
+      : undefined;
+  if (!transcriptPath && inlineText === undefined) {
     debugLog(`${source} ${hookName}: no transcript_path in payload`);
     return;
   }
   let text: string;
-  try {
-    text = fs.readFileSync(transcriptPath, 'utf8');
-  } catch (err) {
-    debugLog(
-      `${source} ${hookName}: failed to read transcript ${transcriptPath}: ${(err as Error).message}`,
-    );
-    return;
+  if (inlineText !== undefined) {
+    text = inlineText;
+  } else {
+    try {
+      text = fs.readFileSync(transcriptPath!, 'utf8');
+    } catch (err) {
+      debugLog(
+        `${source} ${hookName}: failed to read transcript ${transcriptPath}: ${(err as Error).message}`,
+      );
+      return;
+    }
   }
   if (!text.trim()) return;
 
   const extra: Record<string, string> = {};
   if (payload?.cwd) extra['provon.cwd'] = String(payload.cwd);
-  if (payload?.session_id) extra['provon.session_id'] = String(payload.session_id);
+  if (sessionId) extra['provon.session_id'] = sessionId;
 
   const projected = projectTranscriptText(text, {
-    filePath: transcriptPath,
+    filePath: transcriptPath ?? `zcode-${String(sessionId ?? 'session')}.jsonl`,
     resourceAttributes: buildResourceAttributes(source, hookName, target, extra),
+    ...((source === 'zcode' || source === 'workbuddy' || source === 'copilot') && sessionId
+      ? { fallbackSessionId: sessionId }
+      : {}),
+    ...(typeof payload?.__provon_transcript_timestamp_ms === 'number'
+      ? { fallbackTimestampMs: payload.__provon_transcript_timestamp_ms }
+      : {}),
   });
   if (projected.eventCount === 0) {
     debugLog(`${source} ${hookName}: transcript has no events`);
@@ -338,6 +377,292 @@ async function handleTranscriptPayload(
     `${source} ${hookName}: ${projected.spans.length} spans for ${transcriptPath}`,
   );
 }
+
+/** Session identity carried by hook payloads under snake_case or camelCase keys. */
+function payloadSessionId(payload: any): string | undefined {
+  for (const key of ['session_id', 'sessionId']) {
+    const value = payload?.[key];
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return undefined;
+}
+
+/** Copilot CLI stores per-session transcripts under `$COPILOT_HOME/session-state/<id>/events.jsonl`. */
+function copilotSessionEventsPath(sessionId: string): string | null {
+  if (!/^[A-Za-z0-9._-]+$/.test(sessionId)) return null;
+  const copilotHome = process.env.COPILOT_HOME?.trim() || path.join(os.homedir(), '.copilot');
+  return path.join(copilotHome, 'session-state', sessionId, 'events.jsonl');
+}
+
+/** Hermes payload `extra` object (event-specific kwargs), when present. */
+function payloadExtra(payload: any): Record<string, unknown> {
+  const extra = payload?.extra;
+  return extra && typeof extra === 'object' && !Array.isArray(extra)
+    ? (extra as Record<string, unknown>)
+    : {};
+}
+
+/** Event time from a payload when present; callers fall back to receive time. */
+function payloadEventTimestampMs(payload: any, extra: Record<string, unknown> = {}): number | null {
+  for (const value of [
+    payload?.timestamp,
+    payload?.createdAt,
+    payload?.created_at,
+    payload?.time,
+    extra.timestamp,
+    extra.createdAt,
+    extra.created_at,
+    extra.time,
+  ]) {
+    const ms = timestampMsFromValue(value);
+    if (ms !== null && ms > 0) return ms;
+  }
+  return null;
+}
+
+/**
+ * Hermes shell hooks expose the full OpenAI-format conversation history in
+ * `pre_llm_call` / `post_llm_call` payloads instead of a transcript path.
+ * Build a synthetic Hermes message log and project it through the shared
+ * transcript pipeline.
+ */
+async function handleHermesPayload(
+  payload: any,
+  hookName: string,
+  target: ResolvedTraceTarget,
+  ship: ProjectedShipper,
+): Promise<void> {
+  // Hermes v1.0.8 moves event-specific kwargs (user_message,
+  // conversation_history, assistant_response, model) under `payload.extra`;
+  // older/top-level payloads still fall back to the root object.
+  const extraPayload = payloadExtra(payload);
+  const field = (key: string): unknown => extraPayload[key] ?? payload?.[key];
+  const historyValue = Array.isArray(extraPayload.conversation_history)
+    ? extraPayload.conversation_history
+    : Array.isArray(payload?.conversation_history)
+      ? payload.conversation_history
+      : [];
+  const history = historyValue.filter(
+    (item: unknown) => item && typeof item === 'object' && !Array.isArray(item),
+  );
+  const messages: Record<string, unknown>[] = history.map((item: Record<string, unknown>) => ({
+    ...item,
+  }));
+  const userMessage =
+    typeof field('user_message') === 'string' ? (field('user_message') as string) : '';
+  const assistantResponse =
+    typeof field('assistant_response') === 'string' ? (field('assistant_response') as string) : '';
+  if (userMessage) {
+    const last = messages.at(-1);
+    if (!last || last.role !== 'user' || openaiMessageText(last.content) !== userMessage) {
+      messages.push({ role: 'user', content: userMessage });
+    }
+  }
+  if (assistantResponse) {
+    const last = messages.at(-1);
+    if (
+      !last ||
+      last.role !== 'assistant' ||
+      openaiMessageText(last.content) !== assistantResponse
+    ) {
+      messages.push({ role: 'assistant', content: assistantResponse });
+    }
+  }
+  if (messages.length === 0) {
+    debugLog(`hermes ${hookName}: no conversation history in payload`);
+    return;
+  }
+  const rawSessionId = field('session_id');
+  const sessionId = typeof rawSessionId === 'string' && rawSessionId ? rawSessionId : 'unknown';
+  const rawCwd = field('cwd');
+  const cwd = typeof rawCwd === 'string' ? rawCwd : undefined;
+  const rawModel = field('model');
+  const model = typeof rawModel === 'string' ? rawModel : undefined;
+  const eventTimeMs = payloadEventTimestampMs(payload, extraPayload) ?? Date.now();
+  const text = messages
+    .map((message, index) =>
+      JSON.stringify({
+        type: 'hermes_message',
+        id: `hermes-msg-${index}`,
+        uuid: `hermes-msg-${index}`,
+        sessionId,
+        ...(cwd ? { cwd } : {}),
+        ...(model ? { model } : {}),
+        ...message,
+        timestamp: message.timestamp ?? message.createdAt ?? message.time ?? eventTimeMs + index,
+      }),
+    )
+    .join('\n');
+
+  const extra: Record<string, string> = {};
+  if (cwd) extra['provon.cwd'] = cwd;
+  if (sessionId !== 'unknown') extra['provon.session_id'] = sessionId;
+  const safeSession = sessionId.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 120);
+  const projected = projectTranscriptText(text, {
+    filePath: `hermes-${safeSession}.jsonl`,
+    sourceOverride: 'hermes',
+    resourceAttributes: buildResourceAttributes('hermes', hookName, target, extra),
+  });
+  if (projected.eventCount === 0) {
+    debugLog(`hermes ${hookName}: transcript has no events`);
+    return;
+  }
+  await ship(projected, `hermes ${hookName}: ${projected.spans.length} spans`);
+}
+
+/**
+ * TRAE hooks carry session_id/cwd and per-event fields (prompt, tool call +
+ * response, final assistant message) but no transcript file. Build a small
+ * synthetic message turn per trace event so decisions and evidence still join
+ * the same `trae:<session_id>` conversation.
+ */
+async function handleTraePayload(
+  payload: any,
+  hookName: string,
+  target: ResolvedTraceTarget,
+  ship: ProjectedShipper,
+): Promise<void> {
+  const compact = hookName.replace(/[-_.\s]+/g, '').toLowerCase();
+  const sessionId = typeof payload?.session_id === 'string' ? payload.session_id : 'unknown';
+  const cwd = typeof payload?.cwd === 'string' ? payload.cwd : undefined;
+  const records: Record<string, unknown>[] = [];
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 16);
+  if (compact === 'userpromptsubmit') {
+    const prompt = typeof payload?.prompt === 'string' ? payload.prompt : '';
+    if (prompt.trim()) {
+      records.push({
+        id: `trae-user-${digest(`${sessionId}:${prompt}`)}`,
+        role: 'user',
+        content: prompt,
+      });
+    }
+  } else if (compact === 'posttooluse') {
+    const toolName =
+      typeof payload?.tool_name === 'string'
+        ? payload.tool_name
+        : typeof payload?.llm_tool_name === 'string'
+          ? payload.llm_tool_name
+          : '';
+    if (toolName.trim()) {
+      const input = payload?.tool_input ?? payload?.arguments ?? {};
+      const callId =
+        typeof payload?.tool_use_id === 'string' && payload.tool_use_id.trim()
+          ? payload.tool_use_id
+          : `trae-call-${digest(`${sessionId}:${toolName}:${JSON.stringify(input)}`)}`;
+      const callRecordId = `trae-call-${digest(callId)}`;
+      const resultRecordId = `trae-result-${digest(callId)}`;
+      records.push({
+        id: callRecordId,
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          {
+            id: callId,
+            type: 'function',
+            function: { name: toolName, arguments: JSON.stringify(input ?? {}) },
+          },
+        ],
+      });
+      records.push({
+        id: resultRecordId,
+        role: 'tool',
+        tool_call_id: callId,
+        content: responseText(payload?.tool_response),
+      });
+    }
+  } else if (compact === 'stop') {
+    const assistant = payload?.last_assistant_message;
+    if (typeof assistant === 'string' && assistant.trim()) {
+      records.push({
+        id: `trae-assistant-${digest(`${sessionId}:${assistant}`)}`,
+        role: 'assistant',
+        content: assistant,
+      });
+    }
+  }
+  if (records.length === 0) {
+    debugLog(`trae ${hookName}: no event content to project`);
+    return;
+  }
+  const eventTimeMs = payloadEventTimestampMs(payload) ?? Date.now();
+  const text = records
+    .map((record, index) =>
+      JSON.stringify({
+        type: 'trae_message',
+        sessionId,
+        ...(cwd ? { cwd } : {}),
+        ...record,
+        timestamp: eventTimeMs + index,
+      }),
+    )
+    .join('\n');
+  const extra: Record<string, string> = {};
+  if (cwd) extra['provon.cwd'] = cwd;
+  if (payload?.session_id) extra['provon.session_id'] = sessionId;
+  const safeSession = sessionId.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 120);
+  const projected = projectTranscriptText(text, {
+    filePath: `trae-${safeSession}.jsonl`,
+    sourceOverride: 'trae',
+    resourceAttributes: buildResourceAttributes('trae', hookName, target, extra),
+  });
+  if (projected.eventCount === 0) {
+    debugLog(`trae ${hookName}: transcript has no events`);
+    return;
+  }
+  await ship(projected, `trae ${hookName}: ${projected.spans.length} spans`);
+}
+
+function responseText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return openaiMessageText(value);
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record.text === 'string') return record.text;
+    try {
+      return JSON.stringify(record);
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function openaiMessageText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((part) => {
+      if (!part || typeof part !== 'object' || Array.isArray(part)) return '';
+      const record = part as Record<string, unknown>;
+      return typeof record.text === 'string' ? record.text : '';
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+/**
+ * Hook sources whose payload carries a host transcript file path that can be
+ * auto-detected and projected by the shared transcript pipeline.
+ */
+const TRANSCRIPT_PAYLOAD_SOURCES: ReadonlySet<string> = new Set([
+  'claude',
+  'claude-code',
+  'codex',
+  'dsh',
+  'deepseek-harness',
+  'cursor',
+  'cursor-agent',
+  'codebuddy',
+  'droid',
+  'qwen',
+  'qoder',
+  'antigravity',
+  'copilot',
+  'zcode',
+  'kimi',
+  'minimax',
+  'workbuddy',
+]);
 
 /** OpenCode handler: payload carries SDK message pairs or normalized messages. */
 async function handleOpencodePayload(
@@ -373,22 +698,38 @@ async function handleOpencodePayload(
   await ship(projected, `opencode ${hookName}: ${projected.spans.length} spans`);
 }
 
+/** Pi-family session directory root for the given source (`pi` or `omp`). */
+function piFamilyAgentDir(source: string): string {
+  if (source === 'omp') {
+    // omp is a Pi drop-in fork and reads PI_CODING_AGENT_DIR (not
+    // OMP_CODING_AGENT_DIR); keep the latter only as a fallback for legacy
+    // environments.
+    return (
+      process.env.PI_CODING_AGENT_DIR?.trim() ||
+      process.env.OMP_CODING_AGENT_DIR?.trim() ||
+      path.join(process.env.HOME || '~', '.omp', 'agent')
+    );
+  }
+  return (
+    process.env.PI_CODING_AGENT_DIR?.trim() || path.join(process.env.HOME || '~', '.pi', 'agent')
+  );
+}
+
 /** Pi handler: payload carries session identity; transcript is read from Pi's session dir. */
 async function handlePiPayload(
   payload: any,
   hookName: string,
   target: ResolvedTraceTarget,
   ship: ProjectedShipper,
+  source: 'pi' | 'omp' = 'pi',
 ): Promise<void> {
   const sessionFile = payload?.sessionFile;
   const sessionId = payload?.sessionId;
   if (!sessionFile && !sessionId) {
-    debugLog(`pi ${hookName}: no sessionFile or sessionId in payload`);
+    debugLog(`${source} ${hookName}: no sessionFile or sessionId in payload`);
     return;
   }
-  const piDir =
-    process.env.PI_CODING_AGENT_DIR?.trim() || path.join(process.env.HOME || '~', '.pi', 'agent');
-  const sessionsRoot = path.join(piDir, 'sessions');
+  const sessionsRoot = path.join(piFamilyAgentDir(source), 'sessions');
   const sessionIdText = String(sessionId);
   const safeSessionId = /^[A-Za-z0-9._-]+$/.test(sessionIdText) ? sessionIdText : null;
   let transcriptPath: string | undefined =
@@ -401,7 +742,7 @@ async function handlePiPayload(
   }
 
   if (!transcriptPath || !fs.existsSync(transcriptPath)) {
-    debugLog(`pi ${hookName}: transcript not found for ${sessionIdText ?? sessionFile}`);
+    debugLog(`${source} ${hookName}: transcript not found for ${sessionIdText ?? sessionFile}`);
     return;
   }
   const text = fs.readFileSync(transcriptPath, 'utf8');
@@ -413,10 +754,10 @@ async function handlePiPayload(
 
   const projected = projectTranscriptText(text, {
     filePath: transcriptPath,
-    resourceAttributes: buildResourceAttributes('pi', hookName, target, extra),
+    resourceAttributes: buildResourceAttributes(source, hookName, target, extra),
   });
   if (projected.eventCount === 0) return;
-  await ship(projected, `pi ${hookName}: ${projected.spans.length} spans`);
+  await ship(projected, `${source} ${hookName}: ${projected.spans.length} spans`);
 }
 
 // ---------- Main dispatch ----------
@@ -451,9 +792,34 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
   if (!payload || typeof payload !== 'object') return;
 
   const source = (argv[0] || inferSource(payload)).toLowerCase();
-  const hookName: string = payload.hook_event_name || payload.hookEventName || argv[1] || '';
+  const rawHookName = payload.hook_event_name ?? payload.hookEventName ?? argv[1] ?? '';
+  const hookName = typeof rawHookName === 'string' ? rawHookName : String(rawHookName);
   const policy = tracePolicyForEvent(hookName);
   debugLog(`source=${source} hook=${hookName} delivery=${policy.delivery} root=${policy.root}`);
+
+  // ZCode's transcript_path is a temporary file removed once the hook process
+  // exits. Snapshot it before detaching so the reporter reads a stable copy.
+  let outboundRaw = raw;
+  if (
+    source === 'zcode' &&
+    typeof payload.transcript_path === 'string' &&
+    payload.transcript_path
+  ) {
+    try {
+      const transcriptText = fs.readFileSync(payload.transcript_path, 'utf8');
+      if (transcriptText) {
+        payload.__provon_transcript_text = transcriptText;
+        const info = fs.statSync(payload.transcript_path);
+        const base = info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs;
+        if (Number.isFinite(base) && base > 0) {
+          payload.__provon_transcript_timestamp_ms = Math.floor(base);
+        }
+        outboundRaw = JSON.stringify(payload);
+      }
+    } catch {
+      /* missing temp transcript: continue without it */
+    }
+  }
 
   // Automatic memory injection runs in the foreground parent so the host reads
   // the additionalContext JSON on stdout. The detached trace child has stdout
@@ -464,7 +830,7 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
 
   // Ordinary evidence hooks must not sit on the ingest round-trip. A compaction
   // barrier runs in-process because the transcript may be rewritten immediately.
-  if (policy.delivery !== 'barrier' && detachWanted() && (await forkDetached(raw))) {
+  if (policy.delivery !== 'barrier' && detachWanted() && (await forkDetached(outboundRaw))) {
     debugLog('payload handed to detached reporter; hook returns');
     return;
   }
@@ -475,7 +841,9 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
   // A barrier shares one end-to-end deadline across every target; detached
   // evidence events keep their own generous per-upload timeout.
   const barrierDeadlineMs =
-    policy.delivery === 'barrier' ? Date.now() + BARRIER_TOTAL_BUDGET_MS : undefined;
+    policy.delivery === 'barrier'
+      ? Date.now() + (BARRIER_TOTAL_BUDGET_BY_SOURCE_MS[source] ?? BARRIER_TOTAL_BUDGET_MS)
+      : undefined;
 
   const runTarget = async (target: ResolvedTraceTarget): Promise<void> => {
     if (!isTraceEnabled(target)) {
@@ -499,18 +867,16 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
             : barrierTargetTimeoutMs(barrierDeadlineMs, Date.now()),
       });
     try {
-      if (source === 'claude' || source === 'claude-code') {
-        await handleTranscriptPayload(payload, source, hookName, target, ship);
-      } else if (source === 'codex') {
-        await handleTranscriptPayload(payload, source, hookName, target, ship);
-      } else if (source === 'dsh' || source === 'deepseek-harness') {
-        await handleTranscriptPayload(payload, source, hookName, target, ship);
-      } else if (source === 'cursor' || source === 'cursor-agent') {
+      if (source === 'hermes') {
+        await handleHermesPayload(payload, hookName, target, ship);
+      } else if (source === 'trae') {
+        await handleTraePayload(payload, hookName, target, ship);
+      } else if (TRANSCRIPT_PAYLOAD_SOURCES.has(source)) {
         await handleTranscriptPayload(payload, source, hookName, target, ship);
       } else if (source === 'opencode') {
         await handleOpencodePayload(payload, hookName, target, ship);
-      } else if (source === 'pi') {
-        await handlePiPayload(payload, hookName, target, ship);
+      } else if (source === 'pi' || source === 'omp') {
+        await handlePiPayload(payload, hookName, target, ship, source);
       } else {
         debugLog(`unknown source: ${source}`);
       }

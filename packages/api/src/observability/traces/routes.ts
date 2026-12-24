@@ -74,6 +74,7 @@ import {
   safeAttachmentContentType,
 } from './attachments.js';
 import { readBlobResponseBody } from '../blob-response.js';
+import { notFoundResponse } from '../../http/hono/responses.js';
 import { TraceDetailSubjectCache } from './detail-subject-cache.js';
 
 export interface TraceRoutesOptions {
@@ -545,6 +546,7 @@ export function createTraceRoutes(opts: TraceRoutesOptions): Hono {
         spanCursor,
         signal: c.req.raw.signal,
       });
+      if (!overview) return notFoundResponse('Trace not found', 'TRACE_NOT_FOUND');
       return jsonWithResponseSizeLimit(overview, traceOverviewMaxResponseBytes);
     };
   }

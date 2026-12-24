@@ -38,7 +38,7 @@ const rulesDocument = {
 };
 
 describe('project layout quickstart data', () => {
-  it('loads the guardrail rules for the quickstart first-rule card', async () => {
+  it('loads the guardrail rules for the quickstart baseline-rules card', async () => {
     const fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/projects/project_1/rules')) return jsonResponse(rulesDocument);

@@ -1,13 +1,9 @@
 package provon
 
-import (
-	"context"
-	"fmt"
-	"strconv"
-)
-
 const (
-	codeInvalidGuardRequest = "INVALID_GUARD_REQUEST"
+	codeInvalidGuardRequest    = "INVALID_GUARD_REQUEST"
+	codeActionHashMismatch     = "action_hash_mismatch"
+	codeActionHashUnverifiable = "action_hash_unverifiable"
 
 	reasonHashMismatch     = "Provon guard returned a decision for a different action."
 	reasonHashUnverifiable = "Provon guard could not verify the reviewed action."
@@ -16,76 +12,48 @@ const (
 	reasonTooLarge         = "Tool call is too large for guardrail evaluation."
 )
 
-// EnforcementResult is the safe host action derived from one guard evaluation
-// or failure. Decision is the final action after fail mode, status handling and
-// ask policy are applied.
-type EnforcementResult struct {
-	Decision Decision
-	Reason   string
-	Failed   bool
-	Status   string
-	Result   *EvaluateResult
-	Error    *Error
+type resolvedGuardOptions struct {
+	onAsk     AskPolicy
+	onFailure FailureHandling
 }
 
-// Allowed reports whether the final decision is allow.
-func (r EnforcementResult) Allowed() bool { return r.Decision == DecisionAllow }
+func resolveGuardOptions(options GuardOptions, defaultHandling FailureHandling) (resolvedGuardOptions, error) {
+	onAsk := options.OnAsk
+	if onAsk == "" {
+		onAsk = AskPolicyDeny
+	}
+	if onAsk != AskPolicyDeny && onAsk != AskPolicyReturn {
+		return resolvedGuardOptions{}, invalidRequest("OnAsk must be \"deny\" or \"return\".")
+	}
+	onFailure := options.OnFailure
+	if onFailure == "" {
+		onFailure = defaultHandling
+	}
+	if onFailure != FailureThrow && onFailure != FailureOpen && onFailure != FailureClosed {
+		return resolvedGuardOptions{}, invalidRequest("OnFailure must be \"throw\", \"open\" or \"closed\".")
+	}
+	return resolvedGuardOptions{onAsk: onAsk, onFailure: onFailure}, nil
+}
 
-// Enforce evaluates the envelope and classifies the outcome into a safe
-// decision. Never returns an error: API, transport, timeout and decode failures
-// are mapped through the client fail mode, while auth and oversized-payload
-// rejections always deny. A rejected cursor is cleared and retried once.
-func (c *Client) Enforce(ctx context.Context, envelope EvaluationRequest, options ...CallOptions) EnforcementResult {
-	callOptions := firstCallOptions(options)
-	result, err := c.evaluateForEnforcement(ctx, envelope, callOptions)
+// classifyGuardEvaluation maps a hash-verified guard evaluation into the final
+// host verdict.
+func classifyGuardEvaluation(evaluation *GuardEvaluation, toolCall toolCallIdentity, policy resolvedGuardOptions) GuardVerdict {
+	expected, err := computeActionHash(toolCall.kind, toolCall.name, toolCall.arguments)
 	if err != nil {
-		return ClassifyGuardError(err, c.failMode)
+		return deniedForHash(codeActionHashUnverifiable, reasonHashUnverifiable)
 	}
-	return ClassifyGuardResult(result, envelope.ToolCall, c.failMode, callOptions.OnAsk)
-}
-
-// EnforceToolCall is the friendly-input equivalent of Enforce.
-func (c *Client) EnforceToolCall(ctx context.Context, input EvaluateToolCallInput, options ...CallOptions) EnforcementResult {
-	return c.Enforce(ctx, BuildEvaluationRequest(input), options...)
-}
-
-func (c *Client) evaluateForEnforcement(ctx context.Context, envelope EvaluationRequest, options CallOptions) (*EvaluateResult, error) {
-	result, err := c.EvaluateWithOptions(ctx, envelope, options)
-	if err == nil {
-		return result, nil
-	}
-	if envelope.Cursor != "" && isCursorRejectionError(err) {
-		retried := envelope
-		retried.Cursor = ""
-		return c.EvaluateWithOptions(ctx, retried, options)
-	}
-	return nil, err
-}
-
-// ClassifyGuardResult maps a successful HTTP evaluation onto an enforceable
-// decision: it verifies the echoed action hash, applies not_evaluated and
-// failure statuses, and downgrades ask unless onAsk is AskPolicyReturn.
-func ClassifyGuardResult(result *EvaluateResult, toolCall PendingToolCall, failMode FailMode, onAsk AskPolicy) EnforcementResult {
-	if result == nil {
-		return ClassifyGuardError(newError(CodeInvalidResponse, "Provon returned an invalid or empty evaluation response."), failMode)
+	if evaluation.ActionHash == "" || evaluation.ActionHash != expected {
+		return deniedForHash(codeActionHashMismatch, reasonHashMismatch)
 	}
 
-	expected, err := ActionHash(toolCall.Kind, toolCall.Name, toolCall.Arguments)
-	if err != nil {
-		return deniedResult(reasonHashUnverifiable, true, result, nil)
-	}
-	if result.ActionHash == "" || result.ActionHash != expected {
-		return deniedResult(reasonHashMismatch, true, result, nil)
-	}
-
-	decision := result.Decision
-	reason := result.Reason
+	decision := evaluation.Decision
+	reason := evaluation.Reason
 	failed := false
 
-	switch result.Status {
+	switch evaluation.Status {
 	case StatusNotEvaluated:
 		failed = true
-		if failMode == FailModeClosed {
+		if policy.onFailure == FailureClosed {
 			decision = DecisionDeny
 			if reason == "" {
 				reason = reasonNotEvaluated
@@ -93,122 +61,96 @@ func ClassifyGuardResult(result *EvaluateResult, toolCall PendingToolCall, failM
 		}
 	case StatusFailed, StatusTimedOut, StatusAborted:
 		failed = true
-		if reason == "" && result.Failure != nil {
-			reason = result.Failure.Message
+		if reason == "" && evaluation.Failure != nil {
+			reason = evaluation.Failure.Message
 		}
 	}
 
-	if decision == DecisionAsk && onAsk != AskPolicyReturn {
+	if decision == DecisionAsk && policy.onAsk != AskPolicyReturn {
 		decision = DecisionDeny
 		if reason == "" {
 			reason = reasonAskDenied
 		}
 	}
 
-	return EnforcementResult{
-		Decision: decision,
-		Reason:   reason,
-		Failed:   failed,
-		Status:   string(result.Status),
-		Result:   result,
+	return GuardVerdict{
+		Decision:   decision,
+		Allowed:    decision == DecisionAllow,
+		Failed:     failed,
+		Reason:     reason,
+		Evaluation: evaluation,
 	}
 }
 
-// ClassifyGuardError maps an error returned by Evaluate into an enforceable
-// decision using the fail mode. Auth rejections (401/403) and oversized
-// requests (413) always deny regardless of fail mode.
-func ClassifyGuardError(err error, failMode FailMode) EnforcementResult {
-	if err == nil {
-		err = newError(CodeInvalidResponse, "Provon returned an invalid or empty evaluation response.")
+func deniedForHash(code, reason string) GuardVerdict {
+	return GuardVerdict{
+		Decision: DecisionDeny,
+		Allowed:  false,
+		Failed:   true,
+		Reason:   reason,
+		Error:    &Error{Code: code, Message: reason},
 	}
-	provonErr, ok := AsError(err)
-	if !ok {
-		provonErr = newError(CodeNetworkError, err.Error()).withCause(err)
+}
+
+// classifyGuardError maps a handled request failure through the open/closed
+// policy. 401/403/413 always deny.
+func classifyGuardError(provonErr *Error, handling FailureHandling) GuardVerdict {
+	deniedWithError := func(reason string) GuardVerdict {
+		return GuardVerdict{
+			Decision: DecisionDeny,
+			Allowed:  false,
+			Failed:   true,
+			Reason:   reason,
+			Error:    provonErr,
+		}
 	}
 
 	switch provonErr.Status {
 	case 401, 403:
-		return EnforcementResult{
-			Decision: DecisionDeny,
-			Reason:   provonErr.Message,
-			Failed:   true,
-			Status:   strconv.Itoa(provonErr.Status),
-			Error:    provonErr,
-		}
+		return deniedWithError(provonErr.Message)
 	case 413:
 		reason := provonErr.Message
-		if reason == "" || reason == fmt.Sprintf("Provon guardrail evaluation failed with HTTP %d.", provonErr.Status) {
+		if reason == "" || reason == "Provon request failed with HTTP 413." {
 			reason = reasonTooLarge
 		}
-		return EnforcementResult{
-			Decision: DecisionDeny,
-			Reason:   reason,
-			Failed:   true,
-			Status:   strconv.Itoa(provonErr.Status),
-			Error:    provonErr,
-		}
+		return deniedWithError(reason)
 	}
 
-	status := guardErrorStatus(provonErr)
-	if failMode == FailModeClosed {
-		return EnforcementResult{
-			Decision: DecisionDeny,
-			Reason:   provonErr.Message,
-			Failed:   true,
-			Status:   status,
-			Error:    provonErr,
-		}
+	if handling == FailureClosed {
+		return deniedWithError(provonErr.Message)
 	}
-	return EnforcementResult{
+	return GuardVerdict{
 		Decision: DecisionAllow,
-		Reason:   "",
+		Allowed:  true,
 		Failed:   true,
-		Status:   status,
+		Reason:   "",
 		Error:    provonErr,
 	}
 }
 
-func deniedResult(reason string, failed bool, result *EvaluateResult, provonErr *Error) EnforcementResult {
-	status := ""
-	if result != nil {
-		status = string(result.Status)
+// handleGuardFailure applies onFailure. Caller errors and throw always return
+// a Go error.
+func handleGuardFailure(err error, handling FailureHandling) (GuardVerdict, error) {
+	var provonErr *Error
+	if existing, ok := AsError(err); ok {
+		provonErr = existing
+	} else {
+		message := "Unknown error."
+		if err != nil {
+			message = err.Error()
+		}
+		provonErr = newError(CodeNetworkError, message).withCause(err)
 	}
-	return EnforcementResult{
-		Decision: DecisionDeny,
-		Reason:   reason,
-		Failed:   failed,
-		Status:   status,
-		Result:   result,
-		Error:    provonErr,
+	if isCallerError(provonErr) {
+		return GuardVerdict{}, provonErr
 	}
-}
-
-func guardErrorStatus(provonErr *Error) string {
-	if provonErr.Status > 0 {
-		return "api_error"
+	if handling == FailureThrow {
+		return GuardVerdict{}, provonErr
 	}
-	switch provonErr.Code {
-	case CodeTimeout, CodeNetworkError:
-		return "unavailable"
-	case CodeInvalidResponse:
-		return "invalid_response"
-	case CodeInvalidRequest:
-		return "invalid_request"
-	case CodeInvalidConfiguration:
-		return "invalid_configuration"
-	default:
-		return "unavailable"
-	}
+	return classifyGuardError(provonErr, handling), nil
 }
 
 func isCursorRejectionError(err error) bool {
 	provonErr, ok := AsError(err)
 	return ok && provonErr.Status == 400 && provonErr.Code == codeInvalidGuardRequest && provonErr.Field == "cursor"
-}
-
-func firstCallOptions(options []CallOptions) CallOptions {
-	if len(options) > 0 {
-		return options[0]
-	}
-	return CallOptions{}
 }

@@ -18,17 +18,15 @@
       <Monitor class="size-4" />
     </span>
     <div class="min-w-0 flex-1">
-      <span class="block text-label font-medium text-foreground">Agents on This Computer</span>
+      <span class="block text-label font-medium text-foreground">Agents on this computer</span>
       <p class="mt-0.5 text-caption leading-4 text-muted-foreground">
-        Connect Claude Code, Codex, Cursor, OpenCode, Pi, or DeepSeek Harness on this computer to
-        this project. Provon installs the hooks or plugin for you and adds the <code>provon</code>
-        command to your shell PATH.
+        Install hooks for the coding agents on this computer.
       </p>
     </div>
     <Button
       type="button"
       variant="outline"
-      class="h-9 shrink-0 gap-1.5 rounded-md px-3 text-label"
+      class="h-9 shrink-0 gap-1.5 px-3 text-label"
       onclick={() => void openAgentManager()}
     >
       <Plug class="size-3.5" />
@@ -42,8 +40,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    border: 1px solid var(--border);
-    border-radius: 14px;
+    border: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+    border-radius: var(--radius-xl);
     background: var(--card);
     padding: 10px 12px;
   }
@@ -55,7 +53,7 @@
     width: 28px;
     height: 28px;
     flex-shrink: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     background: var(--muted);
     color: var(--muted-foreground);
   }

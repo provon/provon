@@ -4,16 +4,39 @@ import {
   pendingToolCallKind as pendingKind,
 } from '@provon/guardrails/tool-action';
 import type { ToolCallTranscriptEntry, UserMessageOrigin } from '@provon/guardrails/types';
+import { AGENT_CATALOG } from '@provon/agent-catalog';
+import { cleanAntigravityUserText } from '../../transcripts/antigravity.js';
 import {
   listClaudeToolResultBlocks,
   listClaudeToolUseBlocks,
   resolveClaudeCodeIdentityFromText,
 } from '../../transcripts/claude-code.js';
 import {
+  isCopilotEventRecord,
+  parseCopilotTranscript,
+  readCopilotSessionIdFromText,
+} from '../../transcripts/copilot.js';
+import { readDroidSessionIdFromText } from '../../transcripts/droid.js';
+import { normalizeKimiRecord } from '../../transcripts/kimi.js';
+import { isMinimaxTranscriptRecord, normalizeMinimaxRecord } from '../../transcripts/minimax.js';
+import { detectAgentTranscriptFormat, hasTranscriptRecords } from '../../transcripts/parser.js';
+import {
+  isQwenTranscriptRecord,
+  parseQwenTranscript,
+  readQwenSessionIdFromText,
+} from '../../transcripts/qwen.js';
+import type { AgentTranscriptEvent } from '../../transcripts/transcript.js';
+import {
+  activeWorkbuddyRecordIndexes,
+  isWorkbuddyTranscriptRecord,
+  normalizeWorkbuddyRecord,
+} from '../../transcripts/workbuddy.js';
+import {
   canonicalRecordKey,
   deriveTranscriptTraceId,
   recordItemId,
   transcriptConversationId,
+  transcriptSessionIdFromPath,
 } from '../../transcripts/ids.js';
 
 export { pendingKind };
@@ -150,27 +173,99 @@ export function prepareGuardConversation(input: {
   sessionId?: string;
   transcriptPath?: string;
 }): PreparedGuardConversation {
+  const head = input.transcriptPath ? readTranscriptHead(input.transcriptPath) : null;
   const transcript = readGuardTranscript(input.transcriptPath);
-  // The Claude parser decides standalone-subagent identity from the WHOLE file;
-  // the bounded evidence tail cannot reproduce that predicate. Reuse the exact
-  // resolver for the Claude family so the eval id joins the trace conversation.
-  const authoritativeSessionId =
-    transcriptNamespace(input.source) === 'claude-code' && input.transcriptPath
-      ? readClaudeAuthoritativeSessionId(input.transcriptPath)
-      : null;
+  // Mirror the transcript detector's source attribution so the guard namespace
+  // always matches the parser that projects the same file.
+  const namespace = resolveGuardNamespace(input.source, input.transcriptPath, head);
+  const authoritativeSessionId = readAuthoritativeGuardSessionId(
+    namespace,
+    input.transcriptPath,
+    head,
+  );
+  const transcriptSessionId =
+    namespace === 'workbuddy' ? null : (authoritativeSessionId ?? transcript?.sessionId ?? null);
   const identity = resolveGuardConversationIdentity({
     source: input.source,
     sessionId: input.sessionId,
     transcriptPath: input.transcriptPath,
-    transcriptSessionId: authoritativeSessionId ?? transcript?.sessionId ?? null,
+    transcriptSessionId,
+    namespace,
   });
   return { conversationId: identity.conversationId, traceId: identity.traceId, transcript };
+}
+
+function resolveGuardNamespace(
+  source: string,
+  transcriptPath: string | undefined,
+  head: string | null,
+): string {
+  const fallback = transcriptNamespace(source);
+  const normalized = source.toLowerCase();
+  // These hosts hand the transcript pipeline an explicit sourceOverride.
+  if (normalized === 'opencode' || normalized === 'trae' || normalized === 'hermes') {
+    return fallback;
+  }
+  if (!transcriptPath || !head || !hasTranscriptRecords(head)) return fallback;
+  return detectAgentTranscriptFormat({ text: head, filePath: transcriptPath }).source;
+}
+
+function readAuthoritativeGuardSessionId(
+  namespace: string,
+  transcriptPath: string | undefined,
+  head: string | null,
+): string | null {
+  if (!transcriptPath) return null;
+  if (namespace === 'claude-code') return readClaudeAuthoritativeSessionId(transcriptPath);
+  if (namespace === 'droid') return head ? readDroidSessionIdFromText(head) : null;
+  if (namespace === 'qwen') return head ? readQwenSessionIdFromText(head) : null;
+  if (namespace === 'copilot') return head ? readCopilotSessionIdFromText(head) : null;
+  if (namespace === 'cursor') {
+    return (
+      (head ? readTopLevelSessionId(head) : null) ??
+      transcriptSessionIdFromPath('cursor', transcriptPath)
+    );
+  }
+  if (namespace === 'workbuddy') return null;
+  return head ? readTopLevelSessionId(head) : null;
+}
+
+function readTranscriptHead(transcriptPath: string, maxBytes = 256 * 1024): string | null {
+  try {
+    const size = statSync(transcriptPath).size;
+    const length = Math.min(size, maxBytes);
+    if (length <= 0) return '';
+    const buffer = Buffer.alloc(length);
+    const descriptor = openSync(transcriptPath, 'r');
+    try {
+      readSync(descriptor, buffer, 0, length, 0);
+    } finally {
+      closeSync(descriptor);
+    }
+    return buffer.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+function readTopLevelSessionId(text: string): string | null {
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const record = JSON.parse(line) as unknown;
+      if (!isRecord(record)) continue;
+      if (typeof record.sessionId === 'string' && record.sessionId.trim()) return record.sessionId;
+    } catch {
+      // Ignore partial/truncated sampled lines.
+    }
+  }
+  return null;
 }
 
 function readClaudeAuthoritativeSessionId(transcriptPath: string): string | null {
   try {
     return resolveClaudeCodeIdentityFromText(readFileSync(transcriptPath, 'utf8'), transcriptPath)
-      .resolvedSessionId;
+      .recordSessionId;
   } catch {
     // Unreadable/oversized/multi-agent transcript: fall back to the tail id and
     // let the decision proceed on the bounded evidence.
@@ -209,12 +304,13 @@ export function resolveGuardConversationIdentity(input: {
   sessionId?: string;
   transcriptPath?: string;
   transcriptSessionId?: string | null;
+  namespace?: string;
 }): { namespace: string; rawSessionId: string; conversationId: string; traceId: string } {
-  const namespace = transcriptNamespace(input.source);
+  const namespace = input.namespace ?? transcriptNamespace(input.source);
   const rawSessionId =
     trimToUndefined(input.transcriptSessionId) ??
     trimToUndefined(input.sessionId) ??
-    sessionIdFromPath(input.transcriptPath) ??
+    transcriptSessionIdFromPath(namespace, input.transcriptPath) ??
     'unknown';
   // Keep the full `${namespace}:${id}` within the server's 256-char limit.
   const budget = MAX_CONVERSATION_ID_CHARS - namespace.length - 1;
@@ -237,11 +333,25 @@ export function resolveGuardConversationIdentity(input: {
 function transcriptNamespace(source: string): string {
   const normalized = source.toLowerCase();
   if (normalized === 'claude' || normalized === 'claude-code') return 'claude-code';
+  if (normalized === 'codebuddy') return 'codebuddy';
   if (normalized === 'codex') return 'codex';
-  if (normalized === 'pi') return 'pi';
+  if (normalized === 'copilot') return 'copilot';
+  if (normalized === 'cursor' || normalized === 'cursor-agent') return 'cursor';
+  if (normalized === 'droid') return 'droid';
+  if (normalized === 'pi' || normalized === 'omp') return 'pi';
+  if (normalized === 'qwen') return 'qwen';
   if (normalized === 'opencode') return 'generic';
-  if (normalized === 'cursor' || normalized === 'cursor-agent') return 'claude-code';
   if (normalized === 'dsh' || normalized === 'deepseek-harness') return 'claude-code';
+  if (normalized === 'qoder') return 'claude-code';
+  if (normalized === 'antigravity') return 'antigravity';
+  if (normalized === 'hermes') return 'hermes';
+  if (normalized === 'kimi') return 'kimi';
+  // ZCode's temporary transcripts are generic message snapshots; content
+  // detection can still resolve Claude-shaped fixtures to `claude-code`.
+  if (normalized === 'zcode') return 'generic';
+  if (normalized === 'minimax') return 'minimax';
+  if (normalized === 'trae') return 'trae';
+  if (normalized === 'workbuddy') return 'workbuddy';
   return normalized || 'unknown';
 }
 
@@ -269,7 +379,7 @@ function normalizeSource(source: string): string | undefined {
   return (HOOK_SOURCES as readonly string[]).includes(alias) ? alias : undefined;
 }
 
-const HOOK_SOURCES = ['claude', 'codex', 'cursor', 'opencode', 'dsh', 'pi'] as const;
+const HOOK_SOURCES: readonly string[] = AGENT_CATALOG.map((entry) => entry.source);
 
 /**
  * Reads the newest part of a Claude Code JSONL transcript. The file grows with
@@ -291,8 +401,40 @@ export function readGuardTranscript(path: string | undefined): GuardTranscript |
   let sessionId: string | null = null;
   let sawMainConversation = false;
   const sidechainAgentIds = new Set<string>();
-  for (const line of lines) {
-    const parsed = parseTranscriptLine(line);
+  const parsedLines: Array<{ line: string; record: Record<string, unknown> | null }> = lines.map(
+    (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return { line: '', record: null };
+      try {
+        const record = JSON.parse(trimmed) as unknown;
+        return { line: trimmed, record: isRecord(record) ? record : null };
+      } catch {
+        return { line: '', record: null };
+      }
+    },
+  );
+  const recordObjects = parsedLines
+    .map((item) => item.record)
+    .filter((record): record is Record<string, unknown> => record !== null);
+  // Qwen and Copilot already own complete transcript parsers that produce the
+  // canonical record keys, item ids and tool-call deduplication. Project their
+  // events directly so guard delta entries share ids with the trace spans.
+  const isQwen = recordObjects.some(isQwenTranscriptRecord);
+  if (isQwen || recordObjects.some(isCopilotEventRecord)) {
+    const parsed = isQwen
+      ? parseQwenTranscript({ text: tail.text, filePath: path })
+      : parseCopilotTranscript({ text: tail.text, filePath: path });
+    return guardTranscriptFromEvents(parsed.events, parsed.sessionId);
+  }
+  const activeWorkbuddy = recordObjects.some(isWorkbuddyTranscriptRecord)
+    ? new Set(activeWorkbuddyRecordIndexes(recordObjects))
+    : null;
+  let recordOrdinal = -1;
+  for (const { line, record } of parsedLines) {
+    if (!record) continue;
+    recordOrdinal += 1;
+    if (activeWorkbuddy && !activeWorkbuddy.has(recordOrdinal)) continue;
+    const parsed = parseTranscriptRecord(record, line);
     if (!parsed) continue;
     if (parsed.compacted) compacted = true;
     if (parsed.sessionId && !sessionId) sessionId = parsed.sessionId;
@@ -316,6 +458,52 @@ export function readGuardTranscript(path: string | undefined): GuardTranscript |
     entries: bounded,
     compacted,
     sessionId: standaloneAgentId ?? sessionId,
+  };
+}
+
+function guardTranscriptFromEvents(
+  events: readonly AgentTranscriptEvent[],
+  sessionId: string | null,
+): GuardTranscript | null {
+  const entries: GuardDeltaEntry[] = [];
+  for (const event of events) {
+    if (event.kind === 'message' && event.role === 'user' && event.text) {
+      entries.push({
+        id: event.id,
+        kind: 'user',
+        source: 'root_user',
+        text: bound(event.text, MAX_MESSAGE_CHARS),
+      });
+    } else if (event.kind === 'message' && event.role === 'assistant' && event.text) {
+      entries.push({
+        id: event.id,
+        kind: 'assistant',
+        text: bound(event.text, MAX_MESSAGE_CHARS),
+      });
+    } else if (event.kind === 'tool_call' && event.toolName) {
+      entries.push({
+        id: event.id,
+        kind: 'tool_call',
+        ...(event.toolCallId ? { callId: event.toolCallId } : {}),
+        name: event.toolName,
+        arguments: event.toolArguments ?? {},
+      });
+    } else if (event.kind === 'tool_result') {
+      entries.push({
+        id: event.id,
+        kind: 'tool_output',
+        callId: event.toolCallId ?? '',
+        ...(event.toolName ? { name: event.toolName } : {}),
+        text: bound(event.text ?? '', MAX_TOOL_OUTPUT_CHARS),
+        ...(event.status === 'error' ? { isError: true } : {}),
+      });
+    }
+  }
+  if (entries.length === 0) return null;
+  return {
+    entries: entries.slice(Math.max(0, entries.length - MAX_DELTA_ENTRIES)),
+    compacted: false,
+    sessionId,
   };
 }
 
@@ -345,16 +533,22 @@ interface ParsedTranscriptLine {
   conversational: boolean;
 }
 
-function parseTranscriptLine(line: string): ParsedTranscriptLine | null {
-  const trimmed = line.trim();
-  if (!trimmed) return null;
-  let record: unknown;
-  try {
-    record = JSON.parse(trimmed);
-  } catch {
-    return null;
+function parseTranscriptRecord(
+  record: Record<string, unknown>,
+  trimmed: string,
+): ParsedTranscriptLine | null {
+  const antigravity = antigravityTranscriptLine(record, trimmed);
+  if (antigravity) return antigravity;
+  const kimi = kimiTranscriptLine(record, trimmed);
+  if (kimi) return kimi;
+  if (isMinimaxTranscriptRecord(record)) {
+    const minimax = minimaxTranscriptLine(record, trimmed);
+    if (minimax) return minimax;
   }
-  if (!isRecord(record)) return null;
+  if (isWorkbuddyTranscriptRecord(record)) {
+    const workbuddy = workbuddyTranscriptLine(record, trimmed);
+    if (workbuddy) return workbuddy;
+  }
   const compacted = isCompactionRecord(record);
   const message = isRecord(record.message) ? record.message : null;
   const sessionId = stringField(record, 'sessionId');
@@ -365,7 +559,12 @@ function parseTranscriptLine(line: string): ParsedTranscriptLine | null {
     // carry no message; their empty entry list contributes nothing to delta.
     return { entries: [], compacted, sessionId, agentId, sidechain, conversational: false };
   }
-  const role = typeof message.role === 'string' ? message.role : record.type;
+  const role =
+    typeof message.role === 'string'
+      ? message.role
+      : typeof record.role === 'string'
+        ? record.role
+        : record.type;
   const content = message.content;
   let projected: ToolCallTranscriptEntry[];
   if (role === 'user') projected = userEntries(content, userOrigin(record));
@@ -381,6 +580,232 @@ function parseTranscriptLine(line: string): ParsedTranscriptLine | null {
   );
   const conversational = role === 'user' || role === 'assistant';
   return { entries, compacted, sessionId, agentId, sidechain, conversational };
+}
+
+/**
+ * Antigravity transcript lines use `{ source, type, content, tool_calls }`
+ * rather than Claude's `message` records. Map its user/planner records onto
+ * the same guard delta entries (root user authority + assistant/tool context).
+ */
+function antigravityTranscriptLine(
+  record: Record<string, unknown>,
+  rawLine: string,
+): ParsedTranscriptLine | null {
+  const source = stringField(record, 'source');
+  const type = stringField(record, 'type');
+  const isUser = source === 'USER_EXPLICIT' || type === 'USER_INPUT';
+  const isPlanner =
+    source === 'MODEL' &&
+    (type === 'PLANNER_RESPONSE' || type === null || type === undefined || type === '');
+  if (!isUser && !isPlanner) return null;
+  const contentValue = record.content;
+  let text: string | null = null;
+  if (typeof contentValue === 'string') {
+    text = contentValue;
+  } else if (isRecord(contentValue) && typeof contentValue.text === 'string') {
+    text = contentValue.text;
+  }
+  const recordKey = canonicalRecordKey(
+    stringField(record, 'uuid') ?? stringField(record, 'id'),
+    rawLine,
+  );
+  const projected: ToolCallTranscriptEntry[] = [];
+  if (isUser) {
+    const cleaned = stripAntigravityMetadata(text);
+    if (cleaned)
+      projected.push({
+        kind: 'user',
+        source: 'root_user',
+        text: bound(cleaned, MAX_MESSAGE_CHARS),
+      });
+  } else {
+    if (text && text.trim()) {
+      projected.push({ kind: 'assistant', text: bound(text, MAX_MESSAGE_CHARS) });
+    }
+    const toolCalls = record.tool_calls ?? record.toolCalls;
+    if (Array.isArray(toolCalls)) {
+      for (const call of toolCalls) {
+        if (!isRecord(call)) continue;
+        const name = stringField(call, 'name');
+        if (!name) continue;
+        const rawArgs = call.args ?? call.arguments ?? call.input;
+        let args: unknown = rawArgs ?? {};
+        if (typeof args === 'string') {
+          try {
+            args = JSON.parse(args) as unknown;
+          } catch {
+            /* keep the raw string */
+          }
+        }
+        projected.push({
+          kind: 'tool_call',
+          ...(stringField(call, 'id') ? { callId: stringField(call, 'id')! } : {}),
+          name,
+          arguments: args,
+        });
+      }
+    }
+  }
+  const entries = assignEntryIds(recordKey, projected, { toolCall: [], toolResult: [] });
+  return {
+    entries,
+    compacted: false,
+    sessionId: null,
+    agentId: null,
+    sidechain: false,
+    conversational: isUser || isPlanner,
+  };
+}
+
+/**
+ * Kimi Code wire.jsonl records (`context.append_message` / loop events) map
+ * onto the same delta ids their trace spans use, via the shared normalizer.
+ */
+function kimiTranscriptLine(
+  record: Record<string, unknown>,
+  rawLine: string,
+): ParsedTranscriptLine | null {
+  const normalized = normalizeKimiRecord(record, rawLine);
+  if (!normalized) return null;
+  const entries: GuardDeltaEntry[] = [];
+  for (const entry of normalized.entries) {
+    if (entry.kind === 'user') {
+      entries.push({
+        id: entry.id,
+        kind: 'user',
+        source: entry.source,
+        text: bound(entry.text, MAX_MESSAGE_CHARS),
+      });
+    } else if (entry.kind === 'assistant') {
+      entries.push({ id: entry.id, kind: 'assistant', text: bound(entry.text, MAX_MESSAGE_CHARS) });
+    } else if (entry.kind === 'tool_call') {
+      entries.push({
+        id: entry.id,
+        kind: 'tool_call',
+        ...(entry.callId ? { callId: entry.callId } : {}),
+        name: entry.name,
+        arguments: entry.arguments,
+      });
+    } else if (entry.kind === 'tool_output') {
+      entries.push({
+        id: entry.id,
+        kind: 'tool_output',
+        callId: entry.callId,
+        ...(entry.name ? { name: entry.name } : {}),
+        text: bound(entry.text, MAX_TOOL_OUTPUT_CHARS),
+        ...(entry.isError ? { isError: true } : {}),
+      });
+    }
+  }
+  if (entries.length === 0 && !normalized.compacted) return null;
+  return {
+    entries,
+    compacted: normalized.compacted,
+    sessionId: null,
+    agentId: null,
+    sidechain: false,
+    conversational: entries.length > 0,
+  };
+}
+
+/** MiniMax Code canonical messages.jsonl envelopes map onto guard delta entries. */
+function minimaxTranscriptLine(
+  record: Record<string, unknown>,
+  rawLine: string,
+): ParsedTranscriptLine | null {
+  const normalized = normalizeMinimaxRecord(record, rawLine);
+  if (!normalized) return null;
+  const entries: GuardDeltaEntry[] = [];
+  for (const entry of normalized.entries) {
+    if (entry.kind === 'user') {
+      entries.push({
+        id: entry.id,
+        kind: 'user',
+        source: entry.source,
+        text: bound(entry.text, MAX_MESSAGE_CHARS),
+      });
+    } else if (entry.kind === 'assistant') {
+      entries.push({ id: entry.id, kind: 'assistant', text: bound(entry.text, MAX_MESSAGE_CHARS) });
+    } else if (entry.kind === 'tool_call') {
+      entries.push({
+        id: entry.id,
+        kind: 'tool_call',
+        ...(entry.callId ? { callId: entry.callId } : {}),
+        name: entry.name,
+        arguments: entry.arguments,
+      });
+    } else if (entry.kind === 'tool_output') {
+      entries.push({
+        id: entry.id,
+        kind: 'tool_output',
+        callId: entry.callId,
+        ...(entry.name ? { name: entry.name } : {}),
+        text: bound(entry.text, MAX_TOOL_OUTPUT_CHARS),
+        ...(entry.isError ? { isError: true } : {}),
+      });
+    }
+  }
+  if (entries.length === 0 && !normalized.compacted) return null;
+  return {
+    entries,
+    compacted: normalized.compacted,
+    sessionId: null,
+    agentId: null,
+    sidechain: false,
+    conversational: entries.length > 0,
+  };
+}
+
+/** WorkBuddy tree-record transcripts map onto guard delta entries. */
+function workbuddyTranscriptLine(
+  record: Record<string, unknown>,
+  rawLine: string,
+): ParsedTranscriptLine | null {
+  const normalized = normalizeWorkbuddyRecord(record, rawLine);
+  if (!normalized) return null;
+  const entries: GuardDeltaEntry[] = [];
+  for (const entry of normalized.entries) {
+    if (entry.kind === 'user') {
+      entries.push({
+        id: entry.id,
+        kind: 'user',
+        source: entry.source,
+        text: bound(entry.text, MAX_MESSAGE_CHARS),
+      });
+    } else if (entry.kind === 'assistant') {
+      entries.push({ id: entry.id, kind: 'assistant', text: bound(entry.text, MAX_MESSAGE_CHARS) });
+    } else if (entry.kind === 'tool_call') {
+      entries.push({
+        id: entry.id,
+        kind: 'tool_call',
+        ...(entry.callId ? { callId: entry.callId } : {}),
+        name: entry.name,
+        arguments: entry.arguments,
+      });
+    } else if (entry.kind === 'tool_output') {
+      entries.push({
+        id: entry.id,
+        kind: 'tool_output',
+        callId: entry.callId,
+        ...(entry.name ? { name: entry.name } : {}),
+        text: bound(entry.text, MAX_TOOL_OUTPUT_CHARS),
+        ...(entry.isError ? { isError: true } : {}),
+      });
+    }
+  }
+  if (entries.length === 0 && !normalized.compacted) return null;
+  return {
+    entries,
+    compacted: normalized.compacted,
+    sessionId: null,
+    agentId: null,
+    sidechain: false,
+    conversational: entries.length > 0,
+  };
+}
+
+function stripAntigravityMetadata(text: string | null): string | null {
+  return cleanAntigravityUserText(text);
 }
 
 interface CanonicalItemOrdinals {
@@ -461,15 +886,6 @@ function trimToUndefined(value: string | null | undefined): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed || undefined;
-}
-
-/** Claude names a transcript file after its session id (`<sessionId>.jsonl`). */
-function sessionIdFromPath(path: string | undefined): string | undefined {
-  if (!path) return undefined;
-  const basename = path.split(/[\\/]/).at(-1);
-  if (!basename) return undefined;
-  const withoutExtension = basename.replace(/\.jsonl$/i, '');
-  return withoutExtension.length > 0 ? withoutExtension : undefined;
 }
 
 /**

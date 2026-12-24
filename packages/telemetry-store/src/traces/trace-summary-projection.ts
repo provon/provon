@@ -74,8 +74,19 @@ export function traceSummaryProjection(options: TraceSummaryProjectionOptions): 
         min(name) AS fallback_root_span_name,
         -- least/greatest across both start and end so inverted timestamps
         -- (end < start) cannot shrink the window, and in-progress spans with
-        -- no end still extend the upper bound via their start.
-        coalesce(least(min(start_ms), min(end_ms)), min(start_ms)) AS started_at,
+        -- no end still extend the upper bound via their start. Ignore
+        -- non-positive timestamps for the lower bound so a zero-start legacy
+        -- span cannot pin the whole trace to 1970 when real spans exist.
+        coalesce(
+          least(
+            coalesce(min(CASE WHEN start_ms > 0 THEN start_ms END), min(start_ms)),
+            coalesce(
+              min(CASE WHEN start_ms > 0 AND end_ms > 0 THEN end_ms END),
+              min(start_ms)
+            )
+          ),
+          min(start_ms)
+        ) AS started_at,
         coalesce(greatest(max(start_ms), max(end_ms)), max(start_ms)) AS finished_at,
         count(*) AS span_count,
         count(*) FILTER (WHERE (status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE}) AS error_span_count,
@@ -114,6 +125,12 @@ export function traceSummaryProjection(options: TraceSummaryProjectionOptions): 
       GROUP BY project_id, trace_id
     ) trace_rollups
   `;
+}
+
+export function traceSummaryEventDateExpression(): SQL {
+  // Keep a real span's persisted UTC day when legacy zero-start spans exist,
+  // falling back to the raw minimum when every span is non-positive.
+  return sql`coalesce(min(CASE WHEN start_ms > 0 THEN event_date END), min(event_date))`;
 }
 
 export function traceSummaryWritableColumnList(): SQL {

@@ -13,49 +13,24 @@ import (
 	"unicode/utf16"
 )
 
-// ActionHash computes the server's canonical action identity for a pending
-// tool call: sha256 of the compact JSON object with lexicographically sorted
-// keys {"arguments":...,"kind":...,"name":...}. The name is trimmed and nil
-// or null arguments are treated as {}.
-func ActionHash(kind ToolCallKind, name string, arguments any) (string, error) {
-	normalized, err := normalizeActionArguments(arguments)
-	if err != nil {
-		return "", fmt.Errorf("provon: could not serialize action arguments: %w", err)
-	}
-
+// computeActionHash computes the server's canonical action identity for a
+// pending tool call: sha256 of the compact JSON object with lexicographically
+// sorted keys {"arguments":...,"kind":...,"name":...}. Inputs must come from
+// the same normalized request body that is sent on the wire.
+func computeActionHash(kind, name string, arguments any) (string, error) {
 	var buffer bytes.Buffer
 	buffer.WriteString(`{"arguments":`)
-	if err := writeSortedJSON(&buffer, normalized); err != nil {
+	if err := writeSortedJSON(&buffer, arguments); err != nil {
 		return "", err
 	}
 	buffer.WriteString(`,"kind":`)
-	writeJSONString(&buffer, string(kind))
+	writeJSONString(&buffer, kind)
 	buffer.WriteString(`,"name":`)
 	writeJSONString(&buffer, strings.TrimSpace(name))
 	buffer.WriteString("}")
 
 	digest := sha256.Sum256(buffer.Bytes())
 	return "sha256:" + hex.EncodeToString(digest[:]), nil
-}
-
-func normalizeActionArguments(arguments any) (any, error) {
-	if arguments == nil {
-		return map[string]any{}, nil
-	}
-	encoded, err := json.Marshal(arguments)
-	if err != nil {
-		return nil, err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
-	var normalized any
-	if err := decoder.Decode(&normalized); err != nil {
-		return nil, err
-	}
-	if normalized == nil {
-		return map[string]any{}, nil
-	}
-	return normalized, nil
 }
 
 func writeSortedJSON(buffer *bytes.Buffer, value any) error {

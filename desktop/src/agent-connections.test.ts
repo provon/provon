@@ -7,11 +7,13 @@ import {
   clearDesktopCredentials,
   connectAgents,
   disconnectAgents,
+  disconnectDesktopManagedAgents,
   listConnections,
   listDesktopManagedAgents,
   listLocalAgentConnections,
   type ConnectionDeps,
   type HookAgentStatus,
+  type HookEditionStatus,
 } from './agent-connections.js';
 import { ConnectionStateStore } from './connection-state.js';
 
@@ -43,10 +45,14 @@ async function fixture(
   options: {
     failOn?: (call: { args: string[]; env?: Record<string, string> }) => boolean;
     failAfterFirstHook?: boolean;
+    skipHookUninstall?: boolean;
     signedOut?: boolean;
     dshProfiles?: string[];
     dshInstalled?: string[];
     invalidCreatedKey?: boolean;
+    withHermes?: boolean;
+    withWorkBuddy?: boolean;
+    workBuddyInstalledEditions?: string[];
   } = {},
 ) {
   let failOn = options.failOn;
@@ -55,6 +61,16 @@ async function fixture(
   const claudePath = join(root, 'claude-settings.json');
   const codexPath = join(root, 'codex-hooks.json');
   const codexTrustPath = join(root, 'config.toml');
+  const hermesConfigPath = join(root, '.hermes', 'config.yaml');
+  const hermesGuardScript = join(root, '.hermes', 'agent-hooks', 'provon-guard.sh');
+  const hermesTraceScript = join(root, '.hermes', 'agent-hooks', 'provon-trace.sh');
+  const workBuddyPaths = {
+    international: join(root, '.workbuddy-ai', 'settings.json'),
+    cn: join(root, '.workbuddy', 'settings.json'),
+  };
+  const workBuddyInstalledEditions = new Set(
+    options.workBuddyInstalledEditions ?? ['international'],
+  );
   const cliConfigPath = join(root, 'cloud-cli', 'config.json');
   const stateStore = new ConnectionStateStore(join(root, 'agent-connections.json'));
   const dshProfiles = new Map<string, DshProfileFixture>();
@@ -110,7 +126,8 @@ async function fixture(
       ? profiles.find((entry) => entry.profile === selectedProfile)
       : undefined;
     return {
-      detected: profiles.length > 0,
+      presence: profiles.length > 0 ? 'installed' : 'not-found',
+      connectable: profiles.length > 0,
       cliAvailable: profiles.length > 0,
       profiles: names,
       selectedProfile,
@@ -180,14 +197,12 @@ async function fixture(
     return new Response('{}', { status: 404 });
   };
 
-  const statusAgents = (): HookAgentStatus[] =>
-    [
-      ['claude-code', claudePath],
-      ['codex', codexPath],
-    ].map(([agent, path]) => {
+  const statusAgents = (): HookAgentStatus[] => {
+    const hookInstallation = (path: string) => {
       let binding: { projectId: string; apiUrl: string | null } | null = null;
-      if (existsSync(path!)) {
-        const parsed = JSON.parse(readFileSync(path!, 'utf8')) as {
+      const installed = existsSync(path);
+      if (installed) {
+        const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
           projectId?: string;
           apiUrl?: string | null;
         };
@@ -195,13 +210,94 @@ async function fixture(
           binding = { projectId: parsed.projectId, apiUrl: parsed.apiUrl ?? null };
       }
       return {
-        agent: agent!,
-        detected: detected.has(agent!),
-        guard: { installed: existsSync(path!), path: path! },
-        trace: { installed: existsSync(path!), path: path! },
+        guard: { installed, path },
+        trace: { installed, path },
         binding,
       };
-    });
+    };
+    const agents: HookAgentStatus[] = [
+      ['claude-code', 'claude', claudePath],
+      ['codex', 'codex', codexPath],
+    ].map(([agent, target, path]) => ({
+      agent: agent!,
+      target: target!,
+      presence: detected.has(agent!)
+        ? 'installed'
+        : existsSync(path!)
+          ? 'config-only'
+          : 'not-found',
+      connectable: detected.has(agent!),
+      ...hookInstallation(path!),
+      editions: [],
+      selectedEdition: null,
+    }));
+    if (options.withWorkBuddy) {
+      const editions: HookEditionStatus[] = Object.entries(workBuddyPaths).map(
+        ([edition, path]) => {
+          const connectable = workBuddyInstalledEditions.has(edition);
+          const installation = hookInstallation(path);
+          return {
+            edition,
+            label: edition === 'international' ? 'WorkBuddy AI' : 'WorkBuddy',
+            presence: connectable
+              ? 'installed'
+              : installation.guard.installed
+                ? 'config-only'
+                : 'not-found',
+            connectable,
+            ...installation,
+          };
+        },
+      );
+      const connectable = editions.filter((entry) => entry.connectable);
+      const installedHooks = editions.filter((entry) => entry.guard.installed);
+      const selected = connectable.length === 1 ? connectable[0] : undefined;
+      const selectedInstallation =
+        selected ?? (installedHooks.length === 1 ? installedHooks[0] : undefined);
+      agents.push({
+        agent: 'workbuddy',
+        target: 'workbuddy',
+        editions,
+        selectedEdition: selected?.edition ?? null,
+        presence:
+          connectable.length > 0
+            ? 'installed'
+            : installedHooks.length > 0
+              ? 'config-only'
+              : 'not-found',
+        connectable: connectable.length > 0,
+        guard: selectedInstallation?.guard ?? { installed: false, path: null },
+        trace: selectedInstallation?.trace ?? { installed: false, path: null },
+        binding: selectedInstallation?.binding ?? null,
+      });
+    }
+    if (options.withHermes) {
+      const content = existsSync(hermesConfigPath) ? readFileSync(hermesConfigPath, 'utf8') : '';
+      const binding = /projectId: (\S+)/.exec(content);
+      agents.push({
+        agent: 'hermes',
+        target: 'hermes',
+        presence: 'installed',
+        connectable: true,
+        guard: { installed: content.includes('pre_tool_call:'), path: hermesConfigPath },
+        trace: { installed: content.includes('pre_llm_call:'), path: hermesConfigPath },
+        binding: binding ? { projectId: binding[1]!, apiUrl: null } : null,
+        editions: [],
+        selectedEdition: null,
+      });
+    }
+    return agents;
+  };
+
+  function hookPath(agent: string, args: string[]): string {
+    if (agent === 'claude-code') return claudePath;
+    if (agent === 'codex') return codexPath;
+    if (agent === 'workbuddy' && args.includes('--edition')) {
+      const edition = args[args.indexOf('--edition') + 1];
+      if (edition === 'international' || edition === 'cn') return workBuddyPaths[edition];
+    }
+    throw new Error(`No fixture path for ${agent}`);
+  }
 
   const cli = async <T>(args: string[], env: Record<string, string> = {}): Promise<T> => {
     calls.push(args);
@@ -282,17 +378,25 @@ async function fixture(
     if (args[0] === 'hook' && args[1] === 'install') {
       const agents = (args[args.indexOf('--agent') + 1] ?? '').split(',').filter(Boolean);
       for (const [index, agent] of agents.entries()) {
-        const path = agent === 'claude-code' ? claudePath : codexPath;
-        const content = JSON.stringify({
-          projectId: env['PROVON_PROJECT_ID'],
-          apiKey: env['PROVON_API_KEY'],
-          apiUrl: env['PROVON_API_URL'] ?? null,
-        });
-        files.set(path, content);
-        await mkdir(dirname(path), { recursive: true });
-        await writeFile(path, content);
-        if (agent === 'codex') {
-          await writeFile(codexTrustPath, `trusted:${env['PROVON_PROJECT_ID'] ?? ''}\n`);
+        if (agent === 'hermes') {
+          const config = `hooks:\n  pre_tool_call:\n    - command: ${hermesGuardScript}\n  pre_llm_call:\n    - command: ${hermesTraceScript}\nprojectId: ${env['PROVON_PROJECT_ID']}\n`;
+          await mkdir(dirname(hermesGuardScript), { recursive: true });
+          await writeFile(hermesConfigPath, config);
+          await writeFile(hermesGuardScript, `guard:${env['PROVON_API_KEY']}\n`, { mode: 0o755 });
+          await writeFile(hermesTraceScript, `trace:${env['PROVON_API_KEY']}\n`, { mode: 0o755 });
+        } else {
+          const path = hookPath(agent, args);
+          const content = JSON.stringify({
+            projectId: env['PROVON_PROJECT_ID'],
+            apiKey: env['PROVON_API_KEY'],
+            apiUrl: env['PROVON_API_URL'] ?? null,
+          });
+          files.set(path, content);
+          await mkdir(dirname(path), { recursive: true });
+          await writeFile(path, content);
+          if (agent === 'codex') {
+            await writeFile(codexTrustPath, `trusted:${env['PROVON_PROJECT_ID'] ?? ''}\n`);
+          }
         }
         if (options.failAfterFirstHook && index === 0)
           throw new Error('partial hook install failure');
@@ -302,12 +406,22 @@ async function fixture(
     if (args[0] === 'hook' && args[1] === 'uninstall') {
       const agents = (args[args.indexOf('--agent') + 1] ?? '').split(',').filter(Boolean);
       for (const agent of agents) {
-        const path = agent === 'claude-code' ? claudePath : codexPath;
+        if (agent === 'hermes') {
+          await rm(hermesConfigPath, { force: true });
+          await rm(hermesGuardScript, { force: true });
+          await rm(hermesTraceScript, { force: true });
+          continue;
+        }
+        const path = hookPath(agent, args);
         files.delete(path);
         await rm(path, { force: true });
         if (agent === 'codex') await rm(codexTrustPath, { force: true });
       }
-      return { results: [], totalRemoved: agents.length } as T;
+      return {
+        results: [],
+        totalRemoved: agents.length,
+        skipped: options.skipHookUninstall ? [{ reason: 'another hook could not be removed' }] : [],
+      } as T;
     }
     if (args[0] === 'auth' && args[1] === 'token' && args[2] === 'set') {
       const projectId = args[args.indexOf('--project') + 1] ?? '';
@@ -350,6 +464,11 @@ async function fixture(
     claudePath,
     codexPath,
     codexTrustPath,
+    hermesConfigPath,
+    hermesGuardScript,
+    hermesTraceScript,
+    workBuddyPaths,
+    workBuddyInstalledEditions,
     cliConfigPath,
     keys,
     revoked,
@@ -390,11 +509,15 @@ describe('agent connections', () => {
       expect.objectContaining({ agent: 'codex', installed: true, projectId: 'p2' }),
       expect.objectContaining({
         agent: 'deepseek-harness',
-        detected: false,
+        presence: 'not-found',
+        connectable: false,
         installed: false,
         profiles: [],
       }),
     ]);
+    expect(first.agents.find((agent) => agent.agent === 'claude-code')?.configPath).toBe(
+      f.claudePath,
+    );
     expect(JSON.parse(await readFile(f.claudePath, 'utf8'))).toMatchObject({ projectId: 'p2' });
     expect(JSON.parse(await readFile(f.codexPath, 'utf8'))).toMatchObject({ projectId: 'p2' });
     expect(JSON.parse(await readFile(f.cliConfigPath, 'utf8')).profiles.default.projectId).toBe(
@@ -527,6 +650,44 @@ describe('agent connections', () => {
     await expect(readFile(f.cliConfigPath, 'utf8')).rejects.toThrow();
   });
 
+  it('connects and disconnects newly supported hook agents such as Hermes', async () => {
+    const f = await fixture({ withHermes: true });
+    const view = await connectAgents(f.deps, { projectRef: 'p2', agents: ['hermes'] });
+    expect(f.calls).toContainEqual(['hook', 'install', '--agent', 'hermes']);
+    expect(view.agents.find((agent) => agent.agent === 'hermes')).toMatchObject({
+      presence: 'installed',
+      connectable: true,
+      installed: true,
+      projectId: 'p2',
+    });
+    expect(await readFile(f.hermesConfigPath, 'utf8')).toContain('projectId: p2');
+    expect(existsSync(f.hermesGuardScript)).toBe(true);
+    expect(existsSync(f.hermesTraceScript)).toBe(true);
+
+    const after = await disconnectAgents(f.deps, { agents: ['hermes'] });
+    expect(after.agents.find((agent) => agent.agent === 'hermes')?.installed).toBe(false);
+    expect(existsSync(f.hermesConfigPath)).toBe(false);
+    expect(existsSync(f.hermesGuardScript)).toBe(false);
+    expect(existsSync(f.hermesTraceScript)).toBe(false);
+  });
+
+  it('rolls back Hermes config and wrapper scripts when a switch fails', async () => {
+    const f = await fixture({ withHermes: true });
+    await mkdir(dirname(f.hermesGuardScript), { recursive: true });
+    await writeFile(f.hermesConfigPath, 'old-config\n');
+    await writeFile(f.hermesGuardScript, 'old-guard\n');
+
+    f.setFailOn(({ args }) => args[0] === 'auth' && args[1] === 'token' && args[2] === 'set');
+    await expect(connectAgents(f.deps, { projectRef: 'p2', agents: ['hermes'] })).rejects.toThrow(
+      /previous connection was kept/,
+    );
+
+    expect(await readFile(f.hermesConfigPath, 'utf8')).toBe('old-config\n');
+    expect(await readFile(f.hermesGuardScript, 'utf8')).toBe('old-guard\n');
+    expect(existsSync(f.hermesTraceScript)).toBe(false);
+    expect(f.keys.size).toBe(0);
+  });
+
   it('restores the Codex trust config when a switch fails', async () => {
     const f = await fixture();
     await connectAgents(f.deps, { projectRef: 'p1', agents: ['codex'] });
@@ -613,14 +774,25 @@ describe('agent connections', () => {
     const listed = await listConnections(f.deps, 'alpha');
     const dsh = listed.agents.find((agent) => agent.agent === 'deepseek-harness');
     expect(dsh).toMatchObject({
-      detected: true,
+      presence: 'installed',
+      connectable: true,
       installed: true,
       projectId: 'p1',
       profile: 'web',
     });
     expect(dsh?.profiles).toEqual([
-      { profile: 'desktop', installed: false, projectId: null, apiUrl: null },
-      { profile: 'web', installed: true, projectId: 'p1', apiUrl: 'https://api.provon.test' },
+      expect.objectContaining({
+        profile: 'desktop',
+        installed: false,
+        projectId: null,
+        apiUrl: null,
+      }),
+      expect.objectContaining({
+        profile: 'web',
+        installed: true,
+        projectId: 'p1',
+        apiUrl: 'https://api.provon.test',
+      }),
     ]);
 
     const connected = await connectAgents(f.deps, {
@@ -637,8 +809,18 @@ describe('agent connections', () => {
       profile: 'desktop',
     });
     expect(connectedDsh?.profiles).toEqual([
-      { profile: 'desktop', installed: true, projectId: 'p2', apiUrl: 'https://api.provon.test' },
-      { profile: 'web', installed: true, projectId: 'p1', apiUrl: 'https://api.provon.test' },
+      expect.objectContaining({
+        profile: 'desktop',
+        installed: true,
+        projectId: 'p2',
+        apiUrl: 'https://api.provon.test',
+      }),
+      expect.objectContaining({
+        profile: 'web',
+        installed: true,
+        projectId: 'p1',
+        apiUrl: 'https://api.provon.test',
+      }),
     ]);
     expect((await f.deps.stateStore.read()).profiles).toEqual({ 'deepseek-harness': ['desktop'] });
     expect(await readFile(f.dshProfiles.get('desktop')!.configPath, 'utf8')).toContain(
@@ -652,8 +834,18 @@ describe('agent connections', () => {
     expect(f.calls).toContainEqual(['plugin', 'uninstall', 'dsh', '--dsh-profile', 'desktop']);
     const after = disconnected.agents.find((agent) => agent.agent === 'deepseek-harness');
     expect(after?.profiles).toEqual([
-      { profile: 'desktop', installed: false, projectId: null, apiUrl: null },
-      { profile: 'web', installed: true, projectId: 'p1', apiUrl: 'https://api.provon.test' },
+      expect.objectContaining({
+        profile: 'desktop',
+        installed: false,
+        projectId: null,
+        apiUrl: null,
+      }),
+      expect.objectContaining({
+        profile: 'web',
+        installed: true,
+        projectId: 'p1',
+        apiUrl: 'https://api.provon.test',
+      }),
     ]);
     expect((await f.deps.stateStore.read()).profiles).toEqual({});
     expect(f.keys.size).toBe(0);
@@ -694,7 +886,7 @@ describe('agent connections', () => {
     const key = [...f.keys.values()][0]!;
     expect(await listDesktopManagedAgents(f.deps)).toEqual(['deepseek-harness']);
 
-    await disconnectAgents(f.deps, { agents: ['deepseek-harness'] });
+    await disconnectDesktopManagedAgents(f.deps);
 
     expect(f.revoked).toContain(key.id);
     expect(f.dshProfiles.get('web')?.installed).toBe(false);
@@ -714,5 +906,162 @@ describe('agent connections', () => {
       { agent: 'claude-code', projectId: 'p2' },
       { agent: 'deepseek-harness', projectId: 'p1' },
     ]);
+  });
+
+  it('requires an explicit choice for ambiguous editions and tracks each project binding', async () => {
+    const f = await fixture({
+      withWorkBuddy: true,
+      workBuddyInstalledEditions: ['international', 'cn'],
+    });
+    await expect(
+      connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] }),
+    ).rejects.toThrow('Choose an edition');
+    expect(f.creations).toBe(0);
+
+    await connectAgents(f.deps, {
+      projectRef: 'p1',
+      agents: ['workbuddy'],
+      editions: { workbuddy: 'international' },
+    });
+    const view = await connectAgents(f.deps, {
+      projectRef: 'p2',
+      agents: ['workbuddy'],
+      editions: { workbuddy: 'cn' },
+    });
+    const workbuddy = view.agents.find((agent) => agent.agent === 'workbuddy');
+    expect(workbuddy?.edition).toBeNull();
+    expect(workbuddy?.editions).toEqual([
+      expect.objectContaining({ edition: 'international', installed: true, projectId: 'p1' }),
+      expect.objectContaining({ edition: 'cn', installed: true, projectId: 'p2' }),
+    ]);
+    expect((await f.deps.stateStore.read()).editions).toEqual({
+      workbuddy: ['international', 'cn'],
+    });
+    expect(f.revoked).toEqual([]);
+    expect(await listLocalAgentConnections(f.deps)).toEqual([
+      { agent: 'workbuddy', projectId: 'p1' },
+      { agent: 'workbuddy', projectId: 'p2' },
+    ]);
+  });
+
+  it('pins even an automatically selected edition and restores its files on failure', async () => {
+    const f = await fixture({ withWorkBuddy: true });
+    await mkdir(dirname(f.workBuddyPaths.cn), { recursive: true });
+    await writeFile(f.workBuddyPaths.cn, JSON.stringify({ projectId: 'p1' }));
+    const unrelated = await readFile(f.workBuddyPaths.cn, 'utf8');
+    f.setFailOn(({ args }) => args[0] === 'auth' && args[1] === 'token');
+    await expect(
+      connectAgents(f.deps, { projectRef: 'p2', agents: ['workbuddy'] }),
+    ).rejects.toThrow(/previous connection was kept/);
+
+    expect(f.calls).toContainEqual([
+      'hook',
+      'install',
+      '--agent',
+      'workbuddy',
+      '--edition',
+      'international',
+    ]);
+    expect(existsSync(f.workBuddyPaths.international)).toBe(false);
+    expect(await readFile(f.workBuddyPaths.cn, 'utf8')).toBe(unrelated);
+    expect(f.revoked).toEqual(['key_1']);
+  });
+
+  it('signs out only the managed edition and retains the key used by a terminal-installed edition', async () => {
+    const f = await fixture({ withWorkBuddy: true });
+    await connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] });
+    const key = [...f.keys.values()][0]!;
+    await mkdir(dirname(f.workBuddyPaths.cn), { recursive: true });
+    await writeFile(f.workBuddyPaths.cn, JSON.stringify({ projectId: 'p1' }));
+
+    f.workBuddyInstalledEditions.clear();
+    expect(await listDesktopManagedAgents(f.deps)).toEqual(['workbuddy']);
+    await disconnectDesktopManagedAgents(f.deps);
+    await clearDesktopCredentials(f.deps);
+
+    expect(f.calls).toContainEqual([
+      'hook',
+      'uninstall',
+      '--agent',
+      'workbuddy',
+      '--edition',
+      'international',
+    ]);
+    expect(existsSync(f.workBuddyPaths.international)).toBe(false);
+    expect(existsSync(f.workBuddyPaths.cn)).toBe(true);
+    expect(f.keys.has(key.id)).toBe(true);
+    expect((await f.deps.stateStore.read()).editions).toEqual({});
+  });
+
+  it('lets an explicitly selected edition disconnect when only a hook config remains', async () => {
+    const f = await fixture({ withWorkBuddy: true });
+    await connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] });
+    f.workBuddyInstalledEditions.clear();
+    const status = (await listConnections(f.deps)).agents.find(
+      (agent) => agent.agent === 'workbuddy',
+    );
+    expect(status).toMatchObject({ presence: 'config-only', connectable: false, installed: true });
+    await expect(
+      connectAgents(f.deps, {
+        projectRef: 'p1',
+        agents: ['workbuddy'],
+        editions: { workbuddy: 'international' },
+      }),
+    ).rejects.toThrow('cannot be connected');
+    await disconnectAgents(f.deps, {
+      agents: ['workbuddy'],
+      editions: { workbuddy: 'international' },
+    });
+    expect(existsSync(f.workBuddyPaths.international)).toBe(false);
+  });
+
+  it('rolls back an edition unlink when hook uninstall reports skipped work', async () => {
+    const f = await fixture({ withWorkBuddy: true, skipHookUninstall: true });
+    await connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] });
+    const initialConfig = await readFile(f.workBuddyPaths.international, 'utf8');
+
+    await expect(disconnectAgents(f.deps, { agents: ['workbuddy'] })).rejects.toThrow(
+      /Some hooks could not be removed.*previous connection was kept/,
+    );
+
+    expect(await readFile(f.workBuddyPaths.international, 'utf8')).toBe(initialConfig);
+    expect((await f.deps.stateStore.read()).editions).toEqual({ workbuddy: ['international'] });
+    expect(f.revoked).toEqual([]);
+  });
+
+  it('surfaces a partial scan without false missing rows or revoking keys', async () => {
+    const f = await fixture();
+    await connectAgents(f.deps, { projectRef: 'p1', agents: ['claude-code'] });
+    const oldKey = [...f.keys.values()][0]!;
+    f.setFailOn(({ args }) => args[0] === 'plugin' && args[1] === 'status');
+
+    const view = await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    expect(view.scanError).toContain('Could not scan DeepSeek Harness');
+    expect(view.agents.map((row) => row.agent)).toEqual(['claude-code', 'codex']);
+    expect(f.keys.has(oldKey.id)).toBe(true);
+    await expect(listLocalAgentConnections(f.deps)).rejects.toThrow(
+      'Could not scan DeepSeek Harness',
+    );
+    await expect(
+      connectAgents(f.deps, { projectRef: 'p1', agents: ['deepseek-harness'] }),
+    ).rejects.toThrow('Could not scan DeepSeek Harness');
+  });
+
+  it('does not forget ownership or revoke keys when a managed custom edition is no longer discoverable', async () => {
+    const f = await fixture({ withWorkBuddy: true });
+    await connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] });
+    const state = await f.deps.stateStore.read();
+    // Simulate restarting outside the terminal that defined the custom config directory.
+    await f.deps.stateStore.write({ ...state, editions: { workbuddy: ['custom'] } });
+    await rm(f.workBuddyPaths.international);
+
+    await expect(listDesktopManagedAgents(f.deps)).rejects.toThrow(
+      'managed workbuddy edition (custom)',
+    );
+    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    await clearDesktopCredentials(f.deps);
+
+    expect(f.revoked).toEqual([]);
+    expect((await f.deps.stateStore.read()).editions).toEqual({ workbuddy: ['custom'] });
   });
 });

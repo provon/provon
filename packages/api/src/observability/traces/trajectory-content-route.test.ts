@@ -44,10 +44,7 @@ function traceStoreStub() {
     spans: [],
     pagination: { limit: 100, nextCursor: null },
   }));
-  const getTraceOverview: Mock<TraceStore['getTraceOverview']> = vi.fn(async () => ({
-    summary: null,
-    spanSummaries: [],
-  }));
+  const getTraceOverview: Mock<TraceStore['getTraceOverview']> = vi.fn(async () => null);
   const getSpan: Mock<TraceStore['getSpan']> = vi.fn(async () => null);
   const listSpans: Mock<TraceStore['listSpans']> = vi.fn(async () => ({
     spans: [],

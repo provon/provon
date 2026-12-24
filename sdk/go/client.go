@@ -1,45 +1,23 @@
 package provon
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"strings"
 	"time"
 )
 
-// Client is the official Provon guardrail evaluation client.
-//
-// A Client is safe for concurrent use by multiple goroutines. Create one per
-// project API key and reuse it across calls.
-type Client struct {
-	apiKey         string
-	baseURL        string
-	timeout        time.Duration
-	httpClient     *http.Client
-	headers        map[string]string
-	failMode       FailMode
-	recordDecision bool
-	projectID      string
+type clientConfig struct {
+	baseURL         string
+	timeout         time.Duration
+	httpClient      *http.Client
+	headers         map[string]string
+	failureHandling FailureHandling
+	recordDecision  bool
+	sessionStore    GuardSessionStore
 }
 
 // Option configures a Client at construction.
 type Option func(*clientConfig)
-
-type clientConfig struct {
-	baseURL        string
-	timeout        time.Duration
-	httpClient     *http.Client
-	headers        map[string]string
-	failMode       FailMode
-	recordDecision bool
-	projectID      string
-}
 
 // WithBaseURL overrides the default https://api.provon.dev origin. Pass a
 // self-hosted or local API origin. A trailing slash is normalized away.
@@ -49,7 +27,7 @@ func WithBaseURL(baseURL string) Option {
 	}
 }
 
-// WithTimeout sets the per-request deadline. Defaults to 8 seconds. A
+// WithTimeout sets the default per-request deadline. Defaults to 8 seconds. A
 // non-positive duration disables the SDK-level deadline; the supplied
 // context.Context and any custom http.Client timeout still apply.
 func WithTimeout(timeout time.Duration) Option {
@@ -83,220 +61,108 @@ func WithHeaders(headers map[string]string) Option {
 	}
 }
 
-// WithFailMode sets the failure policy used by Enforce and EnforceToolCall.
-// Defaults to FailModeOpen. Auth and payload-size rejections always deny.
-func WithFailMode(failMode FailMode) Option {
+// WithFailureHandling sets how guard decisions handle request-level failures
+// (transport, API, malformed response, session store). Defaults to
+// FailureThrow. FailureOpen / FailureClosed return a verdict instead.
+func WithFailureHandling(handling FailureHandling) Option {
 	return func(config *clientConfig) {
-		config.failMode = failMode
+		config.failureHandling = handling
 	}
 }
 
-// WithRecordDecision controls whether requests ask the server to record a
-// decision span for Trace visibility via x-provon-record-decision: 1. Defaults
-// to true. An explicit x-provon-record-decision header in static or call
-// headers is respected as an override.
+// WithRecordDecision controls whether guard requests ask the server to record
+// a decision span for Trace visibility via x-provon-record-decision: 1.
+// Defaults to true. An explicit x-provon-record-decision header in static or
+// call headers is respected as an override.
 func WithRecordDecision(recordDecision bool) Option {
 	return func(config *clientConfig) {
 		config.recordDecision = recordDecision
 	}
 }
 
-// WithProjectID sets the default project id used by project-qualified helpers
-// such as MemoryContext.
-func WithProjectID(projectID string) Option {
+// WithSessionStore sets the default GuardSessionStore shared by sessions
+// created from this client when they do not pass their own Store.
+func WithSessionStore(store GuardSessionStore) Option {
 	return func(config *clientConfig) {
-		config.projectID = projectID
+		config.sessionStore = store
 	}
 }
 
-// NewClient creates a Client for the given project API key, which needs the
-// guard:invoke capability. It returns an *Error with code
-// invalid_configuration when apiKey is empty or failMode is invalid.
+// NewClient creates a Client for the given project API key. It returns an
+// *Error with code invalid_configuration when apiKey is empty or the
+// configuration is invalid.
+//
+// The client is the official Go client for the Provon public HTTP API. Methods
+// are grouped by HTTP route family on Guard, Memories and Traces; each takes
+// per-call options to target /v1/projects/:projectId/... routes where the API
+// provides one.
 func NewClient(apiKey string, options ...Option) (*Client, error) {
 	if apiKey == "" {
 		return nil, newError(CodeInvalidConfiguration, "Provon requires a non-empty apiKey.")
 	}
 
 	config := clientConfig{
-		baseURL:        DefaultBaseURL,
-		timeout:        DefaultTimeout,
-		failMode:       FailModeOpen,
-		recordDecision: true,
+		baseURL:         DefaultBaseURL,
+		timeout:         DefaultTimeout,
+		failureHandling: FailureThrow,
+		recordDecision:  true,
 	}
 	for _, option := range options {
 		option(&config)
 	}
-	if config.failMode != FailModeOpen && config.failMode != FailModeClosed {
-		return nil, newError(CodeInvalidConfiguration, "Provon fail mode must be \"open\" or \"closed\".")
+	if strings.TrimSpace(config.baseURL) == "" {
+		return nil, newError(CodeInvalidConfiguration, "baseUrl must be a non-empty string.")
+	}
+	if config.failureHandling != FailureThrow && config.failureHandling != FailureOpen && config.failureHandling != FailureClosed {
+		return nil, newError(CodeInvalidConfiguration, "failureHandling must be \"throw\", \"open\" or \"closed\".")
+	}
+	if config.sessionStore == nil {
+		config.sessionStore = NewMemoryGuardSessionStore()
+	}
+	if config.httpClient == nil {
+		config.httpClient = &http.Client{}
 	}
 
-	config.baseURL = strings.TrimRight(config.baseURL, "/")
-
-	httpClient := config.httpClient
-	if httpClient == nil {
-		httpClient = &http.Client{}
+	baseURL := strings.TrimRight(config.baseURL, "/")
+	if baseURL == "" {
+		return nil, newError(CodeInvalidConfiguration, "baseUrl must be a non-empty string.")
 	}
-
 	headers := make(map[string]string, len(config.headers))
 	for name, value := range config.headers {
 		headers[name] = value
 	}
 
-	return &Client{
-		apiKey:         apiKey,
-		baseURL:        config.baseURL,
-		timeout:        config.timeout,
-		httpClient:     httpClient,
-		headers:        headers,
-		failMode:       config.failMode,
-		recordDecision: config.recordDecision,
-		projectID:      config.projectID,
-	}, nil
+	httpTransport := &transport{
+		apiKey:     apiKey,
+		baseURL:    baseURL,
+		timeout:    config.timeout,
+		httpClient: config.httpClient,
+		headers:    headers,
+	}
+	runtime := newGuardRuntime(httpTransport, config.failureHandling, config.recordDecision, config.sessionStore)
+
+	client := &Client{
+		failureHandling: config.failureHandling,
+		recordDecision:  config.recordDecision,
+		sessionStore:    config.sessionStore,
+	}
+	client.Guard = newGuardAPI(client, runtime)
+	client.Memories = newMemoriesAPI(httpTransport)
+	client.Traces = newTracesAPI(httpTransport)
+	return client, nil
 }
 
-// EvaluateToolCall evaluates the pending tool call described by the friendly
-// input and returns the allow/deny/ask decision.
-func (c *Client) EvaluateToolCall(ctx context.Context, input EvaluateToolCallInput) (*EvaluateResult, error) {
-	return c.EvaluateToolCallWithOptions(ctx, input, CallOptions{})
-}
+// Client is the official Provon client. A Client is safe for concurrent use
+// by multiple goroutines. Create one per project API key and reuse it.
+type Client struct {
+	// Guard exposes POST /v1/guard decisions and GuardSession.
+	Guard *GuardAPI
+	// Memories exposes /v1/memories... routes.
+	Memories *MemoriesAPI
+	// Traces exposes /v1/traces... routes.
+	Traces *TracesAPI
 
-// EvaluateToolCallWithOptions is EvaluateToolCall with per-call trace,
-// header, and ask-policy options.
-func (c *Client) EvaluateToolCallWithOptions(ctx context.Context, input EvaluateToolCallInput, options CallOptions) (*EvaluateResult, error) {
-	return c.EvaluateWithOptions(ctx, BuildEvaluationRequest(input), options)
-}
-
-// Evaluate sends a fully assembled evaluation request unchanged to
-// POST /v1/guard. Use it as an escape hatch when a host adapter already builds
-// the request envelope.
-func (c *Client) Evaluate(ctx context.Context, envelope EvaluationRequest) (*EvaluateResult, error) {
-	return c.EvaluateWithOptions(ctx, envelope, CallOptions{})
-}
-
-// EvaluateWithOptions is Evaluate with per-call trace, header, and ask-policy
-// options.
-func (c *Client) EvaluateWithOptions(ctx context.Context, envelope EvaluationRequest, options CallOptions) (*EvaluateResult, error) {
-	payload, err := json.Marshal(envelope)
-	if err != nil {
-		return nil, newError(CodeInvalidRequest, "Provon could not serialize the evaluation envelope.").
-			withCause(err)
-	}
-
-	if c.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.timeout)
-		defer cancel()
-	}
-
-	requestURL := c.baseURL + "/v1/guard"
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(payload))
-	if err != nil {
-		return nil, newError(CodeInvalidRequest, "Provon could not build the evaluation request.").
-			withCause(err)
-	}
-	c.applyRequestHeaders(request, options)
-
-	response, err := c.httpClient.Do(request)
-	if err != nil {
-		return nil, c.transportError(err)
-	}
-	defer response.Body.Close()
-
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		return nil, newError(CodeNetworkError, "Unable to read the Provon guardrail API response.").
-			withCause(err)
-	}
-
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, c.apiError(response.StatusCode, body)
-	}
-
-	return decodeResult(body)
-}
-
-func (c *Client) applyRequestHeaders(request *http.Request, options CallOptions) {
-	headers := request.Header
-	headers.Set("Authorization", "Bearer "+c.apiKey)
-	headers.Set("Content-Type", "application/json")
-	headers.Set("Accept", "application/json")
-	headers.Set("User-Agent", userAgent)
-
-	recordDecisionOverridden := false
-	for name, value := range c.headers {
-		headers.Set(name, value)
-		if strings.EqualFold(name, "x-provon-record-decision") {
-			recordDecisionOverridden = true
-		}
-	}
-	if options.TraceID != "" {
-		headers.Set("x-otel-trace-id", options.TraceID)
-	}
-	if options.ParentSpanID != "" {
-		headers.Set("x-otel-parent-span-id", options.ParentSpanID)
-	}
-	for name, value := range options.Headers {
-		headers.Set(name, value)
-		if strings.EqualFold(name, "x-provon-record-decision") {
-			recordDecisionOverridden = true
-		}
-	}
-	if c.recordDecision && !recordDecisionOverridden {
-		headers.Set("x-provon-record-decision", "1")
-	}
-}
-
-func (c *Client) transportError(err error) *Error {
-	if isTimeout(err) {
-		return newError(CodeTimeout, fmt.Sprintf("Provon guardrail evaluation timed out after %s.", c.timeout)).
-			withCause(err)
-	}
-	return newError(CodeNetworkError, "Unable to reach the Provon guardrail API.").withCause(err)
-}
-
-func isTimeout(err error) bool {
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
-		return true
-	}
-	return errors.Is(err, context.DeadlineExceeded)
-}
-
-func (c *Client) apiError(status int, body []byte) *Error {
-	code, message, field := parseErrorBody(body)
-	if message == "" {
-		message = fmt.Sprintf("Provon guardrail evaluation failed with HTTP %d.", status)
-	}
-	if code == "" {
-		code = fmt.Sprintf("HTTP_%d", status)
-	}
-	return &Error{
-		Code:    code,
-		Message: message,
-		Status:  status,
-		Field:   field,
-	}
-}
-
-func decodeResult(body []byte) (*EvaluateResult, error) {
-	trimmed := bytes.TrimSpace(body)
-	if len(trimmed) == 0 {
-		return nil, newError(CodeInvalidResponse, "Provon returned an invalid or empty evaluation response.")
-	}
-
-	var raw map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(trimmed))
-	decoder.UseNumber()
-	if err := decoder.Decode(&raw); err != nil || raw == nil {
-		return nil, newError(CodeInvalidResponse, "Provon returned an invalid or empty evaluation response.").
-			withCause(err)
-	}
-
-	var result EvaluateResult
-	if err := json.Unmarshal(trimmed, &result); err != nil {
-		return nil, newError(CodeInvalidResponse, "Provon returned an evaluation response with an unexpected shape.").
-			withCause(err)
-	}
-	result.Raw = raw
-	return &result, nil
+	failureHandling FailureHandling
+	recordDecision  bool
+	sessionStore    GuardSessionStore
 }

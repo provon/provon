@@ -1,17 +1,16 @@
 import { redirect } from '@sveltejs/kit';
-import type { WorkspaceProject } from '@provon/api/workbench/api-types';
 import { ApiClient } from '$lib/api/client';
 import { getRulesDocument, type RulesDocument } from '$lib/api/rules';
 import { getInitialWorkspaceDefaults, getWorkspaceSummary } from '$lib/api/workspace';
 import { authPageHref } from '$lib/auth/auth-page-url';
-import { defaultProjectRoute, workspaceProjectRoutes } from '$lib/workspace/project-routes';
+import { defaultProjectRoute } from '$lib/workspace/project-routes';
 import {
   resolveGatewayBaseUrl,
   resolveGuardApiBaseUrl,
 } from '$lib/workspace/public-service-base-url';
 import type { WorkspaceLayoutData } from '$lib/workspace/workspace-summary';
 import { normalizeInternalAuthCallbackPath } from '@provon/auth/paths';
-import type { Load } from '@sveltejs/kit';
+import type { Load, LoadEvent } from '@sveltejs/kit';
 
 export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
   fetch,
@@ -42,7 +41,7 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
     url.searchParams.get('postProvisionRedirect'),
   );
   const stepProject =
-    step === 'connect' || step === 'rule' || step === 'discover'
+    step === 'connect' || step === 'rule'
       ? workspace.projects.find(
           (project) => project.id === requestedProject || project.slug === requestedProject,
         )
@@ -52,9 +51,6 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
     return {
       stage: 'connect',
       project: stepProject,
-      backHref: workspaceStepHref(stepProject),
-      ruleHref: ruleOnboardingHref(stepProject),
-      homeHref: workspaceProjectRoutes.dashboard(stepProject.slug),
       gatewayBaseUrl: resolveGatewayBaseUrl(url),
       apiBaseUrl: resolveGuardApiBaseUrl(url),
       postProvisionRedirect: postProvisionRedirect ?? null,
@@ -62,36 +58,14 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
   }
 
   if (stepProject && step === 'rule') {
-    // Route-owned initial read for FirstRuleSetup; a failure is surfaced by
+    // Route-owned initial read for BaselineRulesCheck; a failure is surfaced by
     // the component's retry state instead of failing the whole onboarding step.
-    let initialGuardrails: RulesDocument['guardrails'] | null = null;
-    let initialLoadError: string | null = null;
-    try {
-      const document = await getRulesDocument(new ApiClient({ fetch }).withProject(stepProject.id));
-      initialGuardrails = document.guardrails;
-    } catch {
-      initialLoadError = 'Could not load the current rules configuration.';
-    }
+    const { guardrails, error } = await loadGuardrailsForProject(fetch, stepProject.id);
     return {
       stage: 'rule',
       project: stepProject,
-      workspaceHref: workspaceStepHref(stepProject),
-      backHref: connectOnboardingHref(stepProject),
-      discoverHref: discoverOnboardingHref(stepProject),
-      homeHref: workspaceProjectRoutes.dashboard(stepProject.slug),
-      initialGuardrails,
-      initialLoadError,
-      postProvisionRedirect: postProvisionRedirect ?? null,
-    };
-  }
-
-  if (stepProject && step === 'discover') {
-    return {
-      stage: 'discover',
-      project: stepProject,
-      backHref: ruleOnboardingHref(stepProject),
-      connectHref: connectOnboardingHref(stepProject),
-      homeHref: workspaceProjectRoutes.dashboard(stepProject.slug),
+      initialGuardrails: guardrails,
+      initialLoadError: error,
       postProvisionRedirect: postProvisionRedirect ?? null,
     };
   }
@@ -103,12 +77,15 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
     throw redirect(303, defaultProjectRoute(existingProject));
   }
 
-  const ownedOrganization = workspace.organizations.find(
-    (organization) => organization.role === 'OWNER',
-  );
+  const existingOrganization =
+    (existingProject
+      ? workspace.organizations.find(
+          (organization) => organization.id === existingProject.organizationId,
+        )
+      : undefined) ?? workspace.organizations.find((organization) => organization.role === 'OWNER');
   return {
     stage: 'workspace',
-    organizationName: ownedOrganization?.name ?? '',
+    organizationName: existingOrganization?.name ?? '',
     organizationNamePlaceholder: defaults.organizationNamePlaceholder,
     projectName: existingProject?.name ?? '',
     projectNamePlaceholder: defaults.projectNamePlaceholder,
@@ -116,34 +93,14 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
   };
 };
 
-function connectOnboardingHref(project: WorkspaceProject): string {
-  const search = new URLSearchParams({
-    step: 'connect',
-    project: project.slug,
-  });
-  return `/onboarding?${search}`;
-}
-
-function ruleOnboardingHref(project: WorkspaceProject): string {
-  const search = new URLSearchParams({
-    step: 'rule',
-    project: project.slug,
-  });
-  return `/onboarding?${search}`;
-}
-
-function discoverOnboardingHref(project: WorkspaceProject): string {
-  const search = new URLSearchParams({
-    step: 'discover',
-    project: project.slug,
-  });
-  return `/onboarding?${search}`;
-}
-
-function workspaceStepHref(project: WorkspaceProject): string {
-  const search = new URLSearchParams({
-    step: 'workspace',
-    project: project.slug,
-  });
-  return `/onboarding?${search}`;
+async function loadGuardrailsForProject(
+  fetch: LoadEvent['fetch'],
+  projectId: string,
+): Promise<{ guardrails: RulesDocument['guardrails'] | null; error: string | null }> {
+  try {
+    const document = await getRulesDocument(new ApiClient({ fetch }).withProject(projectId));
+    return { guardrails: document.guardrails, error: null };
+  } catch {
+    return { guardrails: null, error: 'Could not load the current rules configuration.' };
+  }
 }

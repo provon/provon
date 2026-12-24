@@ -6,7 +6,6 @@ export const DESKTOP_OPEN_APP_DEEP_LINK = `${DESKTOP_PROTOCOL}://open-app`;
 export function buildDesktopOpenAppUrl(workbench: string): string {
   const url = new URL(DESKTOP_OPEN_APP_PATH, workbench);
   url.searchParams.set('source', 'login');
-  url.searchParams.set('app_brand', 'provon');
   return url.toString();
 }
 

@@ -2,16 +2,18 @@
 	import { Button } from "$lib/components/ui/button/index.js";
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 	import { cn } from "$lib/utils";
-	import type { ComponentProps } from "svelte";
+	import type { ComponentProps, Snippet } from "svelte";
 	import { useSidebar } from "./context.svelte.js";
 
 	let {
 		ref = $bindable(null),
 		class: className,
 		onclick,
+		badge,
 		...restProps
 	}: ComponentProps<typeof Button> & {
 		onclick?: (e: MouseEvent) => void;
+		badge?: Snippet;
 	} = $props();
 
 	const sidebar = useSidebar();
@@ -33,4 +35,5 @@
 >
 	<PanelLeftIcon  />
 	<span class="sr-only">Toggle Sidebar</span>
+	{@render badge?.()}
 </Button>

@@ -25,3 +25,13 @@ describe('AppSidebar desktop window chrome', () => {
     expect(source).toContain('<Sidebar.Header data-window-drag>');
   });
 });
+
+describe('AppSidebar desktop update indicator', () => {
+  it('places the update status pill above the account row', () => {
+    expect(source).toContain('<DesktopUpdateIndicator variant="sidebar" />');
+    expect(source.indexOf('<DesktopUpdateIndicator')).toBeGreaterThan(
+      source.indexOf('<Sidebar.Footer>'),
+    );
+    expect(source.indexOf('<DesktopUpdateIndicator')).toBeLessThan(source.indexOf('<AccountMenu'));
+  });
+});

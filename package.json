@@ -105,6 +105,7 @@
     "@libsql/client": "^0.15.15",
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
+    "@provon/agent-catalog": "workspace:*",
     "@provon/diagnostics": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/mcp": "workspace:*",

@@ -17,6 +17,43 @@ export interface DesktopProviderSignInOptions {
   providerName?: string;
 }
 
+export type DesktopUpdatePhase =
+  | 'idle'
+  | 'available'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'installing'
+  | 'error';
+
+export type DesktopUpdateFailureKind =
+  | 'unavailable'
+  | 'check'
+  | 'check-network'
+  | 'download'
+  | 'download-network'
+  | 'download-space'
+  | 'download-permission'
+  | 'download-busy'
+  | 'install'
+  | 'install-network'
+  | 'fullscreen-timeout';
+
+/** Semantic update state from the desktop host; it never selects artifacts or authorizes installation. */
+export interface DesktopUpdatePresentation {
+  readonly phase: DesktopUpdatePhase;
+  readonly version?: string;
+  readonly percent?: number;
+  readonly failure?: DesktopUpdateFailureKind;
+}
+
+/** Update controls injected by the desktop host; actions open host-owned update cards. */
+export interface DesktopUpdateBridge {
+  status(): Promise<DesktopUpdatePresentation>;
+  open(): Promise<void>;
+  subscribe(listener: (presentation: DesktopUpdatePresentation) => void): () => void;
+}
+
 export interface DesktopHost {
   readonly platform: string;
   openAgentManager(): Promise<void> | void;
@@ -40,6 +77,8 @@ export interface DesktopHost {
    * user cancels; hosts that do not expose it keep the web-only behavior.
    */
   prepareSignOut?(): Promise<boolean> | boolean;
+  /** Optional desktop update indicator bridge. */
+  updates?: DesktopUpdateBridge;
 }
 
 interface DesktopHostWindow {
@@ -51,6 +90,7 @@ interface DesktopHostWindow {
     signInWithProvider?: unknown;
     connectProvider?: unknown;
     prepareSignOut?: unknown;
+    updates?: unknown;
   };
 }
 
@@ -64,6 +104,7 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
     signInWithProvider?: unknown;
     connectProvider?: unknown;
     prepareSignOut?: unknown;
+    updates?: unknown;
   };
   if (typeof candidate.openAgentManager !== 'function') return null;
   const openAgentManager = candidate.openAgentManager as () => unknown;
@@ -93,6 +134,7 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
     typeof candidate.prepareSignOut === 'function'
       ? (candidate.prepareSignOut as () => unknown)
       : undefined;
+  const updates = normalizeUpdateBridge(candidate.updates);
   return {
     platform:
       typeof candidate.platform === 'string' && candidate.platform ? candidate.platform : 'desktop',
@@ -148,6 +190,92 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
           },
         }
       : {}),
+    ...(updates ? { updates } : {}),
+  };
+}
+
+const UPDATE_PHASES: ReadonlySet<string> = new Set<DesktopUpdatePhase>([
+  'idle',
+  'available',
+  'downloading',
+  'verifying',
+  'ready',
+  'installing',
+  'error',
+]);
+
+const UPDATE_FAILURE_KINDS: ReadonlySet<string> = new Set<DesktopUpdateFailureKind>([
+  'unavailable',
+  'check',
+  'check-network',
+  'download',
+  'download-network',
+  'download-space',
+  'download-permission',
+  'download-busy',
+  'install',
+  'install-network',
+  'fullscreen-timeout',
+]);
+
+function normalizeUpdatePresentation(value: unknown): DesktopUpdatePresentation | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as {
+    phase?: unknown;
+    version?: unknown;
+    percent?: unknown;
+    failure?: unknown;
+  };
+  if (typeof record.phase !== 'string' || !UPDATE_PHASES.has(record.phase)) return undefined;
+  const version =
+    typeof record.version === 'string' && record.version.trim() ? record.version.trim() : undefined;
+  const percent =
+    typeof record.percent === 'number' && Number.isFinite(record.percent)
+      ? Math.max(0, Math.min(100, Math.floor(record.percent)))
+      : undefined;
+  const failure =
+    record.phase === 'error' &&
+    typeof record.failure === 'string' &&
+    UPDATE_FAILURE_KINDS.has(record.failure)
+      ? (record.failure as DesktopUpdateFailureKind)
+      : undefined;
+  return {
+    phase: record.phase as DesktopUpdatePhase,
+    ...(version === undefined ? {} : { version }),
+    ...(percent === undefined ? {} : { percent }),
+    ...(failure === undefined ? {} : { failure }),
+  };
+}
+
+function normalizeUpdateBridge(value: unknown): DesktopUpdateBridge | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as { status?: unknown; open?: unknown; subscribe?: unknown };
+  if (
+    typeof candidate.status !== 'function' ||
+    typeof candidate.open !== 'function' ||
+    typeof candidate.subscribe !== 'function'
+  ) {
+    return undefined;
+  }
+  const status = candidate.status as () => unknown;
+  const open = candidate.open as () => unknown;
+  const subscribe = candidate.subscribe as (listener: (presentation: unknown) => void) => unknown;
+  return {
+    status: async () => {
+      const presentation = normalizeUpdatePresentation(await status());
+      if (presentation === undefined) throw new Error('Update status is unavailable.');
+      return presentation;
+    },
+    open: async () => {
+      await open();
+    },
+    subscribe: (listener) => {
+      const unsubscribe = subscribe((presentation) => {
+        const normalized = normalizeUpdatePresentation(presentation);
+        if (normalized !== undefined) listener(normalized);
+      });
+      return typeof unsubscribe === 'function' ? (unsubscribe as () => void) : () => {};
+    },
   };
 }
 

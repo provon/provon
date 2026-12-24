@@ -14,6 +14,7 @@ describe('buildAgentSetupPrompt', () => {
     );
     expect(prompt).toContain('Wait for my confirmation before making any changes');
     expect(prompt).toContain('Do not hard-code it in source files');
+    expect(prompt).toContain('install the CLI first');
     expect(prompt).not.toContain('PROVON_API_KEY=');
   });
 

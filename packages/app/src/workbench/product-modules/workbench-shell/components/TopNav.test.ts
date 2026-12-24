@@ -26,3 +26,17 @@ describe('TopNav desktop agent manager entry', () => {
     expect(rightCluster).toContain('<AgentsToolbarChip />');
   });
 });
+
+describe('TopNav desktop update surfaces', () => {
+  it('shows the update pill beside the launcher account menu', () => {
+    expect(source).toMatch(
+      /\{#if layout === 'launcher'\}[\s\S]*<DesktopUpdateIndicator variant="topbar" \/>\s*<AccountMenu/,
+    );
+  });
+
+  it('carries the collapsed update badge on the sidebar toggle', () => {
+    expect(source).toContain('<SidebarTrigger class="relative size-9">');
+    expect(source).toContain('{#snippet badge()}');
+    expect(source).toContain('<DesktopUpdateBadge />');
+  });
+});

@@ -160,9 +160,15 @@ export interface HostEvents {
   ) => Promise<AgentPreStepDecision>;
 }
 
+/** Child plugin fiber started by `ctx.inject()`. */
+export interface InjectedFiber {
+  dispose(): Promise<void>;
+}
+
 export interface Context {
   on<E extends keyof HostEvents>(event: E, listener: HostEvents[E]): Disposer;
   effect(callback: () => void | Disposer): Disposer;
+  inject(deps: readonly string[], callback: (scope: Context) => void): InjectedFiber;
   get(name: 'commands'): CommandRuntime | undefined;
   get(name: 'settings'): SettingsRuntime | undefined;
   get(name: 'systemPrompt'): SystemPromptRuntime | undefined;

@@ -1,20 +1,23 @@
+import { AGENT_CATALOG, type AgentCatalogEntry } from '@provon/agent-catalog';
 import type { DesktopAgentConnection } from './desktop-host';
+
+const catalog: readonly AgentCatalogEntry[] = AGENT_CATALOG;
 
 export interface DesktopAgentDefinition {
   id: string;
   label: string;
+  /** Short qualifier for same-engine products, e.g. `CLI` or `Desktop app`. */
+  detail: string | null;
   /** Bundled logo under `/icons/`; null when the agent has no logo. */
   icon: string | null;
 }
 
-export const DESKTOP_AGENTS: readonly DesktopAgentDefinition[] = [
-  { id: 'claude-code', label: 'Claude Code', icon: '/icons/claudecode.svg' },
-  { id: 'codex', label: 'Codex', icon: '/icons/codex.svg' },
-  { id: 'cursor', label: 'Cursor', icon: '/icons/cursor.svg' },
-  { id: 'opencode', label: 'OpenCode', icon: '/icons/opencode.svg' },
-  { id: 'pi', label: 'Pi', icon: '/icons/pi.svg' },
-  { id: 'deepseek-harness', label: 'DeepSeek Harness', icon: '/icons/deepseek.svg' },
-];
+export const DESKTOP_AGENTS: readonly DesktopAgentDefinition[] = catalog.map((entry) => ({
+  id: entry.id,
+  label: entry.label,
+  detail: entry.detail ?? null,
+  icon: `/icons/${entry.icon}.svg`,
+}));
 
 const definitionsById = new Map(DESKTOP_AGENTS.map((agent) => [agent.id, agent]));
 
@@ -33,7 +36,7 @@ export interface DesktopAgentsChipSummary {
 }
 
 export function desktopAgentDefinition(id: string): DesktopAgentDefinition {
-  return definitionsById.get(id) ?? { id, label: id, icon: null };
+  return definitionsById.get(id) ?? { id, label: id, detail: null, icon: null };
 }
 
 /**
@@ -65,6 +68,12 @@ export function desktopAgentsChipSummary(
     label:
       ordered.length === 0
         ? 'Agents on This Computer'
-        : `Agents on This Computer · ${ordered.map((agent) => agent.definition.label).join(', ')}`,
+        : `Agents on This Computer · ${ordered
+            .map((agent) =>
+              agent.definition.detail
+                ? `${agent.definition.label} (${agent.definition.detail})`
+                : agent.definition.label,
+            )
+            .join(', ')}`,
   };
 }

@@ -59,17 +59,17 @@
 
   function languageButtonClass(isActive: boolean): string {
     return [
-      'inline-flex h-7 items-center gap-1.5 rounded-md px-1.5 text-label font-medium leading-none transition-colors',
-      'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60',
-      isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+      'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-label font-medium leading-none transition-colors',
+      'outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+      isActive ? 'bg-card text-foreground' : 'text-muted-foreground hover:text-foreground',
     ].join(' ');
   }
 
   const highlighted = $derived(highlightCode(code, language));
 </script>
 
-<div class="overflow-hidden rounded-lg border border-border/70 bg-muted/20">
-  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-2 py-1">
+<div class="overflow-hidden rounded-lg border border-border/60 bg-muted/20">
+  <div class="flex flex-wrap items-center justify-between gap-2 bg-muted/30 px-2 py-1">
     <div class="flex min-w-0 items-center gap-0.5" aria-label={ariaLabel}>
       {#each languages as option (option.value)}
         <button
@@ -87,7 +87,7 @@
       type="button"
       variant="ghost"
       size="sm"
-      class="h-7 shrink-0 gap-1.5 rounded-md px-2 text-label font-medium text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+      class="h-7 shrink-0 gap-1.5 px-2 text-label font-medium text-muted-foreground hover:bg-muted/40 hover:text-foreground"
       onclick={() => void copyToClipboard()}
     >
       {#if copied}

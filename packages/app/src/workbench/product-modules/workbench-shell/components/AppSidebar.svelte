@@ -6,6 +6,7 @@
   import type { NavItem, SettingsMenuGroup } from '../navigation-types';
   import Icon from '$lib/components/ui/icon/Icon.svelte';
   import AccountMenu from './AccountMenu.svelte';
+  import DesktopUpdateIndicator from './DesktopUpdateIndicator.svelte';
 
   let {
     navigation,
@@ -64,6 +65,7 @@
   </Sidebar.Content>
 
   <Sidebar.Footer>
+    <DesktopUpdateIndicator variant="sidebar" />
     <AccountMenu
       variant="sidebar"
       {settingsMenuGroups}

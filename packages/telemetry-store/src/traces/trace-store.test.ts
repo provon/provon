@@ -186,8 +186,8 @@ describe('DuckDBTraceStore', () => {
         expect.arrayContaining([TEST_PROJECT_ID, 'trace_1', 'trace_2']),
       );
       if (tableShape === 'append-only') {
-        expect(queries[0]?.sql).toContain('"deduped_trace_summaries" AS');
         expect(queries[0]?.sql).toContain('"deduped_spans" AS');
+        expect(queries[0]?.sql).not.toContain('"deduped_trace_summaries" AS');
       }
     },
   );
@@ -574,7 +574,7 @@ describe('DuckDBTraceStore', () => {
     expect(outerQuery).toMatch(/ORDER BY[\s\S]*start_ms[\s\S]*span_id[\s\S]*LIMIT 1/);
   });
 
-  it('does not fall back to project-wide append-only spans when trace summary is missing', async () => {
+  it('returns null when append-only trace summary is missing without scanning project-wide spans', async () => {
     const queries: CompiledSqlQuery[] = [];
     const executor: TelemetryQueryExecutor = {
       async execute(query) {
@@ -586,12 +586,7 @@ describe('DuckDBTraceStore', () => {
 
     const overview = await store.getTraceOverview(TEST_PROJECT_ID, 'trace_missing');
 
-    expect(overview).toMatchObject({
-      summary: null,
-      spanSummaries: [],
-      totalSpanCount: 0,
-      hasMoreSpans: false,
-    });
+    expect(overview).toBeNull();
     const sql = queries.map((query) => query.sql).join('\n');
     expect(sql).toContain('FROM "trace_summaries"');
     expect(sql).toContain('trace_id =');
@@ -864,6 +859,116 @@ describe('DuckDBTraceStore', () => {
       }
     },
   );
+
+  it('reads every span of a trace without clipping to a stale summary event date', async () => {
+    const queries: CompiledSqlQuery[] = [];
+    const staleSummary = {
+      trace_id: 'trace_1',
+      event_date: '1970-01-01',
+      root_span_id: 'transcript-root',
+      root_span_name: 'TRAE session',
+      started_at: 0,
+      finished_at: 1798051704358,
+      duration_ms: 1798051704358,
+      span_count: 7,
+      error_span_count: 1,
+      total_cost_usd: null,
+      environments: null,
+      types: null,
+      models: null,
+      providers: null,
+      user_id: null,
+      conversation_id: 'trae:qa',
+      input_preview: null,
+      output_preview: null,
+    };
+    const rows = [
+      fullSpanRow({ span_id: 'transcript-root', start_ms: 0 }),
+      fullSpanRow({ span_id: 'guard-allow', start_ms: 1798051703694 }),
+    ];
+    const executor: TelemetryQueryExecutor = {
+      async execute(query) {
+        queries.push(query);
+        if (query.sql.includes('FROM "trace_summaries"')) return { rows: [staleSummary] };
+        return { rows };
+      },
+    };
+    const store = new DuckDBTraceStore({ executor });
+
+    const spans = await store.listTraceSpans(TEST_PROJECT_ID, 'trace_1');
+    expect(spans.map((span) => span.span_id)).toEqual(['transcript-root', 'guard-allow']);
+    const spanQuery = queries.find((query) => query.sql.includes('FROM "spans"'))!;
+    expect(normalizeSql(spanQuery.sql)).not.toContain('event_date');
+
+    queries.length = 0;
+    const page = await store.listTraceSpansPage(TEST_PROJECT_ID, 'trace_1', { limit: 10 });
+    expect(page.spans.map((span) => span.span_id)).toEqual(['transcript-root', 'guard-allow']);
+    const pageQuery = queries.find((query) => query.sql.includes('FROM "spans"'))!;
+    expect(normalizeSql(pageQuery.sql)).not.toContain('event_date');
+  });
+
+  it('does not constrain append-only trace span reads to summary dates', async () => {
+    const queries: CompiledSqlQuery[] = [];
+    const executor: TelemetryQueryExecutor = {
+      async execute(query) {
+        queries.push(query);
+        return { rows: [fullSpanRow()] };
+      },
+    };
+    const store = new DuckDBTraceStore({ executor, tableShape: 'append-only' });
+
+    await store.listTraceSpans(TEST_PROJECT_ID, 'trace_1');
+    await store.listTraceSpansPage(TEST_PROJECT_ID, 'trace_1', { limit: 10 });
+
+    for (const query of queries) {
+      const sql = normalizeSql(query.sql);
+      expect(sql).toContain('"deduped_spans" AS');
+      expect(sql).not.toContain('"deduped_trace_summaries" AS');
+      expect(sql).not.toContain('event_date');
+    }
+  });
+
+  it('does not clip no-summary overview reads to the span cursor day', async () => {
+    const queries: CompiledSqlQuery[] = [];
+    const executor: TelemetryQueryExecutor = {
+      async execute(query) {
+        queries.push(query);
+        if (query.sql.includes('FROM "trace_summaries"')) return { rows: [] };
+        if (query.sql.includes('count(*) AS span_count')) {
+          return {
+            rows: [
+              {
+                span_count: 2,
+                error_span_count: 0,
+                start_ms: 10,
+                end_ms: 300,
+                total_cost_usd: 0.1,
+              },
+            ],
+          };
+        }
+        if (query.sql.includes('input_preview')) return { rows: [] };
+        return {
+          rows: [
+            spanProjectionRow({ span_id: 'span_a', start_ms: 10 }),
+            spanProjectionRow({ span_id: 'span_b', start_ms: 20 }),
+          ],
+        };
+      },
+    };
+    const store = new DuckDBTraceStore({ executor });
+
+    const overview = await store.getTraceOverview(TEST_PROJECT_ID, 'trace_1', {
+      spanLimit: 1,
+      spanCursor: `${Date.UTC(2026, 10, 26)}\tspan_a`,
+    });
+    expect(overview?.summary).toMatchObject({ spanCount: 2, startMs: 10 });
+    const readQueries = queries.filter((query) => !query.sql.includes('FROM "trace_summaries"'));
+    expect(readQueries.length).toBeGreaterThan(0);
+    for (const query of readQueries) {
+      expect(normalizeSql(query.sql)).not.toContain('event_date');
+    }
+  });
 
   it('pages a trace span list with a stable cursor and returns null when the page fills exactly', async () => {
     let page = 0;

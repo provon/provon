@@ -1,18 +1,19 @@
 ---
-description: The four-step Workbench onboarding — Workspace, Connect, Rule, Discover — and how each maps to the Quickstart, traces, and Findings.
-updated: 2026-12-19
+description: The three-step Workbench onboarding — Workspace, Connect, Rule — and how each maps to the Quickstart, traces, and Findings.
+updated: 2026-12-24
 ---
 
 # Workbench onboarding
 
-First open runs **Workspace → Connect → Rule → Discover**: connect one agent path, enable one simple
-rule, and watch a block become a trace signal. Each step maps to the [Quickstart](./quickstart.md).
+First open runs **Workspace → Connect → Rule**: name the workspace, connect one agent path, and
+verify the baseline rules already protecting the project. Each step maps to the
+[Quickstart](./quickstart.md).
 
 ```mermaid
 flowchart LR
   W["1 · Workspace<br/>org + project + key"] --> C["2 · Connect<br/>hooks/SDK/DSH"]
-  C --> R["3 · Rule<br/>block one term"] --> D["4 · Discover<br/>trace + Finding"]
-  D -->|"settled"| M["Memories"]
+  C --> R["3 · Rule<br/>verify baseline rules"] --> L["Guard loop live<br/>Traces + Findings"]
+  L -->|"settled"| M["Memories"]
 ```
 
 **Before you start:** managed — sign in at your Workbench (public demo: **Open demo** on provon.dev);
@@ -23,7 +24,8 @@ self-hosted — run the installer and open the Workbench URL from the logs
 
 Create an organization (members, roles, name, slug) and a project (traces, Findings, Rules).
 Placeholder names are renameable in **Organization/Project settings**. Provon then generates a
-project API key — copy it immediately; shown only once.
+project API key — copy it immediately; shown only once. Returning to the Workspace step prefills
+the current names, and the Connect step can create a replacement key if the one-time secret is lost.
 
 ## Step 2 — Connect
 
@@ -43,57 +45,57 @@ All three options authenticate with a project API key and derive the project fro
   </Step>
 </Steps>
 
-The **Copy prompt** action gives a coding agent a project-specific brief to install hooks using your
-conventions. Connect later via the top-bar **Connect** popover, **API keys**, or
-**Settings → Models**. Comparison: [Connect](../connect/index.md).
+The **Copy prompt** action gives a coding agent a project-specific brief to choose an integration
+path using your conventions. Connect later via the top-bar setup popover — its tabs hold the hooks,
+SDK, and DSH snippets, and **API key** opens API keys — or use **API keys** and **Settings → Models** directly.
+Comparison: [Connect](../connect/index.md).
 
 ## Step 3 — Rule
 
-Enable **Custom policy terms** — deterministic, no model key:
+Every new project starts with two deterministic protections enabled — no model key needed:
 
-1. Keep the suggested term or type your own (comma-separated).
-2. **Create & enable rule** saves it in **Enforce** mode.
-3. The panel runs a sample `send_email` call containing the term and shows **blocked**; repeat with
-   **Test a call**.
+| Protection               | Rule                 | Blocks                                                          |
+| ------------------------ | -------------------- | --------------------------------------------------------------- |
+| **Secrets and keys**     | `secret_leak`        | API keys and credentials in prompts, tool calls, and responses. |
+| **Destructive commands** | `tool_call_denylist` | Catastrophic shell commands such as `rm -rf /`.                 |
 
-Catalog and Log/Block/Redact actions: **Rules → Guardrails** (`/rules?family=guardrails`).
+**Run check** dry-runs one built-in tool-call sample per protection against the project's saved
+rules. When both samples are blocked, the step switches to its completion state — **Your guard loop
+is live** (or **Your guardrails are ready** until the first traffic) — with the **Traces** and
+**Findings** entry points and **Open workspace**. Edit, disable, or extend every rule in
+**Rules → Guardrails** (`/rules?family=guardrails`).
 
-## Step 4 — Discover
+## Guard loop
 
 - **Traces** — hook/DSH runs record every evaluation including blocks as spans with the fired rule;
   SDK callers receive the decision and ingest the matching span.
-- **Findings** — diagnosis clusters repeated same-kind issues into one Finding with occurrence count.
-
-**Analyze a past conversation → Find Findings** runs enabled diagnostic Rules against the latest
-conversation and verifies project routing, stable identity, and reconstructable trajectory. Settled
-traces can also yield durable [memories](../memory/index.md), injected via
-[injection](../memory/injection.md). Empty results can be correct — see
-[No Findings appear](./troubleshooting.md#no-findings-appear-from-automatic-diagnosis).
+- **Findings** — diagnosis clusters repeated same-kind issues into one Finding with occurrence
+  count. Automatic diagnosis runs after settled conversations; run it on the latest conversation
+  with `provon findings discover` ([CLI](../cli/findings.md)). Settled traces can also yield durable
+  [memories](../memory/index.md), injected via [injection](../memory/injection.md).
 
 ## Success check
 
-<CardGrid columns="2">
+<CardGrid columns="3">
   <Card title="Key captured" icon="key" desc="Org/project exist; key copied before leaving."/>
-  <Card title="Rule blocks" icon="shield-check" desc="Rule active; inline sample returns blocked."/>
+  <Card title="Rule blocks" icon="shield-check" desc="Baseline protections active; sample check returns blocked."/>
   <Card title="Trace lands" icon="radar" desc="A trace with stable conversation id appears after a run."/>
-  <Card title="Diagnosis honest" icon="stethoscope" desc="Find Findings lists candidates or empties on healthy traffic."/>
 </CardGrid>
 
 ## Troubleshooting
 
-| Symptom                   | Cause                           | Fix                                                                                                           |
-| ------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Inline test **allowed**   | Term differs or action **Log**  | Exact term; onboarding saves block; check **Rules → Guardrails**                                              |
-| No trace after Connect    | Not flushed or wrong key        | Re-run one request; verify key/project — [checklist](./troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
-| Find Findings empty       | Healthy conversation/thresholds | Check Rules/thresholds in **Rules → Diagnostics** (`/rules?family=diagnostics`)                               |
-| Tracker menu missing      | Connector not configured        | Enable token/OAuth — [repair failure](./troubleshooting.md#create-repair-issue-fails)                         |
-| Local CLI can't reach app | `PROVON_API_URL` wrong          | Managed origin with no `/v1`; see [Install](./install.md)                                                     |
+| Symptom                    | Cause                       | Fix                                                                                                           |
+| -------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Baseline check **allowed** | Rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Rules → Guardrails**               |
+| No trace after Connect     | Not flushed or wrong key    | Re-run one request; verify key/project — [checklist](./troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
+| Tracker menu missing       | Connector not configured    | Enable token/OAuth — [repair failure](./troubleshooting.md#create-repair-issue-fails)                         |
+| Local CLI can't reach app  | `PROVON_API_URL` wrong      | Managed origin with no `/v1`; see [Install](./install.md)                                                     |
 
 ## After onboarding
 
 1. **Traces** — inspect trajectory and guard matches.
 2. **Rules → Guardrails** — add model-backed checks or Log-only shadow review.
-3. **Rules → Diagnostics** — enable a diagnostic Rule for automatic analysis.
+3. **Rules → Diagnostics** — tune diagnostic Rules for automatic analysis.
 4. **Findings** — confirm/dismiss/handoff; link GitHub, GitLab, Linear, Jira from the tracker menu.
 
 Next: the [Quickstart](./quickstart.md) or the [repair loop](../findings/repair-handoff.md).

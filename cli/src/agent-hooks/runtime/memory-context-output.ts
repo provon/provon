@@ -34,6 +34,15 @@ export function memoryContextHost(source: string): MemoryContextHost | null {
   switch (source.trim().toLowerCase()) {
     case 'claude':
     case 'claude-code':
+    case 'codebuddy':
+    case 'droid':
+    case 'qwen':
+    case 'qoder':
+    case 'kimi':
+    case 'zcode':
+    case 'minimax':
+    case 'trae':
+    case 'workbuddy':
       return 'claude';
     case 'cursor':
     case 'cursor-agent':

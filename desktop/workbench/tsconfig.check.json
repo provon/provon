@@ -1,0 +1,18 @@
+{
+  "extends": "./.generated/tsconfig/desktop.json",
+  "include": [
+    "../../.svelte-kit/ambient.d.ts",
+    "../../.svelte-kit/non-ambient.d.ts",
+    "../../.svelte-kit/types/**/$types.d.ts",
+    "../../../../packages/app/src/app.d.ts",
+    "../../../../packages/app/src/lib/desktop-shell/**/*.ts",
+    "../../../../packages/app/src/workbench/product-modules/desktop-shell/**/*.ts",
+    "../../../../packages/app/src/workbench/product-modules/desktop-shell/**/*.svelte",
+    "../.generated/routes/desktop/**/*.ts",
+    "../.generated/routes/desktop/**/*.svelte"
+  ],
+  "exclude": [
+    "../../../../packages/app/node_modules/**",
+    "../../../../packages/app/src/**/*.test.ts"
+  ]
+}

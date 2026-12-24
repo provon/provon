@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { parseAgentTranscript } from '../../transcripts/parser.js';
 import { parseClaudeCodeJsonlTranscript } from '../../transcripts/claude-code.js';
 import {
   buildGuardEvaluationRequest,
@@ -25,6 +26,15 @@ function rawTranscript(content: string, fileName = 'session.jsonl'): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'provon-guard-'));
   temporaryDirectories.push(dir);
   const file = path.join(dir, fileName);
+  writeFileSync(file, content);
+  return file;
+}
+
+function transcriptAt(relativePath: string, content: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'provon-guard-'));
+  temporaryDirectories.push(dir);
+  const file = path.join(dir, relativePath);
+  mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, content);
   return file;
 }
@@ -605,5 +615,632 @@ describe('guard conversation identity parity with the transcript parser', () => 
 
     expect(parsed.conversationId).toBe('claude-code:parent-sess');
     expect(prepared.conversationId).toBe(parsed.conversationId);
+  });
+});
+
+describe('additional host conversation identity and transcript extraction', () => {
+  it('maps new hook sources to the transcript parser namespace', () => {
+    expect(resolveGuardConversationId({ source: 'codebuddy', sessionId: 's1' })).toBe(
+      'codebuddy:s1',
+    );
+    expect(resolveGuardConversationId({ source: 'droid', sessionId: 's1' })).toBe('droid:s1');
+    expect(resolveGuardConversationId({ source: 'qwen', sessionId: 's1' })).toBe('qwen:s1');
+    expect(resolveGuardConversationId({ source: 'cursor', sessionId: 's1' })).toBe('cursor:s1');
+    expect(resolveGuardConversationId({ source: 'cursor-agent', sessionId: 's1' })).toBe(
+      'cursor:s1',
+    );
+    expect(resolveGuardConversationId({ source: 'qoder', sessionId: 's1' })).toBe('claude-code:s1');
+    expect(resolveGuardConversationId({ source: 'antigravity', sessionId: 'conv-1' })).toBe(
+      'antigravity:conv-1',
+    );
+    expect(resolveGuardConversationId({ source: 'copilot', sessionId: 's1' })).toBe('copilot:s1');
+    expect(resolveGuardConversationId({ source: 'omp', sessionId: 'pi-1' })).toBe('pi:pi-1');
+    expect(resolveGuardConversationId({ source: 'hermes', sessionId: 's1' })).toBe('hermes:s1');
+    expect(resolveGuardConversationId({ source: 'kimi', sessionId: 's1' })).toBe('kimi:s1');
+    expect(resolveGuardConversationId({ source: 'zcode', sessionId: 's1' })).toBe('generic:s1');
+    expect(resolveGuardConversationId({ source: 'minimax', sessionId: 's1' })).toBe('minimax:s1');
+    expect(resolveGuardConversationId({ source: 'trae', sessionId: 's1' })).toBe('trae:s1');
+    expect(resolveGuardConversationId({ source: 'workbuddy', sessionId: 's1' })).toBe(
+      'workbuddy:s1',
+    );
+  });
+
+  it('projects Antigravity user and planner transcript records', () => {
+    const file = transcript(
+      [
+        {
+          source: 'USER_EXPLICIT',
+          created_at: '2026-07-17T09:00:00Z',
+          content:
+            '<USER_REQUEST>Check the build.<ADDITIONAL_METADATA>{"cwd":"/work/api"}</ADDITIONAL_METADATA></USER_REQUEST>',
+        },
+        {
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          created_at: '2026-07-17T09:00:02Z',
+          content: 'Running the build now.',
+          tool_calls: [{ name: 'run_command', args: '{"CommandLine":"npm run build"}' }],
+        },
+      ],
+      'transcript.jsonl',
+    );
+    const guard = readGuardTranscript(file);
+    expect(guard?.entries.map(({ id: _id, ...entry }) => entry)).toEqual([
+      { kind: 'user', source: 'root_user', text: 'Check the build.' },
+      { kind: 'assistant', text: 'Running the build now.' },
+      {
+        kind: 'tool_call',
+        name: 'run_command',
+        arguments: { CommandLine: 'npm run build' },
+      },
+    ]);
+    const prepared = prepareGuardConversation({
+      source: 'antigravity',
+      sessionId: 'conv-1',
+      transcriptPath: file,
+    });
+    expect(prepared.conversationId).toBe('antigravity:conv-1');
+    expect(prepared.transcript?.entries).toHaveLength(3);
+  });
+
+  it('projects Kimi wire records into guard delta entries', () => {
+    const file = transcript(
+      [
+        {
+          type: 'context.append_message',
+          message: {
+            role: 'user',
+            content: [{ type: 'text', text: 'Run it.' }],
+            id: 'msg_1',
+            origin: { kind: 'user' },
+          },
+        },
+        {
+          type: 'context.append_loop_event',
+          event: {
+            type: 'tool.call',
+            uuid: 'call_u1',
+            toolCallId: 'call_1',
+            name: 'Bash',
+            args: { command: 'ls' },
+          },
+        },
+        {
+          type: 'context.append_loop_event',
+          event: {
+            type: 'tool.result',
+            parentUuid: 'call_u1',
+            toolCallId: 'call_1',
+            result: { output: [{ type: 'text', text: 'ok' }] },
+          },
+        },
+        {
+          type: 'context.append_loop_event',
+          event: {
+            type: 'content.part',
+            uuid: 'part_u1',
+            block: 0,
+            part: { type: 'text', text: 'Done.' },
+          },
+        },
+      ],
+      'wire.jsonl',
+    );
+    const guard = readGuardTranscript(file);
+    expect(guard?.entries).toEqual([
+      {
+        id: 'msg_1',
+        kind: 'user',
+        source: 'root_user',
+        text: 'Run it.',
+      },
+      {
+        id: 'call_u1:tool-call:0',
+        kind: 'tool_call',
+        callId: 'call_1',
+        name: 'Bash',
+        arguments: { command: 'ls' },
+      },
+      {
+        id: 'call_u1:tool-result:0',
+        kind: 'tool_output',
+        callId: 'call_1',
+        text: 'ok',
+      },
+      {
+        id: 'part_u1:part:0',
+        kind: 'assistant',
+        text: 'Done.',
+      },
+    ]);
+  });
+
+  it('projects MiniMax canonical history envelopes into guard delta entries', () => {
+    const file = transcript(
+      [
+        {
+          message_id: 'msg-u',
+          turn_id: 'turn-1',
+          message: { role: 'user', content: 'hi', timestamp: 1_700_000_000_000 },
+        },
+        {
+          message_id: 'msg-a',
+          turn_id: 'turn-1',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'calling' },
+              { type: 'toolCall', id: 'tc1', name: 'bash', arguments: { command: 'ls' } },
+            ],
+            timestamp: 1_700_000_001_000,
+          },
+        },
+        {
+          message_id: 'msg-r',
+          turn_id: 'turn-1',
+          message: {
+            role: 'toolResult',
+            toolCallId: 'tc1',
+            toolName: 'bash',
+            content: [{ type: 'text', text: 'done' }],
+            timestamp: 1_700_000_002_000,
+          },
+        },
+      ],
+      'messages.jsonl',
+    );
+    const guard = readGuardTranscript(file);
+    expect(guard?.entries.map(({ id: _id, ...entry }) => entry)).toEqual([
+      { kind: 'user', source: 'root_user', text: 'hi' },
+      { kind: 'assistant', text: 'calling' },
+      {
+        kind: 'tool_call',
+        callId: 'tc1',
+        name: 'bash',
+        arguments: { command: 'ls' },
+      },
+      { kind: 'tool_output', callId: 'tc1', name: 'bash', text: 'done' },
+    ]);
+    expect(guard?.entries.map((entry) => entry.id)).toEqual([
+      'msg-u',
+      'msg-a',
+      'msg-a:tool-call:0',
+      'msg-r:tool-result:0',
+    ]);
+  });
+
+  it('projects WorkBuddy tree transcript lines on the active branch', () => {
+    const userRow = {
+      id: 'u1',
+      type: 'message',
+      role: 'user',
+      parentId: '',
+      sessionId: 'sess-w',
+      content: [{ type: 'input_text', text: 'Fix the bug.' }],
+    };
+    const assistantRow = {
+      id: 'a1',
+      type: 'message',
+      role: 'assistant',
+      parentId: 'u1',
+      sessionId: 'sess-w',
+      content: [{ type: 'output_text', text: 'Checking.' }],
+    };
+    const callRow = {
+      id: 'a1',
+      type: 'function_call',
+      parentId: 'a1',
+      sessionId: 'sess-w',
+      callId: 'call_1',
+      name: 'Bash',
+      arguments: '{"command":"pnpm test"}',
+    };
+    const resultRow = {
+      id: 'r1',
+      type: 'function_call_result',
+      role: 'tool',
+      parentId: 'a1',
+      sessionId: 'sess-w',
+      callId: 'call_1',
+      output: [{ type: 'text', text: 'tests passed' }],
+    };
+    const abandoned = {
+      id: 'old',
+      type: 'message',
+      role: 'assistant',
+      parentId: 'u1',
+      sessionId: 'sess-w',
+      content: [{ type: 'output_text', text: 'Old branch.' }],
+    };
+    const finalRow = {
+      id: 'a2',
+      type: 'message',
+      role: 'assistant',
+      parentId: 'r1',
+      sessionId: 'sess-w',
+      content: [{ type: 'output_text', text: 'Fixed.' }],
+    };
+    const file = transcript(
+      [userRow, assistantRow, callRow, resultRow, abandoned, finalRow],
+      'sess-w.jsonl',
+    );
+    const guard = readGuardTranscript(file);
+    expect(guard?.entries.map(({ id: _id, ...entry }) => entry)).toEqual([
+      { kind: 'user', source: 'root_user', text: 'Fix the bug.' },
+      { kind: 'assistant', text: 'Checking.' },
+      {
+        kind: 'tool_call',
+        callId: 'call_1',
+        name: 'Bash',
+        arguments: { command: 'pnpm test' },
+      },
+      { kind: 'tool_output', callId: 'call_1', text: 'tests passed' },
+      { kind: 'assistant', text: 'Fixed.' },
+    ]);
+    expect(JSON.stringify(guard?.entries)).not.toContain('Old branch.');
+  });
+});
+
+describe('guard conversation parity with host transcript parsers', () => {
+  it('aligns CodeBuddy guard identity with the codebuddy transcript projection', () => {
+    const sessionId = '01a2a402-27e2-7115-b9c8-6852418e04b4';
+    const content = [
+      JSON.stringify({
+        id: 'u1',
+        type: 'message',
+        role: 'user',
+        sessionId,
+        timestamp: 1798047936000,
+        __codebuddyLocal: { sensitiveUserInputReviewed: true },
+        content: [{ type: 'input_text', text: 'Run echo.' }],
+      }),
+      JSON.stringify({
+        id: 'a1',
+        parentId: 'u1',
+        type: 'message',
+        role: 'assistant',
+        sessionId,
+        timestamp: 1798047937000,
+        content: [{ type: 'output_text', text: 'Running.' }],
+      }),
+      JSON.stringify({
+        id: 'c1',
+        parentId: 'a1',
+        type: 'function_call',
+        sessionId,
+        timestamp: 1798047937100,
+        name: 'Bash',
+        callId: 'call_1',
+        arguments: '{"command":"echo OK"}',
+      }),
+      JSON.stringify({
+        id: 'r1',
+        parentId: 'c1',
+        type: 'function_call_result',
+        sessionId,
+        timestamp: 1798047937200,
+        callId: 'call_1',
+        output: [{ type: 'text', text: 'OK' }],
+      }),
+    ].join('\n');
+    const filePath = transcriptAt(`.codebuddy/projects/-repo/${sessionId}.jsonl`, content);
+    const parsed = parseAgentTranscript({ text: content, filePath });
+    const prepared = prepareGuardConversation({
+      source: 'codebuddy',
+      sessionId,
+      transcriptPath: filePath,
+    });
+
+    expect(parsed.source).toBe('codebuddy');
+    expect(parsed.conversationId).toBe(`codebuddy:${sessionId}`);
+    expect(prepared.conversationId).toBe(parsed.conversationId);
+    expect(prepared.traceId).toBe(parsed.traceId);
+    expect(prepared.transcript?.entries.map((entry) => entry.kind)).toEqual([
+      'user',
+      'assistant',
+      'tool_call',
+      'tool_output',
+    ]);
+  });
+
+  it('aligns Droid guard identity and tool entries with the droid parser', () => {
+    const sessionId = '41106a00-b5f5-4164-a94b-c8431674d5b1';
+    const content = [
+      JSON.stringify({ type: 'session_start', id: sessionId, cwd: '/work', version: 2 }),
+      JSON.stringify({
+        type: 'message',
+        id: 'm1',
+        timestamp: '2026-12-23T17:43:12.000Z',
+        seq: 1,
+        message: { role: 'user', content: [{ type: 'text', text: 'Run echo.' }] },
+      }),
+      JSON.stringify({
+        type: 'message',
+        id: 'm2',
+        parentId: 'm1',
+        timestamp: '2026-12-23T17:43:13.000Z',
+        seq: 2,
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'tool_use', id: 'call_1', name: 'Execute', input: { command: 'echo OK' } },
+          ],
+        },
+      }),
+      JSON.stringify({
+        type: 'message',
+        id: 'm3',
+        parentId: 'm2',
+        timestamp: '2026-12-23T17:43:14.000Z',
+        seq: 3,
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'OK' }],
+        },
+      }),
+    ].join('\n');
+    const filePath = transcriptAt(`.factory/sessions/-work/${sessionId}.jsonl`, content);
+    const parsed = parseAgentTranscript({ text: content, filePath });
+    const prepared = prepareGuardConversation({
+      source: 'droid',
+      sessionId,
+      transcriptPath: filePath,
+    });
+
+    expect(parsed.source).toBe('droid');
+    expect(prepared.conversationId).toBe(`droid:${sessionId}`);
+    expect(prepared.conversationId).toBe(parsed.conversationId);
+    expect(prepared.traceId).toBe(parsed.traceId);
+    expect(prepared.transcript?.entries.map((entry) => entry.kind)).toEqual([
+      'user',
+      'tool_call',
+      'tool_output',
+    ]);
+  });
+
+  it('aligns Cursor guard identity with the cursor transcript projection', () => {
+    const sessionId = '44f6fee3-e179-4940-a8bc-7948c61e71dc';
+    const content = [
+      JSON.stringify({
+        role: 'user',
+        message: { content: [{ type: 'text', text: 'Run echo.' }] },
+      }),
+      JSON.stringify({
+        role: 'assistant',
+        message: {
+          content: [
+            { type: 'text', text: 'Running.' },
+            { type: 'tool_use', id: 'call_c1', name: 'Shell', input: { command: 'echo OK' } },
+          ],
+        },
+      }),
+    ].join('\n');
+    const filePath = transcriptAt(
+      `.grok/agent-host/projects/-ws/agent-transcripts/${sessionId}/${sessionId}.jsonl`,
+      content,
+    );
+    const parsed = parseAgentTranscript({ text: content, filePath });
+    const prepared = prepareGuardConversation({
+      source: 'cursor',
+      sessionId,
+      transcriptPath: filePath,
+    });
+
+    expect(parsed.source).toBe('cursor');
+    expect(prepared.conversationId).toBe(`cursor:${sessionId}`);
+    expect(prepared.conversationId).toBe(parsed.conversationId);
+    expect(prepared.traceId).toBe(parsed.traceId);
+    expect(prepared.transcript?.entries.map((entry) => entry.kind)).toEqual([
+      'user',
+      'assistant',
+      'tool_call',
+    ]);
+  });
+
+  it('aligns Qwen guard identity with the qwen transcript projection', () => {
+    const sessionId = '94088b9f-f280-4e29-8174-3d5184ebd31f';
+    const content = [
+      JSON.stringify({
+        uuid: 'q1',
+        parentUuid: null,
+        sessionId,
+        timestamp: '2026-12-23T17:43:52.213Z',
+        type: 'user',
+        provenance: 'real_user',
+        message: { role: 'user', parts: [{ text: 'Run echo.' }] },
+      }),
+      JSON.stringify({
+        uuid: 'q2',
+        parentUuid: 'q1',
+        sessionId,
+        timestamp: '2026-12-23T17:43:53.728Z',
+        type: 'assistant',
+        provenance: 'assistant_output',
+        message: {
+          role: 'model',
+          parts: [
+            {
+              functionCall: {
+                id: 'call_q1',
+                name: 'run_shell_command',
+                args: { command: 'echo OK' },
+              },
+            },
+          ],
+        },
+      }),
+    ].join('\n');
+    const filePath = transcriptAt(`.qwen/projects/-work/chats/${sessionId}.jsonl`, content);
+    const parsed = parseAgentTranscript({ text: content, filePath });
+    const prepared = prepareGuardConversation({
+      source: 'qwen',
+      sessionId,
+      transcriptPath: filePath,
+    });
+
+    expect(parsed.source).toBe('qwen');
+    expect(prepared.conversationId).toBe(`qwen:${sessionId}`);
+    expect(prepared.conversationId).toBe(parsed.conversationId);
+    expect(prepared.traceId).toBe(parsed.traceId);
+    expect(prepared.transcript?.entries).toMatchObject([
+      { id: 'q1', kind: 'user', source: 'root_user', text: 'Run echo.' },
+      {
+        id: 'q2:tool-call:0',
+        kind: 'tool_call',
+        name: 'run_shell_command',
+        arguments: { command: 'echo OK' },
+      },
+    ]);
+  });
+
+  it('aligns Copilot guard identity with the events.jsonl parser', () => {
+    const sessionId = '655593fc-710e-4222-8b47-2a04f597c803';
+    const content = [
+      JSON.stringify({
+        type: 'session.start',
+        data: { sessionId, context: { cwd: '/work' } },
+        id: 'e0',
+        timestamp: '2026-12-23T17:37:25.225Z',
+        parentId: null,
+      }),
+      JSON.stringify({
+        type: 'user.message',
+        data: { content: 'Run echo.' },
+        id: 'e1',
+        timestamp: '2026-12-23T17:37:25.348Z',
+        parentId: 'e0',
+      }),
+    ].join('\n');
+    const filePath = transcriptAt(`.copilot/session-state/${sessionId}/events.jsonl`, content);
+    const parsed = parseAgentTranscript({ text: content, filePath });
+    const prepared = prepareGuardConversation({
+      source: 'copilot',
+      sessionId,
+      transcriptPath: filePath,
+    });
+
+    expect(parsed.source).toBe('copilot');
+    expect(prepared.conversationId).toBe(`copilot:${sessionId}`);
+    expect(prepared.conversationId).toBe(parsed.conversationId);
+    expect(prepared.traceId).toBe(parsed.traceId);
+    expect(prepared.transcript?.entries).toMatchObject([
+      { id: 'e1', kind: 'user', source: 'root_user', text: 'Run echo.' },
+    ]);
+  });
+
+  it('aligns MiniMax compatible transcript identity with the minimax guard namespace', () => {
+    const sessionId = 'mvs_e9db2e345972486cb74d2c58a55c25a7';
+    const content = [
+      JSON.stringify({
+        uuid: 'm1',
+        parentUuid: null,
+        sessionId,
+        timestamp: '2026-12-24T00:00:00.000Z',
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'text', text: 'Run echo.' }] },
+      }),
+      JSON.stringify({
+        uuid: 'm2',
+        parentUuid: 'm1',
+        sessionId,
+        timestamp: '2026-12-24T00:00:01.000Z',
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_mm', name: 'bash', input: { command: 'x' } }],
+        },
+      }),
+    ].join('\n');
+    const filePath = transcriptAt(
+      'minimax-plugin-hooks/transcripts/abc123.compatible.jsonl',
+      content,
+    );
+    const parsed = parseAgentTranscript({ text: content, filePath });
+    const prepared = prepareGuardConversation({
+      source: 'minimax',
+      sessionId,
+      transcriptPath: filePath,
+    });
+
+    expect(parsed.source).toBe('minimax');
+    expect(prepared.conversationId).toBe(`minimax:${sessionId}`);
+    expect(prepared.conversationId).toBe(parsed.conversationId);
+    expect(prepared.traceId).toBe(parsed.traceId);
+  });
+
+  it('keeps ZCode snapshot identity on the payload session instead of the temp filename', () => {
+    const content = JSON.stringify({
+      message: { role: 'user', content: [{ type: 'text', text: 'Run echo.' }] },
+    });
+    const filePath = transcriptAt('zcode-hook-abc/transcript.jsonl', content);
+    const parsed = parseAgentTranscript({
+      text: content,
+      filePath,
+      fallbackSessionId: 'sess_zcode_1',
+    });
+    const prepared = prepareGuardConversation({
+      source: 'zcode',
+      sessionId: 'sess_zcode_1',
+      transcriptPath: filePath,
+    });
+
+    expect(parsed.conversationId).toBe('generic:sess_zcode_1');
+    expect(prepared.conversationId).toBe('generic:sess_zcode_1');
+    expect(prepared.traceId).toBe(parsed.traceId);
+    expect(prepared.transcript?.entries.map((entry) => entry.kind)).toEqual(['user']);
+  });
+
+  it('still aligns ZCode Claude-shaped transcripts detected as claude-code with payload identity', () => {
+    const content = [
+      JSON.stringify({
+        type: 'user',
+        uuid: 'zcode-u1',
+        timestamp: '2026-12-24T00:00:00.000Z',
+        message: { role: 'user', content: 'Check this file.' },
+      }),
+    ].join('\n');
+    const filePath = transcriptAt('zcode-transcript.jsonl', content);
+    const parsed = parseAgentTranscript({
+      text: content,
+      filePath,
+      fallbackSessionId: 'session_z',
+    });
+    const prepared = prepareGuardConversation({
+      source: 'zcode',
+      sessionId: 'session_z',
+      transcriptPath: filePath,
+    });
+
+    expect(parsed.conversationId).toBe('claude-code:session_z');
+    expect(prepared.conversationId).toBe(parsed.conversationId);
+    expect(prepared.traceId).toBe(parsed.traceId);
+  });
+
+  it('shares the Antigravity metadata stripping with the transcript parser', () => {
+    const content = [
+      JSON.stringify({
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        created_at: '2026-12-23T18:56:50Z',
+        content:
+          '<USER_REQUEST>Check the build.</USER_REQUEST>\n<ADDITIONAL_METADATA>{"cwd":"/work"}</ADDITIONAL_METADATA>\n<USER_SETTINGS_CHANGE>The user changed setting Model Selection.</USER_SETTINGS_CHANGE>',
+      }),
+    ].join('\n');
+    const filePath = transcriptAt(
+      'brain/conv-antigravity/.system_generated/logs/transcript.jsonl',
+      content,
+    );
+    const parsed = parseAgentTranscript({ text: content, filePath });
+    const prepared = prepareGuardConversation({
+      source: 'antigravity',
+      sessionId: 'conv-antigravity',
+      transcriptPath: filePath,
+    });
+    const userEntry = prepared.transcript?.entries.find((entry) => entry.kind === 'user');
+
+    expect(parsed.events[0]?.text).toBe('Check the build.');
+    expect(userEntry).toMatchObject({ kind: 'user', text: 'Check the build.' });
+    expect(prepared.conversationId).toBe(parsed.conversationId);
+    expect(prepared.conversationId).toBe('antigravity:conv-antigravity');
   });
 });

@@ -14,10 +14,12 @@ export interface AgentConnectionsState {
   agents: string[];
   /** Harness profiles this app connected, keyed by agent id. */
   profiles: Record<string, string[]>;
+  /** Hook editions this app connected, keyed by agent id. */
+  editions: Record<string, string[]>;
 }
 
 export function emptyConnectionState(): AgentConnectionsState {
-  return { version: 1, keys: {}, agents: [], profiles: {} };
+  return { version: 1, keys: {}, agents: [], profiles: {}, editions: {} };
 }
 
 /**
@@ -52,6 +54,7 @@ function normalizeState(value: unknown): AgentConnectionsState {
     keys?: unknown;
     agents?: unknown;
     profiles?: unknown;
+    editions?: unknown;
   };
   if (record.version !== 1 || !record.keys || typeof record.keys !== 'object') {
     return emptyConnectionState();
@@ -84,21 +87,30 @@ function normalizeState(value: unknown): AgentConnectionsState {
         ),
       ]
     : [];
-  const profiles: Record<string, string[]> = {};
-  if (record.profiles && typeof record.profiles === 'object' && !Array.isArray(record.profiles)) {
-    for (const [agent, entries] of Object.entries(record.profiles as Record<string, unknown>)) {
-      if (!agent || !Array.isArray(entries)) continue;
-      const names = [
-        ...new Set(
-          entries.filter(
-            (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
-          ),
+  return {
+    version: 1,
+    keys,
+    agents,
+    profiles: normalizeSelections(record.profiles),
+    editions: normalizeSelections(record.editions),
+  };
+}
+
+function normalizeSelections(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const selections: [string, string[]][] = [];
+  for (const [agent, entries] of Object.entries(value)) {
+    if (!agent || !Array.isArray(entries)) continue;
+    const names = [
+      ...new Set(
+        entries.filter(
+          (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
         ),
-      ];
-      if (names.length > 0) profiles[agent] = names;
-    }
+      ),
+    ];
+    if (names.length > 0) selections.push([agent, names]);
   }
-  return { version: 1, keys, agents, profiles };
+  return Object.fromEntries(selections);
 }
 
 export interface FileSnapshot {

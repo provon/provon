@@ -19,6 +19,7 @@ import {
 } from '@provon/observability/guardrails/hits';
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
 import type { OTelSpan } from '@provon/telemetry-schema';
+import { AGENT_CATALOG } from '@provon/agent-catalog';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
 import {
   buildGuardEvaluationRequest,
@@ -32,6 +33,7 @@ import {
   targetCheckpointKey,
   type SessionCheckpointStore,
 } from './session-checkpoint-store.js';
+import { findKimiWireFile } from './kimi-session-files.js';
 import { debugLog, isTraceEnabled, loadTraceConfig, type ResolvedTraceTarget } from './identity.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -114,10 +116,20 @@ function normalizePayload(payload: any): {
   // First-party hosts use snake_case; the camelCase / nested forms cover other
   // hook adapters that pipe into the same runtime. A missing tool name falls
   // back to a command-only payload, which is canonicalized to the Bash tool.
+  const nestedToolCall =
+    payload.toolCall && typeof payload.toolCall === 'object' && !Array.isArray(payload.toolCall)
+      ? (payload.toolCall as Record<string, any>)
+      : payload.tool_call &&
+          typeof payload.tool_call === 'object' &&
+          !Array.isArray(payload.tool_call)
+        ? (payload.tool_call as Record<string, any>)
+        : undefined;
   const nestedToolName =
     payload.tool && typeof payload.tool === 'object' && typeof payload.tool.name === 'string'
       ? payload.tool.name
-      : undefined;
+      : typeof nestedToolCall?.name === 'string'
+        ? nestedToolCall.name
+        : undefined;
   const rawToolName = payload.tool_name ?? payload.toolName ?? nestedToolName;
   const toolName =
     typeof rawToolName === 'string' && rawToolName.trim()
@@ -138,12 +150,24 @@ function normalizePayload(payload: any): {
           ? payload.arguments
           : payload.args !== undefined
             ? payload.args
-            : payload.input !== undefined
-              ? payload.input
-              : typeof payload.command === 'string'
-                ? { command: payload.command }
-                : {};
+            : payload.toolArgs !== undefined
+              ? payload.toolArgs
+              : payload.input !== undefined
+                ? payload.input
+                : nestedToolCall?.args !== undefined
+                  ? nestedToolCall.args
+                  : typeof payload.command === 'string'
+                    ? { command: payload.command }
+                    : {};
   const args = normalizeArguments(rawArgs, toolName);
+  const cwd =
+    typeof payload.cwd === 'string' && payload.cwd
+      ? payload.cwd
+      : Array.isArray(payload.workspacePaths) &&
+          typeof payload.workspacePaths[0] === 'string' &&
+          payload.workspacePaths[0]
+        ? payload.workspacePaths[0]
+        : undefined;
   return {
     toolName,
     arguments: args,
@@ -151,8 +175,10 @@ function normalizePayload(payload: any): {
       ? { sessionId: payload.session_id }
       : stringField(payload.sessionId)
         ? { sessionId: payload.sessionId }
-        : {}),
-    ...(typeof payload.cwd === 'string' && payload.cwd ? { cwd: payload.cwd } : {}),
+        : stringField(payload.conversationId)
+          ? { sessionId: payload.conversationId }
+          : {}),
+    ...(cwd ? { cwd } : {}),
     ...(stringField(payload.transcript_path)
       ? { transcriptPath: payload.transcript_path }
       : stringField(payload.transcriptPath)
@@ -409,45 +435,66 @@ function failDecision(
   };
 }
 
-const HOST_LABELS: Record<string, string> = {
-  cursor: 'Cursor',
-  'cursor-agent': 'Cursor',
-  opencode: 'OpenCode',
-  dsh: 'DeepSeek Harness',
-  'deepseek-harness': 'DeepSeek Harness',
-  pi: 'Pi',
-  codex: 'Codex',
-};
+/** Host display names come from the shared agent catalog (one name per agent). */
+const HOST_LABELS: Record<string, string> = Object.fromEntries(
+  AGENT_CATALOG.flatMap((entry) => entry.sources.map((source) => [source, entry.label])),
+);
+
+/**
+ * Hosts that expose a native confirmation prompt for `ask`. Every other host
+ * must downgrade `ask` to a denial rather than run the call unsupervised.
+ */
+const ASK_CAPABLE_SOURCES = new Set([
+  'claude',
+  'claude-code',
+  'codebuddy',
+  'droid',
+  'qwen',
+  'qoder',
+  'antigravity',
+  'copilot',
+  'hermes',
+  'zcode',
+  'minimax',
+  'trae',
+  'workbuddy',
+]);
 
 function decisionOutput(source: string, decision: GuardAction, reason: string | null): string {
   let message = reason ?? 'Blocked by Provon guardrails.';
-  // Only Claude exposes a native confirmation flow. Every other host must
-  // downgrade `ask` to a denial rather than run the call unsupervised; say so
-  // explicitly so the user is not told to "confirm" in a host that cannot.
-  if (decision === 'ask' && source !== 'claude') {
+  const askCapable = ASK_CAPABLE_SOURCES.has(source);
+  if (decision === 'ask' && !askCapable) {
     const host = HOST_LABELS[source] ?? source;
     message = `This action requires confirmation under Provon policy, but ${host} has no confirmation prompt, so the call was blocked.${reason ? ` ${reason}` : ''}`;
   }
-  if (source === 'claude')
-    return JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: decision === 'ask' ? 'ask' : 'deny',
-        permissionDecisionReason: message,
-      },
-    });
+  const outputDecision =
+    decision === 'allow' ? 'allow' : decision === 'ask' && askCapable ? 'ask' : 'deny';
   if (source === 'cursor' || source === 'cursor-agent')
     return JSON.stringify({ permission: 'deny', user_message: message });
+  if (source === 'antigravity')
+    return JSON.stringify({
+      decision: outputDecision,
+      ...(outputDecision === 'allow' ? {} : { reason: message }),
+    });
+  if (source === 'copilot')
+    return JSON.stringify({
+      permissionDecision: outputDecision,
+      permissionDecisionReason: message,
+    });
+  if (source === 'hermes')
+    return JSON.stringify(
+      decision === 'ask' ? { action: 'approve', message } : { action: 'block', message },
+    );
   // Plugin-based targets parse stdout themselves and translate the decision
   // into their host's block contract (thrown error / return value).
   if (source === 'opencode') return JSON.stringify({ decision: 'deny', reason: message });
   if (source === 'dsh' || source === 'deepseek-harness')
     return JSON.stringify({ kind: 'deny', reason: message });
-  if (source === 'pi') return JSON.stringify({ block: true, reason: message });
+  if (source === 'pi' || source === 'omp') return JSON.stringify({ block: true, reason: message });
   return JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
-      permissionDecision: 'deny',
+      permissionDecision: outputDecision,
       permissionDecisionReason: message,
     },
   });
@@ -663,13 +710,18 @@ export async function dispatchGuard(
   } else {
     reportToolName = input.toolName;
     reportCwd = input.cwd;
+    const resolvedTranscriptPath =
+      input.transcriptPath ??
+      (source === 'kimi' && input.sessionId
+        ? (findKimiWireFile(input.sessionId) ?? undefined)
+        : undefined);
     // One transcript read + conversation id per hook process. The id is derived
     // exactly like the trace ingest conversation id, so eval history and traces
     // key the same conversation.
     const conversation = prepareGuardConversation({
       source,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-      ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
+      ...(resolvedTranscriptPath ? { transcriptPath: resolvedTranscriptPath } : {}),
     });
     conversationId = conversation.conversationId;
 
@@ -705,7 +757,7 @@ export async function dispatchGuard(
               ...(cursor ? { cursor } : {}),
               deliveredIds,
               ...(input.cwd ? { cwd: input.cwd } : {}),
-              ...(input.transcriptPath ? { transcriptPath: input.transcriptPath } : {}),
+              ...(resolvedTranscriptPath ? { transcriptPath: resolvedTranscriptPath } : {}),
             },
             checkpointStore,
             checkpointTargetKey,
@@ -721,6 +773,10 @@ export async function dispatchGuard(
 
   if (decision.decision !== 'allow') {
     await writeStdout(decisionOutput(source, decision.decision, decision.reason));
+  } else if (source === 'antigravity') {
+    // Antigravity's PreToolUse output treats an explicit `allow` as delegating
+    // without a prompt; stay silent would fall back to its default policy.
+    await writeStdout(decisionOutput(source, 'allow', null));
   }
 
   // Every evaluation is evidence: clean allows supply the funnel denominator

@@ -105,38 +105,6 @@ export default tseslint.config(
       },
     },
   },
-  // Desktop shell pages run as classic browser scripts with a minimal DOM surface.
-  {
-    files: ['desktop/assets/**/*.js'],
-    languageOptions: {
-      sourceType: 'script',
-      globals: {
-        document: 'readonly',
-        window: 'readonly',
-        MutationObserver: 'readonly',
-        navigator: 'readonly',
-      },
-    },
-  },
-  // The preload is a sandboxed CommonJS script bridged into Electron renderers.
-  {
-    files: ['desktop/assets/**/*.cjs'],
-    languageOptions: {
-      sourceType: 'commonjs',
-      globals: {
-        document: 'readonly',
-        window: 'readonly',
-        MutationObserver: 'readonly',
-        navigator: 'readonly',
-        require: 'readonly',
-        module: 'readonly',
-        exports: 'readonly',
-      },
-    },
-    rules: {
-      '@typescript-eslint/no-require-imports': 'off',
-    },
-  },
   {
     files: ['**/*.d.ts'],
     rules: {

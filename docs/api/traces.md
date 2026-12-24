@@ -106,11 +106,13 @@ GET /v1/traces/:traceId/spans?limit=100&cursor=<nextCursor>
 GET /v1/traces/:traceId/spans/:spanId?startedAt=<epochMs>
 ```
 
-| Route                                | Pagination                                                    | Notes                                                                                         |
-| ------------------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `GET /traces/:traceId`               | `limit` default `100`, max `500`; `cursor` = `nextSpanCursor` | Returns `{ summary, spanSummaries, spanLimit, nextSpanCursor, hasMoreSpans, totalSpanCount }` |
-| `GET /traces/:traceId/spans`         | `limit` `1–500`, default `100`; opaque cursor                 | `{ spans: [...], pagination }`                                                                |
-| `GET /traces/:traceId/spans/:spanId` | `startedAt` optionally widens the lookup to ±1 day            | `404` when the span is absent from the project                                                |
+| Route                                | Pagination                                                    | Notes                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /traces/:traceId`               | `limit` default `100`, max `500`; `cursor` = `nextSpanCursor` | Returns `{ summary, spanSummaries, spanLimit, nextSpanCursor, hasMoreSpans, totalSpanCount }`; `summary` is always present on success |
+| `GET /traces/:traceId/spans`         | `limit` `1–500`, default `100`; opaque cursor                 | `{ spans: [...], pagination }`                                                                                                        |
+| `GET /traces/:traceId/spans/:spanId` | `startedAt` optionally widens the lookup to ±1 day            | `404` when the span is absent from the project                                                                                        |
+
+A missing trace makes `GET /traces/:traceId` return `404 TRACE_NOT_FOUND` in the common error envelope.
 
 > [!WARNING]
 > Overview, trajectory, and span-forest responses are capped at **1,000,000 serialized bytes**.

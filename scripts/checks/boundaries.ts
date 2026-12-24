@@ -223,7 +223,11 @@ function checkGuardrailModuleBoundaries(): void {
     if (!sourceExtensions.has(path.extname(file)) || isTestSource(file)) return;
     const source = path.relative(sourceRoot, file);
     for (const specifier of sourceImportSpecifiers(relative(file), readFileSync(file, 'utf8'))) {
-      if (source === 'types.ts' && specifier !== '@provon/telemetry-schema') {
+      if (
+        source === 'types.ts' &&
+        specifier !== '@provon/telemetry-schema' &&
+        specifier !== '@provon/agent-catalog'
+      ) {
         violations.push(`guardrail types must not depend on implementation: ${specifier}`);
       }
       const target = specifier.startsWith('.') ? resolveRelativeSource(file, specifier) : null;
@@ -537,8 +541,17 @@ function checkTranscriptModuleBoundaries(): void {
   const transcriptRoot = path.join(root, 'cli/src/transcripts');
   const pureModules = new Set([
     'claude-code.ts',
+    'codebuddy.ts',
     'codex.ts',
+    'copilot.ts',
+    'cursor.ts',
+    'droid.ts',
     'pi.ts',
+    'qwen.ts',
+    'antigravity.ts',
+    'kimi.ts',
+    'minimax.ts',
+    'workbuddy.ts',
     'ids.ts',
     'parser.ts',
     'sanitization.ts',
@@ -555,7 +568,9 @@ function checkTranscriptModuleBoundaries(): void {
       const specifier = match[1]!;
       if (
         specifier === '@provon/telemetry-schema' ||
-        specifier.startsWith('@provon/telemetry-schema/')
+        specifier.startsWith('@provon/telemetry-schema/') ||
+        specifier === '@provon/agent-catalog' ||
+        specifier.startsWith('@provon/agent-catalog/')
       ) {
         continue;
       }

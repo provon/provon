@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   apiKeySetupCheck,
+  projectTrafficSetupCheck,
   setupCheckTone,
   setupStatusSummary,
   type SetupCheck,
@@ -18,6 +19,26 @@ describe('setup status checks', () => {
     expect(apiKeySetupCheck('sk_provon_Wr4o…gBfG', action)).toEqual({
       id: 'api-key',
       label: 'API key',
+      status: 'ready',
+      action,
+    });
+  });
+
+  it('maps first project traffic to a setup check', () => {
+    expect(projectTrafficSetupCheck(null)).toEqual({
+      id: 'project-traffic',
+      label: 'First trace',
+      status: 'missing',
+    });
+    expect(projectTrafficSetupCheck(1_700_000_000_000)).toEqual({
+      id: 'project-traffic',
+      label: 'First trace',
+      status: 'ready',
+    });
+    const action = { label: 'Traces', href: '/projects/demo/traces' };
+    expect(projectTrafficSetupCheck(1, action)).toEqual({
+      id: 'project-traffic',
+      label: 'First trace',
       status: 'ready',
       action,
     });

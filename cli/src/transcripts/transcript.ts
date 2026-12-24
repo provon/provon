@@ -1,6 +1,21 @@
 import type { JsonValue } from '@provon/telemetry-schema/json';
 
-export type AgentTranscriptSource = 'claude-code' | 'codex' | 'pi' | 'generic';
+export type AgentTranscriptSource =
+  | 'claude-code'
+  | 'codebuddy'
+  | 'codex'
+  | 'copilot'
+  | 'cursor'
+  | 'droid'
+  | 'pi'
+  | 'qwen'
+  | 'antigravity'
+  | 'hermes'
+  | 'kimi'
+  | 'minimax'
+  | 'trae'
+  | 'workbuddy'
+  | 'generic';
 
 export type AgentTranscriptEventKind =
   | 'message'

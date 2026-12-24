@@ -1,7 +1,6 @@
 import type { ApiClient } from './client';
 import type {
   FindingListItemWithWorkItem,
-  FindingView,
   FindingWithWorkItem,
   FindingWorkItemSyncResponse,
 } from '@provon/diagnostics/findings/views';
@@ -38,70 +37,8 @@ export interface FindingPageResponse {
   };
 }
 
-export type FindingDiscoveryResult = Omit<
-  import('@provon/api/diagnostics/diagnostic-rule-service').DiagnosticRunResult,
-  'findings'
-> & { findings: FindingView[] };
 export type DiagnosticRunSubmission =
   import('@provon/api/diagnostics/diagnostic-rule-service').DiagnosticRunSubmission;
-
-export function discoverLatestFindings(
-  client: ApiClient,
-  signal?: AbortSignal,
-): Promise<DiagnosticRunSubmission> {
-  return client.post('/diagnostics/findings/discover', {}, undefined, { signal });
-}
-
-export function getDiagnosticRun(
-  client: ApiClient,
-  conversationId: string,
-  revision: string,
-  signal?: AbortSignal,
-): Promise<FindingDiscoveryResult> {
-  return client.get(
-    `/diagnostics/analysis-runs/${encodeURIComponent(conversationId)}`,
-    { revision },
-    { signal },
-  );
-}
-
-export async function waitForDiagnosticRun(
-  client: ApiClient,
-  submission: DiagnosticRunSubmission,
-  signal?: AbortSignal,
-): Promise<FindingDiscoveryResult> {
-  if (!submission.revision || !submission.runId)
-    throw new Error('Enable a diagnostic rule before finding issues.');
-  const deadline = Date.now() + 5 * 60_000;
-  while (Date.now() < deadline) {
-    signal?.throwIfAborted();
-    const run = await getDiagnosticRun(
-      client,
-      submission.conversationId,
-      submission.revision,
-      signal,
-    );
-    if (run.status === 'completed') return run;
-    if (run.status === 'failed' || run.status === 'skipped' || run.status === 'superseded')
-      throw new Error(run.error ?? `Diagnostic run ${run.status}.`);
-    await new Promise<void>((resolve, reject) => {
-      const onAbort = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-        reject(signal?.reason ?? new Error('Diagnosis waiting cancelled.'));
-      };
-      const timer = setTimeout(() => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve();
-      }, 1500);
-      signal?.addEventListener('abort', onAbort, { once: true });
-      if (signal?.aborted) onAbort();
-    });
-  }
-  throw new Error(
-    'Diagnosis is still running. Check Findings later; the background task was not cancelled.',
-  );
-}
 
 export function listFindings(
   client: ApiClient,

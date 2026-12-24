@@ -199,11 +199,6 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      if (!overview.summary) {
-        if (!cursor) subjectError = 'Trace not found.';
-        else treePageError = 'Trace not found.';
-        return;
-      }
       treeLoaded = true;
       trace = traceListItemAdapter.fromOverview(overview.summary);
       conversationId = overview.summary.conversationId;

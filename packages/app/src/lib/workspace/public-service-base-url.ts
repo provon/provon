@@ -1,3 +1,5 @@
+import { configuredBrowserApiOrigin } from '$lib/api/origin';
+
 export interface HostedPublicServiceRouting {
   workspaceRootHostname: string;
   workspaceHostnameSuffix: string;
@@ -27,14 +29,17 @@ export function resolveGatewayBaseUrl(
 }
 
 /**
- * Base for key-derived guard decisions (`POST /v1/guard`). On a
- * single-origin self-hosted deployment the Workbench origin serves `/v1`; the
- * managed product exposes the dedicated API origin.
+ * Base for key-derived guard decisions (`POST /v1/guard`). A host that bakes a
+ * browser API origin at build time is the source of truth (managed, demo and
+ * split-origin deployments all configure it); otherwise a single-origin
+ * self-hosted Workbench serves `/v1` on its own origin.
  */
 export function resolveGuardApiBaseUrl(
   requestUrl: URL,
   routing: HostedPublicServiceRouting = hostedPublicServiceRouting,
 ): string {
+  const configured = configuredBrowserApiOrigin();
+  if (configured) return configured;
   if (isHostedWorkspaceHost(requestUrl.hostname, routing)) {
     return routing.guardApiOrigin;
   }

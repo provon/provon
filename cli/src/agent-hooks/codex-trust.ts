@@ -19,7 +19,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { isProvonOwnedCommand, type HookEntry } from './merge.js';
+import {
+  OWNER_ONLY_FILE_MODE,
+  isProvonOwnedCommand,
+  writeOwnerOnlyFile,
+  type HookEntry,
+} from './merge.js';
 
 /** PascalCase event name → snake_case trust-key segment. */
 const CODEX_HOOK_EVENT_KEY: Record<string, string> = {
@@ -123,67 +128,244 @@ function computeTrustEntries(
 
 // ---------- Targeted [hooks.state] TOML manipulation ----------
 
-const STATE_TABLE_HEADER = '[hooks.state]';
-const STATE_TABLE_REGEX = /^\[hooks\.state\]\s*$/m;
+// Codex stores each entry in `hooks.state` as a HookStateToml struct:
+//   [hooks.state."<key>"]
+//   trusted_hash = "sha256:..."
+// A flat `"<key>" = "sha256:..."` entry is rejected by Codex (`invalid type:
+// string, expected struct HookStateToml`), so managed entries are always written
+// as nested tables. Every other table and foreign hooks.state entry stays intact.
 
-/**
- * Read config.toml and return the content BEFORE the [hooks.state] table, the
- * table's key=value lines (as a map), and the content AFTER. If the table doesn't
- * exist, after is empty and the map is empty.
- *
- * We only manage simple `key = "value"` lines inside [hooks.state] — Codex writes
- * trusted_hash as a quoted string, and our keys contain no characters that need
- * bare-key quoting issues (they're paths with colons, so we quote them).
- */
-function splitStateTable(content: string): {
-  before: string;
-  entries: Map<string, string>;
-  after: string;
-} {
-  const match = content.match(STATE_TABLE_REGEX);
-  if (!match || match.index === undefined) {
-    return { before: content, entries: new Map(), after: '' };
-  }
-  const headerEnd = match.index + match[0].length;
-  // Find the next table header ([...]) after [hooks.state] — that's where our table ends.
-  const rest = content.slice(headerEnd);
-  const nextTable = rest.search(/^\[[^\]]+\]\s*$/m);
-  const tableBody = nextTable >= 0 ? rest.slice(0, nextTable) : rest;
-  const after = nextTable >= 0 ? rest.slice(nextTable) : '';
+const HOOKS_STATE_PLACEHOLDER = '\u0000provon-hooks-state-placeholder\u0000';
 
-  const entries = new Map<string, string>();
-  for (const line of tableBody.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    // Parse: key = "value"  or  "key" = "value"
-    const m = trimmed.match(/^"?([^"=]+?)"?\s*=\s*"(.*)"\s*$/);
-    if (m && m[1] != null && m[2] != null) {
-      entries.set(m[1].replace(/\\"/g, '"'), m[2].replace(/\\"/g, '"'));
+interface TableHeader {
+  line: number;
+  path: string[];
+}
+
+/** Track TOML multiline strings so headers inside them are never misparsed. */
+function scanTomlStringState(line: string, initial: '"""' | "'''" | null): '"""' | "'''" | null {
+  let state = initial;
+  let index = 0;
+  while (index < line.length) {
+    if (state !== null) {
+      const close = line.indexOf(state, index);
+      if (close === -1) return state;
+      index = close + 3;
+      state = null;
+      continue;
     }
+    const char = line[index]!;
+    if (char === '#') return null;
+    if (char === '"' || char === "'") {
+      const triple = char.repeat(3);
+      if (line.startsWith(triple, index)) {
+        state = triple as '"""' | "'''";
+        index += 3;
+        continue;
+      }
+      let cursor = index + 1;
+      while (cursor < line.length) {
+        if (char === '"' && line[cursor] === '\\') {
+          cursor += 2;
+          continue;
+        }
+        if (line[cursor] === char) break;
+        cursor += 1;
+      }
+      index = cursor + 1;
+      continue;
+    }
+    index += 1;
   }
-  // before includes everything up to and NOT including the [hooks.state] header.
-  const before = content.slice(0, match.index);
-  return { before, entries, after };
+  return state;
+}
+
+function skipInlineWhitespace(text: string, index: number): number {
+  let cursor = index;
+  while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1;
+  return cursor;
+}
+
+/** Decode a TOML basic string starting at its opening quote. */
+function decodeTomlBasicString(
+  text: string,
+  start: number,
+): { value: string; next: number } | null {
+  let value = '';
+  let index = start + 1;
+  while (index < text.length) {
+    const char = text[index]!;
+    if (char === '"') return { value, next: index + 1 };
+    if (char === '\\') {
+      const escape = text[index + 1];
+      switch (escape) {
+        case 'b':
+          value += '\b';
+          index += 2;
+          continue;
+        case 't':
+          value += '\t';
+          index += 2;
+          continue;
+        case 'n':
+          value += '\n';
+          index += 2;
+          continue;
+        case 'f':
+          value += '\f';
+          index += 2;
+          continue;
+        case 'r':
+          value += '\r';
+          index += 2;
+          continue;
+        case '"':
+          value += '"';
+          index += 2;
+          continue;
+        case '\\':
+          value += '\\';
+          index += 2;
+          continue;
+        case 'u': {
+          const hex = text.slice(index + 2, index + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
+          value += String.fromCharCode(parseInt(hex, 16));
+          index += 6;
+          continue;
+        }
+        case 'U': {
+          const hex = text.slice(index + 2, index + 10);
+          if (!/^[0-9a-fA-F]{8}$/.test(hex)) return null;
+          const codePoint = parseInt(hex, 16);
+          if (codePoint > 0x10ffff) return null;
+          value += String.fromCodePoint(codePoint);
+          index += 10;
+          continue;
+        }
+        default:
+          return null;
+      }
+    }
+    value += char;
+    index += 1;
+  }
+  return null;
+}
+
+/** Parse one bare or quoted key segment of a table header / key=value line. */
+function parseTomlKeySegment(text: string, start: number): { value: string; next: number } | null {
+  const char = text[start];
+  if (char === '"') return decodeTomlBasicString(text, start);
+  if (char === "'") {
+    const end = text.indexOf("'", start + 1);
+    return end === -1 ? null : { value: text.slice(start + 1, end), next: end + 1 };
+  }
+  let index = start;
+  while (index < text.length && /[A-Za-z0-9_-]/.test(text[index]!)) index += 1;
+  return index === start ? null : { value: text.slice(start, index), next: index };
+}
+
+/** Parse a `[table.path]` header line; array-of-tables headers return null. */
+function parseTableHeaderPath(line: string): string[] | null {
+  let index = skipInlineWhitespace(line, 0);
+  if (line[index] !== '[' || line[index + 1] === '[') return null;
+  index += 1;
+  const segments: string[] = [];
+  for (;;) {
+    index = skipInlineWhitespace(line, index);
+    const segment = parseTomlKeySegment(line, index);
+    if (!segment) return null;
+    segments.push(segment.value);
+    index = skipInlineWhitespace(line, segment.next);
+    if (line[index] === '.') {
+      index += 1;
+      continue;
+    }
+    if (line[index] === ']') {
+      index += 1;
+      break;
+    }
+    return null;
+  }
+  index = skipInlineWhitespace(line, index);
+  if (index < line.length && line[index] !== '#') return null;
+  return segments;
+}
+
+/** Key of a flat `key = ...` line (legacy `[hooks.state]` entries). */
+function parseFlatStateKey(line: string): string | null {
+  let index = skipInlineWhitespace(line, 0);
+  if (index >= line.length || line[index] === '#') return null;
+  const segment = parseTomlKeySegment(line, index);
+  if (!segment) return null;
+  index = skipInlineWhitespace(line, segment.next);
+  return line[index] === '=' ? segment.value : null;
 }
 
 function quoteTomlString(value: string): string {
-  return '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+  let escaped = '';
+  for (const char of value) {
+    switch (char) {
+      case '\\':
+        escaped += '\\\\';
+        break;
+      case '"':
+        escaped += '\\"';
+        break;
+      case '\b':
+        escaped += '\\b';
+        break;
+      case '\t':
+        escaped += '\\t';
+        break;
+      case '\n':
+        escaped += '\\n';
+        break;
+      case '\f':
+        escaped += '\\f';
+        break;
+      case '\r':
+        escaped += '\\r';
+        break;
+      default: {
+        const code = char.codePointAt(0)!;
+        escaped += code < 0x20 || code === 0x7f ? `\\u${code.toString(16).padStart(4, '0')}` : char;
+      }
+    }
+  }
+  return `"${escaped}"`;
 }
 
-function serializeStateTable(entries: Map<string, string>): string {
-  if (entries.size === 0) return '';
-  const lines = [STATE_TABLE_HEADER];
-  for (const [key, value] of entries) {
-    lines.push(`${quoteTomlString(key)} = ${quoteTomlString(value)}`);
+function renderManagedStateEntries(entries: ReadonlyArray<{ key: string; hash: string }>): string {
+  return entries
+    .map(
+      ({ key, hash }) =>
+        `[hooks.state.${quoteTomlString(key)}]\ntrusted_hash = ${quoteTomlString(hash)}`,
+    )
+    .join('\n');
+}
+
+function joinWithStateBlock(beforeText: string, afterText: string, block: string): string {
+  const before = beforeText.replace(/\s+$/, '');
+  const after = afterText.replace(/^(?:[ \t]*\n)+/, '');
+  if (!block) {
+    if (before && after) return `${before}\n\n${after}`;
+    if (before) return `${before}\n`;
+    return after;
   }
-  return lines.join('\n') + '\n';
+  if (before && after) return `${before}\n\n${block}\n\n${after}`;
+  if (before) return `${before}\n\n${block}\n`;
+  if (after) return `${block}\n\n${after}`;
+  return `${block}\n`;
 }
 
 /**
  * Sync Codex trust state: compute the trusted_hash for every Provon-owned hook in
- * hooks.json and write it into ~/.codex/config.toml's [hooks.state] table.
- * Existing non-Provon entries are preserved. Stale Provon entries (for hooks that
- * no longer exist) are removed. Must be called BEFORE writing hooks.json.
+ * hooks.json and write the nested `[hooks.state."<key>"]` tables into
+ * ~/.codex/config.toml. Existing foreign entries and all other tables are
+ * preserved; stale Provon entries are removed. Must be called BEFORE writing
+ * hooks.json.
  */
 export function syncCodexTrustState(
   hooksJsonPath: string,
@@ -191,55 +373,129 @@ export function syncCodexTrustState(
 ): void {
   const configPath = codexConfigPath(hooksJsonPath);
   const absHooksPath = path.resolve(hooksJsonPath);
+  const managedPrefix = absHooksPath + ':';
 
   let content = '';
+  let configExists = false;
   try {
     content = fs.readFileSync(configPath, 'utf8');
+    configExists = true;
   } catch {
     content = '';
   }
 
-  const { before, entries: existing, after } = splitStateTable(content);
-
-  // Compute desired entries, keyed by the trust key.
-  const desired = new Map<string, string>();
+  const desired: Array<{ key: string; hash: string }> = [];
   for (const { key, hash } of computeTrustEntries(absHooksPath, hooks)) {
-    desired.set(key, hash);
+    desired.push({ key, hash });
   }
 
-  // Merge: keep existing non-Provon entries, update/add Provon ones, remove stale Provon ones.
-  // We identify Provon entries by their key prefix (the hooks.json path) — but since we only
-  // manage entries whose key starts with our hooks.json path, we can safely filter.
-  const merged = new Map<string, string>();
-  for (const [key, value] of existing) {
-    if (key.startsWith(absHooksPath + ':')) {
-      // Provon-managed entry: only keep if still desired.
-      if (desired.has(key)) merged.set(key, desired.get(key)!);
-    } else {
-      // Foreign entry: preserve verbatim.
-      merged.set(key, value);
+  const lineEnding = content.includes('\r\n') ? '\r\n' : '\n';
+  const lines = content.split(/\r\n|\n/);
+  const headers: TableHeader[] = [];
+  const startsInsideString: boolean[] = [];
+  let stringState: '"""' | "'''" | null = null;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? '';
+    startsInsideString[index] = stringState !== null;
+    if (stringState === null) {
+      const tablePath = parseTableHeaderPath(line);
+      if (tablePath) headers.push({ line: index, path: tablePath });
     }
-  }
-  // Add any desired entries not already present.
-  for (const [key, value] of desired) {
-    if (!merged.has(key)) merged.set(key, value);
+    stringState = scanTomlStringState(line, stringState);
   }
 
-  // Reassemble.
-  const stateTable = serializeStateTable(merged);
+  const removeLines = new Set<number>();
+  const anchorCandidates: number[] = [];
+  let keptContainerEnd: number | null = null;
+
+  for (let headerIndex = 0; headerIndex < headers.length; headerIndex += 1) {
+    const header = headers[headerIndex]!;
+    const tablePath = header.path;
+    if (tablePath[0] !== 'hooks' || tablePath[1] !== 'state' || tablePath.length < 2) continue;
+    const start = header.line;
+    const end = headers[headerIndex + 1]?.line ?? lines.length;
+
+    if (tablePath.length === 2) {
+      // [hooks.state] container: legacy flat entries live here as key = "hash".
+      const keptBody: string[] = [];
+      const managedIndexes: number[] = [];
+      for (let index = start + 1; index < end; index += 1) {
+        const key = parseFlatStateKey(lines[index] ?? '');
+        if (key !== null && key.startsWith(managedPrefix)) managedIndexes.push(index);
+        else keptBody.push(lines[index] ?? '');
+      }
+      if (keptBody.some((line) => line.trim() !== '')) {
+        for (const index of managedIndexes) removeLines.add(index);
+        keptContainerEnd = end;
+      } else {
+        for (let index = start; index < end; index += 1) removeLines.add(index);
+        anchorCandidates.push(start);
+      }
+      continue;
+    }
+
+    if (tablePath[2] !== undefined && tablePath[2].startsWith(managedPrefix)) {
+      // Keep trailing blank lines and comments that precede the next table.
+      let bodyEnd = end;
+      while (bodyEnd > start + 1) {
+        const index = bodyEnd - 1;
+        if (startsInsideString[index]) break;
+        const trimmed = (lines[index] ?? '').trim();
+        if (trimmed !== '' && !trimmed.startsWith('#')) break;
+        bodyEnd -= 1;
+      }
+      for (let index = start; index < bodyEnd; index += 1) removeLines.add(index);
+      anchorCandidates.push(start);
+    }
+    // Foreign nested entries stay untouched in place.
+  }
+
+  if (removeLines.size === 0 && desired.length === 0) {
+    if (configExists) {
+      try {
+        fs.chmodSync(configPath, OWNER_ONLY_FILE_MODE);
+      } catch {
+        /* best-effort */
+      }
+    }
+    return;
+  }
+
+  const block = renderManagedStateEntries(desired);
   let newContent: string;
-  if (stateTable) {
-    // Ensure before ends with a newline if non-empty.
-    const beforeNorm = before && !before.endsWith('\n') ? before + '\n' : before;
-    const afterNorm = after && !after.startsWith('\n') ? '\n' + after : after;
-    newContent = beforeNorm + stateTable + afterNorm;
+  if (anchorCandidates.length === 0 && keptContainerEnd === null) {
+    // No existing hooks.state section: append the managed tables at the end.
+    const normalizedContent = lines.join('\n');
+    if (!block) {
+      newContent = normalizedContent;
+    } else {
+      const trimmed = normalizedContent.replace(/\s+$/, '');
+      newContent = trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+    }
   } else {
-    // No state entries at all — remove the table header if it was only ours.
-    // If there were foreign entries they'd be in merged, so empty means no [hooks.state] needed.
-    newContent = before.trimEnd() + '\n' + (after ? after.replace(/^\n+/, '') : '');
-    if (!after) newContent = before.trimEnd() + '\n';
+    const anchorLine =
+      anchorCandidates.length > 0 ? Math.min(...anchorCandidates) : keptContainerEnd!;
+    const output: string[] = [];
+    let inserted = false;
+    for (let index = 0; index < lines.length; index += 1) {
+      if (!inserted && index === anchorLine) {
+        output.push(HOOKS_STATE_PLACEHOLDER);
+        inserted = true;
+      }
+      if (removeLines.has(index)) continue;
+      output.push(lines[index] ?? '');
+    }
+    if (!inserted) output.push(HOOKS_STATE_PLACEHOLDER);
+    const rawOutput = output.join('\n');
+    const placeholderIndex = rawOutput.indexOf(HOOKS_STATE_PLACEHOLDER);
+    const beforeText = rawOutput.slice(0, placeholderIndex);
+    const afterText = rawOutput.slice(placeholderIndex + HOOKS_STATE_PLACEHOLDER.length);
+    newContent = joinWithStateBlock(beforeText, afterText, block);
   }
 
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.writeFileSync(configPath, newContent, 'utf8');
+  writeOwnerOnlyFile(
+    configPath,
+    lineEnding === '\n' ? newContent : newContent.replace(/\n/g, lineEnding),
+  );
 }

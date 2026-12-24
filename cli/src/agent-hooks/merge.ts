@@ -7,6 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { agentCatalogEntry, type AgentCatalogTarget } from '@provon/agent-catalog';
 import { hookPhaseForEvent, type HookPhase } from './hook-event-phase.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -45,17 +46,17 @@ function matchesAny(command: string, patterns: readonly RegExp[]): boolean {
   return patterns.some((re) => re.test(command));
 }
 
-/** Extract the host event token from a `hook invoke <source> <event>` command. */
-function invokeEventToken(command: string): string | null {
+/** Extract the host and event from a recognized Provon launcher command. */
+function hookInvocation(command: string): { source: string; event: string } | null {
+  if (!matchesAny(command, HOOK_INVOKE_PATTERNS)) return null;
   const match = /\bhook\s+invoke\b([\s\S]{0,200}?)$/.exec(command);
   if (!match) return null;
-  const tokens = (match[1] ?? '')
+  const [source, event] = (match[1] ?? '')
     .trim()
     .split(/\s+/)
     .map((token) => token.replace(/^['"]|['"]$/g, ''))
     .filter(Boolean);
-  // tokens = [source, event, ...optional flags]; the event is the second word.
-  return tokens[1] ?? null;
+  return source && event ? { source, event } : null;
 }
 
 /**
@@ -63,8 +64,15 @@ function invokeEventToken(command: string): string | null {
  * current Provon hook entries.
  */
 export function provonCommandPhase(command: string): HookPhase | null {
-  if (!matchesAny(command, HOOK_INVOKE_PATTERNS)) return null;
-  return hookPhaseForEvent(invokeEventToken(command));
+  const invocation = hookInvocation(command);
+  return invocation ? hookPhaseForEvent(invocation.event) : null;
+}
+
+export function isProvonCommandForTarget(command: string, target: AgentCatalogTarget): boolean {
+  const invocation = hookInvocation(command);
+  return (
+    invocation != null && agentCatalogEntry(invocation.source.toLowerCase())?.target === target
+  );
 }
 
 /** Whether a command is a trace/evidence hook. */
@@ -91,8 +99,12 @@ const OWNED_BY_COMPONENT: Record<HookComponent, (cmd: string) => boolean> = {
 };
 
 /** The ownership predicate for one component. */
-export function isComponentCommand(component: HookComponent): (cmd: string) => boolean {
-  return OWNED_BY_COMPONENT[component];
+export function isComponentCommand(
+  component: HookComponent,
+  target?: AgentCatalogTarget,
+): (cmd: string) => boolean {
+  const matches = OWNED_BY_COMPONENT[component];
+  return target ? (cmd) => matches(cmd) && isProvonCommandForTarget(cmd, target) : matches;
 }
 
 export interface HookCommand {
@@ -105,6 +117,24 @@ export interface HookCommand {
 export interface HookEntry {
   matcher?: string;
   hooks: HookCommand[];
+}
+
+/**
+ * The executable text of one hook command. First-party CLI hosts store it in
+ * `command`; GitHub Copilot CLI splits the same shell command into `bash` /
+ * `powershell` fields. Everything that inspects or prunes hooks goes through
+ * this accessor so both entry shapes behave identically.
+ */
+export function hookCommandText(
+  hook: HookCommand | HookEntry | Record<string, unknown> | undefined,
+): string | undefined {
+  if (!hook || typeof hook !== 'object') return undefined;
+  const record = hook as Record<string, unknown>;
+  for (const key of ['command', 'bash', 'powershell']) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return undefined;
 }
 
 /**
@@ -211,7 +241,7 @@ export function componentReplacePredicate(component: HookComponent): (cmd: strin
 export function entryHooks(entry: HookEntry | HookCommand | undefined): HookCommand[] {
   if (!entry || typeof entry !== 'object') return [];
   if (Array.isArray((entry as HookEntry).hooks)) return (entry as HookEntry).hooks;
-  return typeof (entry as HookCommand).command === 'string' ? [entry as HookCommand] : [];
+  return hookCommandText(entry) ? [entry as HookCommand] : [];
 }
 
 /** Remove hook commands matching `shouldRemove` from one event's entries. */
@@ -224,20 +254,34 @@ function pruneHooks(
     .map((entry) => {
       if (!entry || typeof entry !== 'object') return entry;
       if (!Array.isArray(entry.hooks)) {
-        // Flat handler entry (Cursor): drop the entry itself when it's ours.
-        const cmd = (entry as unknown as HookCommand).command;
-        if (typeof cmd === 'string' && shouldRemove(cmd)) {
+        // Flat handler entry (Cursor/Copilot): drop the entry itself when it's ours.
+        const cmd = hookCommandText(entry);
+        if (cmd && shouldRemove(cmd)) {
           removed++;
           return null;
         }
         return entry;
       }
-      const remaining = entry.hooks.filter((h) => !(h.command && shouldRemove(h.command)));
+      const remaining = entry.hooks.filter((h) => {
+        const cmd = hookCommandText(h);
+        return !(cmd && shouldRemove(cmd));
+      });
       removed += entry.hooks.length - remaining.length;
       return remaining.length ? { ...entry, hooks: remaining } : null;
     })
     .filter((e): e is HookEntry => Boolean(e));
   return { entries: kept, removed };
+}
+
+/** Strip our hooks of one component (replace + append) across every event. */
+export function removeOwnedHooksFromEvents(
+  existing: Record<string, HookEntry[]>,
+  shouldRemove: (command: string) => boolean,
+): {
+  events: Record<string, HookEntry[]>;
+  removed: number;
+} {
+  return stripOwnedHooks(existing, shouldRemove);
 }
 
 /** Strip our hooks of one component (replace + append) across every event. */
@@ -293,6 +337,30 @@ export function readJsonObject(file: string): Record<string, any> {
 }
 
 /**
+ * Hook config files embed the project API key, so they are readable only by
+ * their owner. Generated shell wrappers keep their execute bit for the owner.
+ */
+export const OWNER_ONLY_FILE_MODE = 0o600;
+export const OWNER_ONLY_EXECUTABLE_MODE = 0o700;
+
+/**
+ * Write a secret-bearing file with owner-only permissions. `mode` only applies
+ * when the file is created, so an existing file is chmodded explicitly too.
+ */
+export function writeOwnerOnlyFile(
+  file: string,
+  data: string,
+  mode: number = OWNER_ONLY_FILE_MODE,
+): void {
+  fs.writeFileSync(file, data, { encoding: 'utf8', mode });
+  try {
+    fs.chmodSync(file, mode);
+  } catch {
+    /* chmod is best-effort on filesystems without POSIX permissions */
+  }
+}
+
+/**
  * Write pretty JSON and bump mtime so the agent reloads its config.
  *
  * An existing but unparseable file must never be silently destroyed: preserve
@@ -310,14 +378,14 @@ export function writeJsonAndTouch(file: string, data: unknown): string | null {
           JSON.parse(existing);
         } catch {
           backupPath = `${file}.corrupt-${Date.now()}.bak`;
-          fs.writeFileSync(backupPath, existing, 'utf8');
+          writeOwnerOnlyFile(backupPath, existing);
         }
       }
     }
   } catch {
     // Backup is best-effort; the write below still proceeds.
   }
-  fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+  writeOwnerOnlyFile(file, JSON.stringify(data, null, 2));
   try {
     const now = Date.now() / 1000;
     fs.utimesSync(file, now, now);
@@ -440,7 +508,7 @@ export function hookLaunchArgv(): [string, ...string[]] {
   return entry ? [stableNodeExecutable(), entry] : ['provon'];
 }
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -562,7 +630,7 @@ export function traceConfigElement(opts: HookConfigOptions): TraceConfigElement 
  * values). A tiny scanner instead of a regex so quoted JSON (the PROVON_TRACE_CONFIG
  * value) and escaped quotes decode exactly.
  */
-function parseBakedEnv(cmd: string): Record<string, string> {
+export function parseBakedEnv(cmd: string): Record<string, string> {
   const out: Record<string, string> = {};
   const keyRe = /(?:^|\s)([A-Z][A-Z0-9_]*)=/g;
   let m: RegExpExecArray | null;
@@ -610,7 +678,11 @@ function isAppendElement(el: TraceConfigElement): boolean {
  * object or an array when `--append` added targets.
  */
 export function hookCommandConfigElements(cmd: string): TraceConfigElement[] {
-  const rawConfig = parseBakedEnv(cmd)[CONFIG_ENV];
+  return parseConfigElements(parseBakedEnv(cmd)[CONFIG_ENV]);
+}
+
+/** Decode a baked PROVON_TRACE_CONFIG value (object or array) into its elements. */
+export function parseConfigElements(rawConfig: string | undefined): TraceConfigElement[] {
   if (!rawConfig) return [];
   try {
     const parsed = JSON.parse(rawConfig);
@@ -631,8 +703,12 @@ export function hookCommandConfigElements(cmd: string): TraceConfigElement[] {
  * (for the decision API) but do not report sessions, so they must never enter the
  * trace target list.
  */
-export function extractConfigElements(events: Record<string, HookEntry[]>): TraceConfigElement[] {
+export function extractConfigElements(
+  events: Record<string, HookEntry[]>,
+  target?: AgentCatalogTarget,
+): TraceConfigElement[] {
   const elements: TraceConfigElement[] = [];
+  const isTrace = isComponentCommand('trace', target);
   const seen = new Set<string>();
   const push = (el: TraceConfigElement): void => {
     if (!Object.keys(el).length) return;
@@ -645,9 +721,9 @@ export function extractConfigElements(events: Record<string, HookEntry[]>): Trac
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
       for (const hook of entryHooks(entry)) {
-        const cmd = hook?.command;
+        const cmd = hookCommandText(hook);
         if (!cmd) continue;
-        if (!isProvonTraceCommand(cmd)) continue;
+        if (!isTrace(cmd)) continue;
         for (const el of hookCommandConfigElements(cmd)) push(el);
       }
     }
@@ -668,8 +744,17 @@ export function buildConfigElements(
   existing: Record<string, HookEntry[]>,
   fresh: TraceConfigElement,
   append: boolean,
+  target?: AgentCatalogTarget,
 ): TraceConfigElement[] {
-  const current = extractConfigElements(existing);
+  return mergeTraceConfigElements(extractConfigElements(existing, target), fresh, append);
+}
+
+/** Merge one fresh reporting target into the already-baked elements. */
+export function mergeTraceConfigElements(
+  current: readonly TraceConfigElement[],
+  fresh: TraceConfigElement,
+  append: boolean,
+): TraceConfigElement[] {
   if (append) return [...current, { ...fresh, append: '1' }];
   return [fresh, ...current.filter(isAppendElement)];
 }
@@ -681,8 +766,14 @@ export function buildConfigElements(
 export function traceHookConfigEnv(
   existing: Record<string, HookEntry[]>,
   opts: HookConfigOptions,
+  target?: AgentCatalogTarget,
 ): Record<string, string> {
-  const elements = buildConfigElements(existing, traceConfigElement(opts), Boolean(opts.append));
+  const elements = buildConfigElements(
+    existing,
+    traceConfigElement(opts),
+    Boolean(opts.append),
+    target,
+  );
   const value = elements.length === 1 ? elements[0] : elements;
   return { [CONFIG_ENV]: JSON.stringify(value) };
 }

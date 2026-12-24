@@ -1,6 +1,6 @@
 {
   "name": "@provon/dsh",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": false,
   "description": "Provon guardrails for DeepSeek Harness.",
   "license": "MIT",

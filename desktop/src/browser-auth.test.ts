@@ -88,7 +88,7 @@ describe('desktop browser authorization helpers', () => {
   });
 });
 
-const SUCCESS_URL = 'https://app.provon.test/open-app?source=login&app_brand=provon';
+const SUCCESS_URL = 'https://app.provon.test/open-app?source=login';
 
 describe('beginBrowserSignIn', () => {
   it('opens the browser, receives the loopback callback, and exchanges the code', async () => {

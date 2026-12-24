@@ -90,3 +90,57 @@ describe('desktopHostFrom', () => {
     expect(host?.platform).toBe('desktop');
   });
 });
+
+describe('desktop update bridge', () => {
+  it('normalizes presentation snapshots and subscriptions', async () => {
+    let notify: ((presentation: unknown) => void) | undefined;
+    const unsubscribe = vi.fn();
+    const open = vi.fn();
+    const host = desktopHostFrom({
+      openAgentManager: () => undefined,
+      updates: {
+        status: async () => ({ phase: 'downloading', version: ' 0.2.0 ', percent: 37.8 }),
+        open,
+        subscribe: (listener: (presentation: unknown) => void) => {
+          notify = listener;
+          return unsubscribe;
+        },
+      },
+    });
+    await expect(host?.updates?.status()).resolves.toEqual({
+      phase: 'downloading',
+      version: '0.2.0',
+      percent: 37,
+    });
+    await host?.updates?.open();
+    expect(open).toHaveBeenCalledOnce();
+    const received: unknown[] = [];
+    const stop = host?.updates?.subscribe((presentation) => received.push(presentation));
+    notify?.({ phase: 'error', failure: 'download-space' });
+    notify?.({ phase: 'unknown' });
+    notify?.({ phase: 'available', failure: 'install' });
+    expect(received).toEqual([
+      { phase: 'error', failure: 'download-space' },
+      { phase: 'available' },
+    ]);
+    stop?.();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('rejects malformed status snapshots and omits incomplete bridges', async () => {
+    const host = desktopHostFrom({
+      openAgentManager: () => undefined,
+      updates: {
+        status: async () => ({ phase: 'mystery' }),
+        open: () => undefined,
+        subscribe: () => () => {},
+      },
+    });
+    await expect(host?.updates?.status()).rejects.toThrow('Update status is unavailable.');
+    const incomplete = desktopHostFrom({
+      openAgentManager: () => undefined,
+      updates: { status: async () => ({ phase: 'idle' }) },
+    });
+    expect(incomplete?.updates).toBeUndefined();
+  });
+});

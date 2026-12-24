@@ -1,15 +1,29 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   guardTraceCompanionWarnings,
   hookInstallationStatuses,
   probeInstalledHookCommands,
   type HookTargetStatus,
 } from './installation-status.js';
+import { installAntigravityHooks } from './antigravity.js';
+import {
+  installQwenHooks,
+  installQoderHooks,
+  installTraeHooks,
+  installWorkbuddyHooks,
+} from './claude-format-hosts.js';
 import { installClaudeHooks } from './claude.js';
+import { installCopilotHooks } from './copilot.js';
+import { installDroidHooks } from './droid.js';
+import { installHermesHooks } from './hermes.js';
+import { installKimiHooks } from './kimi.js';
+import { installMinimaxHooks } from './minimax.js';
+import { installOmpHooks } from './omp.js';
 import { installPiHooks } from './pi.js';
+import { installZcodeHooks } from './zcode.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -20,10 +34,13 @@ function status(partial: Partial<HookTargetStatus>): HookTargetStatus {
   return {
     agent: 'claude-code',
     target: 'claude',
-    detected: true,
+    presence: 'installed',
+    connectable: true,
     guard: { installed: false, path: null },
     trace: { installed: false, path: null },
     binding: null,
+    editions: [],
+    selectedEdition: null,
     ...partial,
   };
 }
@@ -144,5 +161,182 @@ describe('probeInstalledHookCommands', () => {
     const guard = health.filter((entry) => entry.component === 'guard');
     expect(guard).toHaveLength(2);
     expect(guard.map((entry) => entry.ok).sort()).toEqual([false, true]);
+  });
+});
+
+describe('additional host installation status', () => {
+  it('reports component state and baked bindings across new hook layouts', () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-new-hosts-status-'));
+    dirs.push(projectDir);
+    const opts = {
+      projectDir,
+      projectId: 'project_n',
+      apiKey: 'secret',
+      apiUrl: 'https://api.example.test',
+    };
+    installQwenHooks(opts, 'guard');
+    installDroidHooks(opts, 'trace');
+    installQoderHooks(opts, 'trace');
+    installAntigravityHooks(opts, 'trace');
+    installCopilotHooks(opts, 'guard');
+    installOmpHooks(opts, 'trace');
+
+    const byTarget = new Map(
+      hookInstallationStatuses(projectDir).map((entry) => [entry.target, entry]),
+    );
+    expect(byTarget.get('qwen')?.guard.installed).toBe(true);
+    expect(byTarget.get('qwen')?.trace.installed).toBe(false);
+    expect(byTarget.get('droid')?.trace.installed).toBe(true);
+    expect(byTarget.get('qoder')?.trace.installed).toBe(true);
+    expect(byTarget.get('antigravity')?.trace.installed).toBe(true);
+    expect(byTarget.get('copilot')?.guard.installed).toBe(true);
+    expect(byTarget.get('omp')?.trace.installed).toBe(true);
+    for (const target of ['qwen', 'droid', 'qoder', 'antigravity', 'copilot', 'omp']) {
+      expect(byTarget.get(target)?.binding).toEqual({
+        projectId: 'project_n',
+        apiUrl: 'https://api.example.test',
+      });
+    }
+  });
+
+  it('reports Hermes, Kimi, ZCode, and MiniMax status and bindings', () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-four-hosts-status-'));
+    const hermesHome = mkdtempSync(path.join(tmpdir(), 'provon-hermes-home-'));
+    const kimiHome = mkdtempSync(path.join(tmpdir(), 'provon-kimi-home-'));
+    dirs.push(projectDir, hermesHome, kimiHome);
+    const previousHermes = process.env.HERMES_HOME;
+    const previousKimi = process.env.KIMI_CODE_HOME;
+    process.env.HERMES_HOME = hermesHome;
+    process.env.KIMI_CODE_HOME = kimiHome;
+    try {
+      const opts = {
+        projectId: 'project_f',
+        apiKey: 'secret',
+        apiUrl: 'https://api.example.test',
+      };
+      installHermesHooks(opts, 'guard');
+      installHermesHooks(opts, 'trace');
+      installKimiHooks(opts, 'trace');
+      installZcodeHooks({ ...opts, projectDir }, 'guard');
+      installMinimaxHooks({ ...opts, projectDir, memoryMode: 'off' }, 'trace');
+
+      const global = new Map(hookInstallationStatuses().map((entry) => [entry.target, entry]));
+      const local = new Map(
+        hookInstallationStatuses(projectDir).map((entry) => [entry.target, entry]),
+      );
+      const byTarget = new Map([
+        ['hermes', global.get('hermes')],
+        ['kimi', global.get('kimi')],
+        ['zcode', local.get('zcode')],
+        ['minimax', local.get('minimax')],
+      ]);
+      expect(local.get('hermes')?.guard).toEqual({ installed: false, path: null });
+      expect(local.get('kimi')?.trace).toEqual({ installed: false, path: null });
+      expect(byTarget.get('hermes')?.guard.installed).toBe(true);
+      expect(byTarget.get('hermes')?.trace.installed).toBe(true);
+      expect(byTarget.get('kimi')?.guard.installed).toBe(false);
+      expect(byTarget.get('kimi')?.trace.installed).toBe(true);
+      expect(byTarget.get('zcode')?.guard.installed).toBe(true);
+      expect(byTarget.get('minimax')?.trace.installed).toBe(true);
+      for (const target of ['hermes', 'kimi', 'zcode', 'minimax']) {
+        expect(byTarget.get(target)?.binding).toEqual({
+          projectId: 'project_f',
+          apiUrl: 'https://api.example.test',
+        });
+      }
+    } finally {
+      if (previousHermes === undefined) delete process.env.HERMES_HOME;
+      else process.env.HERMES_HOME = previousHermes;
+      if (previousKimi === undefined) delete process.env.KIMI_CODE_HOME;
+      else process.env.KIMI_CODE_HOME = previousKimi;
+    }
+  });
+
+  it('reports TRAE and WorkBuddy status and bindings', () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-trae-workbuddy-status-'));
+    const traeHome = mkdtempSync(path.join(tmpdir(), 'provon-trae-home-'));
+    const workbuddyHome = mkdtempSync(path.join(tmpdir(), 'provon-workbuddy-home-'));
+    dirs.push(projectDir, traeHome, workbuddyHome);
+    const previousTrae = process.env.TRAE_HOME;
+    const previousWorkbuddy = process.env.WORKBUDDY_CONFIG_DIR;
+    process.env.TRAE_HOME = traeHome;
+    process.env.WORKBUDDY_CONFIG_DIR = workbuddyHome;
+    try {
+      const opts = {
+        projectId: 'project_tw',
+        apiKey: 'secret',
+        apiUrl: 'https://api.example.test',
+      };
+      installTraeHooks({ ...opts, projectDir }, 'guard');
+      installWorkbuddyHooks({ ...opts, projectDir }, 'trace');
+      const byTarget = new Map(
+        hookInstallationStatuses(projectDir).map((entry) => [entry.target, entry]),
+      );
+      expect(byTarget.get('trae')?.guard.installed).toBe(true);
+      expect(byTarget.get('workbuddy')?.trace.installed).toBe(true);
+      for (const target of ['trae', 'workbuddy']) {
+        expect(byTarget.get(target)?.binding).toEqual({
+          projectId: 'project_tw',
+          apiUrl: 'https://api.example.test',
+        });
+      }
+    } finally {
+      if (previousTrae === undefined) delete process.env.TRAE_HOME;
+      else process.env.TRAE_HOME = previousTrae;
+      if (previousWorkbuddy === undefined) delete process.env.WORKBUDDY_CONFIG_DIR;
+      else process.env.WORKBUDDY_CONFIG_DIR = previousWorkbuddy;
+    }
+  });
+
+  it('orders connected and detected targets first while keeping catalog order', () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-order-project-'));
+    const home = mkdtempSync(path.join(tmpdir(), 'provon-order-home-'));
+    dirs.push(projectDir, home);
+    const previousHome = process.env.HOME;
+    const previousPath = process.env.PATH;
+    // This ordering test uses only the fixture's config footprint, not the Mac's real apps.
+    const platform = vi.spyOn(os, 'platform').mockReturnValue('linux');
+    process.env.HOME = home;
+    process.env.PATH = path.join(home, 'bin');
+    try {
+      mkdirSync(path.join(home, '.codex'), { recursive: true });
+      installQwenHooks(
+        { projectDir, projectId: 'project_order', apiKey: 'k', apiUrl: 'https://api.example.test' },
+        'trace',
+      );
+      mkdirSync(path.join(projectDir, '.claude'), { recursive: true });
+      writeFileSync(
+        path.join(projectDir, '.claude', 'settings.json'),
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [
+              {
+                matcher: '*',
+                hooks: [{ type: 'command', command: 'provon hook invoke claude preToolUse' }],
+              },
+            ],
+          },
+        }),
+      );
+
+      const statuses = hookInstallationStatuses(projectDir);
+      expect(statuses.slice(0, 3).map((entry) => entry.target)).toEqual([
+        'qwen',
+        'claude',
+        'codex',
+      ]);
+      expect(statuses[2]?.presence).toBe('config-only');
+      expect(
+        statuses
+          .slice(3)
+          .every((entry) => entry.presence !== 'installed' && !entry.guard.installed),
+      ).toBe(true);
+    } finally {
+      platform.mockRestore();
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+    }
   });
 });

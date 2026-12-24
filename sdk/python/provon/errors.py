@@ -1,56 +1,49 @@
-"""Exception hierarchy for the Provon Python SDK."""
+"""Exception type for the Provon Python SDK."""
 
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 
 
 class ProvonError(Exception):
-    """Base class for every error raised by the Provon SDK."""
-
-
-class ProvonAPIError(ProvonError):
-    """Raised when the Provon API responds with a non-2xx status code.
+    """Base error raised by every Provon SDK call.
 
     Attributes:
-        status_code: HTTP status code returned by the API.
-        code: Machine-readable error code (for example ``INVALID_REQUEST``),
-            when the response body provides one.
-        message: Human-readable error message.
-        field: Name of the request field that failed validation, when known.
+        code: Stable SDK-level code (lowercase) or a server error code.
+        status: HTTP status code for non-2xx responses, otherwise ``None``.
+        field: Request field rejected by the server, when reported.
     """
 
     def __init__(
         self,
-        status_code: int,
         message: str,
-        code: Optional[str] = None,
+        *,
+        code: str,
+        status: Optional[int] = None,
         field: Optional[str] = None,
     ) -> None:
         super().__init__(message)
-        self.status_code = status_code
         self.code = code
+        self.status = status
         self.field = field
 
     def __repr__(self) -> str:  # pragma: no cover - debugging helper
         return (
-            "ProvonAPIError("
-            f"status_code={self.status_code!r}, code={self.code!r}, "
+            "ProvonError("
+            f"code={self.code!r}, status={self.status!r}, "
             f"field={self.field!r}, message={str(self)!r})"
         )
 
 
-class ProvonTimeout(ProvonError):
-    """Raised when a request to the Provon API times out."""
+_CALLER_ERROR_CODES = frozenset(
+    {"invalid_configuration", "invalid_request", "aborted", "INVALID_GUARD_REQUEST"}
+)
 
 
-class ProvonNetworkError(ProvonError):
-    """Raised when a request cannot reach the Provon API.
-
-    This covers connection failures and other transport-level errors that are
-    not timeouts.
-    """
+def is_caller_error(error: BaseException) -> bool:
+    """Whether error is a caller error that bypasses failure handling."""
+    return isinstance(error, ProvonError) and error.code in _CALLER_ERROR_CODES
 
 
-def parse_error_body(body: Any) -> tuple[Optional[str], Optional[str], Optional[str]]:
+def parse_error_body(body: Any) -> Tuple[Optional[str], Optional[str], Optional[str]]:
     """Extract ``(code, message, field)`` from an API error body.
 
     Supports the canonical ``{"error": {"code", "message", "details":
