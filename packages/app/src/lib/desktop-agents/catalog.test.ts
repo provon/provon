@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AGENT_CATALOG } from '@provon/agent-catalog';
-import { DESKTOP_AGENTS, desktopAgentDefinition, desktopAgentsChipSummary } from './desktop-agents';
+import { DESKTOP_AGENTS, desktopAgentDefinition, desktopAgentsChipSummary } from './catalog';
 
 describe('DESKTOP_AGENTS', () => {
   it('projects every catalog agent with a bundled icon', () => {
@@ -15,7 +15,7 @@ describe('DESKTOP_AGENTS', () => {
     );
     for (const agent of DESKTOP_AGENTS) {
       expect(agent.icon).not.toBeNull();
-      const iconPath = fileURLToPath(new URL(`../../static${agent.icon}`, import.meta.url));
+      const iconPath = fileURLToPath(new URL(`../../../static${agent.icon}`, import.meta.url));
       expect(existsSync(iconPath), `${agent.id} icon ${agent.icon}`).toBe(true);
     }
   });

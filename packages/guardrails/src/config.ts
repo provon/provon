@@ -1,6 +1,8 @@
 import { isRecord } from './json.js';
 import { normalizeGuardrailEvidenceCapture } from './evidence-capture.js';
+import { parseToolCallDenylistRules } from './rules/tool-call-denylist/config.js';
 import { assertGuardrailConfig } from './validation.js';
+import { wildcardMatch } from './wildcard-match.js';
 import type { GuardrailConfig, GuardrailFailureDecision, GuardrailRule } from './types.js';
 
 /**
@@ -29,6 +31,25 @@ export function normalizeGuardrailConfig(value: unknown): GuardrailConfig {
  */
 function failureDecision(value: unknown): GuardrailFailureDecision | undefined {
   return value === 'allow' || value === 'deny' || value === 'ask' ? value : undefined;
+}
+
+/**
+ * Whether a tool-call denylist config carries the shell-aware
+ * dangerous-command operator for `toolName`. Reuses the runtime rule parser and
+ * wildcard tool-pattern matcher so status displays cannot drift from
+ * evaluation, and treats malformed configs as not enforcing.
+ */
+export function toolCallDenylistHasDangerousShellRule(
+  config: Record<string, unknown> | undefined,
+  toolName: string,
+): boolean {
+  try {
+    return parseToolCallDenylistRules(config).some(
+      (rule) => rule.operator === 'shell_dangerous' && wildcardMatch(rule.toolPattern, toolName),
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

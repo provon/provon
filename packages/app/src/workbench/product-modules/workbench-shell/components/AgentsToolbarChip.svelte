@@ -2,7 +2,7 @@
   import Monitor from '@lucide/svelte/icons/monitor';
   import ToolbarChip from '$lib/components/shell/ToolbarChip.svelte';
   import * as Tooltip from '$lib/components/ui/tooltip';
-  import { desktopAgentsChipSummary } from '$lib/desktop-agents';
+  import { desktopAgentsChipSummary } from '$lib/desktop-agents/catalog';
   import { getDesktopHost, type DesktopAgentConnection } from '$lib/desktop-host';
 
   const desktopHost = getDesktopHost();

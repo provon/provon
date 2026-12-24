@@ -3,7 +3,6 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/stores';
-  import type { RulesDocument } from '$lib/api/rules';
   import AppShell from './components/AppShell.svelte';
   import type {
     BreadcrumbSection,
@@ -47,8 +46,6 @@
     activatedAt: number | null;
     apiBaseUrl: string;
     maskedApiKey?: string;
-    initialGuardrails?: RulesDocument['guardrails'] | null;
-    rulesLoadError?: string | null;
   }
 
   interface ShellData extends WorkbenchPageData {
@@ -296,8 +293,6 @@
           projectActivatedAt={data.projectQuickstart.activatedAt}
           apiBaseUrl={data.projectQuickstart.apiBaseUrl}
           maskedApiKey={data.projectQuickstart.maskedApiKey}
-          initialGuardrails={data.projectQuickstart.initialGuardrails ?? null}
-          initialLoadError={data.projectQuickstart.rulesLoadError ?? null}
         />
       {/key}
     {/if}

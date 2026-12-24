@@ -1,11 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AgentShellBridge } from '@provon/app/desktop-shell/bridge';
+import type { AgentConnectionsBridge } from '@provon/app/desktop-agents/connections';
 import { installPreloadDocumentState, isLocalShellPath } from './chrome.ts';
 
 installPreloadDocumentState('window');
 
 if (isLocalShellPath('/agents')) {
-  const bridge: AgentShellBridge = {
+  const bridge: AgentConnectionsBridge = {
     getState: () => ipcRenderer.invoke('provon:agents:get'),
     connect: (agents, projectRef, profiles, editions) =>
       ipcRenderer.invoke('provon:agents:connect', { agents, projectRef, profiles, editions }),

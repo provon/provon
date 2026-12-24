@@ -1,3 +1,9 @@
+import type {
+  AgentConnectionsActionResult,
+  AgentConnectionsBridge,
+  AgentConnectionsView,
+} from './desktop-agents/connections';
+
 /**
  * Optional bridge injected by a desktop host through its preload script.
  *
@@ -64,6 +70,12 @@ export interface DesktopHost {
   agentConnections?(): Promise<DesktopAgentConnection[]>;
   /** Subscribes to local agent connection changes; returns an unsubscribe callback. */
   onAgentConnectionsChanged?(listener: (connections: DesktopAgentConnection[]) => void): () => void;
+  /**
+   * Manages local agent connections with an explicit project scope. Hosted
+   * Workbench pages embed the agent list with this bridge; the main process
+   * authorizes the exact Workbench main frame and re-validates every payload.
+   */
+  agentManager?: AgentConnectionsBridge;
   signInWithProvider?(
     providerId: string,
     callbackUrl?: string,
@@ -87,6 +99,7 @@ interface DesktopHostWindow {
     openAgentManager?: unknown;
     agentConnections?: unknown;
     onAgentConnectionsChanged?: unknown;
+    agentManager?: unknown;
     signInWithProvider?: unknown;
     connectProvider?: unknown;
     prepareSignOut?: unknown;
@@ -101,6 +114,7 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
     openAgentManager?: unknown;
     agentConnections?: unknown;
     onAgentConnectionsChanged?: unknown;
+    agentManager?: unknown;
     signInWithProvider?: unknown;
     connectProvider?: unknown;
     prepareSignOut?: unknown;
@@ -134,6 +148,7 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
     typeof candidate.prepareSignOut === 'function'
       ? (candidate.prepareSignOut as () => unknown)
       : undefined;
+  const agentManager = normalizeAgentManagerBridge(candidate.agentManager);
   const updates = normalizeUpdateBridge(candidate.updates);
   return {
     platform:
@@ -157,6 +172,7 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
           },
         }
       : {}),
+    ...(agentManager ? { agentManager } : {}),
     ...(signInWithProvider
       ? {
           signInWithProvider: (
@@ -276,6 +292,72 @@ function normalizeUpdateBridge(value: unknown): DesktopUpdateBridge | undefined 
       });
       return typeof unsubscribe === 'function' ? (unsubscribe as () => void) : () => {};
     },
+  };
+}
+
+function normalizeAgentManagerBridge(value: unknown): AgentConnectionsBridge | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as {
+    getState?: unknown;
+    connect?: unknown;
+    disconnect?: unknown;
+    onRefresh?: unknown;
+  };
+  if (
+    typeof candidate.getState !== 'function' ||
+    typeof candidate.connect !== 'function' ||
+    typeof candidate.disconnect !== 'function' ||
+    typeof candidate.onRefresh !== 'function'
+  ) {
+    return undefined;
+  }
+  const getState = candidate.getState as (projectRef?: string | null) => unknown;
+  const connect = candidate.connect as (
+    agents: string[],
+    projectRef: string,
+    profiles?: Record<string, string>,
+    editions?: Record<string, string>,
+  ) => unknown;
+  const disconnect = candidate.disconnect as (
+    agents: string[],
+    projectRef: string | null,
+    profiles?: Record<string, string>,
+    editions?: Record<string, string>,
+  ) => unknown;
+  const onRefresh = candidate.onRefresh as (listener: () => void) => unknown;
+  const action = async (result: unknown): Promise<AgentConnectionsActionResult> =>
+    normalizeAgentConnectionsResult(await result);
+  return {
+    getState: async (projectRef) => action(getState(projectRef)),
+    connect: async (agents, projectRef, profiles, editions) =>
+      action(connect(agents, projectRef, profiles, editions)),
+    disconnect: async (agents, projectRef, profiles, editions) =>
+      action(disconnect(agents, projectRef, profiles, editions)),
+    onRefresh: (listener) => {
+      const unsubscribe = onRefresh(listener);
+      return typeof unsubscribe === 'function' ? (unsubscribe as () => void) : () => {};
+    },
+  };
+}
+
+function normalizeAgentConnectionsResult(value: unknown): AgentConnectionsActionResult {
+  if (!value || typeof value !== 'object') {
+    return { ok: false, error: 'Agent manager returned an invalid response.' };
+  }
+  const result = value as { ok?: unknown; view?: unknown; error?: unknown };
+  if (result.ok === true) {
+    const view = result.view as AgentConnectionsView | undefined;
+    if (view && typeof view === 'object' && Array.isArray(view.agents)) {
+      return { ok: true, view };
+    }
+    return { ok: false, error: 'Agent manager returned an invalid response.' };
+  }
+  return {
+    ok: false,
+    error:
+      typeof result.error === 'string' && result.error
+        ? result.error
+        : 'Agent manager request failed.',
   };
 }
 

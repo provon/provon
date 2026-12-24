@@ -48,6 +48,11 @@ All three options authenticate with a project API key and derive the project fro
 The **Copy prompt** action gives a coding agent a project-specific brief to choose an integration
 path using your conventions. Connect later via the top-bar setup popover — its tabs hold the hooks,
 SDK, and DSH snippets, and **API key** opens API keys — or use **API keys** and **Settings → Models** directly.
+
+In the Provon desktop app, the Connect step leads with **Agents on this computer**: the supported
+local agents found on the machine, with connect and disconnect actions scoped to the new project.
+Terminal and API-key instructions sit under the collapsible **Install from the terminal or use an
+API key** section; the SDK and DSH plugin guides remain available from the project setup popover.
 Comparison: [Connect](../connect/index.md).
 
 ## Step 3 — Rule

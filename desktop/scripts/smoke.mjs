@@ -597,6 +597,20 @@ async function smoke() {
     await mainWindow().webContents.executeJavaScript('window.provonDesktop.agentConnections()'),
     [],
   );
+  assert.deepEqual(
+    await mainWindow().webContents.executeJavaScript(`(() => ({
+      getState: typeof window.provonDesktop.agentManager?.getState,
+      connect: typeof window.provonDesktop.agentManager?.connect,
+      disconnect: typeof window.provonDesktop.agentManager?.disconnect,
+      onRefresh: typeof window.provonDesktop.agentManager?.onRefresh,
+    }))()`),
+    {
+      getState: 'function',
+      connect: 'function',
+      disconnect: 'function',
+      onRefresh: 'function',
+    },
+  );
   assert.equal(creations.length, 0);
 
   // 3. External links open in the system browser instead of replacing the Workbench.
@@ -741,8 +755,23 @@ async function smoke() {
     'window.__agentConnections = null; window.provonDesktop.onAgentConnectionsChanged((agents) => { window.__agentConnections = agents; }); true;',
   );
   await selectAgent('claude-code');
+  assert.equal(await agentsHint(), 'Select an agent to connect or disconnect.');
+  assert.equal(
+    await agentsWindow().webContents.executeJavaScript(
+      'document.getElementById("selection").textContent',
+    ),
+    '1 selected',
+    'selection summary appears beside the actions',
+  );
   await runAgentsAction('connect', 'Connected.');
   assert.equal(creations.length, 1);
+  assert.equal(
+    await agentsWindow().webContents.executeJavaScript(
+      'document.getElementById("selection").textContent',
+    ),
+    '',
+    'successful connect clears the selection summary',
+  );
   assert.deepEqual(
     await mainWindow().webContents.executeJavaScript('window.provonDesktop.agentConnections()'),
     [{ agent: 'claude-code', projectId: 'p2' }],
@@ -884,10 +913,57 @@ async function smoke() {
   const dshDisconnected = (await agentRows()).find(({ id }) => id === 'deepseek-harness');
   assert.equal(dshDisconnected.status, 'Not connected');
 
+  // 10b. The hosted Workbench bridge manages an explicitly named project
+  // (independent of the onboarding URL's `?project=other`) and notifies the
+  // embedded manager when the Agents window changes connections.
+  const hostedState = await mainWindow().webContents.executeJavaScript(
+    'window.provonDesktop.agentManager.getState("p2")',
+  );
+  assert.equal(hostedState.ok, true);
+  assert.equal(hostedState.view.project.id, 'p2');
+  assert.equal(
+    hostedState.view.agents.find(({ agent }) => agent === 'claude-code').installed,
+    false,
+  );
+  const hostedConnect = await mainWindow().webContents.executeJavaScript(
+    'window.provonDesktop.agentManager.connect(["claude-code"], "p2")',
+  );
+  assert.equal(hostedConnect.ok, true);
+  assert.equal(hostedConnect.view.project.id, 'p2');
+  assert.equal(creations.length, 4);
+  const hostedSettings = JSON.parse(
+    await readFile(join(process.env.HOME, '.claude/settings.json'), 'utf8'),
+  );
+  assert.ok(hookCommands(hostedSettings).some((command) => command.includes('"project_id":"p2"')));
+  const hostedDisconnect = await mainWindow().webContents.executeJavaScript(
+    'window.provonDesktop.agentManager.disconnect(["claude-code"], "p2")',
+  );
+  assert.equal(hostedDisconnect.ok, true);
+  assert.ok(revocations.includes(creations[3].id));
+  const hostedAfterDisconnect = await readFile(
+    join(process.env.HOME, '.claude/settings.json'),
+    'utf8',
+  );
+  assert.ok(!hostedAfterDisconnect.includes('project_id'));
+  await until(
+    async () =>
+      (await agentRows()).find(({ id }) => id === 'claude-code')?.status === 'Not connected',
+    'Agents window refreshed after hosted disconnect',
+  );
+
   // 11. Signing out confirms, disconnects agents, and clears local credentials.
+  await mainWindow().webContents.executeJavaScript(
+    'window.__agentManagerRefreshes = 0; window.__stopAgentManagerRefresh = window.provonDesktop.agentManager.onRefresh(() => { window.__agentManagerRefreshes += 1; }); true;',
+  );
   await selectAgent('claude-code');
   await runAgentsAction('connect', 'Connected.');
-  assert.equal(creations.length, 4);
+  assert.equal(creations.length, 5);
+  await until(
+    async () =>
+      (await mainWindow().webContents.executeJavaScript('window.__agentManagerRefreshes')) > 0,
+    'embedded agent manager refresh',
+  );
+  await mainWindow().webContents.executeJavaScript('window.__stopAgentManagerRefresh(); true;');
   const { dialog } = await import('electron');
   let signOutResponse = 1;
   dialog.showMessageBox = async () => ({ response: signOutResponse });
@@ -906,7 +982,7 @@ async function smoke() {
       'project_id',
     ),
   );
-  await until(async () => revocations.includes(creations[3].id), 'sign-out key revoked');
+  await until(async () => revocations.includes(creations[4].id), 'sign-out key revoked');
   assert.equal(
     existsSync(join(process.env.PROVON_DESKTOP_USER_DATA, 'cloud-cli/config.json')),
     false,

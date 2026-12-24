@@ -26,14 +26,12 @@
 
   let {
     projectId,
-    compact = false,
     initialGuardrails,
     initialLoadError = null,
     onVerifiedChange,
   }: {
     projectId: string;
-    compact?: boolean;
-    /** Initial guardrails view owned by the route/layout load; refetch only on retry. */
+    /** Initial guardrails view owned by the route load; refetch only on retry. */
     initialGuardrails: GuardrailsView | null;
     initialLoadError?: string | null;
     /** Lets onboarding reveal its completion state once every baseline check blocks. */
@@ -105,7 +103,7 @@
   }
 </script>
 
-<section class="baseline-rules" class:compact aria-labelledby="baseline-rules-title">
+<section class="baseline-rules" aria-labelledby="baseline-rules-title">
   <div class="flex items-center gap-3">
     <span class="icon-tile">
       <ShieldCheck class="size-4" />
@@ -179,7 +177,7 @@
             {:else if outcome === 'allowed'}
               <p class="mt-1 flex items-start gap-1.5 text-caption text-warning" role="status">
                 <CircleAlert class="mt-0.5 size-3.5 shrink-0" />
-                {rule.allowedMessage}
+                {active ? rule.allowedMessage : rule.notActiveMessage}
               </p>
             {:else if outcome === 'not_evaluated'}
               <p class="mt-1 flex items-start gap-1.5 text-caption text-muted-foreground" role="status">
@@ -236,11 +234,6 @@
     border-radius: var(--radius-2xl);
     background: var(--card);
     padding: 16px;
-  }
-
-  .baseline-rules.compact {
-    padding: 12px;
-    border-radius: var(--radius-lg);
   }
 
   .icon-tile {

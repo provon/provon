@@ -1,9 +1,5 @@
-import { desktopAgentDefinition } from '$lib/desktop-agents';
-import type {
-  ShellAgentConnection,
-  ShellAgentConnectionsView,
-  ShellProjectRef,
-} from '$lib/desktop-shell/bridge';
+import { desktopAgentDefinition } from './catalog';
+import type { AgentConnection, AgentConnectionsView, AgentProjectRef } from './connections';
 
 export type AgentManagerMessage = { tone: 'info' | 'ok' | 'error'; text: string };
 
@@ -52,13 +48,13 @@ export function agentIconUrl(agentId: string): string | null {
   return desktopAgentDefinition(agentId).icon;
 }
 
-export function projectDisplayLabel(project: ShellProjectRef | null | undefined): string {
+export function projectDisplayLabel(project: AgentProjectRef | null | undefined): string {
   if (!project) return '';
   return project.organizationName ? `${project.organizationName} / ${project.name}` : project.name;
 }
 
 export function selectedProfileName(
-  agent: ShellAgentConnection,
+  agent: AgentConnection,
   profiles: Readonly<Record<string, string>>,
 ): string | null {
   if (!agent.profiles || agent.profiles.length === 0) return null;
@@ -68,7 +64,7 @@ export function selectedProfileName(
 }
 
 export function selectedEditionId(
-  agent: ShellAgentConnection,
+  agent: AgentConnection,
   editions: Readonly<Record<string, string>>,
 ): string | null {
   const hasEdition = (id: string | null | undefined): id is string =>
@@ -78,15 +74,15 @@ export function selectedEditionId(
   return hasEdition(agent.edition) ? agent.edition : null;
 }
 
-function requiresEdition(agent: ShellAgentConnection): boolean {
+function requiresEdition(agent: AgentConnection): boolean {
   return Boolean(agent.editions?.length && !agent.edition);
 }
 
 /** Projects the selected edition's or profile's independent connection onto one row. */
 export function effectiveAgentConnection(
-  agent: ShellAgentConnection,
+  agent: AgentConnection,
   choices: AgentManagerChoices,
-): ShellAgentConnection {
+): AgentConnection {
   if (agent.editions?.length) {
     const edition = selectedEditionId(agent, choices.editions);
     const entry = agent.editions.find((candidate) => candidate.edition === edition);
@@ -121,13 +117,13 @@ export function effectiveAgentConnection(
 
 /** Prioritize integrations users can manage, then installed hosts and remaining evidence. */
 export function sortedAgentConnections(
-  agents: readonly ShellAgentConnection[],
+  agents: readonly AgentConnection[],
   choices: AgentManagerChoices,
-): ShellAgentConnection[] {
+): AgentConnection[] {
   return agents
     .map((agent, index) => ({ agent: effectiveAgentConnection(agent, choices), index }))
     .sort((left, right) => {
-      const rank = (entry: ShellAgentConnection): number => {
+      const rank = (entry: AgentConnection): number => {
         if (entry.installed && entry.projectId) return 0;
         if (entry.installed || entry.editions?.some((edition) => edition.installed)) return 1;
         if (entry.presence === 'installed') return 2;
@@ -140,8 +136,8 @@ export function sortedAgentConnections(
 }
 
 export function agentStatusPresentation(
-  effectiveAgent: ShellAgentConnection,
-  view: ShellAgentConnectionsView,
+  effectiveAgent: AgentConnection,
+  view: AgentConnectionsView,
 ): AgentStatusPresentation {
   const label = agentLabel(effectiveAgent.agent);
   if (requiresEdition(effectiveAgent)) {
@@ -231,7 +227,7 @@ export function agentStatusPresentation(
 }
 
 export function agentRowPresentations(
-  view: ShellAgentConnectionsView | null,
+  view: AgentConnectionsView | null,
   choices: AgentManagerChoices,
   locked: boolean,
 ): AgentRowPresentation[] {
@@ -271,7 +267,7 @@ export function agentRowPresentations(
 }
 
 export function projectBannerPresentation(
-  view: ShellAgentConnectionsView | null,
+  view: AgentConnectionsView | null,
   failed: boolean,
 ): ProjectBannerPresentation | null {
   if (!view && failed) return null;
@@ -303,13 +299,13 @@ export function projectBannerPresentation(
   };
 }
 
-export function canManageProjectAgents(view: ShellAgentConnectionsView | null): boolean {
+export function canManageProjectAgents(view: AgentConnectionsView | null): boolean {
   return Boolean(view && view.project && !view.signedOut && !view.workspaceError);
 }
 
 export function canSelectAgent(
-  view: ShellAgentConnectionsView | null,
-  effectiveAgent: ShellAgentConnection,
+  view: AgentConnectionsView | null,
+  effectiveAgent: AgentConnection,
   locked: boolean,
 ): boolean {
   if (locked || requiresEdition(effectiveAgent)) return false;
@@ -317,12 +313,11 @@ export function canSelectAgent(
 }
 
 export function agentManagerHint(
-  view: ShellAgentConnectionsView | null,
-  busy: boolean,
-  selectedCount: number,
+  view: AgentConnectionsView | null,
   choices: AgentManagerChoices,
+  selectionPrompt = true,
 ): string {
-  if (!view || busy) return '';
+  if (!view) return '';
   const agents = view.agents.map((agent) => effectiveAgentConnection(agent, choices));
   const connected = agents.some(
     (agent) => agent.installed || agent.editions?.some((edition) => edition.installed),
@@ -336,17 +331,19 @@ export function agentManagerHint(
       ? 'Open a project in Provon to connect an agent.'
       : 'Open a project in Provon, then refresh.';
   }
-  if (selectedCount === 0) {
-    if (agents.some((agent) => canSelectAgent(view, agent, false))) {
-      return 'Select an agent to connect or disconnect.';
-    }
-    if (agents.some(requiresEdition)) return 'Choose an edition to manage an agent.';
+  if (agents.some((agent) => canSelectAgent(view, agent, false))) {
+    return selectionPrompt ? 'Select an agent to connect or disconnect.' : '';
   }
+  if (agents.some(requiresEdition)) return 'Choose an edition to manage an agent.';
   return '';
 }
 
+export function agentSelectionSummary(count: number): string {
+  return count > 0 ? `${count} selected` : '';
+}
+
 export function selectedAgentIds(
-  view: ShellAgentConnectionsView | null,
+  view: AgentConnectionsView | null,
   selected: Iterable<string>,
   choices: AgentManagerChoices,
 ): { connectable: string[]; disconnectable: string[] } {
@@ -365,7 +362,7 @@ export function selectedAgentIds(
 }
 
 export function agentActionChoices(
-  view: ShellAgentConnectionsView | null,
+  view: AgentConnectionsView | null,
   agentIds: readonly string[],
   choices: AgentManagerChoices,
 ): { profiles: Record<string, string>; editions: Record<string, string> } {
@@ -384,10 +381,10 @@ export function agentActionChoices(
 
 /** Never carry a checked row to a different project, edition or profile. */
 export function reconcileAgentManagerState(
-  previous: ShellAgentConnectionsView | null,
+  previous: AgentConnectionsView | null,
   selected: Iterable<string>,
   choices: AgentManagerChoices,
-  view: ShellAgentConnectionsView,
+  view: AgentConnectionsView,
 ): {
   selected: string[];
   choices: AgentManagerChoices;

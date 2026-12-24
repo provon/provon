@@ -1,9 +1,5 @@
-import {
-  desktopShellBridge,
-  type AgentShellBridge,
-  type ShellAgentConnectionsView,
-} from '$lib/desktop-shell/bridge';
 import { SvelteSet } from 'svelte/reactivity';
+import type { AgentConnectionsBridge, AgentConnectionsView } from './connections';
 import {
   agentActionChoices,
   canSelectAgent,
@@ -12,14 +8,14 @@ import {
   selectedAgentIds,
   type AgentManagerChoices,
   type AgentManagerMessage,
-} from './agent-manager-view';
+} from './manager-view';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 export class AgentManagerModel {
-  view = $state<ShellAgentConnectionsView | null>(null);
+  view = $state<AgentConnectionsView | null>(null);
   selected = new SvelteSet<string>();
   choices = $state<AgentManagerChoices>({ profiles: {}, editions: {} });
   busy = $state(false);
@@ -28,11 +24,17 @@ export class AgentManagerModel {
 
   #refreshPending = false;
   #disposed = false;
-  readonly #bridge: AgentShellBridge;
+  readonly #bridge: AgentConnectionsBridge;
+  readonly #projectRef: string | null;
   readonly #unsubscribe: () => void;
 
-  constructor(bridge: AgentShellBridge = desktopShellBridge('provonShellAgents')) {
+  /**
+   * `projectRef` binds an embedded manager to one project. When omitted the
+   * bridge follows the desktop window's current project (the Agents window).
+   */
+  constructor(bridge: AgentConnectionsBridge, projectRef: string | null = null) {
     this.#bridge = bridge;
+    this.#projectRef = projectRef;
     this.#unsubscribe = bridge.onRefresh(() => {
       if (this.#disposed) return;
       if (this.busy || this.loading) {
@@ -137,7 +139,7 @@ export class AgentManagerModel {
     );
   }
 
-  #applyView(view: ShellAgentConnectionsView): void {
+  #applyView(view: AgentConnectionsView): void {
     const next = reconcileAgentManagerState(this.view, this.selected, this.choices, view);
     this.choices = next.choices;
     this.selected.clear();
@@ -147,7 +149,7 @@ export class AgentManagerModel {
   }
 
   async #runAction(
-    action: () => ReturnType<AgentShellBridge['connect']>,
+    action: () => ReturnType<AgentConnectionsBridge['connect']>,
     copy: { pending: string; success: string; failure: string },
   ): Promise<void> {
     if (this.#disposed || this.busy || this.loading) return;
@@ -185,7 +187,7 @@ export class AgentManagerModel {
     this.loading = true;
     let result;
     try {
-      result = await this.#bridge.getState();
+      result = await this.#bridge.getState(this.#projectRef);
     } catch (error) {
       result = { ok: false as const, error: errorMessage(error) };
     }

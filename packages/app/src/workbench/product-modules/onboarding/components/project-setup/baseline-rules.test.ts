@@ -39,7 +39,7 @@ describe('baseline rules', () => {
     ]);
   });
 
-  it('requires an enabled Block action and a non-empty denylist', () => {
+  it('requires an enabled Block action and a dangerous-shell deny rule', () => {
     const [secretLeak, destructive] = BASELINE_RULES;
     expect(baselineRuleActive(null, secretLeak!)).toBe(false);
     expect(baselineRuleActive([{ ...secretLeakRule, enabled: false }], secretLeak!)).toBe(false);
@@ -55,6 +55,48 @@ describe('baseline rules', () => {
         destructive!,
       ),
     ).toBe(false);
+    expect(
+      baselineRuleActive(
+        [
+          {
+            ...denylistRule,
+            config: {
+              action: 'block',
+              rules: [{ id: 'no-destructive-shell', tool: 'shell', op: 'exists' }],
+            },
+          },
+        ],
+        destructive!,
+      ),
+    ).toBe(false);
+    expect(
+      baselineRuleActive(
+        [
+          {
+            ...denylistRule,
+            config: {
+              action: 'block',
+              rules: [{ id: 'shell-only', tool: 'shell', op: 'shell_dangerous' }],
+            },
+          },
+        ],
+        destructive!,
+      ),
+    ).toBe(false);
+    expect(
+      baselineRuleActive(
+        [
+          {
+            ...denylistRule,
+            config: {
+              action: 'block',
+              rules: [{ id: 'bash-glob', toolPattern: ' Bash* ', op: 'shell_dangerous' }],
+            },
+          },
+        ],
+        destructive!,
+      ),
+    ).toBe(true);
     expect(
       baselineRuleActive(
         [

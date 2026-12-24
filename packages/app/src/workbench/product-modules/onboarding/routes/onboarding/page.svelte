@@ -14,6 +14,7 @@
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import { apiClient } from '$lib/api/browser-client';
   import { provisionWorkspace } from '$lib/api/workspace';
+  import { getDesktopHost } from '$lib/desktop-host';
   import BrandLockup from '$lib/components/brand/BrandLockup.svelte';
   import EntryPageLayout from '$lib/components/shell/EntryPageLayout.svelte';
   import * as Alert from '$lib/components/ui/alert';
@@ -68,6 +69,8 @@
   }
 
   let { data } = $props<{ data: OnboardingData }>();
+
+  const desktopHost = getDesktopHost();
 
   // Seed the naming form from the current workspace when returning to rename;
   // a first run starts empty so the server-provided placeholders are visible.
@@ -314,7 +317,12 @@
           </Button>
         </form>
       {:else if data.stage === 'connect'}
-        {@render stageHeading(`Connect ${data.project.name}`, 'Choose how your agent calls Provon.')}
+        {@render stageHeading(
+          `Connect ${data.project.name}`,
+          desktopHost?.agentManager
+            ? 'Connect a coding agent on this computer.'
+            : 'Choose how your agent calls Provon.',
+        )}
 
         <ConnectSetup
           projectId={data.project.id}

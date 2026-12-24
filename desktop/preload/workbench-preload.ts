@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { AgentConnectionsBridge } from '@provon/app/desktop-agents/connections';
 import type { AuthShellBridge } from '@provon/app/desktop-shell/bridge';
 import { installPreloadDocumentState, isLocalShellPath } from './chrome.ts';
 
@@ -34,6 +35,19 @@ if (isLocalShellPath('/browser-sign-in')) {
   };
   contextBridge.exposeInMainWorld('provonShellAuth', bridge);
 } else if (hostedWorkbench) {
+  const agentManager: AgentConnectionsBridge = {
+    getState: (projectRef) =>
+      ipcRenderer.invoke('provon:agents:get', { projectRef: projectRef ?? null }),
+    connect: (agents, projectRef, profiles, editions) =>
+      ipcRenderer.invoke('provon:agents:connect', { agents, projectRef, profiles, editions }),
+    disconnect: (agents, projectRef, profiles, editions) =>
+      ipcRenderer.invoke('provon:agents:disconnect', { agents, projectRef, profiles, editions }),
+    onRefresh: (callback) => {
+      const listener = (): void => callback();
+      ipcRenderer.on('provon:agents:refresh', listener);
+      return () => ipcRenderer.removeListener('provon:agents:refresh', listener);
+    },
+  };
   contextBridge.exposeInMainWorld('provonDesktop', {
     platform: process.platform,
     openAgentManager: () => ipcRenderer.invoke('provon:agents:open'),
@@ -49,6 +63,7 @@ if (isLocalShellPath('/browser-sign-in')) {
       ipcRenderer.on('provon:agents:connections-changed', listener);
       return () => ipcRenderer.removeListener('provon:agents:connections-changed', listener);
     },
+    agentManager,
     signInWithProvider: async (
       providerId: string,
       callbackUrl?: string,

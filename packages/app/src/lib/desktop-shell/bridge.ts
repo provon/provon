@@ -2,84 +2,13 @@
  * Narrow preload bridges exposed only to the bundled desktop shell pages.
  *
  * Hosted Workbench pages never receive these interfaces; they use `DesktopHost`
- * from `$lib/desktop-host.ts`. Every local shell route gets only its own bridge
- * on its own preload, and the main process authorizes both the window and the
- * exact main-frame URL for every channel.
+ * from `$lib/desktop-host.ts`, which carries the shared agent-manager bridge
+ * (`$lib/desktop-agents/connections.ts`) alongside the other narrow host
+ * capabilities. Every local shell route gets only its own bridge on its own
+ * preload, and the main process authorizes both the window and the exact
+ * main-frame URL for every channel.
  */
-
-export interface ShellProjectRef {
-  readonly id: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly organizationId: string;
-  readonly organizationName: string | null;
-}
-
-export interface ShellAgentProfileConnection {
-  readonly profile: string;
-  readonly installed: boolean;
-  readonly projectId: string | null;
-  readonly apiUrl: string | null;
-  readonly configPath: string | null;
-}
-
-export type ShellAgentPresence = 'installed' | 'config-only' | 'not-found';
-
-export interface ShellAgentEditionConnection {
-  readonly edition: string;
-  readonly label: string;
-  readonly presence: ShellAgentPresence;
-  readonly connectable: boolean;
-  readonly installed: boolean;
-  readonly projectId: string | null;
-  readonly apiUrl: string | null;
-  readonly configPath: string | null;
-}
-
-export interface ShellAgentConnection {
-  readonly agent: string;
-  readonly presence: ShellAgentPresence;
-  readonly connectable: boolean;
-  /** A Provon integration exists, independently of the agent app's presence. */
-  readonly installed: boolean;
-  readonly projectId: string | null;
-  readonly apiUrl: string | null;
-  readonly configPath: string | null;
-  readonly profile?: string | null;
-  readonly profiles?: readonly ShellAgentProfileConnection[];
-  readonly edition?: string | null;
-  readonly editions?: readonly ShellAgentEditionConnection[];
-}
-
-export interface ShellAgentConnectionsView {
-  readonly agents: readonly ShellAgentConnection[];
-  readonly project: ShellProjectRef | null;
-  readonly projects: readonly ShellProjectRef[];
-  readonly workspaceError: string | null;
-  readonly scanError: string | null;
-  readonly signedOut: boolean;
-}
-
-export type ShellAgentActionResult =
-  | { readonly ok: true; readonly view: ShellAgentConnectionsView }
-  | { readonly ok: false; readonly error: string };
-
-export interface AgentShellBridge {
-  getState(): Promise<ShellAgentActionResult>;
-  connect(
-    agents: string[],
-    projectRef: string,
-    profiles?: Record<string, string>,
-    editions?: Record<string, string>,
-  ): Promise<ShellAgentActionResult>;
-  disconnect(
-    agents: string[],
-    projectRef: string | null,
-    profiles?: Record<string, string>,
-    editions?: Record<string, string>,
-  ): Promise<ShellAgentActionResult>;
-  onRefresh(listener: () => void): () => void;
-}
+import type { AgentConnectionsBridge } from '../desktop-agents/connections';
 
 export interface ShellRemoteOrigins {
   readonly workbench: string;
@@ -148,7 +77,7 @@ export interface UpdateDialogShellBridge {
 }
 
 export interface DesktopShellBridgeMap {
-  provonShellAgents: AgentShellBridge;
+  provonShellAgents: AgentConnectionsBridge;
   provonShellRemote: RemoteSettingsShellBridge;
   provonShellAuth: AuthShellBridge;
   provonShellUpdate: UpdateDialogShellBridge;

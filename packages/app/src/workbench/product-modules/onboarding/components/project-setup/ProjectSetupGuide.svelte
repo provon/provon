@@ -264,18 +264,9 @@
         onLanguageChange={() => {}}
         ariaLabel="Agent hooks example"
       />
-      <p class="mt-2 text-caption leading-4 text-muted-foreground">
-        Installs hooks for detected agents. Tool calls are checked against your rules and recorded
-        in Traces.
-      </p>
     </div>
   {:else if activeGuide === 'sdk'}
-    <div
-      id="quickstart-sdk-panel"
-      class="space-y-2.5"
-      role="tabpanel"
-      aria-labelledby="quickstart-sdk-tab"
-    >
+    <div id="quickstart-sdk-panel" role="tabpanel" aria-labelledby="quickstart-sdk-tab">
       <CodeExamplePanel
         languages={apiLanguageOptions}
         activeLanguage={activeApiLanguage}
@@ -284,17 +275,9 @@
         onLanguageChange={(value) => (activeApiLanguage = value as ApiSdkLanguage)}
         ariaLabel="SDK example language"
       />
-      <p class="text-caption leading-4 text-muted-foreground">
-        Evaluate each pending tool call and enforce the returned decision.
-      </p>
     </div>
   {:else}
-    <div
-      id="quickstart-dsh-panel"
-      class="space-y-2.5"
-      role="tabpanel"
-      aria-labelledby="quickstart-dsh-tab"
-    >
+    <div id="quickstart-dsh-panel" role="tabpanel" aria-labelledby="quickstart-dsh-tab">
       <CodeExamplePanel
         languages={[{ value: 'bash', label: 'Bash', icon: '/icons/terminal.svg' }]}
         activeLanguage="bash"
@@ -303,10 +286,6 @@
         onLanguageChange={() => {}}
         ariaLabel="DeepSeek Harness install example"
       />
-      <p class="text-caption leading-4 text-muted-foreground">
-        Guards tool calls in-process and records one trace per turn. Set the API key in Settings →
-        Plugins → Provon, restart dsh, and run <code>/provon</code>.
-      </p>
     </div>
   {/if}
 </div>

@@ -28,6 +28,10 @@
       "types": "./src/lib/desktop-shell/bridge.ts",
       "default": "./src/lib/desktop-shell/bridge.ts"
     },
+    "./desktop-agents/connections": {
+      "types": "./src/lib/desktop-agents/connections.ts",
+      "default": "./src/lib/desktop-agents/connections.ts"
+    },
     "./src/*": "./src/*"
   },
   "files": [

@@ -91,6 +91,94 @@ describe('desktopHostFrom', () => {
   });
 });
 
+describe('desktop agent manager bridge', () => {
+  const view = {
+    agents: [],
+    project: null,
+    projects: [],
+    workspaceError: null,
+    scanError: null,
+    signedOut: false,
+  } as const;
+
+  it('normalizes actions and refresh subscriptions', async () => {
+    let notify: (() => void) | undefined;
+    const unsubscribe = vi.fn();
+    const getState = vi.fn(async () => ({ ok: true, view }));
+    const connect = vi.fn(async () => ({ ok: true, view }));
+    const disconnect = vi.fn(async () => ({ ok: false, error: 'Select an agent first.' }));
+    const onRefresh = vi.fn((listener: () => void) => {
+      notify = listener;
+      return unsubscribe;
+    });
+    const host = desktopHostFrom({
+      openAgentManager: () => undefined,
+      agentManager: { getState, connect, disconnect, onRefresh },
+    });
+
+    await expect(host?.agentManager?.getState('proj_1')).resolves.toEqual({ ok: true, view });
+    expect(getState).toHaveBeenCalledWith('proj_1');
+    await expect(
+      host?.agentManager?.connect(
+        ['claude-code'],
+        'proj_1',
+        { 'deepseek-harness': 'work' },
+        { workbuddy: 'global' },
+      ),
+    ).resolves.toEqual({ ok: true, view });
+    expect(connect).toHaveBeenCalledWith(
+      ['claude-code'],
+      'proj_1',
+      { 'deepseek-harness': 'work' },
+      { workbuddy: 'global' },
+    );
+    await expect(host?.agentManager?.disconnect(['claude-code'], null)).resolves.toEqual({
+      ok: false,
+      error: 'Select an agent first.',
+    });
+    expect(disconnect).toHaveBeenCalledWith(['claude-code'], null, undefined, undefined);
+
+    let refreshes = 0;
+    const stop = host?.agentManager?.onRefresh(() => {
+      refreshes += 1;
+    });
+    notify?.();
+    expect(refreshes).toBe(1);
+    stop?.();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('omits incomplete bridges and reports malformed responses', async () => {
+    const incomplete = desktopHostFrom({
+      openAgentManager: () => undefined,
+      agentManager: { getState: async () => ({ ok: true, view }) },
+    });
+    expect(incomplete?.agentManager).toBeUndefined();
+
+    const host = desktopHostFrom({
+      openAgentManager: () => undefined,
+      agentManager: {
+        getState: async () => ({ ok: true, view: { agents: 'broken' } }),
+        connect: async () => ({ ok: false }),
+        disconnect: async () => 'broken',
+        onRefresh: () => () => {},
+      },
+    });
+    await expect(host?.agentManager?.getState('proj_1')).resolves.toEqual({
+      ok: false,
+      error: 'Agent manager returned an invalid response.',
+    });
+    await expect(host?.agentManager?.connect(['claude-code'], 'proj_1')).resolves.toEqual({
+      ok: false,
+      error: 'Agent manager request failed.',
+    });
+    await expect(host?.agentManager?.disconnect(['claude-code'], null)).resolves.toEqual({
+      ok: false,
+      error: 'Agent manager returned an invalid response.',
+    });
+  });
+});
+
 describe('desktop update bridge', () => {
   it('normalizes presentation snapshots and subscriptions', async () => {
     let notify: ((presentation: unknown) => void) | undefined;

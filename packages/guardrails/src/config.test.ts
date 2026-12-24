@@ -1,9 +1,56 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeGuardrailConfig, normalizeGuardrailRules } from './config.js';
+import {
+  normalizeGuardrailConfig,
+  normalizeGuardrailRules,
+  toolCallDenylistHasDangerousShellRule,
+} from './config.js';
 
 function normalizeRule(config: Record<string, unknown>, id: string) {
   return normalizeGuardrailRules([{ id, enabled: true, config }]);
 }
+
+describe('toolCallDenylistHasDangerousShellRule', () => {
+  it('matches runtime wildcard tool patterns and treats malformed configs as inactive', () => {
+    expect(
+      toolCallDenylistHasDangerousShellRule(
+        { rules: [{ id: 'base', toolPattern: '*', op: 'shell_dangerous' }] },
+        'Bash',
+      ),
+    ).toBe(true);
+    expect(
+      toolCallDenylistHasDangerousShellRule(
+        { rules: [{ id: 'glob', toolPattern: ' Bash* ', op: 'shell_dangerous' }] },
+        'bash',
+      ),
+    ).toBe(true);
+    expect(
+      toolCallDenylistHasDangerousShellRule(
+        { rules: [{ id: 'suffix', toolPattern: '*sh', op: 'shell_dangerous' }] },
+        'Bash',
+      ),
+    ).toBe(true);
+    expect(
+      toolCallDenylistHasDangerousShellRule(
+        { rules: [{ id: 'other-tool', toolPattern: 'shell', op: 'shell_dangerous' }] },
+        'Bash',
+      ),
+    ).toBe(false);
+    expect(
+      toolCallDenylistHasDangerousShellRule(
+        { rules: [{ id: 'other-op', toolPattern: '*', op: 'exists' }] },
+        'Bash',
+      ),
+    ).toBe(false);
+    expect(
+      toolCallDenylistHasDangerousShellRule(
+        { rulesJson: '[{"id":"r1","toolPattern":"Bash","op":"shell_dangerous"}]' },
+        'Bash',
+      ),
+    ).toBe(true);
+    expect(toolCallDenylistHasDangerousShellRule({ rulesJson: 'not json' }, 'Bash')).toBe(false);
+    expect(toolCallDenylistHasDangerousShellRule(undefined, 'Bash')).toBe(false);
+  });
+});
 
 describe('normalizeGuardrailConfig', () => {
   it('emits an empty config by default and drops legacy mode keys', () => {

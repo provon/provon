@@ -31,6 +31,7 @@ import {
   type ConnectionDeps,
   type LocalAgentConnection,
 } from './agent-connections.js';
+import { createAgentConnectionsIpc, type AgentConnectionsRequester } from './agent-ipc.js';
 import { createAgentWindowController } from './agent-window.js';
 import {
   beginBrowserSignIn,
@@ -521,6 +522,17 @@ function publishAgentConnections(view: AgentConnectionsView): AgentConnectionsVi
   return view;
 }
 
+/** Re-reads the other agent manager window after a completed action. */
+function refreshOtherAgentManager(requester: AgentConnectionsRequester): void {
+  if (requester === 'workbench') {
+    agents?.refresh();
+    return;
+  }
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('provon:agents:refresh');
+  }
+}
+
 function connectionDeps(): ConnectionDeps {
   if (!ses || !launcherReady) {
     throw new Error('The bundled CLI is unavailable. Reinstall Provon and try again.');
@@ -878,6 +890,46 @@ function registerIpc(): void {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
+  const agentConnectionsIpc = createAgentConnectionsIpc({
+    view: async ({ requester, projectRef }) =>
+      publishAgentConnections(
+        await listConnections(
+          connectionDeps(),
+          requester === 'workbench' ? projectRef : currentProjectRef(),
+        ),
+      ),
+    connect: async (input) => publishAgentConnections(await connectAgents(connectionDeps(), input)),
+    disconnect: async (input) =>
+      publishAgentConnections(await disconnectAgents(connectionDeps(), input)),
+  });
+  const agentConnectionsRequester = (
+    event: Electron.IpcMainInvokeEvent,
+  ): AgentConnectionsRequester | null => {
+    if (agents?.ownsSender(event)) return 'agents-window';
+    if (fromHostedWorkbench(event)) return 'workbench';
+    return null;
+  };
+  const handleAgentConnections = (
+    action: 'get' | 'connect' | 'disconnect',
+    event: Electron.IpcMainInvokeEvent,
+    payload: unknown,
+  ) => {
+    const requester = agentConnectionsRequester(event);
+    if (!requester) return Promise.resolve({ ok: false as const, error: 'Unavailable.' });
+    return agentConnectionsIpc[action]({ requester, payload }).then((result) => {
+      if (result.ok && action !== 'get') refreshOtherAgentManager(requester);
+      return result;
+    });
+  };
+  ipcMain.handle('provon:agents:get', (event, payload: unknown) =>
+    handleAgentConnections('get', event, payload),
+  );
+  ipcMain.handle('provon:agents:connect', (event, payload: unknown) =>
+    handleAgentConnections('connect', event, payload),
+  );
+  ipcMain.handle('provon:agents:disconnect', (event, payload: unknown) =>
+    handleAgentConnections('disconnect', event, payload),
+  );
   ipcMain.handle('provon:updates:status', (event) => {
     if (!fromHostedWorkbench(event)) return { phase: 'idle' as const };
     return presentUpdateState(updates?.state ?? { phase: 'idle' });
@@ -938,11 +990,6 @@ async function start(): Promise<void> {
   agents = createAgentWindowController({
     pageUrl: shellPageUrl(SHELL_PATHS.agents),
     preloadPath: join(preloadDir, 'agents-preload.cjs'),
-    getView: async () =>
-      publishAgentConnections(await listConnections(connectionDeps(), currentProjectRef())),
-    connect: async (input) => publishAgentConnections(await connectAgents(connectionDeps(), input)),
-    disconnect: async (input) =>
-      publishAgentConnections(await disconnectAgents(connectionDeps(), input)),
   });
   lastProjectRef = currentProjectRef();
   registerIpc();

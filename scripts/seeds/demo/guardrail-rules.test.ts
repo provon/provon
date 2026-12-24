@@ -40,6 +40,13 @@ describe('guardrail rule seed', () => {
       const actionAuth = byId.get('provon.guard.action-authorization');
       expect(actionAuth?.config?.action).toBe('audit');
 
+      const denylist = byId.get('provon.guard.tool-call-denylist');
+      expect(denylist?.config?.rules).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'baseline.shell-catastrophic', op: 'shell_dangerous' }),
+        ]),
+      );
+
       // The four rules without demo customization stay disabled at defaults.
       for (const id of [
         'provon.guard.semantic',

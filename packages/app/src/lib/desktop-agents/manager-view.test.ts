@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { ShellAgentConnection, ShellAgentConnectionsView } from '$lib/desktop-shell/bridge';
+import type { AgentConnection, AgentConnectionsView } from './connections';
 import {
   agentActionChoices,
   agentRowPresentations,
   agentManagerHint,
+  agentSelectionSummary,
   agentStatusPresentation,
   canSelectAgent,
   effectiveAgentConnection,
@@ -13,9 +14,9 @@ import {
   selectedEditionId,
   selectedProfileName,
   sortedAgentConnections,
-} from './agent-manager-view';
+} from './manager-view';
 
-function agent(overrides: Partial<ShellAgentConnection> = {}): ShellAgentConnection {
+function agent(overrides: Partial<AgentConnection> = {}): AgentConnection {
   return {
     agent: 'claude-code',
     presence: 'installed',
@@ -29,9 +30,9 @@ function agent(overrides: Partial<ShellAgentConnection> = {}): ShellAgentConnect
 }
 
 function view(
-  agents: readonly ShellAgentConnection[],
-  overrides: Partial<ShellAgentConnectionsView> = {},
-): ShellAgentConnectionsView {
+  agents: readonly AgentConnection[],
+  overrides: Partial<AgentConnectionsView> = {},
+): AgentConnectionsView {
   return {
     agents,
     project: {
@@ -162,7 +163,7 @@ describe('agent edition selection', () => {
       checkboxDisabled: true,
       status: { text: 'Edition required' },
     });
-    expect(agentManagerHint(v, false, 0, choices)).toBe('Choose an edition to manage an agent.');
+    expect(agentManagerHint(v, choices)).toBe('Choose an edition to manage an agent.');
     expect(selectedAgentIds(v, ['workbuddy'], choices)).toEqual({
       connectable: [],
       disconnectable: [],
@@ -283,22 +284,24 @@ describe('agent status, banner and hints', () => {
   });
 
   it('computes hints and row selection availability', () => {
-    expect(agentManagerHint(null, false, 0, choices)).toBe('');
-    expect(agentManagerHint(view([]), true, 1, choices)).toBe('');
-    expect(agentManagerHint(view([], { signedOut: true }), false, 0, choices)).toBe(
+    expect(agentManagerHint(null, choices)).toBe('');
+    expect(agentManagerHint(view([]), choices)).toBe('');
+    expect(agentManagerHint(view([], { signedOut: true }), choices)).toBe(
       'Sign in to Provon, then refresh.',
     );
     expect(
       agentManagerHint(
         view([agent({ installed: true, projectId: null })], { project: null }),
-        false,
-        0,
         choices,
       ),
     ).toBe('Open a project in Provon to connect an agent.');
-    expect(agentManagerHint(view([agent()]), false, 0, choices)).toBe(
+    expect(agentManagerHint(view([agent()]), choices)).toBe(
       'Select an agent to connect or disconnect.',
     );
+    expect(agentManagerHint(view([agent()]), choices, false)).toBe('');
+    expect(agentSelectionSummary(0)).toBe('');
+    expect(agentSelectionSummary(1)).toBe('1 selected');
+    expect(agentSelectionSummary(3)).toBe('3 selected');
     expect(canSelectAgent(null, agent({ installed: true }), false)).toBe(true);
     expect(canSelectAgent(null, agent({ installed: false }), false)).toBe(false);
     expect(canSelectAgent(view([]), agent(), true)).toBe(false);

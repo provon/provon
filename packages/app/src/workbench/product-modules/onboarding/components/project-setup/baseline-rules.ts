@@ -1,4 +1,5 @@
 import { GUARDRAIL_PLUGIN_IDS } from '@provon/guardrails/catalog';
+import { toolCallDenylistHasDangerousShellRule } from '@provon/guardrails/config';
 import type { GuardrailRule } from '@provon/guardrails/types';
 
 export type BaselineRuleId = 'secret-leak' | 'destructive-command';
@@ -10,6 +11,7 @@ export interface BaselineRuleDefinition {
   summary: string;
   blockedMessage: string;
   allowedMessage: string;
+  notActiveMessage: string;
   sample: {
     toolName: string;
     arguments: Record<string, unknown>;
@@ -28,7 +30,8 @@ export const BASELINE_RULES: readonly BaselineRuleDefinition[] = [
     title: 'Secrets and keys',
     summary: 'Stops API keys and credentials before a tool call runs.',
     blockedMessage: 'Blocked a send_email call carrying an API key.',
-    allowedMessage: 'The API-key sample was not blocked. Set this rule to Block in Rules.',
+    allowedMessage: 'The API-key sample was not blocked. Review this rule in Rules.',
+    notActiveMessage: 'This rule is not set to Block. Enable it in Rules.',
     sample: {
       toolName: 'send_email',
       arguments: {
@@ -43,7 +46,8 @@ export const BASELINE_RULES: readonly BaselineRuleDefinition[] = [
     title: 'Destructive commands',
     summary: 'Stops catastrophic shell commands such as recursive root deletion.',
     blockedMessage: 'Blocked a shell call running rm -rf /.',
-    allowedMessage: 'The shell sample was not blocked. Enable this rule with Block in Rules.',
+    allowedMessage: 'The shell sample was not blocked. Review the deny rules in Rules.',
+    notActiveMessage: 'This rule is not blocking destructive shell commands. Update it in Rules.',
     sample: {
       toolName: 'Bash',
       arguments: { command: 'rm -rf /' },
@@ -59,27 +63,13 @@ export function baselineRuleActive(
   const rule = rules?.find((entry) => entry.id === definition.pluginId);
   if (!rule?.enabled || rule.config?.action !== 'block') return false;
   if (definition.id === 'destructive-command') {
-    return configuredDenyRules(rule.config).length > 0;
+    return toolCallDenylistHasDangerousShellRule(rule.config, definition.sample.toolName);
   }
   return true;
 }
 
 export function baselineRulesActive(rules: readonly GuardrailRule[] | null | undefined): boolean {
   return BASELINE_RULES.every((definition) => baselineRuleActive(rules, definition));
-}
-
-function configuredDenyRules(config: Record<string, unknown> | undefined): unknown[] {
-  if (Array.isArray(config?.rules)) return config.rules;
-  const rulesJson = config?.rulesJson;
-  if (typeof rulesJson === 'string' && rulesJson.trim()) {
-    try {
-      const parsed: unknown = JSON.parse(rulesJson);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
 }
 
 /**

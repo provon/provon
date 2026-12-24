@@ -1,3 +1,4 @@
+import { baselineDangerousCommandRules } from '@provon/api/rules/default-guardrails';
 import { GUARDRAIL_CATALOG } from '@provon/guardrails/catalog';
 import {
   GUARDRAILS_BINDING_ID,
@@ -102,6 +103,7 @@ export const demoGuardrailPlugins: GuardrailRule[] = [
           category: 'financial_limit',
           reason: 'Refunds above $500 require a human approver.',
         },
+        ...baselineDangerousCommandRules(),
       ],
     },
   },

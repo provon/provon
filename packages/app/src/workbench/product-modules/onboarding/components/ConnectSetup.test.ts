@@ -5,7 +5,22 @@ const path = new URL('./ConnectSetup.svelte', import.meta.url);
 const source = readFileSync(path, 'utf8');
 
 describe('ConnectSetup', () => {
-  it('renders the three integration guides directly with hooks as the default', () => {
+  it('embeds the desktop agent manager scoped to the onboarding project', () => {
+    expect(source).toContain("import DesktopConnectSetup from './DesktopConnectSetup.svelte'");
+    expect(source).toContain('const desktopAgentManager = desktopHost?.agentManager ?? null;');
+    expect(source).toContain('{#if desktopAgentManager}');
+    expect(source).toContain('<DesktopConnectSetup {projectId} manager={desktopAgentManager} />');
+  });
+
+  it('keeps terminal and API key setup under a discovery below the embedded manager', () => {
+    expect(source).toContain('<details class="group terminal-setup">');
+    expect(source).toContain('Install from the terminal or use an API key');
+    expect(source.indexOf('<DesktopConnectSetup')).toBeLessThan(source.indexOf('<details'));
+    expect(source.indexOf('<details')).toBeLessThan(source.indexOf('{@render setupPanel()}'));
+    expect(source.match(/\{@render setupPanel\(\)\}/g)).toHaveLength(2);
+  });
+
+  it('renders the shared three-guide setup for browsers and the setup popover', () => {
     expect(source).toContain('<ProjectSetupGuide');
     expect(source).toContain('defaultGuide="hooks"');
     expect(source).toContain('apiBaseUrl');
@@ -14,6 +29,7 @@ describe('ConnectSetup', () => {
     // The old nested agent/manual tab split is gone.
     expect(source).not.toContain('<Tabs.Root');
     expect(source).not.toContain('value="manual"');
+    expect(source).toContain('{#if !desktopHost}');
   });
 
   it('keeps secret copying and prompt generation intact', () => {
@@ -32,13 +48,11 @@ describe('ConnectSetup', () => {
     expect(source).toContain('onApiKeyCreated');
   });
 
-  it('leads with the desktop agent manager inside the desktop app', () => {
+  it('keeps the agents entry in the post-onboarding setup guide', () => {
     const guide = readFileSync(
       new URL('./project-setup/ProjectSetupGuide.svelte', import.meta.url),
       'utf8',
     );
-    expect(source).toContain('getDesktopHost');
-    expect(source).toContain('{#if !desktopHost}');
     expect(guide).toContain('getDesktopHost');
     expect(guide.indexOf('<DesktopAgentAction')).toBeGreaterThan(-1);
     expect(guide.indexOf('<DesktopAgentAction')).toBeLessThan(guide.indexOf('<CodeExamplePanel'));

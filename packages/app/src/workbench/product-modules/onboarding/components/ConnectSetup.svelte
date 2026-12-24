@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import { toast } from 'svelte-sonner';
   import Check from '@lucide/svelte/icons/check';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Copy from '@lucide/svelte/icons/copy';
   import KeyRound from '@lucide/svelte/icons/key-round';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -10,6 +11,7 @@
   import { createProjectApiKey } from '$lib/api/project-api-keys';
   import { getDesktopHost } from '$lib/desktop-host';
   import { buildAgentSetupPrompt } from '$lib/project-setup/agent-setup-prompt';
+  import DesktopConnectSetup from './DesktopConnectSetup.svelte';
   import ProjectSetupGuide from './project-setup/ProjectSetupGuide.svelte';
 
   let {
@@ -29,6 +31,7 @@
   }>();
 
   const desktopHost = getDesktopHost();
+  const desktopAgentManager = desktopHost?.agentManager ?? null;
   let copiedPrompt = $state(false);
   let apiKeyCopied = $state(false);
   let createdApiKey = $state<string | null>(null);
@@ -97,7 +100,7 @@
   }
 </script>
 
-<div class="connect-setup">
+{#snippet setupPanel()}
   {#if effectiveApiKey}
     <div class="api-key-row rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
       <div class="min-w-0">
@@ -160,30 +163,50 @@
     {projectActivatedAt}
     defaultGuide="hooks"
   />
+{/snippet}
 
-  {#if !desktopHost}
-    <div class="agent-prompt-row">
-      <span class="agent-logo-mosaic" aria-hidden="true">
-        {#each agentLogos as logo (logo)}
-          <img src={logo} alt="" class="size-3.5 object-contain" />
-        {/each}
-      </span>
-      <div class="min-w-0 flex-1">
-        <p class="text-label font-medium text-foreground">Install with your coding agent</p>
-        <p class="mt-0.5 text-caption leading-4 text-muted-foreground">
-          Paste a setup prompt and let your agent choose an integration path.
-        </p>
-      </div>
-      <Button
-        type="button"
-        variant={copiedPrompt ? 'secondary' : 'outline'}
-        class="h-9 shrink-0 gap-1.5 px-3 text-label"
-        onclick={() => void copyPrompt()}
+<div class="connect-setup">
+  {#if desktopAgentManager}
+    <DesktopConnectSetup {projectId} manager={desktopAgentManager} />
+
+    <details class="group terminal-setup">
+      <summary
+        class="inline-flex w-full cursor-pointer list-none items-center gap-1 text-label font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden"
       >
-        {#if copiedPrompt}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
-        {copiedPrompt ? 'Copied' : 'Copy prompt'}
-      </Button>
-    </div>
+        <ChevronDown class="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
+        Install from the terminal or use an API key
+      </summary>
+      <div class="mt-3 flex flex-col gap-3">
+        {@render setupPanel()}
+      </div>
+    </details>
+  {:else}
+    {@render setupPanel()}
+
+    {#if !desktopHost}
+      <div class="agent-prompt-row">
+        <span class="agent-logo-mosaic" aria-hidden="true">
+          {#each agentLogos as logo (logo)}
+            <img src={logo} alt="" class="size-3.5 object-contain" />
+          {/each}
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="text-label font-medium text-foreground">Install with your coding agent</p>
+          <p class="mt-0.5 text-caption leading-4 text-muted-foreground">
+            Paste a setup prompt and let your agent choose an integration path.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant={copiedPrompt ? 'secondary' : 'outline'}
+          class="h-9 shrink-0 gap-1.5 px-3 text-label"
+          onclick={() => void copyPrompt()}
+        >
+          {#if copiedPrompt}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
+          {copiedPrompt ? 'Copied' : 'Copy prompt'}
+        </Button>
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -195,6 +218,13 @@
     min-height: 0;
     flex-shrink: 0;
     gap: 12px;
+  }
+
+  .terminal-setup {
+    border: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+    border-radius: var(--radius-xl);
+    background: var(--card);
+    padding: 12px 14px;
   }
 
   .api-key-row {

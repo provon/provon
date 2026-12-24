@@ -1,5 +1,5 @@
 import { AGENT_CATALOG, type AgentCatalogEntry } from '@provon/agent-catalog';
-import type { DesktopAgentConnection } from './desktop-host';
+import type { DesktopAgentConnection } from '../desktop-host';
 
 const catalog: readonly AgentCatalogEntry[] = AGENT_CATALOG;
 
