@@ -743,6 +743,11 @@ html[data-platform] [data-slot='sidebar-header'] {
   padding-bottom: 0.375rem;
 }
 
+/* The resize rail overlaps the draggable header row; keep its pointer input local. */
+html[data-platform] [data-slot='sidebar-resize-handle'] {
+  -webkit-app-region: no-drag;
+}
+
 /* When the sidebar is hidden (launcher layout or collapsed offcanvas) the top
    bar reaches the window's left edge and clears the same frame inset. */
 html[data-platform] header[data-window-drag][data-layout='launcher'],
@@ -750,6 +755,13 @@ html[data-platform]
   [data-slot='sidebar-wrapper']:has([data-slot='sidebar'][data-state='collapsed'])
   header[data-window-drag] {
   padding-left: var(--provon-frame-inset-leading, 0px);
+}
+
+/* The rail follows the pointer during a resize; the width transitions would
+   lag the drag behind the cursor. */
+[data-slot='sidebar-wrapper'][data-sidebar-resizing] [data-slot='sidebar-gap'],
+[data-slot='sidebar-wrapper'][data-sidebar-resizing] [data-slot='sidebar-container'] {
+  transition: none;
 }
 
 /* Centered dialogs center within the safe area below the native chrome so they

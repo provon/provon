@@ -228,7 +228,11 @@
             class={agentButtonClass(agent.id)}
             onclick={() => (harness = agent.id)}
           >
-            <img src={agent.icon} alt="" class="size-3.5 shrink-0" />
+            <span
+              class="flex size-5 shrink-0 items-center justify-center rounded-md border bg-muted dark:border-transparent dark:bg-white"
+            >
+              <img src={agent.icon} alt="" class="size-3.5 shrink-0" />
+            </span>
             <span class="min-w-0 truncate">{agent.label}</span>
           </button>
         {/each}

@@ -7,6 +7,53 @@ const THEME_SOURCES = new Set(['light', 'dark', 'system']);
 
 export type PreloadSurface = 'main-window' | 'window' | 'overlay';
 
+const NON_CONTENT_TAGS = new Set([
+  'SCRIPT',
+  'STYLE',
+  'LINK',
+  'META',
+  'TITLE',
+  'TEMPLATE',
+  'NOSCRIPT',
+]);
+// SvelteKit's 1x1 announcement node and display: contents wrappers are not
+// rendered route content.
+const MIN_CONTENT_EXTENT = 8;
+
+function hasRenderedContent(): boolean {
+  const body = document.body;
+  if (body === null) return false;
+  for (const element of body.querySelectorAll('*')) {
+    if (NON_CONTENT_TAGS.has(element.tagName)) continue;
+    const bounds = element.getBoundingClientRect();
+    if (bounds.width > MIN_CONTENT_EXTENT && bounds.height > MIN_CONTENT_EXTENT) return true;
+  }
+  return false;
+}
+
+/**
+ * Reports once when the hosted Workbench has laid out its first route content,
+ * so the main process can replace the startup splash without showing the empty
+ * client-rendered shell.
+ */
+function installWorkbenchReadyReport(): void {
+  let sent = false;
+  function check(): void {
+    if (sent || !hasRenderedContent()) return;
+    sent = true;
+    observer.disconnect();
+    ipcRenderer.send('provon:workbench:ready');
+  }
+  const observer = new MutationObserver(check);
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class', 'style', 'hidden'],
+  });
+  check();
+}
+
 export function isMainFrame(): boolean {
   return (process as NodeJS.Process & { isMainFrame?: boolean }).isMainFrame !== false;
 }
@@ -138,6 +185,7 @@ export function installPreloadDocumentState(surface: PreloadSurface): void {
         .matchMedia('(prefers-color-scheme: dark)')
         .addEventListener('change', reportWindowState);
       reportWindowState();
+      if (hosted) installWorkbenchReadyReport();
     }
   }
 

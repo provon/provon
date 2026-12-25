@@ -60,7 +60,7 @@
                 <span class="flex items-center" aria-hidden="true">
                   {#each summary.visible as agent, index (agent.definition.id)}
                     <span
-                      class="flex size-4 items-center justify-center rounded-sm bg-background ring-2 ring-background {index > 0
+                      class="flex size-4 items-center justify-center rounded-sm bg-background ring-2 ring-background dark:bg-white {index > 0
                         ? '-ml-1.5'
                         : ''}"
                     >

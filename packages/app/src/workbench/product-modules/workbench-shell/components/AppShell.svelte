@@ -1,15 +1,17 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import type { AppMeta } from '$lib/workspace/state';
   import * as Sidebar from '$lib/components/ui/sidebar/index.js';
   import TopNav from './TopNav.svelte';
   import AppSidebar from './AppSidebar.svelte';
+  import SidebarResizeHandle from './SidebarResizeHandle.svelte';
   import type {
     BreadcrumbSection,
     NavItem,
     SettingsMenuGroup,
   } from '../navigation-types';
   import { navigationLayout } from '../navigation-layout';
+  import { hydrateSidebarWidth, sidebarResizing, sidebarWidth } from '../sidebar-width';
 
   let {
     navigation = [],
@@ -45,10 +47,18 @@
     topbarActions?: Snippet;
     children?: Snippet;
   }>();
+
+  onMount(hydrateSidebarWidth);
 </script>
 
 {#if $navigationLayout === 'sidebar'}
-  <Sidebar.Provider class="h-svh min-h-0 overflow-hidden bg-background">
+  <Sidebar.Provider
+    class="h-svh min-h-0 overflow-hidden bg-background"
+    style="--sidebar-width: {$sidebarWidth}px"
+    data-sidebar-resizing={$sidebarResizing ? '' : undefined}
+  >
+    <SidebarResizeHandle />
+
     <AppSidebar
       {navigation}
       workspaceSwitcher={sidebarHeaderSwitcher}

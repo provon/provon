@@ -257,6 +257,10 @@
     background: var(--muted);
   }
 
+  :global(.dark) .agent-logo-mosaic {
+    background: #fff;
+  }
+
   @media (max-width: 639.98px) {
     .agent-prompt-row {
       flex-wrap: wrap;

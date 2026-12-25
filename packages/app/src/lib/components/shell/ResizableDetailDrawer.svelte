@@ -42,7 +42,11 @@
 
   const supportsHorizontalResize = $derived(side === 'right' || side === 'left');
   const resizeHandleSideClass = $derived(side === 'left' ? 'right-0' : 'left-0');
-  const resizeHandleLineSideClass = $derived(side === 'left' ? 'right-0' : 'left-0');
+  const resizeHighlightClass = $derived(
+    side === 'left'
+      ? 'rounded-r-2xl shadow-[inset_-2px_0_0_0_var(--primary)]'
+      : 'rounded-l-2xl shadow-[inset_2px_0_0_0_var(--primary)]',
+  );
 
   $effect(() => {
     if (initializedWidth) return;
@@ -141,14 +145,14 @@
         tabindex="-1"
         aria-hidden="true"
         draggable="false"
-        class={`absolute ${resizeHandleSideClass} top-0 bottom-0 w-2 cursor-ew-resize group/resizer z-50 select-none touch-none appearance-none border-0 bg-transparent p-0`}
+        class={`peer absolute ${resizeHandleSideClass} top-0 bottom-0 w-2 cursor-ew-resize z-50 select-none touch-none appearance-none border-0 bg-transparent p-0`}
         onpointerdown={handlePointerdown}
         title={resizeHandleLabel}
-      >
-        <span
-          class={`absolute inset-y-0 ${resizeHandleLineSideClass} w-[2px] transition-colors duration-200 ${isResizing ? 'bg-primary' : 'group-hover/resizer:bg-primary/50'}`}
-        ></span>
-      </button>
+      ></button>
+      <span
+        aria-hidden="true"
+        class={`pointer-events-none absolute inset-0 z-40 ${resizeHighlightClass} transition-opacity duration-200 ${isResizing ? 'opacity-100' : 'opacity-0 peer-hover:opacity-50'}`}
+      ></span>
     {/if}
 
     {@render children()}

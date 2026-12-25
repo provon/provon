@@ -467,7 +467,8 @@ async function smoke() {
       (entry) =>
         !entry.isDestroyed() &&
         shellPathname(entry) !== '/agents' &&
-        shellPathname(entry) !== '/server',
+        shellPathname(entry) !== '/server' &&
+        shellPathname(entry) !== '/startup',
     );
   const agentsWindow = () =>
     BrowserWindow.getAllWindows().find(

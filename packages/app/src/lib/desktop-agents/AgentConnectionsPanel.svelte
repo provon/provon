@@ -116,12 +116,18 @@
             onchange={(event) => model.toggle(row.id, event.currentTarget.checked)}
           />
           {#if row.iconUrl}
-            <img
-              class="agent-icon size-4 shrink-0 {row.unavailable ? 'opacity-50' : ''}"
-              src={row.iconUrl}
-              alt=""
-              draggable="false"
-            />
+            <span
+              class="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted dark:border-transparent dark:bg-white {row.unavailable
+                ? 'opacity-50'
+                : ''}"
+            >
+              <img
+                class="agent-icon size-4 shrink-0"
+                src={row.iconUrl}
+                alt=""
+                draggable="false"
+              />
+            </span>
           {/if}
           <span class="flex min-w-0 flex-1 flex-col gap-0.5">
             <span

@@ -133,10 +133,18 @@ const mainWindowPreload = join(preloadDir, 'workbench-preload.cjs');
 const stateStore = new ConnectionStateStore(join(dir, 'agent-connections.json'));
 const PARTITION = 'persist:provon-cloud';
 const shellProtocolSessions = new WeakSet<Session>();
+/** Matches the startup route's dark backdrop (`#09090c`) before its document paints. */
+const STARTUP_BACKGROUND = '#09090c';
+/** Reveals the main window when the hosted page never reports rendered content. */
+const SPLASH_FALLBACK_MS = 10_000;
+/** Lets the hidden Workbench renderer present its painted frame before the swap. */
+const READY_FRAME_DELAY_MS = 50;
 
 type AuthStatus = { state: 'idle' | 'waiting' | 'error'; provider?: string; message?: string };
 
 let win: BrowserWindow | undefined;
+let splash: BrowserWindow | undefined;
+let splashFallback: ReturnType<typeof setTimeout> | undefined;
 let ses: Session | undefined;
 let tray: ReturnType<typeof createDesktopTray> | undefined;
 let agents: ReturnType<typeof createAgentWindowController> | undefined;
@@ -167,6 +175,12 @@ function windowBackground(): string {
 }
 
 function show(): void {
+  if (splash && !splash.isDestroyed()) {
+    if (splash.isMinimized()) splash.restore();
+    splash.show();
+    splash.focus();
+    return;
+  }
   const window = ensureMainWindow();
   if (window.isMinimized()) window.restore();
   window.show();
@@ -249,38 +263,50 @@ function showTrayHint(): void {
 }
 
 /**
+ * Frameless chrome shared by the main and startup windows: the page extends
+ * under the native traffic lights, and the preload injects the frame insets
+ * those pages reserve for them.
+ */
+function nativeWindowChrome() {
+  return process.platform === 'darwin'
+    ? {
+        titleBarStyle: 'hiddenInset' as const,
+        trafficLightPosition: mainWindowFrame.trafficLights,
+        acceptFirstMouse: true,
+      }
+    : {};
+}
+
+function mainWindowWebPreferences(): Electron.WebPreferences {
+  return {
+    partition: PARTITION,
+    preload: mainWindowPreload,
+    additionalArguments: [
+      `--provon-workbench-origin=${workbench}`,
+      ...(process.platform === 'darwin' ? [frameInsetsArgument(mainWindowFrame)] : []),
+    ],
+    nodeIntegration: false,
+    sandbox: true,
+    contextIsolation: true,
+  };
+}
+
+/**
  * Returns the main window, recreating it when a renderer or user action
  * destroyed the previous one so menu, tray, dock and second-instance actions
  * can always restore the app.
  */
-function ensureMainWindow(): BrowserWindow {
+function ensureMainWindow(options: { show?: boolean } = {}): BrowserWindow {
   if (win && !win.isDestroyed()) return win;
   const window = new BrowserWindow({
     ...initialBounds(),
+    show: options.show ?? true,
     minWidth: 960,
     minHeight: 640,
     backgroundColor: windowBackground(),
     icon: join(assets, 'icon.png'),
-    // Frameless chrome: the page extends under the native traffic lights, and
-    // the preload injects the frame insets the Workbench reserves for them.
-    ...(process.platform === 'darwin'
-      ? {
-          titleBarStyle: 'hiddenInset' as const,
-          trafficLightPosition: mainWindowFrame.trafficLights,
-          acceptFirstMouse: true,
-        }
-      : {}),
-    webPreferences: {
-      partition: PARTITION,
-      preload: mainWindowPreload,
-      additionalArguments: [
-        `--provon-workbench-origin=${workbench}`,
-        ...(process.platform === 'darwin' ? [frameInsetsArgument(mainWindowFrame)] : []),
-      ],
-      nodeIntegration: false,
-      sandbox: true,
-      contextIsolation: true,
-    },
+    ...nativeWindowChrome(),
+    webPreferences: mainWindowWebPreferences(),
   });
   win = window;
   ses = window.webContents.session;
@@ -349,6 +375,61 @@ function ensureMainWindow(): BrowserWindow {
   return window;
 }
 
+/**
+ * Startup splash shown while the bundled CLI is prepared and the hosted
+ * Workbench loads in the hidden main window. The main window replaces it as
+ * soon as the Workbench renders its first route content, so the empty
+ * client-rendered shell never flashes between the splash and the next page.
+ */
+function createSplashWindow(): BrowserWindow {
+  const window = new BrowserWindow({
+    ...initialBounds(),
+    minWidth: 960,
+    minHeight: 640,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    backgroundColor: STARTUP_BACKGROUND,
+    icon: join(assets, 'icon.png'),
+    ...nativeWindowChrome(),
+    webPreferences: mainWindowWebPreferences(),
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event, target) => {
+    if (target !== shellPageUrl(SHELL_PATHS.startup)) event.preventDefault();
+  });
+  // Closing the startup window aborts launch; it has no tray state to return to.
+  window.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    quitting = true;
+    app.quit();
+  });
+  window.on('closed', () => {
+    if (splash !== window) return;
+    splash = undefined;
+    clearSplashFallback();
+  });
+  return window;
+}
+
+function clearSplashFallback(): void {
+  if (splashFallback === undefined) return;
+  clearTimeout(splashFallback);
+  splashFallback = undefined;
+}
+
+/** Swaps the startup splash for the main window once Workbench content exists. */
+function revealMainWindow(): void {
+  const splashWindow = splash;
+  if (!splashWindow || quitting || !win || win.isDestroyed()) return;
+  splash = undefined;
+  clearSplashFallback();
+  win.show();
+  win.focus();
+  if (!splashWindow.isDestroyed()) splashWindow.destroy();
+}
+
 function setAuthStatus(status: AuthStatus): void {
   authStatus = status;
   if (win && !win.isDestroyed()) {
@@ -366,6 +447,7 @@ async function loadWorkbench(url = workbench): Promise<void> {
     } catch (error) {
       if (quitting || win !== window || window.isDestroyed()) return;
       if ((error as { code?: string }).code === 'ERR_ABORTED') return;
+      revealMainWindow();
       const { response } = await dialog.showMessageBox(window, {
         type: 'warning',
         message: 'Could not reach the Provon Workbench.',
@@ -611,6 +693,7 @@ function errorMessage(error: unknown): string {
 }
 
 function updateParentWindow(): BrowserWindow | undefined {
+  if (splash && !splash.isDestroyed()) return splash;
   if (win && !win.isDestroyed()) return win;
   return BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
 }
@@ -938,6 +1021,15 @@ function registerIpc(): void {
     if (!fromHostedWorkbench(event)) return;
     await updatePrompts?.checkForUpdates();
   });
+  // The hosted page preload reports once its first route content has been laid
+  // out; reveal the hidden main window over the startup splash after that frame
+  // is painted so the empty client-rendered shell is never shown.
+  ipcMain.on('provon:workbench:ready', (event) => {
+    if (!splash) return;
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+    if (event.senderFrame !== win.webContents.mainFrame) return;
+    setTimeout(() => revealMainWindow(), READY_FRAME_DELAY_MS);
+  });
   // The preload mirrors the page's resolved color scheme so native window
   // surfaces (resize fill, rounded corners) follow the in-page theme.
   ipcMain.on('provon:window:appearance', (event, appearance: unknown) => {
@@ -977,9 +1069,14 @@ async function start(): Promise<void> {
   }
   installShellProtocol(session.defaultSession);
   installShellProtocol(session.fromPartition(PARTITION));
-  const window = ensureMainWindow();
-  await window.loadURL(shellPageUrl(SHELL_PATHS.startup));
+  const splashWindow = createSplashWindow();
+  splash = splashWindow;
+  await splashWindow.loadURL(shellPageUrl(SHELL_PATHS.startup));
   if (process.platform === 'darwin') app.dock?.setIcon(join(assets, 'icon.png'));
+  // The main window loads the hosted Workbench hidden behind the splash until
+  // the page reports rendered content (or the fallback deadline passes).
+  ensureMainWindow({ show: false });
+  splashFallback = setTimeout(() => revealMainWindow(), SPLASH_FALLBACK_MS);
   try {
     await prepareAppLauncher();
   } catch (error) {
@@ -1063,6 +1160,7 @@ async function start(): Promise<void> {
 if (app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true;
+    clearSplashFallback();
     authFlow?.cancel();
     if (automaticUpdateCheck) {
       powerMonitor.off('resume', automaticUpdateCheck);
