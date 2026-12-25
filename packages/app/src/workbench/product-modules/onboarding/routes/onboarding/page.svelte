@@ -341,7 +341,7 @@
             : 'Verify your baseline rules',
           ruleVerified
             ? projectLive
-              ? 'Blocks land in Traces automatically, and recurring issues cluster into Findings.'
+              ? 'Blocks land in Sessions automatically, and recurring issues cluster into Findings.'
               : 'Connect your agent and run a session to see decisions and Findings here.'
             : 'New projects start with two rules enabled. Run a check to see them block a risky call before your agent acts.',
         )}
@@ -363,7 +363,7 @@
               </span>
               <span class="min-w-0">
                 <span class="flex items-center gap-1 text-label font-medium text-foreground">
-                  Traces
+                  Sessions
                   <ArrowRight class="size-3.5 text-muted-foreground" />
                 </span>
                 <span class="mt-0.5 block text-caption leading-4 text-muted-foreground">

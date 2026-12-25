@@ -34,10 +34,16 @@ describe('TrajectoryPane message rows', () => {
     expect(src).not.toContain('input_message_delta');
   });
 
-  it('renders a globally numbered Step as the primary label with Turn as supporting context', () => {
+  it('renders Turn as the primary label before Step and only shows Step for multi-step turns', () => {
     const src = componentSource();
-    expect(src).toContain('Step {row.stepNumber}');
-    expect(src).toContain('Turn {row.turnNumber}');
+    const section = stepSection(src);
+    expect(section).toContain('Turn {row.turnNumber}');
+    expect(section).toContain('{#if row.turnStepCount > 1}');
+    expect(section).toContain('Step {row.stepNumber}');
+    expect(section.indexOf('Turn {row.turnNumber}')).toBeLessThan(
+      section.indexOf('Step {row.stepNumber}'),
+    );
+    expect(src).toContain('turnStepCount: turn.steps.length');
     expect(src).not.toContain('Turn {row.turnNumber} · Step {row.stepNumber}');
     expect(src).not.toContain('Model call {row.callNumber}');
   });
@@ -65,6 +71,13 @@ describe('TrajectoryPane message rows', () => {
     expect(src).toContain('if (!query)');
     expect(src).toContain('hideCollapsedStepChildren = isStepCollapsed(row.traceId, row.spanId)');
     expect(src).toContain('else if (!hideCollapsedStepChildren)');
+  });
+
+  it('highlights only the Turn divider for step selection, never every message card', () => {
+    const src = componentSource();
+    expect(stepSection(src)).toContain('data-trajectory-selected={isRowSelected(row)}');
+    expect(messageSection(src)).not.toContain('trajectory-card-selected');
+    expect(messageSection(src)).not.toContain('data-trajectory-selected');
   });
 
   it('renders tool result content with call identity', () => {

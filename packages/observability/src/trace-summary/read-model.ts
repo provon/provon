@@ -208,6 +208,8 @@ export interface ListConversationOptions {
   /** Absolute time bounds (epoch ms) for filtering conversation started_at. */
   range?: TraceRangeBounds;
   search?: string;
+  searchType?: TraceSearchType[];
+  issue?: TraceIssueFilter;
   userId?: string | null;
   /** Structured column filters combined with AND, pushed down to the store. */
   filters?: FilterState;

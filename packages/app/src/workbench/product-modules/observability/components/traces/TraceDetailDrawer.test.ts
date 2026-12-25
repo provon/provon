@@ -16,6 +16,7 @@ vi.mock('$lib/api/browser-client', () => ({
 }));
 vi.mock('$lib/api/traces', () => ({
   listConversationTraces: vi.fn(),
+  getConversationDetailSubject: vi.fn(),
   getTraceDetailSubject: vi.fn(),
   getSpan: vi.fn(),
 }));

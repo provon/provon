@@ -51,8 +51,8 @@ flowchart TD
 | Span              | Request, session root, tool call, step                   | Timing, model, tool, usage, errors |
 | Event / attribute | Messages, results, usage, status                         | Evidence payload on a span         |
 
-**Traces** section has three views — **Traces**, **Sessions**, **Users** — with **Tree** and
-**Trajectory** detail views. See [Explore traces](./explore.md).
+**Sessions** lists sessions (conversations) in the Workbench, with **Trajectory** and **Tree**
+detail views. See [Explore traces](./explore.md).
 
 ## Evidence prerequisites
 
@@ -86,7 +86,7 @@ An empty view means records are missing, not that the system is healthy.
 
 <Steps>
   <Step title="Evidence exists">
-    A trace appears under **Traces**, and **Sessions** when grouping matters.
+    A trace appears under **Sessions**.
   </Step>
   <Step title="Context is sufficient">
     Model, tools, timings, grouping visible; metadata-only traces miss Rule floors.

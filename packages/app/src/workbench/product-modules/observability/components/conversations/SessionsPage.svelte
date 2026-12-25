@@ -1,60 +1,63 @@
 <script lang="ts">
   import { browser } from '$app/environment';
   import { page } from '$app/state';
-import { untrack, tick } from 'svelte';
-import { defaultRowHeight } from '$lib/components/data-views/row-height-options';
-import type { FacetState, RowHeight } from '$lib/components/data-views/types';
-import type { FilterState } from '@provon/observability/list-filter';
-import SearchModeSelector from '$lib/components/ui/search-mode-selector/SearchModeSelector.svelte';
-import TimeRangeSelect from '$lib/components/ui/time-range-select/TimeRangeSelect.svelte';
-import { consoleTimeRangePresets, hasExplicitTimeRange } from '$lib/preferences/time-range-preference';
-import PageToolbar from '$lib/components/shell/PageToolbar.svelte';
-import ToolbarScrollTrack from '$lib/components/shell/ToolbarScrollTrack.svelte';
-import VolumeVisibilityToggle from '$lib/components/data-views/VolumeVisibilityToggle.svelte';
-import VolumeVisibilityMenuItem from '$lib/components/data-views/VolumeVisibilityMenuItem.svelte';
-import { retentionWindowLimitMs } from '$lib/workspace/retention-window';
-import PresetViewTabs, {
-  type PresetView,
-} from '$lib/components/data-views/PresetViewTabs.svelte';
-import TraceConsole from './TraceConsole.svelte';
-import TraceStatsChart from './TraceStatsChart.svelte';
-import {
-    defaultVisibleTraceColumns,
-    traceFacetStateToFilterState,
-    traceFilterStateForApi,
-    traceColumns,
-  } from './trace-console.view-model';
-import {
+  import { untrack, tick } from 'svelte';
+  import { defaultRowHeight } from '$lib/components/data-views/row-height-options';
+  import type { FacetState, RowHeight } from '$lib/components/data-views/types';
+  import {
+    completeFilterState,
+    encodeFilterState,
+    type FilterState,
+  } from '@provon/observability/list-filter';
+  import SearchModeSelector from '$lib/components/ui/search-mode-selector/SearchModeSelector.svelte';
+  import TimeRangeSelect from '$lib/components/ui/time-range-select/TimeRangeSelect.svelte';
+  import { consoleTimeRangePresets, hasExplicitTimeRange } from '$lib/preferences/time-range-preference';
+  import PageToolbar from '$lib/components/shell/PageToolbar.svelte';
+  import ToolbarScrollTrack from '$lib/components/shell/ToolbarScrollTrack.svelte';
+  import VolumeVisibilityToggle from '$lib/components/data-views/VolumeVisibilityToggle.svelte';
+  import VolumeVisibilityMenuItem from '$lib/components/data-views/VolumeVisibilityMenuItem.svelte';
+  import { retentionWindowLimitMs } from '$lib/workspace/retention-window';
+  import PresetViewTabs, {
+    type PresetView,
+  } from '$lib/components/data-views/PresetViewTabs.svelte';
+  import ConversationConsole from './ConversationConsole.svelte';
+  import TraceStatsChart from '../traces/TraceStatsChart.svelte';
+  import {
+    conversationColumns,
+    conversationFacetStateToTraceStatsQuery,
+    defaultVisibleConversationColumns,
+  } from './conversation-console.view-model';
+  import type { ConversationConsoleSnapshot } from './conversation-pagination.svelte';
+  import {
     traceSearchTypesForMode,
     type TraceSearchMode,
   } from '$lib/observability/trace-search-scope';
-import { traceSearchScopeOptions } from '../../client/trace-search-scope-options';
-import { patchCurrentUrlSearchParams, setOrDeleteSearchParam } from '$lib/utils/url-query';
-import type { TraceStats } from '@provon/observability/trace-summary/read-model';
-import type { TraceListItem } from '$lib/api/observability-read-model';
-import { defaultTimeRange, normalizeTimeRangeValue } from '@provon/observability/time-range';
-import { getTraceStats } from '$lib/api/traces';
-import { apiClient } from '$lib/api/browser-client';
-import Activity from '@lucide/svelte/icons/activity';
-import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
-import ShieldCheck from '@lucide/svelte/icons/shield-check';
-import { encodeCustomTimeRange, resolveTimeRange } from '@provon/observability/time-range';
-import type { TracePageSnapshot } from './pagination.svelte';
-import {
+  import { traceSearchScopeOptions } from '../../client/trace-search-scope-options';
+  import { patchCurrentUrlSearchParams, setOrDeleteSearchParam } from '$lib/utils/url-query';
+  import type { TraceStats } from '@provon/observability/trace-summary/read-model';
+  import type { ConversationListItem } from '$lib/api/observability-read-model';
+  import { defaultTimeRange, normalizeTimeRangeValue } from '@provon/observability/time-range';
+  import { getTraceStats } from '$lib/api/traces';
+  import { apiClient } from '$lib/api/browser-client';
+  import Activity from '@lucide/svelte/icons/activity';
+  import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+  import ShieldCheck from '@lucide/svelte/icons/shield-check';
+  import { encodeCustomTimeRange, resolveTimeRange } from '@provon/observability/time-range';
+  import {
     normalizeTraceIssueId,
     traceIssueLabel,
     traceIssueSummaries,
     type TraceIssueId,
-  } from './trace-issue-model';
-import type { TraceListSource } from '$lib/observability/list-source';
-import { writeTraceQueryState } from '$lib/observability/trace-query-state';
-import type { ListPagination } from '$lib/api/traces';
+  } from '../traces/trace-issue-model';
+  import type { ConversationListSource } from '$lib/observability/list-source';
+  import { writeTraceQueryState } from '$lib/observability/trace-query-state';
+  import type { ListPagination } from '$lib/api/traces';
 
-  type TraceConsoleHandle = {
+  type ConversationConsoleHandle = {
     refresh: () => void | Promise<void>;
     resetColumnSizing: () => void;
-    capture: () => { pagination: TracePageSnapshot; scroll: { top: number; left: number } };
-    restore: (snapshot: { pagination: TracePageSnapshot; scroll: { top: number; left: number } }) => Promise<void>;
+    capture: () => ConversationConsoleSnapshot;
+    restore: (snapshot: ConversationConsoleSnapshot) => Promise<void>;
   };
 
   let {
@@ -65,9 +68,9 @@ import type { ListPagination } from '$lib/api/traces';
     initialDateRange = defaultTimeRange,
     initialFacetState = {},
     initialFilterState = [],
-    initialTraceSummaries = null,
-    initialTracePagination = null,
-    initialTraceError = null,
+    initialConversationSummaries = null,
+    initialConversationPagination = null,
+    initialConversationError = null,
     initialTraceStats = null,
     initialTraceStatsError = null,
     initialIssue = 'all',
@@ -79,9 +82,9 @@ import type { ListPagination } from '$lib/api/traces';
     initialDateRange?: string;
     initialFacetState?: FacetState;
     initialFilterState?: FilterState;
-    initialTraceSummaries?: TraceListItem[] | null;
-    initialTracePagination?: ListPagination | null;
-    initialTraceError?: string | null;
+    initialConversationSummaries?: ConversationListItem[] | null;
+    initialConversationPagination?: ListPagination | null;
+    initialConversationError?: string | null;
     initialTraceStats?: TraceStats | null;
     initialTraceStatsError?: string | null;
     initialIssue?: TraceIssueId;
@@ -97,11 +100,11 @@ import type { ListPagination } from '$lib/api/traces';
   let showFilters = $state(untrack(() => initialFilterState.length > 0 || Object.values(initialFacetState).some((values) => values.length > 0)));
   let showTraceVolume = $state(true);
   let rowHeight = $state<RowHeight>(defaultRowHeight);
-  let visibleColumnIds = $state<string[]>(defaultVisibleTraceColumns());
+  let visibleColumnIds = $state<string[]>(defaultVisibleConversationColumns());
   let columnOrderIds = $state<string[]>([]);
   let traceSearchMode = $state<TraceSearchMode>(untrack(() => initialSearchMode));
   let selectedIssue = $state<TraceIssueId>(untrack(() => normalizeTraceIssueId(initialIssue)));
-  let traceConsoleRef = $state<TraceConsoleHandle | null>(null);
+  let sessionsConsoleRef = $state<ConversationConsoleHandle | null>(null);
   let sharedFacetState = $state<FacetState>(untrack(() => initialFacetState));
   let sharedFilterState = $state<FilterState>(untrack(() => initialFilterState));
   let traceStats = $state<TraceStats | null>(untrack(() => initialTraceStats));
@@ -122,29 +125,29 @@ import type { ListPagination } from '$lib/api/traces';
 
   const searchPlaceholder = $derived(
     traceSearchScopeOptions.find((option) => option.value === traceSearchMode)?.placeholder ??
-      'Search traces...',
+      'Search sessions...',
   );
-  const traceSource: TraceListSource = $derived.by(() => {
+  const conversationSource: ConversationListSource = $derived.by(() => {
     if (!queriesEnabled) return { kind: 'initialSummaries', summaries: [] };
-    if (initialTraceSummaries === null) {
+    if (initialConversationSummaries === null) {
       return { kind: 'remote', scope: { kind: 'project' } };
     }
     return {
       kind: 'initialSummaries',
-      summaries: initialTraceSummaries,
-      pagination: initialTracePagination ?? undefined,
+      summaries: initialConversationSummaries,
+      pagination: initialConversationPagination ?? undefined,
       scope: { kind: 'project' },
-      error: initialTraceError,
+      error: initialConversationError,
     };
   });
-  const traceEmptyMessage = $derived(
+  const conversationEmptyMessage = $derived(
     selectedIssue === 'all'
-      ? 'No traces match your query and filters.'
-      : `No ${traceIssueLabel(selectedIssue).toLowerCase()} traces match your query and filters.`,
+      ? 'No sessions match your query and filters.'
+      : `No ${traceIssueLabel(selectedIssue).toLowerCase()} sessions match your query and filters.`,
   );
   const activeFilterCount = $derived(
     Object.values(sharedFacetState).reduce((sum, values) => sum + values.length, 0) +
-      sharedFilterState.length,
+      completeFilterState(sharedFilterState).length,
   );
 
   $effect(() => {
@@ -161,8 +164,8 @@ import type { ListPagination } from '$lib/api/traces';
       patchCurrentUrlSearchParams((params) => {
         writeTraceQueryState(params, state);
         setOrDeleteSearchParam(params, 'issue', issue);
-        // Only strip view on the traces list page; trace detail pages rely on ?view=trajectory.
-        if (/\/traces$/.test(page.url.pathname)) {
+        // Only strip view on the sessions list page; detail pages rely on ?view=trajectory.
+        if (/\/sessions$/.test(page.url.pathname)) {
           params.delete('view');
         }
       });
@@ -216,7 +219,7 @@ import type { ListPagination } from '$lib/api/traces';
     return {
       query, dateRange, queryRange, traceSearchMode, selectedIssue,
       sharedFacetState, sharedFilterState, showFilters, showTraceVolume,
-      traceStats, traceStatsError, console: traceConsoleRef?.capture() ?? null,
+      traceStats, traceStatsError, console: sessionsConsoleRef?.capture() ?? null,
     };
   }
 
@@ -235,13 +238,13 @@ import type { ListPagination } from '$lib/api/traces';
     traceStats = state.traceStats;
     traceStatsError = state.traceStatsError;
     await tick();
-    if (state.console) await traceConsoleRef?.restore(state.console);
+    if (state.console) sessionsConsoleRef?.restore(state.console);
   }
 
   function triggerRefresh(): void {
     const nextRange = freezeRange(dateRange);
     if (nextRange === queryRange) {
-      void traceConsoleRef?.refresh();
+      void sessionsConsoleRef?.refresh();
       void loadTraceStats(query, traceSearchMode, queryRange, sharedFacetState, sharedFilterState);
     } else {
       queryRange = nextRange;
@@ -264,19 +267,20 @@ import type { ListPagination } from '$lib/api/traces';
     traceStatsError = null;
     try {
       const queryValue = searchValue.trim();
-      const facetFilters = traceFacetStateToFilterState(facets);
+      const statsFacet = conversationFacetStateToTraceStatsQuery(facets);
+      const filter = encodeFilterState([...statsFacet.filters, ...filters]);
       const result = await getTraceStats(client, {
         query: queryValue || undefined,
         searchType: queryValue ? traceSearchTypesForMode(mode) : undefined,
         range: normalizeTimeRangeValue(range, defaultTimeRange),
-        level: facetFilters.level,
+        level: statsFacet.level,
         issue: selectedIssue === 'all' ? undefined : selectedIssue,
-        ...traceFilterStateForApi([...facetFilters.filters, ...filters]),
+        ...(filter ? { filter } : {}),
       });
       if (requestId === traceStatsRequestId) traceStats = result;
     } catch (error) {
       if (requestId === traceStatsRequestId) {
-        traceStatsError = error instanceof Error ? error.message : 'Failed to load trace statistics.';
+        traceStatsError = error instanceof Error ? error.message : 'Failed to load session statistics.';
       }
     } finally {
       if (requestId === traceStatsRequestId) traceStatsLoading = false;
@@ -301,19 +305,19 @@ import type { ListPagination } from '$lib/api/traces';
   <PageToolbar
     bind:searchValue={query}
     searchPlaceholder={searchPlaceholder}
-    searchAriaLabel="Search traces"
+    searchAriaLabel="Search sessions"
     initialSearchOpen={Boolean(initialQuery)}
     bind:filtersOpen={showFilters}
     {activeFilterCount}
     showActionsSeparator={false}
-    columns={traceColumns}
+    columns={conversationColumns}
     bind:visibleColumnIds
     bind:columnOrderIds
-    onResetColumns={() => traceConsoleRef?.resetColumnSizing?.()}
+    onResetColumns={() => sessionsConsoleRef?.resetColumnSizing?.()}
     bind:rowHeight
     onRefresh={triggerRefresh}
-    refreshAriaLabel="Refresh trace evidence"
-    refreshLabel="Refresh trace evidence"
+    refreshAriaLabel="Refresh sessions"
+    refreshLabel="Refresh sessions"
   >
     {#snippet actionsStart()}
       <TimeRangeSelect
@@ -346,11 +350,11 @@ import type { ListPagination } from '$lib/api/traces';
     {/snippet}
 
     {#snippet actions()}
-      <VolumeVisibilityToggle bind:show={showTraceVolume} label="trace volume" />
+      <VolumeVisibilityToggle bind:show={showTraceVolume} label="session volume" />
     {/snippet}
 
     {#snippet menuItems()}
-      <VolumeVisibilityMenuItem bind:show={showTraceVolume} label="trace volume" />
+      <VolumeVisibilityMenuItem bind:show={showTraceVolume} label="session volume" />
     {/snippet}
   </PageToolbar>
 
@@ -365,10 +369,10 @@ import type { ListPagination } from '$lib/api/traces';
   {/if}
 
   {#key projectId}
-    <TraceConsole
-      bind:this={traceConsoleRef}
+    <ConversationConsole
+      bind:this={sessionsConsoleRef}
       {projectId}
-      source={traceSource}
+      source={conversationSource}
       bind:query
       bind:dateRange
       bind:showFilters
@@ -377,10 +381,11 @@ import type { ListPagination } from '$lib/api/traces';
       bind:rowHeight
       bind:visibleColumnIds
       bind:columnOrderIds
-      bind:searchMode={traceSearchMode}
-      emptyMessage={traceEmptyMessage}
+      searchMode={traceSearchMode}
       issue={selectedIssue === 'all' ? undefined : selectedIssue}
       {queryRange}
+      tablePreferencesKey="observability.sessions.v2"
+      emptyMessage={conversationEmptyMessage}
     />
   {/key}
 </div>

@@ -197,7 +197,12 @@ function spanReader(
     }),
   );
   const listTraceSpansByKeys = vi.fn(async (): Promise<OTelSpan[]> => []);
-  return { listTraceSpansForTraceIds, listTraceSpansByKeys } satisfies TracePayloadReader;
+  const getConversationSpan = vi.fn(async (): Promise<OTelSpan | null> => null);
+  return {
+    listTraceSpansForTraceIds,
+    listTraceSpansByKeys,
+    getConversationSpan,
+  } satisfies TracePayloadReader;
 }
 
 const outlinePairs = (messages: readonly { role: string; preview: string | null }[]) =>
@@ -490,6 +495,51 @@ describe('projectTrajectoryPage (pure projection)', () => {
       traceId: 'trace-b',
       spanId: 'llm-b1',
     });
+  });
+
+  it('does not repeat an unchanged system prompt across stateless turns', () => {
+    const system = {
+      role: 'system',
+      parts: [{ type: 'text', content: 'You are the reviewer subagent.' }],
+    };
+    const firstUser = { role: 'user', content: 'Review the contract.' };
+    const secondUser = { role: 'user', content: 'Confirm the outcome.' };
+    const rows: TraceSummary[] = [
+      row('trace-a', 10, 'conv-stateless'),
+      row('trace-b', 20, 'conv-stateless'),
+    ];
+    const spans = [
+      chatCall({
+        traceId: 'trace-a',
+        spanId: 'llm-a',
+        startMs: 10,
+        inputMessages: [system, firstUser],
+        outputMessages: [{ role: 'assistant', content: 'Done.' }],
+      }),
+      chatCall({
+        traceId: 'trace-b',
+        spanId: 'llm-b',
+        startMs: 20,
+        inputMessages: [system, secondUser],
+        outputMessages: [{ role: 'assistant', content: 'Recorded.' }],
+      }),
+    ];
+
+    const page = projectTrajectoryPage(rows, spanMap(spans), {
+      limit: 50,
+      hasMoreOlder: false,
+      hasMoreNewer: false,
+    });
+
+    const steps = page.turns.flatMap((turn) => turn.steps);
+    expect(steps).toHaveLength(2);
+    expect(outlinePairs(steps[0]?.input_messages ?? [])).toEqual([
+      ['system', 'You are the reviewer subagent.'],
+      ['user', 'Review the contract.'],
+    ]);
+    expect(outlinePairs(steps[1]?.input_messages ?? [])).toEqual([
+      ['user', 'Confirm the outcome.'],
+    ]);
   });
 
   it('groups consecutive tool-loop model calls into multiple steps of one turn', () => {

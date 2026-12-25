@@ -6,7 +6,7 @@
   import { formatDate } from '$lib/utils/format';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import { findingActionState } from './finding-actions';
-  import { evidenceTraceHref } from './finding-evidence-links';
+  import { evidenceSessionHref } from './finding-evidence-links';
   import {
     findingSeverityBadgeVariant,
     findingSeverityLabel,
@@ -404,7 +404,7 @@
             </div>
             <div class="flex flex-col gap-2 p-3">
               {#each finding.evidence as item, index (index)}
-                {@const evidenceUrl = evidenceTraceHref(projectSlug, item)}
+                {@const evidenceUrl = evidenceSessionHref(projectSlug, item)}
                 <div class="rounded-md border border-border/60 bg-muted/40 p-3">
                   <div class="flex min-w-0 items-center gap-2">
                     <span class="min-w-0 truncate text-label font-semibold text-foreground">
@@ -636,8 +636,8 @@
             </div>
             <div class="flex flex-col">
               {#each visibleConversations as occurrence (occurrence.conversationId)}
-                {@const traceUrl = occurrence.latestTraceId
-                  ? workspaceProjectRoutes.trace(projectSlug, occurrence.latestTraceId)
+                {@const sessionUrl = occurrence.conversationId
+                  ? workspaceProjectRoutes.session(projectSlug, occurrence.conversationId)
                   : null}
                 {@const detectionCount = getFindingOccurrenceDetectionCount(occurrence)}
                 <div
@@ -667,13 +667,13 @@
                   >
                     {formatDate(getFindingOccurrenceLastDetectedAt(occurrence))}
                   </span>
-                  {#if traceUrl}
+                  {#if sessionUrl}
                     <a
                       class="inline-flex shrink-0 items-center gap-1 text-caption text-primary hover:underline"
-                      href={traceUrl}
-                      title="Open trace"
+                      href={sessionUrl}
+                      title="Open session"
                     >
-                      Trace <ExternalLink class="size-3" />
+                      Session <ExternalLink class="size-3" />
                     </a>
                   {/if}
                 </div>

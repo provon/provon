@@ -128,6 +128,10 @@ export function createTenantAwareObservabilityServices(
         router.withContext(projectId, (observability) =>
           observability.traceStore.getSpan(projectId, traceId, spanId),
         ),
+      getConversationSpan: (projectId, conversationId, spanId, opts) =>
+        router.withContext(projectId, (observability) =>
+          observability.traceStore.getConversationSpan(projectId, conversationId, spanId, opts),
+        ),
       listSpans: (projectId, opts) =>
         router.withContext(projectId, (observability) =>
           observability.traceStore.listSpans(projectId, opts),

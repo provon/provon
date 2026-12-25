@@ -26,7 +26,8 @@
   let { data } = $props();
   const projectId = $derived(data.projectId);
   const projectSlug = $derived(data.projectSlug);
-  const traceId = $derived(data.traceId as string);
+  const routeConversationId = $derived(data.conversationId as string);
+  const anchorTraceId = $derived((data.anchorTraceId as string | null | undefined) ?? null);
   const anchorEventId = $derived((data.anchorEventId as string | null | undefined) ?? null);
   const anchorStepIndex = $derived(
     (data.anchorStepIndex as number | null | undefined) ?? null,
@@ -36,8 +37,8 @@
   let anchorsApplied = false;
   let anchorRequest: AbortController | null = null;
   const session = createTraceDetailSession(() => apiClient.withProject(projectId));
-  const conversationId = $derived(session.conversationId);
   let openKey: string | null = null;
+  let routedSpanId = $state<string | null>(null);
   let routerReady = $state(false);
   let providerCatalog = $state(EMPTY_GATEWAY_PROVIDER_CATALOG);
 
@@ -71,21 +72,27 @@
 
   $effect(() => {
     const active = view;
-    const key = JSON.stringify([projectId, traceId, data.spanId, anchorStepIndex, anchorEventId]);
+    const key = JSON.stringify([
+      projectId,
+      routeConversationId,
+      data.spanId,
+      anchorStepIndex,
+      anchorEventId,
+      anchorTraceId,
+    ]);
     const target = {
-      traceId,
+      conversationId: routeConversationId,
       anchorSpanId: data.spanId,
-      startedAt: data.anchorStartedAt,
-      conversationId: data.anchorConversationId,
+      anchorTraceId,
     };
     untrack(() => {
       if (key !== openKey) {
         openKey = key;
+        routedSpanId = (data.spanId as string | null | undefined) ?? null;
         anchorsApplied = false;
         anchorRequest?.abort();
         anchorNotice = null;
-        void session.openTrace(target, active);
-        if (active === 'tree' && anchorStepIndex !== null) void session.loadView('trajectory');
+        void session.openConversation(target, active);
       } else {
         void session.loadView(active);
       }
@@ -128,7 +135,7 @@
   function selectedStepIndex(): number {
     return findTrajectoryStepIndex(
       session.turns,
-      session.selectedSpanTraceId ?? traceId,
+      session.selectedSpanTraceId ?? session.trace?.traceId ?? '',
       session.selectedSpanId,
     );
   }
@@ -172,7 +179,6 @@
   });
 
   $effect(() => {
-    const id = traceId;
     const stepIndex = anchorStepIndex;
     const eventId = data.spanId ? null : anchorEventId;
     if (anchorsApplied || (stepIndex === null && eventId === null)) return;
@@ -186,11 +192,15 @@
         selectSpan(step.model_call.span_id, step.model_call.trace_id);
         requestAnchorScroll();
       } else {
-        anchorNotice = `Step ${stepIndex + 1} not found in this trace.`;
+        anchorNotice = `Step ${stepIndex + 1} not found in this session.`;
       }
       return;
     }
-    if (eventId !== null) void resolveEventAnchor(id, eventId);
+    if (eventId !== null) {
+      const eventTraceId = anchorTraceId ?? session.trace?.traceId ?? null;
+      if (eventTraceId) void resolveEventAnchor(eventTraceId, eventId);
+      else anchorNotice = 'Span not found';
+    }
   });
 
   async function resolveEventAnchor(anchorTraceId: string, eventId: string): Promise<void> {
@@ -232,7 +242,7 @@
     }
   }
 
-  const breadcrumbLabel = $derived.by(() => session.trace?.traceId ?? traceId);
+  const breadcrumbLabel = $derived(session.conversationId ?? routeConversationId);
 
   $effect(() => {
     setPageBreadcrumb({ label: breadcrumbLabel, pathname: page.url.pathname });
@@ -246,15 +256,19 @@
 
   function selectSpan(spanId: string, traceIdParam?: string): void {
     if (!spanId) return;
-    const effectiveTraceId = traceIdParam ?? traceId;
+    const effectiveTraceId = traceIdParam ?? session.trace?.traceId ?? null;
     if (!effectiveTraceId) return;
     session.selectSpan(spanId, effectiveTraceId);
 
-    if (!routerReady || (effectiveTraceId === traceId && data.spanId === spanId)) return;
+    if (!routerReady || routedSpanId === spanId) return;
+    routedSpanId = spanId;
     replaceState(
-      workspaceProjectRoutes.traceSpan(projectSlug, effectiveTraceId, spanId, {
-        search: page.url.searchParams,
-      }),
+      workspaceProjectRoutes.sessionSpan(
+        projectSlug,
+        session.conversationId ?? routeConversationId,
+        spanId,
+        { search: page.url.searchParams },
+      ),
       page.state,
     );
   }
@@ -280,7 +294,7 @@
   <div class="min-h-0 min-w-0 flex-1">
     <TraceDetailView
       trace={session.trace}
-      {traceId}
+      traceId={session.trace?.traceId ?? anchorTraceId}
       spanSummaries={session.spanSummaries}
       totalSpanCount={session.totalSpanCount}
       loadingSubject={session.loadingSubject}
@@ -289,7 +303,7 @@
       loadingTreePage={session.loadingTreePage}
       treePageError={session.treePageError}
       onLoadMoreTreeSpans={session.loadMoreTreeSpans}
-      onLoadConversationSpans={conversationId && !session.subject
+      onLoadConversationSpans={routeConversationId && !session.subject
         ? () => session.loadView('trajectory')
         : null}
       selectedSpanId={session.selectedSpanId}
@@ -301,7 +315,7 @@
       onSelectSpan={selectSpan}
       {view}
       onViewChange={handleViewChange}
-      {conversationId}
+      conversationId={session.conversationId ?? routeConversationId}
       trajectoryTurns={session.turns}
       trajectoryLoading={session.trajectoryLoading}
       trajectoryError={session.trajectoryError}

@@ -82,6 +82,8 @@ import X from '@lucide/svelte/icons/x';
   let open = $state(false);
   let datePickerOpen = $state(false);
   let draftRange = $state<DateRange>({ start: undefined, end: undefined });
+  let draftStartDateInput = $state('');
+  let draftEndDateInput = $state('');
   let draftStartTimeInput = $state('00:00:00');
   let draftEndTimeInput = $state('23:59:59');
   let relativeInput = $state('');
@@ -141,12 +143,21 @@ import X from '@lucide/svelte/icons/x';
     if (relativeRange) return formatRelativeRangeLabel(relativeRange);
     return value;
   });
-  const draftStartDateLabel = $derived(draftRange.start ? formatDateInput(draftRange.start) : '');
-  const draftEndDateLabel = $derived(draftRange.end ? formatDateInput(draftRange.end) : '');
-  const today = $derived.by(() => {
+  function currentCalendarDate(): CalendarDate {
     const now = new Date();
     return new CalendarDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
-  });
+  }
+
+  const today = $derived(currentCalendarDate());
+  const draftStartDateInvalid = $derived(
+    draftStartDateInput.trim() !== '' && parseDateInput(draftStartDateInput) === null,
+  );
+  const draftEndDateInvalid = $derived(
+    draftEndDateInput.trim() !== '' && parseDateInput(draftEndDateInput) === null,
+  );
+  const canApplyCustomRange = $derived(
+    parseDateInput(draftStartDateInput) !== null && parseDateInput(draftEndDateInput) !== null,
+  );
 
   function startOfLocalDay(ms: number): number {
     const date = new Date(ms);
@@ -181,6 +192,19 @@ import X from '@lucide/svelte/icons/x';
     return `${date.year}/${pad2(date.month)}/${pad2(date.day)}`;
   }
 
+  function parseDateInput(input: string): CalendarDate | null {
+    const match = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(input.trim());
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const date = new CalendarDate(year, month, day);
+    // The CalendarDate constructor clamps out-of-range months/days instead of
+    // rejecting them, so verify the round trip to reject e.g. 2026/02/30.
+    if (date.year !== year || date.month !== month || date.day !== day) return null;
+    return date;
+  }
+
   function formatTimeInput(ms: number): string {
     const date = new Date(ms);
     return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
@@ -192,10 +216,11 @@ import X from '@lucide/svelte/icons/x';
   }
 
   function setDraftFromMs(startMs: number, endMs: number) {
-    draftRange = {
-      start: msToDateValue(startMs),
-      end: msToDateValue(endMs),
-    };
+    const start = msToDateValue(startMs);
+    const end = msToDateValue(endMs);
+    draftRange = { start, end };
+    draftStartDateInput = formatDateInput(start);
+    draftEndDateInput = formatDateInput(end);
     draftStartTimeInput = formatTimeInput(startMs);
     draftEndTimeInput = formatTimeInput(endMs);
   }
@@ -219,6 +244,8 @@ import X from '@lucide/svelte/icons/x';
     }
 
     draftRange = { start: undefined, end: undefined };
+    draftStartDateInput = '';
+    draftEndDateInput = '';
     draftStartTimeInput = '00:00:00';
     draftEndTimeInput = '23:59:59';
   }
@@ -305,12 +332,32 @@ import X from '@lucide/svelte/icons/x';
 
   function clearDraftStart() {
     draftRange = { start: undefined, end: draftRange.end };
+    draftStartDateInput = '';
     customRangeError = null;
   }
 
   function clearDraftEnd() {
     draftRange = { start: draftRange.start, end: undefined };
+    draftEndDateInput = '';
     customRangeError = null;
+  }
+
+  function syncDraftDatesFromRange(range: DateRange) {
+    draftStartDateInput = range.start ? formatDateInput(range.start) : '';
+    draftEndDateInput = range.end ? formatDateInput(range.end) : '';
+    customRangeError = null;
+  }
+
+  function updateDraftStartDate(next: string) {
+    draftStartDateInput = next;
+    customRangeError = null;
+    draftRange = { start: parseDateInput(next) ?? undefined, end: draftRange.end };
+  }
+
+  function updateDraftEndDate(next: string) {
+    draftEndDateInput = next;
+    customRangeError = null;
+    draftRange = { start: draftRange.start, end: parseDateInput(next) ?? undefined };
   }
 
   function parseTimeInput(
@@ -356,18 +403,24 @@ import X from '@lucide/svelte/icons/x';
   }
 
   function applyCustomRange() {
-    if (!draftRange.start || !draftRange.end) {
+    if (!draftStartDateInput.trim() || !draftEndDateInput.trim()) {
       customRangeError = 'Select start and end dates.';
       return;
     }
+    const startDate = parseDateInput(draftStartDateInput);
+    const endDate = parseDateInput(draftEndDateInput);
+    if (!startDate || !endDate) {
+      customRangeError = 'Use dates as YYYY/MM/DD.';
+      return;
+    }
 
-    const startMs = dateTimeMs(draftRange.start, draftStartTimeInput, {
+    const startMs = dateTimeMs(startDate, draftStartTimeInput, {
       hours: 0,
       minutes: 0,
       seconds: 0,
       milliseconds: 0,
     });
-    const endMs = dateTimeMs(draftRange.end, draftEndTimeInput, {
+    const endMs = dateTimeMs(endDate, draftEndTimeInput, {
       hours: 23,
       minutes: 59,
       seconds: 59,
@@ -375,6 +428,10 @@ import X from '@lucide/svelte/icons/x';
     });
     if (startMs === null || endMs === null) {
       customRangeError = 'Use time as HH:mm or HH:mm:ss.';
+      return;
+    }
+    if (endDate.compare(currentCalendarDate()) > 0) {
+      customRangeError = 'End date cannot be in the future.';
       return;
     }
     if (startMs > endMs) {
@@ -536,6 +593,7 @@ import X from '@lucide/svelte/icons/x';
           <div class="min-h-0 flex-1 overflow-y-auto">
             <RangeCalendar
             bind:value={draftRange}
+            onValueChange={syncDraftDatesFromRange}
             minValue={calendarMinDate}
             maxValue={today}
             numberOfMonths={1}
@@ -561,10 +619,13 @@ import X from '@lucide/svelte/icons/x';
               </div>
               <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_5.25rem] gap-1.5">
                 <Input
-                  value={draftStartDateLabel}
-                  readonly
-                  placeholder="Select date"
+                  bind:value={draftStartDateInput}
+                  aria-label="Start date"
+                  aria-invalid={customRangeError || draftStartDateInvalid ? 'true' : undefined}
+                  autocomplete="off"
+                  placeholder="YYYY/MM/DD"
                   class="h-8 rounded-md border-border bg-background text-body font-medium shadow-none md:text-body"
+                  oninput={(event) => updateDraftStartDate(event.currentTarget.value)}
                 />
                 <Input
                   bind:value={draftStartTimeInput}
@@ -599,10 +660,13 @@ import X from '@lucide/svelte/icons/x';
               </div>
               <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_5.25rem] gap-1.5">
                 <Input
-                  value={draftEndDateLabel}
-                  readonly
-                  placeholder="Select date"
+                  bind:value={draftEndDateInput}
+                  aria-label="End date"
+                  aria-invalid={customRangeError || draftEndDateInvalid ? 'true' : undefined}
+                  autocomplete="off"
+                  placeholder="YYYY/MM/DD"
                   class="h-8 rounded-md border-border bg-background text-body font-medium shadow-none md:text-body"
+                  oninput={(event) => updateDraftEndDate(event.currentTarget.value)}
                 />
                 <Input
                   bind:value={draftEndTimeInput}
@@ -637,7 +701,7 @@ import X from '@lucide/svelte/icons/x';
               type="button"
               size="sm"
               class="h-8 rounded-md px-3 text-body font-medium shadow-none"
-              disabled={!draftRange.start || !draftRange.end}
+              disabled={!canApplyCustomRange}
               onclick={applyCustomRange}
             >
               Apply

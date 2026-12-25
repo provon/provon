@@ -194,6 +194,20 @@ class AppendOnlyTraceStore implements TraceStore {
     return (await this.reader(projectId)).getSpan(projectId, traceId, spanId, opts);
   }
 
+  async getConversationSpan(
+    projectId: string,
+    conversationId: string,
+    spanId: string,
+    opts?: Pick<TraceReadOptions, 'signal' | 'range'>,
+  ): Promise<OTelSpan | null> {
+    return (await this.reader(projectId)).getConversationSpan(
+      projectId,
+      conversationId,
+      spanId,
+      opts,
+    );
+  }
+
   async listSpans(projectId: string, opts?: SpanListOptions): Promise<SpanListResult> {
     return (await this.reader(projectId)).listSpans(projectId, opts);
   }

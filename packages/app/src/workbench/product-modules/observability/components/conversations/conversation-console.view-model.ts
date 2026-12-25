@@ -1,10 +1,9 @@
 /**
  * View-model for the Sessions (conversation) console.
  *
- * Mirrors `trace-console.view-model.ts` — pure data shaping split out of the
- * component — but one row per conversation instead of one per trace. The
- * conversation list is the entry point into the fused trace/conversation detail
- ** view, which opens in the Trajectory view.
+ * Pure data shaping split out of the component: one row per conversation
+ * instead of one per trace. The conversation list is the entry point into the
+ * fused trace/conversation detail view, which opens in the Trajectory view.
  */
 import {
   applyTypedFilterState,
@@ -34,6 +33,22 @@ import {
 import type { ListConversationsParams } from '$lib/api/traces';
 import type { TraceStatus } from '@provon/observability/conversation/trace-snapshot';
 import type { ConversationListItem } from '$lib/api/observability-read-model';
+import type { TraceLevelFilter } from '@provon/observability/trace-summary/read-model';
+
+export type ConversationConsoleViewState = 'loading' | 'empty' | 'data';
+
+/**
+ * Keep the current rows on screen during interactive refreshes; only an empty
+ * list swaps to the skeleton or the empty state. A settled zero-row result is
+ * an empty state rather than a table with a "0–0" footer.
+ */
+export function conversationConsoleViewState(options: {
+  loading: boolean;
+  conversationCount: number;
+}): ConversationConsoleViewState {
+  if (options.loading) return options.conversationCount > 0 ? 'data' : 'loading';
+  return options.conversationCount > 0 ? 'data' : 'empty';
+}
 
 export interface ConversationConsoleRow {
   key: string;
@@ -55,13 +70,15 @@ export interface ConversationConsoleRow {
   userId: string;
   userValues: string[];
   statusMessage: string;
+  input: string | null;
+  output: string | null;
   searchable: string;
 }
 
 /**
  * Columns that are declared on the list view for filtering/faceting but must
  * not appear as table columns. `status` is rendered by the console's
- * `indexContent` slot on the leading index column, matching TraceConsole.
+ * `indexContent` slot on the leading index column.
  */
 const HIDDEN_CONVERSATION_LIST_COLUMN_IDS = new Set(['status']);
 
@@ -84,7 +101,7 @@ export const conversationFilterColumns: FilterColumnDef[] = [
   {
     id: 'conversationId',
     label: 'Conversation ID',
-    type: 'stringOptions',
+    type: 'string',
     param: 'conversationId',
   },
   { id: 'model', label: 'Model', type: 'arrayOptions', param: 'model', optionsKey: 'modelValues' },
@@ -194,7 +211,7 @@ export function conversationFacetStateToFilterState(
         type: 'stringOptions',
         column: 'status',
         operator: 'any of',
-        value: values,
+        value: values.map((value) => value.toUpperCase()),
       });
       continue;
     }
@@ -205,6 +222,36 @@ export function conversationFacetStateToFilterState(
     );
   }
   return { filters };
+}
+
+const TRACE_LEVEL_FILTERS = new Set<string>(['ok', 'error', 'unknown']);
+
+/**
+ * Conversation facets that also narrow the trace-stats panel: conversation
+ * status maps to the trace level filter, while model and user stay structured
+ * filters understood by the trace summary query.
+ */
+export function conversationFacetStateToTraceStatsQuery(state: FacetState): {
+  level?: TraceLevelFilter[];
+  filters: FilterState;
+} {
+  const levels = [
+    ...new Set(
+      (state.level ?? [])
+        .map((value) => value.trim().toLowerCase())
+        .filter((value): value is TraceLevelFilter => TRACE_LEVEL_FILTERS.has(value)),
+    ),
+  ];
+  const filters: FilterState = [];
+  const models = normalizeFacetValues(state.model);
+  if (models) {
+    filters.push({ type: 'arrayOptions', column: 'model', operator: 'any of', value: models });
+  }
+  const userIds = normalizeFacetValues(state.userId);
+  if (userIds) {
+    filters.push({ type: 'stringOptions', column: 'userId', operator: 'any of', value: userIds });
+  }
+  return { level: levels.length > 0 ? levels : undefined, filters };
 }
 
 export function conversationFilterValue(
@@ -299,6 +346,8 @@ function conversationToRow(conversation: ConversationListItem): ConversationCons
     userId: displayValueList(userValues),
     userValues,
     statusMessage,
+    input: conversation.inputPreview,
+    output: conversation.outputPreview,
   } satisfies Omit<ConversationConsoleRow, 'searchable'>;
   return {
     ...base,
@@ -310,6 +359,8 @@ function conversationToRow(conversation: ConversationListItem): ConversationCons
       ...userValues,
       base.status,
       base.statusMessage,
+      base.input ?? '',
+      base.output ?? '',
     ]),
   };
 }

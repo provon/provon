@@ -124,7 +124,12 @@ function spanReader(
     }),
   );
   const listTraceSpansByKeys = vi.fn(async (): Promise<OTelSpan[]> => []);
-  return { listTraceSpansForTraceIds, listTraceSpansByKeys } satisfies TracePayloadReader;
+  const getConversationSpan = vi.fn(async (): Promise<OTelSpan | null> => null);
+  return {
+    listTraceSpansForTraceIds,
+    listTraceSpansByKeys,
+    getConversationSpan,
+  } satisfies TracePayloadReader;
 }
 
 describe('buildConversationSpanForest (pure projection)', () => {

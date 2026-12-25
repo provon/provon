@@ -57,6 +57,19 @@ export interface TraceDetailSubjectOptions {
   signal?: AbortSignal;
 }
 
+export interface ConversationDetailSubjectOptions {
+  /** Selected span inside the conversation; anchors the window to its trace. */
+  anchorSpanId?: string;
+  /**
+   * Trace anchor hint for deep links that know the owning trace (for example
+   * an event or step anchor). Validated against the conversation before use.
+   */
+  anchorTraceId?: string;
+  /** Turn page size for the initial trajectory window. */
+  trajectoryLimit?: number;
+  signal?: AbortSignal;
+}
+
 export interface TraceDetailSubject {
   /**
    * Normalized logical stream id: the anchor trace's explicit `conversation_id`
@@ -102,6 +115,16 @@ export class TraceSubjectAnchorNotFoundError extends Error {
   }
 }
 
+/** Thrown when a conversation has no traces. The API maps this to 404. */
+export class ConversationDetailNotFoundError extends Error {
+  readonly conversationId: string;
+  constructor(conversationId: string) {
+    super(`conversation ${conversationId} not found`);
+    this.name = 'ConversationDetailNotFoundError';
+    this.conversationId = conversationId;
+  }
+}
+
 const DEFAULT_TRAJECTORY_LIMIT = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Upper bound on full span payloads returned for the detail pane. */
@@ -128,11 +151,52 @@ export async function getTraceDetailSubject(
     trajectoryLimit,
     opts,
   );
+  return loadDetailSubject(stores, projectId, resolution, {
+    anchorSpanId: opts.anchorSpanId,
+    trajectoryLimit,
+    signal: opts.signal,
+  });
+}
 
+/**
+ * Resolve the detail subject from the conversation identity itself (the
+ * standalone Session page URL). The anchor trace is the trace that owns the
+ * selected span when one is given, otherwise the supplied trace hint, otherwise
+ * the conversation's newest trace. A trace id without an explicit conversation
+ * id is accepted as its own single-trace stream.
+ */
+export async function getConversationDetailSubject(
+  stores: DetailSubjectDependencies,
+  projectId: string,
+  conversationId: string,
+  opts: ConversationDetailSubjectOptions = {},
+): Promise<TraceDetailSubject> {
+  const trajectoryLimit = clampInt(opts.trajectoryLimit, DEFAULT_TRAJECTORY_LIMIT);
+  const resolution = await resolveConversationDetailWindow(
+    stores,
+    projectId,
+    conversationId,
+    trajectoryLimit,
+    opts,
+  );
+  return loadDetailSubject(stores, projectId, resolution, {
+    anchorSpanId: opts.anchorSpanId?.trim() || undefined,
+    trajectoryLimit,
+    signal: opts.signal,
+  });
+}
+
+async function loadDetailSubject(
+  stores: DetailSubjectDependencies,
+  projectId: string,
+  resolution: DetailAnchorResolution,
+  opts: { anchorSpanId?: string; trajectoryLimit: number; signal?: AbortSignal },
+): Promise<TraceDetailSubject> {
+  const anchorTraceId = resolution.anchorRow.trace_id;
   // Hydrate only the traces the anchor-centered page is likely to show, then
   // derive the Tree and Trajectory from that same window.
   const window = await readTrajectoryWindowPage(stores, projectId, resolution.traceRows, {
-    limit: trajectoryLimit,
+    limit: opts.trajectoryLimit,
     anchorTraceId,
     anchorSpanId: opts.anchorSpanId,
     hasMoreOlder: resolution.hasMoreOlder,
@@ -232,6 +296,163 @@ async function resolveDetailWindow(
     traceRows: scope.rows,
     hasMoreOlder: scope.hasMoreOlder,
     hasMoreNewer: scope.hasMoreNewer,
+  };
+}
+
+async function resolveConversationDetailWindow(
+  stores: DetailSubjectDependencies,
+  projectId: string,
+  conversationId: string,
+  trajectoryLimit: number,
+  opts: ConversationDetailSubjectOptions,
+): Promise<DetailAnchorResolution> {
+  const conversationFilter = conversationIdFilter(conversationId);
+
+  // A selected span identifies its owning trace, so a deep link can anchor the
+  // conversation window at the trace that actually contains the span.
+  const anchorSpanId = opts.anchorSpanId?.trim();
+  if (anchorSpanId) {
+    const span = await stores.tracePayloadReader.getConversationSpan(
+      projectId,
+      conversationId,
+      anchorSpanId,
+      { signal: opts.signal },
+    );
+    if (span) {
+      const anchorRow = await locateConversationRow(
+        stores,
+        projectId,
+        conversationFilter,
+        span.trace_id,
+      );
+      if (anchorRow) {
+        return scopeConversationAroundAnchor(
+          stores,
+          projectId,
+          conversationId,
+          anchorRow,
+          trajectoryLimit,
+        );
+      }
+    }
+  }
+
+  const hintTraceId = opts.anchorTraceId?.trim();
+  if (hintTraceId) {
+    const anchorRow = await locateConversationRow(
+      stores,
+      projectId,
+      conversationFilter,
+      hintTraceId,
+    );
+    if (anchorRow) {
+      return scopeConversationAroundAnchor(
+        stores,
+        projectId,
+        conversationId,
+        anchorRow,
+        trajectoryLimit,
+      );
+    }
+  }
+
+  const [newestRow] = await stores.summaryQueryService.listTraces(projectId, {
+    limit: 1,
+    filters: [conversationFilter],
+  });
+  if (newestRow) {
+    return scopeConversationAroundAnchor(
+      stores,
+      projectId,
+      conversationId,
+      newestRow,
+      trajectoryLimit,
+    );
+  }
+
+  // A trace without an explicit conversation id is its own single-trace
+  // stream (the same fallback `conversationIdForSpan` applies during trajectory
+  // projection). Accept its trace id as the session id; a trace id that belongs
+  // to an explicit conversation resolves to that conversation instead.
+  const fallbackRow = await locateTraceRow(stores, projectId, conversationId);
+  if (fallbackRow) {
+    const explicitConversationId = fallbackRow.conversation_id?.trim();
+    if (explicitConversationId) {
+      return scopeConversationAroundAnchor(
+        stores,
+        projectId,
+        explicitConversationId,
+        fallbackRow,
+        trajectoryLimit,
+      );
+    }
+    return {
+      anchorRow: fallbackRow,
+      conversationId,
+      hasExplicitConversation: false,
+      traceRows: [fallbackRow],
+      hasMoreOlder: false,
+      hasMoreNewer: false,
+    };
+  }
+
+  throw new ConversationDetailNotFoundError(conversationId);
+}
+
+async function scopeConversationAroundAnchor(
+  stores: DetailSubjectDependencies,
+  projectId: string,
+  conversationId: string,
+  anchorRow: TraceSummary,
+  trajectoryLimit: number,
+): Promise<DetailAnchorResolution> {
+  const scope = await collectTrajectoryTraceScope(stores, projectId, conversationId, {
+    anchorTraceId: anchorRow.trace_id,
+    anchorRow,
+    traceLimit: trajectoryLimit + 1,
+  });
+  return {
+    anchorRow: scope.anchorRow ?? anchorRow,
+    conversationId,
+    hasExplicitConversation: true,
+    traceRows: scope.rows,
+    hasMoreOlder: scope.hasMoreOlder,
+    hasMoreNewer: scope.hasMoreNewer,
+  };
+}
+
+async function locateConversationRow(
+  stores: DetailSubjectDependencies,
+  projectId: string,
+  conversationFilter: ReturnType<typeof conversationIdFilter>,
+  traceId: string,
+): Promise<TraceSummary | undefined> {
+  const [row] = await stores.summaryQueryService.listTraces(projectId, {
+    limit: 1,
+    traceIds: [traceId],
+    filters: [conversationFilter],
+  });
+  return row;
+}
+
+async function locateTraceRow(
+  stores: DetailSubjectDependencies,
+  projectId: string,
+  traceId: string,
+): Promise<TraceSummary | undefined> {
+  const [row] = await stores.summaryQueryService.listTraces(projectId, {
+    limit: 1,
+    traceIds: [traceId],
+  });
+  return row;
+}
+
+function conversationIdFilter(conversationId: string) {
+  return {
+    type: 'stringOptions' as const,
+    column: 'conversationId',
+    operator: 'any of' as const,
+    value: [conversationId],
   };
 }
 

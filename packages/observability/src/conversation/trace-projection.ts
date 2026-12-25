@@ -2,7 +2,11 @@ import type { JsonValue, OTelSpan } from '@provon/telemetry-schema';
 import type { TraceSummary } from '../trace-summary/query-service.js';
 import { buildTraceSemanticProjection } from '../trace/semantic-projection.js';
 import type { TraceSemanticStep } from '../trace/semantic-projection.js';
-import { continuationInputDelta, isMessagePrefix } from './message-continuity.js';
+import {
+  continuationInputDelta,
+  introducedInputMessages,
+  isMessagePrefix,
+} from './message-continuity.js';
 import type {
   ConversationTraceSnapshot,
   ConversationTraceSpanSummary,
@@ -221,12 +225,10 @@ function belongsToTranscript(
 }
 
 function inputDelta(previous: InferenceCallSnapshot, current: InferenceCallSnapshot): JsonValue[] {
-  return (
-    continuationInputDelta(
-      previous.input_messages,
-      previous.output_messages,
-      current.input_messages,
-    ) ?? current.input_messages
+  return introducedInputMessages(
+    previous.input_messages,
+    previous.output_messages,
+    current.input_messages,
   );
 }
 

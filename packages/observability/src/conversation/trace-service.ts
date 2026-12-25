@@ -1,5 +1,5 @@
 import type { OTelSpan } from '@provon/telemetry-schema';
-import { continuationInputDelta, isMessagePrefix } from './message-continuity.js';
+import { introducedInputMessages, isMessagePrefix } from './message-continuity.js';
 import type { TelemetrySummaryQueryService } from '../trace-summary/query-service.js';
 import type {
   BudgetedSpanResult,
@@ -720,12 +720,10 @@ function inputMessageDelta(
   previous: InferenceCallSnapshot,
   current: InferenceCallSnapshot,
 ): InferenceCallSnapshot['input_messages'] {
-  return (
-    continuationInputDelta(
-      previous.input_messages,
-      previous.output_messages,
-      current.input_messages,
-    ) ?? [...current.input_messages]
+  return introducedInputMessages(
+    previous.input_messages,
+    previous.output_messages,
+    current.input_messages,
   );
 }
 

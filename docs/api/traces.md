@@ -37,6 +37,7 @@ export PROVON_API_KEY="your_project_api_key"
 | `GET`  | `/conversations`                                          | List conversation summaries               |
 | `GET`  | `/conversations/:conversationId/traces`                   | List traces in one conversation           |
 | `GET`  | `/conversations/:conversationId/trajectory`               | Fused turn/trace/span outline             |
+| `GET`  | `/conversations/:conversationId/detail`                   | Fused conversation detail subject         |
 | `GET`  | `/conversations/:conversationId/spans`                    | Whole-conversation span forest            |
 | `POST` | `/trajectory/content`                                     | Batch-resolve deferred step content       |
 | `GET`  | `/observed-users`                                         | Aggregated observed-user list             |
@@ -155,6 +156,7 @@ and the blob key belongs to that project's `trace-attachments` namespace. Images
 | `GET /conversations`                | `limit` `1–500` (default `100`), `cursor`, `range` (default `24h`), `search`, `userId`, `filter` | Conversation summaries                                                                                                      |
 | `GET /conversations/:id/traces`     | `limit` fixed `1–50` (default `50`), `cursor`, `anchorTraceId`                                   | `cursor` and `anchorTraceId` are mutually exclusive (`400`); pagination adds `prevCursor`, `anchorIndex`, `totalTraceCount` |
 | `GET /conversations/:id/trajectory` | `limit` `1–50`, `cursor`, `anchorTraceId`, `anchorSpanId`                                        | Turns, trace groups, bounded span summaries, `totalSpanCount`, `spansTruncated`                                             |
+| `GET /conversations/:id/detail`     | `trajectoryLimit` `1–50`, `anchorTraceId`, `anchorSpanId`                                        | Fused subject anchored on the span's trace, the trace hint, or the newest trace; `404` when the session has no traces       |
 | `GET /conversations/:id/spans`      | `traceLimit` `1–200` (default `50`), `cursor`                                                    | Span forest; returns `nextCursor` while older turns remain plus `expectedSpanCount` and `spansTruncated`                    |
 
 `anchorTraceId` outside the conversation returns `409`; an invalid trajectory cursor returns `409`.

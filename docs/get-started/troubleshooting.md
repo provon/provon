@@ -14,7 +14,7 @@ a Finding, and a tracker handoff are separate stages.
 | ----------------- | ------------------------------------------------------------------ |
 | Sign-in           | Succeeds; the selected project exists                              |
 | Decision / ingest | Guard returns `allow`/`deny`, or OTLP returns `200`/accepted       |
-| Traces            | Recent evidence with a stable conversation id                      |
+| Sessions          | Recent evidence with a stable conversation id                      |
 | Rules             | Enabled Rules publish candidates or stay silent on healthy traffic |
 | Handoff           | Tracker items exist and resolve back to the Finding after closure  |
 

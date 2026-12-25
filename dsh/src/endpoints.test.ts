@@ -4,7 +4,7 @@ import {
   normalizeApiOrigin,
   otelOrigin,
   resolveOtelOrigin,
-  traceLink,
+  sessionLink,
 } from './endpoints.js';
 
 describe('endpoints', () => {
@@ -35,9 +35,9 @@ describe('endpoints', () => {
     expect(guardEndpoint('https://api.provon.dev')).toBe('https://api.provon.dev/v1/guard');
   });
 
-  it('encodes trace links', () => {
-    expect(traceLink('https://provon.dev', 'demo/team', 'trace/1')).toBe(
-      'https://provon.dev/projects/demo%2Fteam/traces/trace%2F1',
+  it('encodes session links', () => {
+    expect(sessionLink('https://provon.dev', 'demo/team', 'session/1')).toBe(
+      'https://provon.dev/projects/demo%2Fteam/sessions/session%2F1',
     );
   });
 });

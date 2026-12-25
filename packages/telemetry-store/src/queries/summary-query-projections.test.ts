@@ -464,6 +464,73 @@ describe('buildTraceSummaryReadQuery', () => {
     expect(compiled.params).toEqual(expect.arrayContaining([1_000, 100]));
   });
 
+  it('filters conversations by trace-level search types through matched trace ids', () => {
+    const compiled = compileSqlObject(
+      buildConversationSummaryReadQuery(source, {
+        search: 'hello',
+        searchType: ['input'],
+        range: { startMs: 100, endMs: 200 },
+      }),
+    );
+    const sql = compiled.sql.replace(/\s+/g, ' ');
+    expect(sql).toContain('matched_trace_ids AS');
+    expect(sql).toContain('matched_conversation_ids AS');
+    expect(sql).toContain(
+      'conversation_id IN (SELECT conversation_id FROM matched_conversation_ids)',
+    );
+    expect(sql).toContain('input_preview');
+    expect(compiled.params).toContain('hello');
+  });
+
+  it('keeps conversation id search on the conversation rollup when no search type is supplied', () => {
+    const compiled = compileSqlObject(
+      buildConversationSummaryReadQuery(source, { search: 'conv-1' }),
+    );
+    const sql = compiled.sql.replace(/\s+/g, ' ');
+    expect(sql).toContain('contains(lower(conversation_id), lower($');
+    expect(sql).not.toContain('matched_conversation_ids AS');
+  });
+
+  it('maps conversation issues onto error and guardrail conditions', () => {
+    const errors = compileSqlObject(buildConversationSummaryReadQuery(source, { issue: 'errors' }));
+    expect(errors.sql.replace(/\s+/g, ' ')).toContain('error_span_count > 0');
+    const guardrails = compileSqlObject(
+      buildConversationSummaryReadQuery(source, { issue: 'guardrails' }),
+    );
+    const guardrailSql = guardrails.sql.replace(/\s+/g, ' ');
+    expect(guardrailSql).toContain('json_keys(guardrail_hits)');
+    expect(guardrailSql).toContain('conversation_id IN (');
+  });
+
+  it('filters append-only conversation lists by search type and issue', async () => {
+    const queries: CompiledSqlQuery[] = [];
+    const executor: TelemetryQueryExecutor = {
+      async execute(query) {
+        queries.push(query);
+        return { rows: [] };
+      },
+    };
+    const service = createDuckDBTelemetrySummaryQueryService({
+      executor,
+      querySource: 'append-only-spans',
+    });
+
+    await service.listConversations(TEST_PROJECT_ID, {
+      search: 'hello',
+      searchType: ['output'],
+      issue: 'guardrails',
+      range: { startMs: 100, endMs: 200 },
+    });
+
+    const sql = queries[0]!.sql.replace(/\s+/g, ' ');
+    expect(sql).toContain('matched_conversation_ids AS');
+    expect(sql).toContain('output_preview');
+    expect(sql).toContain('provon.guard.match');
+    expect(sql).toContain(
+      'conversation_id IN (SELECT conversation_id FROM matched_conversation_ids)',
+    );
+  });
+
   it('mints conversation summaries from aggregate rows with coerced numerics and arrays', () => {
     const conversation = conversationSummaryFromProjectionRow({
       conversation_id: 'conv_1',

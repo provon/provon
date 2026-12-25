@@ -1,5 +1,9 @@
 import { sql, type SQL } from 'drizzle-orm';
-import type { FilterCondition, FilterState } from '@provon/observability/list-filter';
+import {
+  isFilterConditionComplete,
+  type FilterCondition,
+  type FilterState,
+} from '@provon/observability/list-filter';
 import { duckDbIdentifier } from '../duckdb/sql.js';
 import {
   duckDbTelemetrySqlDialect,
@@ -25,8 +29,8 @@ export type FilterColumnSqlMap = Record<
 /**
  * Compile a `FilterState` (AND-combined column conditions) into a single SQL
  * predicate for a DuckDB summary table. Conditions whose column is absent from
- * `columnMap` are ignored, so callers expose exactly the columns they support.
- * Returns `null` when there is nothing to filter.
+ * `columnMap` or that are still unfilled are ignored, so callers expose exactly
+ * the columns they support. Returns `null` when there is nothing to filter.
  */
 export function compileFilterStateToDuckDb(
   state: FilterState | undefined,
@@ -37,7 +41,7 @@ export function compileFilterStateToDuckDb(
   const predicates: SQL[] = [];
   for (const condition of state) {
     const columnName = columnMap[condition.column];
-    if (!columnName) continue;
+    if (!columnName || !isFilterConditionComplete(condition)) continue;
     const predicate =
       typeof columnName === 'string'
         ? compileCondition(condition, duckDbIdentifier(columnName), dialect)
@@ -67,7 +71,9 @@ function compileCondition(
   switch (condition.type) {
     case 'datetime':
     case 'number':
-      return numberPredicate(column, condition.operator, condition.value);
+      return condition.value === null
+        ? null
+        : numberPredicate(column, condition.operator, condition.value);
     case 'string':
       return stringPredicate(column, condition.operator, condition.value);
     case 'stringOptions':

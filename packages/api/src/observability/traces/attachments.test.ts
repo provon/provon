@@ -78,6 +78,7 @@ function traceStoreStub() {
   }));
   const getTraceOverview: Mock<TraceStore['getTraceOverview']> = vi.fn(async () => null);
   const getSpan: Mock<TraceStore['getSpan']> = vi.fn(async () => null);
+  const getConversationSpan: Mock<TraceStore['getConversationSpan']> = vi.fn(async () => null);
   const listSpans: Mock<TraceStore['listSpans']> = vi.fn(async () => ({
     spans: [],
     pagination: { limit: 100, nextCursor: null },
@@ -92,6 +93,7 @@ function traceStoreStub() {
     listTraceSpansPage,
     getTraceOverview,
     getSpan,
+    getConversationSpan,
     listSpans,
     countSpans,
     clear,
@@ -315,6 +317,24 @@ describe('trace attachment route', () => {
     const users = await app.request(`${DEFAULT_PROJECT_API_PATH}/observed-users?range=50-150`);
     expect(users.status).toBe(200);
     expect(summary.listUsers.mock.calls[1]![1]!.range).toEqual({ startMs: 50, endMs: 150 });
+  });
+
+  it('forwards conversation searchType and issue filters', async () => {
+    const summary = summaryStub();
+    summary.listConversations.mockResolvedValue([]);
+    const app = appFor(summary, traceStoreStub());
+
+    const res = await app.request(
+      `${DEFAULT_PROJECT_API_PATH}/conversations?search=conv&searchType=output&issue=errors&range=0-10`,
+    );
+
+    expect(res.status).toBe(200);
+    expect(summary.listConversations.mock.calls[0]![1]).toMatchObject({
+      search: 'conv',
+      searchType: ['output'],
+      issue: 'errors',
+      range: { startMs: 0, endMs: 10 },
+    });
   });
 
   it('loads an observed user detail outside the default list range', async () => {

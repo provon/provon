@@ -63,6 +63,8 @@ export interface ConversationListItem {
   errorSpanCount: number;
   models: string[];
   userIds: string[];
+  inputPreview: string | null;
+  outputPreview: string | null;
   firstIngestedAt: number | null;
   lastIngestedAt: number | null;
   updatedAt: number | null;

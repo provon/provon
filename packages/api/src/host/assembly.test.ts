@@ -97,6 +97,7 @@ function createTraceStore(): TraceStore {
     listTraceSpansPage: async () => ({ spans: [], pagination: { limit: 100, nextCursor: null } }),
     getTraceOverview: async () => ({ traceId: 'trace', spans: [] }) as never,
     getSpan: async () => null,
+    getConversationSpan: async () => null,
     listSpans: async () => [],
     countSpans: async () => 0,
     clear: async () => undefined,

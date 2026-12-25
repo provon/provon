@@ -9,18 +9,14 @@ export const load: Load<Record<string, string>> = async ({ params, parent, url }
   const { eventId: anchorEventId, stepIndex: anchorStepIndex } = parseTraceAnchorParams(
     url.searchParams,
   );
-  const rawStartedAt = Number(url.searchParams.get('startedAt'));
-  const anchorStartedAt =
-    Number.isFinite(rawStartedAt) && rawStartedAt > 0 ? rawStartedAt : undefined;
-  const anchorConversationId = url.searchParams.get('conversationId')?.trim() || undefined;
+  const anchorTraceId = url.searchParams.get('trace')?.trim() || null;
 
   return {
     projectId,
     projectSlug,
-    traceId: params.traceId,
+    conversationId: params.conversationId,
     spanId: params.spanId ?? null,
-    anchorStartedAt,
-    anchorConversationId,
+    anchorTraceId,
     anchorEventId,
     anchorStepIndex,
     scrollMode: 'contained' as const,

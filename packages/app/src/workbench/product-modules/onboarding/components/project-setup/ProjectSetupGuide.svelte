@@ -70,7 +70,7 @@
   const dshCode = $derived(dshExample({ apiBaseUrl, apiKey }));
 
   $effect(() => {
-    activeGuide = page.url.pathname.includes('/traces') ? 'hooks' : defaultGuide;
+    activeGuide = page.url.pathname.includes('/sessions') ? 'hooks' : defaultGuide;
     void loadSetupStatus();
   });
 

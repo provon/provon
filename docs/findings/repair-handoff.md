@@ -39,7 +39,7 @@ primary work item per Finding at a time.
 
 <Steps>
   <Step title="Reproduce">
-    Run one real task with a complete goal; confirm in **Traces** prompt, model, tool, result, and
+    Run one real task with a complete goal; confirm in **Sessions** prompt, model, tool, result, and
     final answer.
   </Step>
   <Step title="Diagnose">

@@ -70,7 +70,7 @@ Local development: `PROVON_OTEL_URL=http://127.0.0.1:3000/v1`. If the SDK needs 
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="https://<your-provon-otel-origin>/v1/traces"
 ```
 
-Run the agent, flush the exporter, then check **Traces**.
+Run the agent, flush the exporter, then check **Sessions**.
 
 ## Instrumentation examples
 

@@ -32,7 +32,7 @@ export function registerStatusCommand(ctx: Context, runtime: ProvonRuntime): voi
           return runMemoryForgetCommand(runtime, invocation.agent.id, rest);
         }
         if (verb === 'link') {
-          const link = runtime.traceLinkFor(invocation.agent.id);
+          const link = runtime.sessionLinkFor(invocation.agent.id);
           return link
             ? { kind: 'success', text: link }
             : { kind: 'success', text: 'No Provon trace has been recorded for this session yet.' };

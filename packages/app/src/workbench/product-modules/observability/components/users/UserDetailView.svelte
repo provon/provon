@@ -88,6 +88,8 @@
       {projectId}
       source={{ kind: 'remote', scope: { kind: 'user', userId: user.id } }}
       dateRange={activityRange}
+      tablePreferencesKey="observability.user-sessions.v2"
+      framed={false}
     />
   </div>
 </div>

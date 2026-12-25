@@ -1,41 +1,50 @@
 import type { ApiClient } from '$lib/api/client';
-import { listTraces, type ListPagination, type ListTracesParams } from '$lib/api/traces';
-import type { TraceListItem } from '$lib/api/observability-read-model';
+import {
+  listConversations,
+  type ListConversationsParams,
+  type ListPagination,
+} from '$lib/api/traces';
+import type { ConversationListItem } from '$lib/api/observability-read-model';
 
-export const DEFAULT_TRACE_PAGE_SIZE = 20;
+export const DEFAULT_CONVERSATION_PAGE_SIZE = 20;
 
-export interface TracePageSnapshot {
-  traces: TraceListItem[];
+export interface ConversationPageSnapshot {
+  conversations: ConversationListItem[];
   page: number;
   pageSize: number;
   cursors: (string | null)[];
   nextCursor: string | null;
-  query: Omit<ListTracesParams, 'limit' | 'cursor'>;
+  query: Omit<ListConversationsParams, 'limit' | 'cursor'>;
+}
+
+export interface ConversationConsoleSnapshot {
+  pagination: ConversationPageSnapshot;
+  scroll: { top: number; left: number };
 }
 
 /** One server page, with cursor history for Previous. Never appends or slices rows. */
-export function createTracePagination(client: () => ApiClient) {
-  let traces = $state<TraceListItem[]>([]);
+export function createConversationPagination(client: () => ApiClient) {
+  let conversations = $state<ConversationListItem[]>([]);
   let page = $state(0);
-  let pageSize = $state(DEFAULT_TRACE_PAGE_SIZE);
+  let pageSize = $state(DEFAULT_CONVERSATION_PAGE_SIZE);
   let nextCursor = $state<string | null>(null);
   let loading = $state(false);
   let hasLoaded = $state(false);
   let error = $state<string | null>(null);
   let cursors: (string | null)[] = [null];
-  let query: TracePageSnapshot['query'] = {};
+  let query: ConversationPageSnapshot['query'] = {};
   let requestId = 0;
   let failedRequest: {
     target: number;
     size: number;
-    params: TracePageSnapshot['query'];
+    params: ConversationPageSnapshot['query'];
     reset: boolean;
   } | null = null;
 
   async function request(
     target: number,
     size: number,
-    params: TracePageSnapshot['query'],
+    params: ConversationPageSnapshot['query'],
     reset: boolean,
   ): Promise<void> {
     const id = ++requestId;
@@ -43,10 +52,10 @@ export function createTracePagination(client: () => ApiClient) {
     loading = true;
     error = null;
     try {
-      const result = await listTraces(client(), { ...params, limit: size, cursor });
+      const result = await listConversations(client(), { ...params, limit: size, cursor });
       if (id !== requestId) return;
       failedRequest = null;
-      traces = result.traces;
+      conversations = result.conversations;
       page = target;
       pageSize = size;
       query = { ...params };
@@ -55,7 +64,7 @@ export function createTracePagination(client: () => ApiClient) {
       cursors = [...cursors.slice(0, target + 1), nextCursor];
     } catch (cause) {
       if (id === requestId) {
-        error = cause instanceof Error ? cause.message : 'Failed to load traces.';
+        error = cause instanceof Error ? cause.message : 'Failed to load sessions.';
         failedRequest = { target, size, params, reset };
       }
     } finally {
@@ -67,8 +76,8 @@ export function createTracePagination(client: () => ApiClient) {
   }
 
   return {
-    get traces() {
-      return traces;
+    get conversations() {
+      return conversations;
     },
     get page() {
       return page;
@@ -100,16 +109,16 @@ export function createTracePagination(client: () => ApiClient) {
       return request(target, size, failedParams, reset);
     },
     hydrate(
-      rows: readonly TraceListItem[],
+      rows: readonly ConversationListItem[],
       pagination: ListPagination | undefined,
-      params: TracePageSnapshot['query'],
+      params: ConversationPageSnapshot['query'],
       cause: string | null = null,
     ) {
       requestId += 1;
       failedRequest = null;
-      traces = [...rows];
+      conversations = [...rows];
       page = 0;
-      pageSize = pagination?.limit ?? DEFAULT_TRACE_PAGE_SIZE;
+      pageSize = pagination?.limit ?? DEFAULT_CONVERSATION_PAGE_SIZE;
       nextCursor = pagination?.nextCursor ?? null;
       cursors = [null, nextCursor];
       query = { ...params };
@@ -117,7 +126,7 @@ export function createTracePagination(client: () => ApiClient) {
       loading = false;
       hasLoaded = true;
     },
-    load(params: TracePageSnapshot['query']) {
+    load(params: ConversationPageSnapshot['query']) {
       return request(0, pageSize, params, true);
     },
     changePage(target: number) {
@@ -131,9 +140,9 @@ export function createTracePagination(client: () => ApiClient) {
         return Promise.resolve();
       return request(0, size, query, true);
     },
-    capture(): TracePageSnapshot {
+    capture(): ConversationPageSnapshot {
       return {
-        traces: [...traces],
+        conversations: [...conversations],
         page,
         pageSize,
         cursors: [...cursors],
@@ -141,10 +150,10 @@ export function createTracePagination(client: () => ApiClient) {
         query: { ...query },
       };
     },
-    restore(snapshot: TracePageSnapshot) {
+    restore(snapshot: ConversationPageSnapshot) {
       requestId += 1;
       failedRequest = null;
-      traces = snapshot.traces;
+      conversations = snapshot.conversations;
       page = snapshot.page;
       pageSize = snapshot.pageSize;
       cursors = snapshot.cursors;

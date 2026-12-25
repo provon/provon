@@ -127,11 +127,11 @@ Endpoint: https://api.provon.dev
 Project: Demo (proj_…)
 Trace: on (full) · Guard: on (fail open)
 Last: deny bash · provon.guard.secret-leak (12s ago)
-Session: https://…/projects/demo/traces/…
+Session: https://…/projects/demo/sessions/…
 ```
 
 - `/provon` or `/provon status` — connection and protection status.
-- `/provon link` — Workbench link for the latest trace; omitted when discovery fails and `projectId` is unset.
+- `/provon link` — Workbench link for the latest session; omitted when discovery fails and `projectId` is unset.
 
 The command is optional; headless/custom profiles without the command service still guard and trace.
 

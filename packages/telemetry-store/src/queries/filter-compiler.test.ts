@@ -38,4 +38,23 @@ describe('filter compiler', () => {
     );
     expect(query.sql).toContain('FALSE');
   });
+  it('ignores unfilled numeric and date conditions', () => {
+    expect(
+      compileFilterStateToDuckDb(
+        [{ type: 'number', column: 'duration', operator: '>', value: null }],
+        columns,
+      ),
+    ).toBeNull();
+    const compiled = compileFilterStateToDuckDb(
+      [
+        { type: 'number', column: 'duration', operator: '>', value: null },
+        { type: 'datetime', column: 'duration', operator: '<', value: null },
+        { type: 'number', column: 'duration', operator: '<=', value: 50 },
+      ],
+      columns,
+    );
+    const query = compileSqlObject(compiled!);
+    expect(query.sql).toContain('"duration_ms" <= $1');
+    expect(query.params).toEqual([50]);
+  });
 });

@@ -19,9 +19,8 @@ describe('TraceDetailPage trajectory selection routing', () => {
   it('updates the selected span URL without rerunning the page loader', () => {
     const source = selectSpanSource();
 
-    expect(source).toContain(
-      'workspaceProjectRoutes.traceSpan(projectSlug, effectiveTraceId, spanId',
-    );
+    expect(source).toContain('workspaceProjectRoutes.sessionSpan(');
+    expect(source).toContain('session.conversationId ?? routeConversationId');
     expect(source).toContain('replaceState(');
     expect(componentSource()).toContain('afterNavigate(() =>');
     expect(source).toContain('if (!routerReady ||');
@@ -48,7 +47,7 @@ describe('TraceDetailPage trajectory selection routing', () => {
   it('loads the selected view through the same session without a blocking page subject', () => {
     const source = componentSource();
     expect(source).toContain('createTraceDetailSession');
-    expect(source).toContain('session.openTrace(target, active)');
+    expect(source).toContain('session.openConversation(target, active)');
     expect(source).toContain('session.loadView(active)');
     expect(source).toContain('spanSummaries={session.spanSummaries}');
     // The old post-mount conversation re-source path must be gone.

@@ -7,7 +7,7 @@
  *   1. a per-navigation request (the page reads `?view=`; the drawer receives
  *      `requestedView` from whatever opened it, e.g. the conversation ID cell);
  *   2. the persisted toggle preference;
- *   3. Tree.
+ *   3. Trajectory.
  *
  * Trajectory is always available: a single trace that carries multiple model
  * calls is itself a multi-round stream, so there is no "conversation required"
@@ -16,19 +16,19 @@
 
 export type TraceDetailViewMode = 'tree' | 'trajectory';
 
-export const TRACE_DETAIL_VIEW_STORAGE_KEY = 'provon:trace-detail:view';
+export const TRACE_DETAIL_VIEW_STORAGE_KEY = 'provon:session-detail:view';
 
 export function isTraceDetailViewMode(value: unknown): value is TraceDetailViewMode {
   return value === 'tree' || value === 'trajectory';
 }
 
 export function readStoredTraceDetailViewMode(): TraceDetailViewMode {
-  if (typeof localStorage === 'undefined') return 'tree';
+  if (typeof localStorage === 'undefined') return 'trajectory';
   try {
     const stored = localStorage.getItem(TRACE_DETAIL_VIEW_STORAGE_KEY);
-    return stored === 'trajectory' ? 'trajectory' : 'tree';
+    return stored === 'tree' ? 'tree' : 'trajectory';
   } catch {
-    return 'tree';
+    return 'trajectory';
   }
 }
 
@@ -49,5 +49,5 @@ export function resolveTraceDetailViewMode(options: {
   requested?: TraceDetailViewMode | null;
   stored?: TraceDetailViewMode;
 }): TraceDetailViewMode {
-  return options.requested ?? options.stored ?? 'tree';
+  return options.requested ?? options.stored ?? 'trajectory';
 }

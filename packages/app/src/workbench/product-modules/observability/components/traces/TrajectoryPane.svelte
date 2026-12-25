@@ -85,6 +85,7 @@
     traceId: string;
     spanId: string;
     turnNumber: number;
+    turnStepCount: number;
     stepNumber: number;
     step: ConversationTrajectoryStep;
   }
@@ -290,6 +291,7 @@
           traceId,
           spanId,
           turnNumber: turn.turn_number,
+          turnStepCount: turn.steps.length,
           stepNumber: step.step_number,
           step,
         });
@@ -483,7 +485,7 @@
                 class="trajectory-step mt-2 flex w-full min-w-0 items-center gap-1.5 rounded-md border px-1.5 py-1 text-left transition-colors first:mt-0 {isRowSelected(row) ? 'border-primary/25 bg-primary/10 text-primary hover:bg-primary/15' : 'border-border/50 bg-muted/20 text-foreground hover:border-border hover:bg-muted/45'}"
                 data-trajectory-selected={isRowSelected(row)}
                 onclick={() => toggleStep(row)}
-                aria-label={isStepCollapsed(row.traceId, row.spanId) ? `Expand Step ${row.stepNumber}` : `Collapse Step ${row.stepNumber}`}
+                aria-label={isStepCollapsed(row.traceId, row.spanId) ? `Expand Turn ${row.turnNumber} Step ${row.stepNumber}` : `Collapse Turn ${row.turnNumber} Step ${row.stepNumber}`}
                 aria-expanded={!isStepCollapsed(row.traceId, row.spanId)}
                 use:lazyStepContent={{
                   ref: row.step.content_ref,
@@ -491,8 +493,10 @@
                 }}
               >
                 <span class={`size-1.5 shrink-0 rounded-full ${statusDotClass(status)}`}></span>
-                <span class="shrink-0 text-caption font-semibold">Step {row.stepNumber}</span>
-                <span class="shrink-0 text-micro text-muted-foreground">Turn {row.turnNumber}</span>
+                <span class="shrink-0 text-caption font-semibold">Turn {row.turnNumber}</span>
+                {#if row.turnStepCount > 1}
+                  <span class="shrink-0 text-micro text-muted-foreground">Step {row.stepNumber}</span>
+                {/if}
                 <span class="min-w-0 flex-1"></span>
                 {#if showMetrics}
                   <span class="flex shrink-0 items-center gap-1.5 text-micro text-muted-foreground">
@@ -525,14 +529,11 @@
             {:else if row.kind === 'message'}
               {@const copyKey = messageKey(row, rowIndex)}
               {@const copyLabel = `Copy ${roleLabel(row.role)} message`}
-              <div
-                class="trajectory-message-row relative flex w-full"
-                data-trajectory-selected={isRowSelected(row)}
-              >
+              <div class="trajectory-message-row relative flex w-full">
                 {#if row.isToolRole}
                   <button
                     type="button"
-                    class="trajectory-card trajectory-tool-result group w-full cursor-pointer px-3 py-2.5 text-left {isRowSelected(row) ? 'trajectory-card-selected' : ''}"
+                    class="trajectory-card trajectory-tool-result group w-full cursor-pointer px-3 py-2.5 text-left"
                     onclick={() => handleRowClick(row)}
                   >
                     <div class="trajectory-card-header">
@@ -560,7 +561,7 @@
                 {:else}
                   <button
                     type="button"
-                    class="trajectory-card trajectory-msg group w-full cursor-pointer px-3 py-2.5 text-left {isRowSelected(row) ? 'trajectory-card-selected' : ''}"
+                    class="trajectory-card trajectory-msg group w-full cursor-pointer px-3 py-2.5 text-left"
                     onclick={() => handleRowClick(row)}
                   >
                     <div class="trajectory-card-header">
@@ -589,10 +590,10 @@
             {:else if row.kind === 'message-outline'}
               {@const outline = row.outline}
               {@const loadingContent = isStepContentLoading(row.traceId, row.spanId)}
-              <div class="trajectory-message-row relative flex w-full" data-trajectory-selected={isRowSelected(row)}>
+              <div class="trajectory-message-row relative flex w-full">
                 <button
                   type="button"
-                  class="trajectory-card group w-full cursor-pointer px-3 py-2.5 text-left {isRowSelected(row) ? 'trajectory-card-selected' : ''}"
+                  class="trajectory-card group w-full cursor-pointer px-3 py-2.5 text-left"
                   onclick={() => handleRowClick(row)}
                 >
                   <div class="trajectory-card-header">

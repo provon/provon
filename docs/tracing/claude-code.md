@@ -96,7 +96,7 @@ Run one prompt with a model request and a harmless tool call, then exit normally
 Inspect the current directory and summarize its top-level files. Do not modify anything.
 ```
 
-In the same project open **Traces** → latest interaction; confirm `claude_code.interaction` contains
+In the same project open **Sessions** → latest interaction; confirm `claude_code.interaction` contains
 `claude_code.llm_request` and `claude_code.tool` children with model/token/duration/status/tool
 fields, and that content matches the policy if flags are on. A `200` is queued acceptance; summaries
 appear asynchronously.

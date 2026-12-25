@@ -10,7 +10,7 @@
 
 - [Documentation home](./README.md): goal-based map to connect, guard, trace, diagnose, remember, and self-host.
 - [What Provon does](./get-started/index.md): the enforce → learn → improve loop, three rule families, and integration boundaries.
-- [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Traces, Findings, and Memory.
+- [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Sessions, Findings, and Memory.
 - [Workbench onboarding](./get-started/workbench-onboarding.md): the built-in Workspace, Connect, and Rule flow.
 - [Core concepts](./get-started/core-concepts.md): project, conversation, trace, span, decision, rule, Finding, and Memory object model.
 - [Install Provon](./get-started/install.md): managed instance, installer script, Docker Compose, and source development.

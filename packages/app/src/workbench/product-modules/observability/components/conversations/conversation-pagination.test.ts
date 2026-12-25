@@ -1,73 +1,58 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '$lib/api/client';
-import type { TraceListItem } from '$lib/api/observability-read-model';
-import type { TraceSummary } from '@provon/observability/trace-summary/read-model';
-import { createTracePagination } from './pagination.svelte';
+import type { ConversationListItem } from '$lib/api/observability-read-model';
+import type { ConversationSummary } from '@provon/observability/trace-summary/read-model';
+import { createConversationPagination } from './conversation-pagination.svelte';
 
-const trace = (key: string) =>
+const conversation = (key: string) =>
   ({
-    key,
-    trace_id: key,
-    traceId: key,
+    key: `conversation:${key}`,
+    conversationId: key,
+  }) as unknown as ConversationListItem;
+
+const wireConversation = (key: string): ConversationSummary =>
+  ({
+    conversation_id: key,
     status: 'OK',
-    environments: [],
-    types: [],
+    started_at: 100,
+    finished_at: 200,
+    duration_ms: 100,
+    trace_count: 1,
+    span_count: 1,
+    error_span_count: 0,
     models: [],
-    providers: [],
-    agents: [],
-    workflows: [],
-  }) as unknown as TraceListItem;
-const wireTrace = (key: string): TraceSummary => ({
-  trace_id: key,
-  root_span_id: null,
-  root_span_name: key,
-  root_span_started_at: 100,
-  started_at: 100,
-  finished_at: 200,
-  duration_ms: 100,
-  span_count: 1,
-  error_span_count: 0,
-  status: 'OK',
-  user_id: null,
-  user_hash: null,
-  conversation_id: null,
-  input_preview: null,
-  output_preview: null,
-  environments: [],
-  types: [],
-  models: [],
-  providers: [],
-  agents: [],
-  workflows: [],
-  guardrail_hits: {},
-  input_tokens: 0,
-  output_tokens: 0,
-  reasoning_output_tokens: 0,
-  cache_creation_input_tokens: 0,
-  cache_read_input_tokens: 0,
-  total_tokens: 0,
-  total_cost_usd: 0,
-  first_ingested_at: 100,
-  last_ingested_at: 100,
-  updated_at: 100,
-});
+    user_ids: [],
+    input_preview: 'Fix the failing test',
+    output_preview: 'Tests now pass',
+    input_tokens: 0,
+    output_tokens: 0,
+    reasoning_output_tokens: 0,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: 0,
+    total_tokens: 0,
+    total_cost_usd: 0,
+    first_ingested_at: 100,
+    last_ingested_at: 100,
+    updated_at: 100,
+  }) as ConversationSummary;
+
 const page = (key: string, nextCursor: string | null = null, limit = 20) => ({
-  traces: [wireTrace(key)],
+  conversations: [wireConversation(key)],
   pagination: { limit, nextCursor },
 });
 
 function setup() {
   const get = vi.fn();
-  const pagination = createTracePagination(() => ({ get }) as unknown as ApiClient);
+  const pagination = createConversationPagination(() => ({ get }) as unknown as ApiClient);
   pagination.hydrate(
-    [trace('first')],
+    [conversation('first')],
     { limit: 20, nextCursor: 'cursor-2' },
     { range: '100-200', issue: 'errors' },
   );
   return { get, pagination };
 }
 
-describe('trace pagination', () => {
+describe('conversation pagination', () => {
   it('Next fetches one server page and replaces rows; Previous uses cursor history', async () => {
     const { get, pagination } = setup();
     get
@@ -76,15 +61,17 @@ describe('trace pagination', () => {
     await pagination.changePage(1);
     expect(get).toHaveBeenNthCalledWith(
       1,
-      '/traces',
+      '/conversations',
       expect.objectContaining({ limit: 20, cursor: 'cursor-2', range: '100-200', issue: 'errors' }),
     );
-    expect(pagination.traces.map((row) => row.key)).toEqual(['second']);
+    expect(pagination.conversations.map((row) => row.conversationId)).toEqual(['second']);
+    expect(pagination.conversations[0]?.inputPreview).toBe('Fix the failing test');
+    expect(pagination.conversations[0]?.outputPreview).toBe('Tests now pass');
     expect(pagination.page).toBe(1);
     await pagination.changePage(0);
     expect(get).toHaveBeenNthCalledWith(
       2,
-      '/traces',
+      '/conversations',
       expect.objectContaining({ cursor: undefined }),
     );
     expect(pagination.page).toBe(0);
@@ -95,7 +82,7 @@ describe('trace pagination', () => {
     get.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(page('second'));
     await pagination.changePage(1);
     expect(pagination.page).toBe(0);
-    expect(pagination.traces[0]?.key).toBe('first');
+    expect(pagination.conversations[0]?.conversationId).toBe('first');
     expect(pagination.nextCursor).toBe('cursor-2');
     expect(pagination.error).toBe('offline');
     await pagination.retry();
@@ -109,14 +96,19 @@ describe('trace pagination', () => {
     await pagination.changePage(1);
     await pagination.changePageSize(50);
     expect(get).toHaveBeenLastCalledWith(
-      '/traces',
+      '/conversations',
       expect.objectContaining({ limit: 50, cursor: undefined }),
     );
     expect(pagination.page).toBe(0);
-    await pagination.load({ range: '300-400', query: 'span-found', searchType: ['span-id'] });
+    await pagination.load({ range: '300-400', search: 'conv-9', searchType: ['output'] });
     expect(get).toHaveBeenLastCalledWith(
-      '/traces',
-      expect.objectContaining({ range: '300-400', searchType: 'span-id', cursor: undefined }),
+      '/conversations',
+      expect.objectContaining({
+        range: '300-400',
+        search: 'conv-9',
+        searchType: 'output',
+        cursor: undefined,
+      }),
     );
     const calls = get.mock.calls.length;
     await pagination.changePage(1);
@@ -140,7 +132,7 @@ describe('trace pagination', () => {
     await pagination.load({ range: '300-400' });
     resolveOld(page('stale'));
     await old;
-    expect(pagination.traces[0]?.key).toBe('new');
+    expect(pagination.conversations[0]?.conversationId).toBe('new');
   });
 
   it('restores rows, page size, query and cursor history without refetching', async () => {
@@ -151,7 +143,7 @@ describe('trace pagination', () => {
     pagination.hydrate([], undefined, {});
     pagination.restore(snapshot);
     expect(pagination.page).toBe(1);
-    expect(pagination.traces[0]?.key).toBe('second');
+    expect(pagination.conversations[0]?.conversationId).toBe('second');
     expect(pagination.nextCursor).toBe('cursor-3');
     expect(get).toHaveBeenCalledTimes(1);
   });

@@ -824,8 +824,8 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
           <DropdownMenu.Item class="items-start gap-2.5 py-2" onclick={() => onAddWidget('search')}>
             <Search class="mt-0.5 size-4 text-muted-foreground" />
             <span class="flex min-w-0 flex-col gap-0.5">
-              <span class="whitespace-nowrap font-medium text-foreground">Trace search</span>
-              <span class="text-caption text-muted-foreground">Jump to matching traces and spans.</span>
+              <span class="whitespace-nowrap font-medium text-foreground">Session search</span>
+              <span class="text-caption text-muted-foreground">Jump to matching sessions and spans.</span>
             </span>
           </DropdownMenu.Item>
           <DropdownMenu.Item class="items-start gap-2.5 py-2" onclick={() => onAddWidget('system-topology')}>

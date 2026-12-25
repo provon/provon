@@ -14,8 +14,11 @@ import {
 } from '@provon/observability/conversation/trace-service';
 import { getConversationSpanForest } from '@provon/observability/conversation/span-forest';
 import {
+  ConversationDetailNotFoundError,
+  getConversationDetailSubject,
   getTraceDetailSubject,
   TraceSubjectAnchorNotFoundError,
+  type TraceDetailSubject,
 } from '@provon/observability/conversation/detail-subject';
 import { getTrajectoryContent } from '@provon/observability/conversation/trajectory-content';
 import {
@@ -173,6 +176,14 @@ export function createTraceRoutes(opts: TraceRoutesOptions): Hono {
     '/v1/conversations/:conversationId/trajectory',
     listConversationTrajectoryRoute(publicApiScope),
   );
+  app.get(
+    '/v1/projects/:projectId/conversations/:conversationId/detail',
+    getConversationDetailSubjectRoute(projectRouteScope),
+  );
+  app.get(
+    '/v1/conversations/:conversationId/detail',
+    getConversationDetailSubjectRoute(publicApiScope),
+  );
   app.post('/v1/projects/:projectId/trajectory/content', postTrajectoryContent(projectRouteScope));
   app.post('/v1/trajectory/content', postTrajectoryContent(publicApiScope));
   app.get(
@@ -276,6 +287,11 @@ export function createTraceRoutes(opts: TraceRoutesOptions): Hono {
           range,
           filters: decodeFilterState(query['filter']),
           ...(query['search'] ? { search: query['search'] } : {}),
+          searchType: parseTraceSearchTypes(query['searchType']),
+          issue:
+            query['issue'] === 'errors' || query['issue'] === 'guardrails'
+              ? query['issue']
+              : undefined,
           ...(query['userId']?.trim() ? { userId: query['userId'].trim() } : {}),
         },
       );
@@ -588,23 +604,7 @@ export function createTraceRoutes(opts: TraceRoutesOptions): Hono {
             },
           ),
         );
-        // The domain speaks object cursors; the wire speaks opaque strings,
-        // identical to the paginated trajectory endpoint.
-        return jsonWithResponseSizeLimit(
-          {
-            ...subject,
-            trajectoryPagination: {
-              limit: subject.trajectoryPagination.limit,
-              prevCursor: subject.trajectoryPagination.prevCursor
-                ? encodeConversationTrajectoryCursor(subject.trajectoryPagination.prevCursor)
-                : null,
-              nextCursor: subject.trajectoryPagination.nextCursor
-                ? encodeConversationTrajectoryCursor(subject.trajectoryPagination.nextCursor)
-                : null,
-            },
-          },
-          traceOverviewMaxResponseBytes,
-        );
+        return jsonWithResponseSizeLimit(detailSubjectWire(subject), traceOverviewMaxResponseBytes);
       } catch (err) {
         if (err instanceof TraceSubjectAnchorNotFoundError) {
           return c.json({ error: 'trace not found' }, 404);
@@ -614,6 +614,74 @@ export function createTraceRoutes(opts: TraceRoutesOptions): Hono {
         }
         throw err;
       }
+    };
+  }
+
+  function getConversationDetailSubjectRoute(scope: TraceRouteScope) {
+    return async (c: Context) => {
+      const requestContext = await resolveTraceRequestContext(c, scope);
+      if (isResponse(requestContext)) return requestContext;
+      const conversationId = routeParam(c, 'conversationId');
+      if (!conversationId) return missingRouteParam(c, 'conversationId');
+      const query = c.req.query();
+      const anchorSpanId = query['anchorSpanId']?.trim() || undefined;
+      const anchorTraceId = query['anchorTraceId']?.trim() || undefined;
+      const trajectoryLimit = clampInt(query['trajectoryLimit'], 50, 1, 50);
+      const cacheKey = [
+        requestContext.projectId,
+        conversationId,
+        anchorSpanId ?? '',
+        anchorTraceId ?? '',
+        trajectoryLimit,
+      ].join('\u0000');
+      try {
+        const subject = await detailSubjectCache.getOrLoad(cacheKey, () =>
+          getConversationDetailSubject(
+            {
+              summaryQueryService: opts.summaryQueryService,
+              tracePayloadReader: opts.traceStore,
+            },
+            requestContext.projectId,
+            conversationId,
+            {
+              anchorSpanId,
+              anchorTraceId,
+              trajectoryLimit,
+              // The cache is shared by concurrent requesters; a single
+              // requester's abort must not reject the shared load.
+              ...(detailSubjectCache.enabled ? {} : { signal: c.req.raw.signal }),
+            },
+          ),
+        );
+        return jsonWithResponseSizeLimit(detailSubjectWire(subject), traceOverviewMaxResponseBytes);
+      } catch (err) {
+        if (
+          err instanceof ConversationDetailNotFoundError ||
+          err instanceof AnchorTraceNotFoundError
+        ) {
+          return c.json({ error: 'session not found' }, 404);
+        }
+        throw err;
+      }
+    };
+  }
+
+  /**
+   * The domain speaks object cursors; the wire speaks opaque strings,
+   * identical to the paginated trajectory endpoint.
+   */
+  function detailSubjectWire(subject: TraceDetailSubject) {
+    return {
+      ...subject,
+      trajectoryPagination: {
+        limit: subject.trajectoryPagination.limit,
+        prevCursor: subject.trajectoryPagination.prevCursor
+          ? encodeConversationTrajectoryCursor(subject.trajectoryPagination.prevCursor)
+          : null,
+        nextCursor: subject.trajectoryPagination.nextCursor
+          ? encodeConversationTrajectoryCursor(subject.trajectoryPagination.nextCursor)
+          : null,
+      },
     };
   }
 

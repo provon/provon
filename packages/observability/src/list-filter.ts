@@ -44,8 +44,8 @@ export const datetimeFilter = z.object({
   type: z.literal('datetime'),
   column: z.string().check(z.minLength(1)),
   operator: z.enum(filterOperators.datetime),
-  /** Epoch milliseconds. */
-  value: z.number(),
+  /** Epoch milliseconds; `null` while the condition is still unfilled. */
+  value: z.nullable(z.number()),
 });
 
 export const stringFilter = z.object({
@@ -81,7 +81,8 @@ export const numberFilter = z.object({
   type: z.literal('number'),
   column: z.string().check(z.minLength(1)),
   operator: z.enum(filterOperators.number),
-  value: z.number(),
+  /** `null` while the condition is still unfilled. */
+  value: z.nullable(z.number()),
 });
 
 export const nullFilter = z.object({
@@ -129,28 +130,27 @@ export function operatorsForType(type: FilterColumnType): readonly FilterOperato
   return filterOperators[type];
 }
 
-/** Default operator a freshly added condition should start with. */
-export function defaultOperatorForType(type: FilterColumnType): FilterOperator {
-  return filterOperators[type][0];
-}
-
 /**
- * Build the default (empty) value for a column type. Multi-select types start
- * empty (and are therefore incomplete until a value is chosen); `null` filters
- * never carry a value.
+ * Condition a freshly added filter row starts with: the column's default
+ * operator and an unfilled value, so the row exists in the editor without
+ * narrowing results until the user supplies a value.
  */
-export function emptyValueForType(type: FilterColumnType): FilterCondition['value'] {
-  switch (type) {
+export function defaultFilterCondition(
+  column: Pick<FilterColumnDef, 'id' | 'type'>,
+): FilterCondition {
+  switch (column.type) {
     case 'datetime':
+      return { type: 'datetime', column: column.id, operator: '>', value: null };
     case 'number':
-      return 0;
+      return { type: 'number', column: column.id, operator: '=', value: null };
     case 'string':
-      return '';
+      return { type: 'string', column: column.id, operator: 'contains', value: '' };
     case 'stringOptions':
+      return { type: 'stringOptions', column: column.id, operator: 'any of', value: [] };
     case 'arrayOptions':
-      return [];
+      return { type: 'arrayOptions', column: column.id, operator: 'any of', value: [] };
     case 'null':
-      return null;
+      return { type: 'null', column: column.id, operator: 'is null', value: null };
   }
 }
 
@@ -168,9 +168,37 @@ export function parseFilterState(value: unknown): FilterState {
   return conditions;
 }
 
+/**
+ * Whether a condition carries enough input to narrow a result set.
+ *
+ * Conditions are edited in place in the filter sidebar, so a freshly added
+ * condition starts incomplete. Incomplete conditions must not filter rows, be
+ * counted as active, be sent to the backend, or be encoded into URLs.
+ */
+export function isFilterConditionComplete(condition: FilterCondition): boolean {
+  switch (condition.type) {
+    case 'null':
+      return true;
+    case 'string':
+      return condition.value.trim().length > 0;
+    case 'stringOptions':
+    case 'arrayOptions':
+      return condition.value.length > 0;
+    case 'datetime':
+    case 'number':
+      return condition.value !== null && Number.isFinite(condition.value);
+  }
+}
+
+/** Complete conditions only; preserves order and drops in-progress edits. */
+export function completeFilterState(state: FilterState | undefined): FilterState {
+  return (state ?? []).filter(isFilterConditionComplete);
+}
+
 /** Encode a `FilterState` for URL storage. Empty state encodes to ''. */
 export function encodeFilterState(state: FilterState): string {
-  return state.length === 0 ? '' : JSON.stringify(state);
+  const complete = completeFilterState(state);
+  return complete.length === 0 ? '' : JSON.stringify(complete);
 }
 
 /** Decode a URL value into a validated `FilterState`. Never throws. */
@@ -198,6 +226,7 @@ export function evaluateFilterCondition(
   switch (condition.type) {
     case 'datetime':
     case 'number': {
+      if (condition.value === null) return true;
       const numeric = typeof value === 'number' ? value : Number(value);
       if (!Number.isFinite(numeric)) return false;
       return compareNumber(numeric, condition.operator, condition.value);
@@ -241,7 +270,11 @@ export function evaluateFilterState(
   getValue: (column: string) => FilterFieldValue,
 ): boolean {
   if (!state || state.length === 0) return true;
-  return state.every((condition) => evaluateFilterCondition(condition, getValue(condition.column)));
+  return state.every((condition) =>
+    isFilterConditionComplete(condition)
+      ? evaluateFilterCondition(condition, getValue(condition.column))
+      : true,
+  );
 }
 
 function scalarString(value: FilterFieldValue): string | null {

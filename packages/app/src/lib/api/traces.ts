@@ -82,6 +82,8 @@ export interface ListConversationsParams {
   limit?: number;
   cursor?: string | null;
   search?: string;
+  searchType?: TraceSearchType[];
+  issue?: TraceIssueFilter;
   userId?: string;
   range?: string;
   filter?: string;
@@ -98,6 +100,8 @@ export async function listConversations(
     limit: params.limit,
     cursor: params.cursor || undefined,
     search: params.search,
+    searchType: params.searchType?.join(','),
+    issue: params.issue,
     userId: params.userId,
     range: params.range || defaultTimeRange,
     filter: params.filter || undefined,
@@ -298,6 +302,34 @@ export function getTraceDetailSubject(
   );
 }
 
+export interface GetConversationDetailSubjectParams {
+  anchorSpanId?: string | null;
+  anchorTraceId?: string | null;
+  trajectoryLimit?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Loads an anchor-centered conversation window from the conversation identity
+ * itself. The anchor is the span's owning trace when a span is given, otherwise
+ * the trace hint, otherwise the conversation's newest trace.
+ */
+export function getConversationDetailSubject(
+  client: ApiClient,
+  conversationId: string,
+  params: GetConversationDetailSubjectParams = {},
+): Promise<TraceDetailSubjectWire> {
+  return client.get<TraceDetailSubjectWire>(
+    `/conversations/${encodeURIComponent(conversationId)}/detail`,
+    {
+      anchorSpanId: params.anchorSpanId || undefined,
+      anchorTraceId: params.anchorTraceId || undefined,
+      trajectoryLimit: params.trajectoryLimit,
+    },
+    { signal: params.signal },
+  );
+}
+
 export function getSpan(
   client: ApiClient,
   traceId: string,
@@ -379,6 +411,8 @@ function conversationSummaryFromWire(summary: ConversationWireSummary): Conversa
     errorSpanCount: summary.error_span_count,
     models: [...summary.models],
     userIds: [...summary.user_ids],
+    inputPreview: summary.input_preview,
+    outputPreview: summary.output_preview,
     firstIngestedAt: summary.first_ingested_at,
     lastIngestedAt: summary.last_ingested_at,
     updatedAt: summary.updated_at,

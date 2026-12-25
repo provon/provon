@@ -4,9 +4,11 @@ import type {
   FilterState,
 } from '@provon/observability/list-filter';
 import {
+  completeFilterState,
   decodeFilterState,
   encodeFilterState,
   evaluateFilterState,
+  isFilterConditionComplete,
 } from '@provon/observability/list-filter';
 import {
   defaultTimeRange,
@@ -103,7 +105,7 @@ export function activeFilterCount(options: {
     (options.query.trim().length > 0 ? 1 : 0) +
     (hasActiveDateRange(options.dateRange) ? 1 : 0) +
     facetCount +
-    (options.filterState?.length ?? 0)
+    completeFilterState(options.filterState).length
   );
 }
 
@@ -160,6 +162,7 @@ export function buildActiveFilterSummaries<Row>(options: {
 
   const columnById = new Map((options.filterColumns ?? []).map((column) => [column.id, column]));
   for (const [index, condition] of (options.filterState ?? []).entries()) {
+    if (!isFilterConditionComplete(condition)) continue;
     summaries.push({
       id: `condition:${index}`,
       kind: 'condition',
@@ -286,8 +289,8 @@ function conditionSummaryValue(condition: FilterCondition): string {
   if (Array.isArray(condition.value)) {
     return `${condition.operator} ${condition.value.join(', ')}`;
   }
-  if (condition.type === 'datetime') {
+  if (condition.type === 'datetime' && condition.value !== null) {
     return `${condition.operator} ${new Date(condition.value).toLocaleString()}`;
   }
-  return `${condition.operator} ${condition.value}`;
+  return `${condition.operator} ${condition.value ?? ''}`;
 }

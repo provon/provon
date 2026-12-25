@@ -173,10 +173,10 @@ export function entityHref(
   const text = value?.trim();
   if (!text || isPlaceholderEntity(text)) return null;
   if (!projectSlug) {
-    return `/${kind === 'conversation' ? 'conversations' : 'users'}/${encodeURIComponent(text)}`;
+    return `/${kind === 'conversation' ? 'sessions' : 'users'}/${encodeURIComponent(text)}`;
   }
   return kind === 'conversation'
-    ? workspaceProjectRoutes.conversations(projectSlug, text)
+    ? workspaceProjectRoutes.session(projectSlug, text)
     : workspaceProjectRoutes.users(projectSlug, text);
 }
 

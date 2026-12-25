@@ -16,7 +16,7 @@
   import Clock from '@lucide/svelte/icons/clock';
 
   /**
-   * Toolbar for the trace detail left pane: the Tree|Trajectory switch, a
+   * Toolbar for the trace detail left pane: the Trajectory|Tree switch, a
    * two-state search (icon ↔ expanded input), expand/metrics actions, and — on
    * the drawer presentation — adjacent-trace navigation plus a permalink to the
    * full page. All state stays controlled by the composition view; this
@@ -61,12 +61,12 @@
   } = $props();
 
   const viewOptions = [
-    { value: 'tree' as const, label: 'Tree', description: 'Browse spans as a hierarchy.' },
     {
       value: 'trajectory' as const,
       label: 'Trajectory',
       description: 'Read conversation turns and steps in order.',
     },
+    { value: 'tree' as const, label: 'Tree', description: 'Browse spans as a hierarchy.' },
   ];
 
   type IconButtonConfig = {
@@ -85,7 +85,7 @@
     class="trace-view-toggle shrink-0 p-0.5 [&_[role=radio]]:px-2.5 [&_[role=radio]]:py-0.5"
     value={view}
     options={viewOptions}
-    ariaLabel="Trace view"
+    ariaLabel="Session view"
     onValueChange={(value) => onViewChange?.(value)}
   />
 {/snippet}
@@ -160,7 +160,7 @@
       </SearchInput>
     </div>
   {:else}
-    <div class="trace-tools flex shrink-0 items-center gap-1" aria-label="Trace tools">
+    <div class="trace-tools flex shrink-0 items-center gap-1" aria-label="Session tools">
       {@render iconButton({
         Icon: Search,
         label: 'Search',
@@ -188,12 +188,12 @@
     </div>
 
     {#if presentation === 'drawer'}
-      <div class="trace-navigation ml-auto flex shrink-0 items-center gap-1" aria-label="Trace navigation">
+      <div class="trace-navigation ml-auto flex shrink-0 items-center gap-1" aria-label="Session navigation">
         {#if onPreviousTrace}
           <span class="trace-toolbar-adjacent-navigation">
             {@render iconButton({
               Icon: ArrowUp,
-              label: 'Previous trace',
+              label: 'Previous session',
               kbd: 'K',
               iconClass: 'size-4',
               disabled: !canNavigatePreviousTrace,
@@ -205,7 +205,7 @@
           <span class="trace-toolbar-adjacent-navigation">
             {@render iconButton({
               Icon: ArrowDown,
-              label: 'Next trace',
+              label: 'Next session',
               kbd: 'J',
               iconClass: 'size-4',
               disabled: !canNavigateNextTrace,
@@ -218,13 +218,13 @@
             <Tooltip.Root>
               <Tooltip.Trigger>
                 {#snippet child({ props })}
-                  <Button {...props} variant="ghost" size="icon" class="size-7" href={detailHref} aria-label="Open trace page">
+                  <Button {...props} variant="ghost" size="icon" class="size-7" href={detailHref} aria-label="Open session page">
                     <Maximize2 class="size-4" />
                   </Button>
                 {/snippet}
               </Tooltip.Trigger>
               <Tooltip.Content side="bottom" class="z-50 flex items-center gap-1.5">
-                <span>Open trace page</span>
+                <span>Open session page</span>
                 <Kbd>E</Kbd>
               </Tooltip.Content>
             </Tooltip.Root>

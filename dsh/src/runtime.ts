@@ -13,7 +13,7 @@ import { resolveConfig, type Config, type ResolvedConfig } from './config.js';
 import { ProvonClient, isAuthorizationError } from './client.js';
 import type { ConversationDelta } from './conversation-window.js';
 import { errorMessage } from './content.js';
-import { traceLink } from './endpoints.js';
+import { sessionLink } from './endpoints.js';
 import { SpanExporter } from './exporter.js';
 import { ToolGuard, buildGuardFallbackSpan, type LastGuardDecision } from './guard.js';
 import type { GuardDecisionRecord } from './guard-record.js';
@@ -49,6 +49,7 @@ export class ProvonRuntime {
   private lastDecision: LastGuardDecision | undefined;
   private readonly lastTraceBySession = new Map<string, string>();
   private latestTraceId: string | undefined;
+  private latestConversationId: string | undefined;
   private readonly syncEngines = new Map<string, MemorySyncEngine>();
   private readyPromise: Promise<void> | undefined;
 
@@ -450,12 +451,18 @@ export class ProvonRuntime {
     };
   }
 
-  traceLinkFor(sessionId?: string): string | undefined {
-    const traceId = sessionId ? this.lastTraceBySession.get(sessionId) : this.latestTraceId;
-    if (!traceId) return undefined;
+  sessionLinkFor(sessionId?: string): string | undefined {
+    const hasRecordedTrace = sessionId
+      ? this.lastTraceBySession.has(sessionId)
+      : this.latestTraceId !== undefined;
+    if (!hasRecordedTrace) return undefined;
+    const conversationId = sessionId
+      ? (this.conversationIdFor(sessionId) ?? sessionId)
+      : this.latestConversationId;
+    if (!conversationId) return undefined;
     const project = this.state.projectSlug ?? this.state.projectId ?? this.config.projectId;
     if (!project) return undefined;
-    return traceLink(this.config.workbenchUrl, project, traceId);
+    return sessionLink(this.config.workbenchUrl, project, conversationId);
   }
 
   statusText(sessionId?: string): string {
@@ -494,7 +501,7 @@ export class ProvonRuntime {
       );
     }
     if (this.state.lastProbeError) lines.push(`Probe: ${this.state.lastProbeError}`);
-    const link = this.traceLinkFor(sessionId);
+    const link = this.sessionLinkFor(sessionId);
     if (link) lines.push(`Session: ${link}`);
     return lines.join('\n');
   }
@@ -543,6 +550,7 @@ export class ProvonRuntime {
       if (oldest) this.lastTraceBySession.delete(oldest);
     }
     this.latestTraceId = traceId;
+    this.latestConversationId = this.conversationIdFor(sessionId) ?? sessionId;
   }
 }
 

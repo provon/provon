@@ -69,7 +69,7 @@
               <button
                 type="button"
                 class="group/drill flex max-w-[240px] items-center gap-1 truncate text-left font-mono text-label font-medium text-foreground hover:text-primary"
-                title={`Open traces for ${String(row.group_key ?? '')}`}
+                title={`Open sessions for ${String(row.group_key ?? '')}`}
                 onclick={() => onDrillDown(row)}
               >
                 <span class="truncate">{row.group_key ?? '—'}</span>

@@ -173,19 +173,19 @@ Model-backed rules start audit/off because they need a model and carry false-pos
 disable everything in **Rules → Guardrails**. The baseline is seeded only at project creation;
 existing stored configuration is never overwritten.
 
-## Evidence in Traces
+## Evidence in Sessions
 
 Each decision — including an unmatched `allow` — is uploaded as a `provon.guard.tool_call` span so
 the guard funnel keeps total/allowed/matched/failed denominators. It reuses the conversation's
 deterministic trace id, so decision, model-review spans, and transcript land in one trace. Filter
-**Traces** by `provon.guard.tool_call`. Decision spans store rule ids and bounded reasons, not raw
+**Sessions** by `provon.guard.tool_call`. Decision spans store rule ids and bounded reasons, not raw
 tool arguments.
 
 ## Verify
 
 1. Install for one agent: `provon hook install --agent claude-code`.
 2. Ask the agent to run a tool call matching an enforced Block rule.
-3. Confirm the call is denied in the host and a decision span appears in **Traces**.
+3. Confirm the call is denied in the host and a decision span appears in **Sessions**.
 4. Switch the rule to Audit and repeat: the call proceeds with a `would_block` span.
 
 ## Troubleshooting

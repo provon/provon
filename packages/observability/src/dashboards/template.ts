@@ -51,7 +51,7 @@ function spanWidget(
 export const DEFAULT_SEARCH_WIDGET: SearchWidgetDefinition = {
   kind: 'search',
   id: 'search',
-  title: 'Trace search',
+  title: 'Session search',
   layout: { columnSpan: 12, rowSpan: 1 },
   config: { defaultMode: 'auto' },
 };

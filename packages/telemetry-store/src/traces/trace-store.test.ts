@@ -162,6 +162,35 @@ describe('DuckDBTraceStore', () => {
   );
 
   it.each(['unique-key', 'append-only'] as const)(
+    'loads one span by conversation id and span id from %s storage',
+    async (tableShape) => {
+      const queries: CompiledSqlQuery[] = [];
+      const executor: TelemetryQueryExecutor = {
+        async execute(query) {
+          queries.push(query);
+          return { rows: [] };
+        },
+      };
+      const store = new DuckDBTraceStore({ executor, tableShape });
+
+      await store.getConversationSpan(TEST_PROJECT_ID, 'conv_1', 'span_1');
+
+      expect(queries).toHaveLength(1);
+      const sql = queries[0]?.sql ?? '';
+      expect(sql).toContain('raw_span_json');
+      expect(sql).toMatch(
+        /(?:s\.)?conversation_id\s*=\s*\$\d+\s+AND\s+(?:s\.)?span_id\s*=\s*\$\d+/,
+      );
+      expect(queries[0]?.params).toEqual(
+        expect.arrayContaining([TEST_PROJECT_ID, 'conv_1', 'span_1']),
+      );
+      if (tableShape === 'append-only') {
+        expect(sql).toContain('"deduped_spans" AS');
+      }
+    },
+  );
+
+  it.each(['unique-key', 'append-only'] as const)(
     'loads full payloads for a trace batch from %s storage',
     async (tableShape) => {
       const queries: CompiledSqlQuery[] = [];

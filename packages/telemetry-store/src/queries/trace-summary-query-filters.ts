@@ -61,6 +61,7 @@ export const TRACE_FILTER_COLUMN_SQL: FilterColumnSqlMap = {
 
 export const CONVERSATION_FILTER_COLUMN_SQL: FilterColumnSqlMap = {
   model: 'models',
+  status: 'status',
   userId: 'user_ids',
   conversationId: 'conversation_id',
   duration_ms: 'duration_ms',

@@ -31,8 +31,8 @@
 </script>
 
 <VolumeStatsChart
-  title="Traces by start time"
-  itemLabel="trace"
+  title="Sessions by start time"
+  itemLabel="session"
   {points}
   rangeStart={stats?.start_ms ?? 0}
   rangeEnd={stats?.end_ms ?? 0}
@@ -42,6 +42,6 @@
   ]}
   {loading}
   {error}
-  emptyMessage="No trace statistics available."
-  preferenceKey="provon:traces:stats-expanded"
+  emptyMessage="No session statistics available."
+  preferenceKey="provon:sessions:stats-expanded"
 />

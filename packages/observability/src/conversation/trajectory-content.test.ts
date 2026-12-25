@@ -60,7 +60,12 @@ function keyedSpanReader(spansByKey: ReadonlyMap<string, OTelSpan>) {
   const listTraceSpansForTraceIds = vi.fn(
     async (): Promise<BudgetedSpanResult> => ({ spans: [], truncated: false }),
   );
-  return { listTraceSpansForTraceIds, listTraceSpansByKeys } satisfies TracePayloadReader;
+  const getConversationSpan = vi.fn(async (): Promise<OTelSpan | null> => null);
+  return {
+    listTraceSpansForTraceIds,
+    listTraceSpansByKeys,
+    getConversationSpan,
+  } satisfies TracePayloadReader;
 }
 
 function stepRef(
@@ -158,6 +163,40 @@ describe('getTrajectoryContent (query orchestration)', () => {
     expect(contents[trajectoryStepContentKey(secondRef)]?.output_messages).toEqual([
       { role: 'assistant', content: 'The project is Provon.' },
     ]);
+  });
+
+  it('drops an unchanged system prompt from a stateless follow-up step', async () => {
+    const system: JsonValue = {
+      role: 'system',
+      parts: [{ type: 'text', content: 'You are the reviewer subagent.' }],
+    };
+    const firstUser: JsonValue = { role: 'user', content: 'Review the contract.' };
+    const secondUser: JsonValue = { role: 'user', content: 'Confirm the outcome.' };
+    const stepOne = inferenceSpan({
+      traceId: 'trace-1',
+      spanId: 'step-1',
+      startMs: 10,
+      inputMessages: [system, firstUser],
+      outputMessages: [{ role: 'assistant', content: 'Done.' }],
+    });
+    const stepTwo = inferenceSpan({
+      traceId: 'trace-2',
+      spanId: 'step-2',
+      startMs: 20,
+      inputMessages: [system, secondUser],
+      outputMessages: [{ role: 'assistant', content: 'Recorded.' }],
+    });
+    const tracePayloadReader = keyedSpanReader(
+      new Map([
+        ['trace-1:step-1', stepOne],
+        ['trace-2:step-2', stepTwo],
+      ]),
+    );
+    const ref = stepRef('trace-2', 'step-2', { traceId: 'trace-1', spanId: 'step-1' });
+
+    const contents = await getTrajectoryContent(tracePayloadReader, TEST_PROJECT_ID, [ref]);
+
+    expect(contents[trajectoryStepContentKey(ref)]?.input_messages).toEqual([secondUser]);
   });
 
   it('dedupes refs and omits refs whose current span does not exist', async () => {

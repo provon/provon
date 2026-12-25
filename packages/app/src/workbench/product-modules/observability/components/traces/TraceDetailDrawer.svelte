@@ -152,7 +152,7 @@
   {onClose}
   hideCloseButton={true}
   initialFocus="content"
-  resizeHandleLabel="Resize trace detail drawer"
+  resizeHandleLabel="Resize session detail drawer"
 >
   <TraceDetailView
     trace={session.trace ?? trace}

@@ -54,7 +54,7 @@ export interface TraceListViewDeclaration {
 
 export const TRACE_LIST_VIEW: TraceListViewDeclaration = {
   id: 'trace_list',
-  label: 'Traces',
+  label: 'Sessions',
   columns: [
     {
       id: 'status',
@@ -169,6 +169,8 @@ export const CONVERSATION_LIST_VIEW: ConversationListViewDeclaration = {
       filter: { id: 'level', title: 'Status', kind: 'level' },
     },
     { id: 'conversationId', label: 'Conversation ID', defaultVisible: true, size: 220 },
+    { id: 'input', label: 'Input', defaultVisible: true, size: 320 },
+    { id: 'output', label: 'Output', defaultVisible: true, size: 320 },
     { id: 'startedAt', label: 'Start time', defaultVisible: true },
     { id: 'latency', label: 'Duration', numeric: true, defaultVisible: true },
     { id: 'traceCount', label: 'Turns', numeric: true, defaultVisible: true },

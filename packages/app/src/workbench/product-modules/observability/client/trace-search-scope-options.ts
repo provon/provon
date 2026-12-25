@@ -81,6 +81,6 @@ export const traceSearchScopeOptions: TraceSearchScopeOption[] = [
     label: 'All fields',
     menuLabel: 'All fields',
     icon: ArrowLeftRight,
-    placeholder: 'Search traces, users, prompts, inputs...',
+    placeholder: 'Search sessions, users, prompts, inputs...',
   },
 ];

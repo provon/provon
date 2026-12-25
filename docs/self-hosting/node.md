@@ -242,7 +242,7 @@ runtime is alive — not that every dependency works. Then verify the product pa
     Create an organization, project, and project API key.
   </Step>
   <Step title="Send evidence">
-    Post one OTLP trace and confirm it appears in **Traces**.
+    Post one OTLP trace and confirm it appears in **Sessions**.
   </Step>
   <Step title="Exercise a decision">
     Evaluate one tool call with an SDK or hook and confirm the returned decision.

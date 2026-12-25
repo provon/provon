@@ -59,7 +59,18 @@ function sanitizeVisibleColumnIds(value: unknown, allowedColumnIds: Set<string>)
   return visibleColumnIds.length > 0 ? visibleColumnIds : null;
 }
 
-function sanitizeColumnOrderIds(value: unknown, columns: { id: string }[]): string[] | null {
+/**
+ * Reconciles a stored column order with the declared columns.
+ *
+ * Columns the user has not seen yet are inserted at their declared position
+ * (after the nearest preceding declared column that is already ordered), not
+ * appended to the end, so a newly declared column shows up next to its
+ * neighbors even when preferences predate it.
+ */
+export function reconcileColumnOrderIds(
+  value: unknown,
+  columns: { id: string }[],
+): string[] | null {
   if (!Array.isArray(value)) return null;
 
   const allowedColumnIds = new Set(columns.map((column) => column.id));
@@ -71,8 +82,32 @@ function sanitizeColumnOrderIds(value: unknown, columns: { id: string }[]): stri
     return true;
   });
 
-  for (const column of columns) {
-    if (!seen.has(column.id)) orderedColumnIds.push(column.id);
+  for (let index = 0; index < columns.length; index += 1) {
+    const columnId = columns[index]!.id;
+    if (seen.has(columnId)) continue;
+
+    let insertAt = orderedColumnIds.length;
+    let anchored = false;
+    for (let previousIndex = index - 1; previousIndex >= 0; previousIndex -= 1) {
+      const anchorIndex = orderedColumnIds.indexOf(columns[previousIndex]!.id);
+      if (anchorIndex >= 0) {
+        insertAt = anchorIndex + 1;
+        anchored = true;
+        break;
+      }
+    }
+    if (!anchored) {
+      for (let nextIndex = index + 1; nextIndex < columns.length; nextIndex += 1) {
+        const anchorIndex = orderedColumnIds.indexOf(columns[nextIndex]!.id);
+        if (anchorIndex >= 0) {
+          insertAt = anchorIndex;
+          break;
+        }
+      }
+    }
+
+    orderedColumnIds.splice(insertAt, 0, columnId);
+    seen.add(columnId);
   }
 
   return orderedColumnIds.length > 0 ? orderedColumnIds : null;
@@ -109,7 +144,7 @@ export function loadEntityTablePreferences<Row>(
   return {
     visibleColumnIds:
       sanitizeVisibleColumnIds(stored.visibleColumnIds, allowedColumnIds) ?? undefined,
-    columnOrderIds: sanitizeColumnOrderIds(stored.columnOrderIds, columns) ?? undefined,
+    columnOrderIds: reconcileColumnOrderIds(stored.columnOrderIds, columns) ?? undefined,
     columnSizing: sanitizeColumnSizing(stored.columnSizing, allowedColumnIds) ?? undefined,
     rowHeight: isRowHeight(stored.rowHeight) ? stored.rowHeight : undefined,
   };
@@ -127,7 +162,7 @@ export function saveEntityTablePreferences<Row>(
     sanitizeVisibleColumnIds(preferences.visibleColumnIds, allowedColumnIds) ??
     columns.filter((column) => column.defaultVisible !== false).map((column) => column.id);
   const columnOrderIds =
-    sanitizeColumnOrderIds(preferences.columnOrderIds, columns) ??
+    reconcileColumnOrderIds(preferences.columnOrderIds, columns) ??
     columns.map((column) => column.id);
   const columnSizing = sanitizeColumnSizing(preferences.columnSizing, allowedColumnIds) ?? {};
 

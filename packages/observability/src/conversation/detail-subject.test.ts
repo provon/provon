@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { OTelSpan } from '@provon/telemetry-schema';
-import { TraceSubjectAnchorNotFoundError, getTraceDetailSubject } from './detail-subject.js';
+import {
+  ConversationDetailNotFoundError,
+  TraceSubjectAnchorNotFoundError,
+  getConversationDetailSubject,
+  getTraceDetailSubject,
+} from './detail-subject.js';
 import { TRACE_DETAIL_SPAN_BUDGET } from './span-budget.js';
 import { prepareTelemetrySpanForWrite } from '../telemetry-span-write.js';
 import type {
@@ -117,7 +122,27 @@ function spanReader(
     }),
   );
   const listTraceSpansByKeys = vi.fn(async (): Promise<OTelSpan[]> => []);
-  return { listTraceSpansForTraceIds, listTraceSpansByKeys } satisfies TracePayloadReader;
+  const getConversationSpan = vi.fn(
+    async (
+      _projectId: string,
+      conversationId: string,
+      spanId: string,
+    ): Promise<OTelSpan | null> => {
+      for (const span of spansByTraceId.values()) {
+        const match = span.find(
+          (candidate) =>
+            candidate.span_id === spanId && candidate.conversation_id === conversationId,
+        );
+        if (match) return match;
+      }
+      return null;
+    },
+  );
+  return {
+    listTraceSpansForTraceIds,
+    listTraceSpansByKeys,
+    getConversationSpan,
+  } satisfies TracePayloadReader;
 }
 
 describe('getTraceDetailSubject (query orchestration)', () => {
@@ -502,6 +527,253 @@ describe('getTraceDetailSubject (query orchestration)', () => {
         'missing',
       ),
     ).rejects.toBeInstanceOf(TraceSubjectAnchorNotFoundError);
+    expect(tracePayloadReader.listTraceSpansForTraceIds).not.toHaveBeenCalled();
+  });
+});
+
+describe('getConversationDetailSubject (query orchestration)', () => {
+  const convFilter = {
+    type: 'stringOptions' as const,
+    column: 'conversationId',
+    operator: 'any of' as const,
+    value: ['conv-1'],
+  };
+
+  it('anchors the conversation window on its newest trace by default', async () => {
+    const olderRow = summaryRow({ trace_id: 't-1', started_at: 10, conversation_id: 'conv-1' });
+    const newestRow = summaryRow({ trace_id: 't-2', started_at: 20, conversation_id: 'conv-1' });
+    const summaryQueryService = summaryQuery([[newestRow], [olderRow, newestRow]]);
+    const tracePayloadReader = spanReader({
+      spansByTraceId: new Map([
+        [
+          't-1',
+          [
+            callSpan({
+              traceId: 't-1',
+              spanId: 'call-1',
+              startMs: 10,
+              inputMessages: [partsMessage('user', 'turn one')],
+              outputMessages: [partsMessage('assistant', 'answer one')],
+              conversationId: 'conv-1',
+            }),
+          ],
+        ],
+        [
+          't-2',
+          [
+            callSpan({
+              traceId: 't-2',
+              spanId: 'call-2',
+              startMs: 20,
+              inputMessages: [partsMessage('user', 'turn two')],
+              outputMessages: [partsMessage('assistant', 'answer two')],
+              conversationId: 'conv-1',
+            }),
+          ],
+        ],
+      ]),
+    });
+
+    const subject = await getConversationDetailSubject(
+      { summaryQueryService, tracePayloadReader },
+      TEST_PROJECT_ID,
+      'conv-1',
+    );
+
+    expect(summaryQueryService.listTraces).toHaveBeenNthCalledWith(1, TEST_PROJECT_ID, {
+      limit: 1,
+      filters: [convFilter],
+    });
+    expect(subject.conversationId).toBe('conv-1');
+    expect(subject.hasExplicitConversation).toBe(true);
+    expect(subject.anchor).toEqual({ traceId: 't-2', spanId: null });
+    expect(subject.trace.traceId).toBe('t-2');
+    expect(subject.turns).toHaveLength(2);
+  });
+
+  it('anchors on the trace that owns the selected span', async () => {
+    const olderRow = summaryRow({ trace_id: 't-1', started_at: 10, conversation_id: 'conv-1' });
+    const newestRow = summaryRow({ trace_id: 't-2', started_at: 20, conversation_id: 'conv-1' });
+    const summaryQueryService = summaryQuery([[olderRow], [olderRow, newestRow]]);
+    const tracePayloadReader = spanReader({
+      spansByTraceId: new Map([
+        [
+          't-1',
+          [
+            callSpan({
+              traceId: 't-1',
+              spanId: 'call-1',
+              startMs: 10,
+              inputMessages: [partsMessage('user', 'turn one')],
+              outputMessages: [partsMessage('assistant', 'answer one')],
+              conversationId: 'conv-1',
+            }),
+          ],
+        ],
+        [
+          't-2',
+          [
+            callSpan({
+              traceId: 't-2',
+              spanId: 'call-2',
+              startMs: 20,
+              inputMessages: [partsMessage('user', 'turn two')],
+              outputMessages: [partsMessage('assistant', 'answer two')],
+              conversationId: 'conv-1',
+            }),
+          ],
+        ],
+      ]),
+    });
+
+    const subject = await getConversationDetailSubject(
+      { summaryQueryService, tracePayloadReader },
+      TEST_PROJECT_ID,
+      'conv-1',
+      { anchorSpanId: 'call-1' },
+    );
+
+    expect(tracePayloadReader.getConversationSpan).toHaveBeenCalledWith(
+      TEST_PROJECT_ID,
+      'conv-1',
+      'call-1',
+      expect.objectContaining({ signal: undefined }),
+    );
+    expect(subject.anchor).toEqual({ traceId: 't-1', spanId: 'call-1' });
+    expect(subject.trace.traceId).toBe('t-1');
+  });
+
+  it('uses an explicit trace hint when it belongs to the conversation', async () => {
+    const olderRow = summaryRow({ trace_id: 't-1', started_at: 10, conversation_id: 'conv-1' });
+    const newestRow = summaryRow({ trace_id: 't-2', started_at: 20, conversation_id: 'conv-1' });
+    const summaryQueryService = summaryQuery([[olderRow], [olderRow, newestRow]]);
+    const tracePayloadReader = spanReader({
+      spansByTraceId: new Map([
+        [
+          't-1',
+          [
+            callSpan({
+              traceId: 't-1',
+              spanId: 'call-1',
+              startMs: 10,
+              inputMessages: [partsMessage('user', 'turn one')],
+              outputMessages: [partsMessage('assistant', 'answer one')],
+              conversationId: 'conv-1',
+            }),
+          ],
+        ],
+      ]),
+    });
+
+    const subject = await getConversationDetailSubject(
+      { summaryQueryService, tracePayloadReader },
+      TEST_PROJECT_ID,
+      'conv-1',
+      { anchorTraceId: 't-1' },
+    );
+
+    expect(summaryQueryService.listTraces).toHaveBeenNthCalledWith(1, TEST_PROJECT_ID, {
+      limit: 1,
+      traceIds: ['t-1'],
+      filters: [convFilter],
+    });
+    expect(subject.anchor.traceId).toBe('t-1');
+  });
+
+  it('accepts a lone trace id as its own single-trace session', async () => {
+    const loneRow = summaryRow({ trace_id: 'lone', started_at: 10, conversation_id: null });
+    const summaryQueryService = summaryQuery([[], [loneRow]]);
+    const tracePayloadReader = spanReader({
+      spansByTraceId: new Map([
+        [
+          'lone',
+          [
+            callSpan({
+              traceId: 'lone',
+              spanId: 'call-1',
+              startMs: 10,
+              inputMessages: [partsMessage('user', 'only question')],
+              outputMessages: [partsMessage('assistant', 'only answer')],
+            }),
+          ],
+        ],
+      ]),
+    });
+
+    const subject = await getConversationDetailSubject(
+      { summaryQueryService, tracePayloadReader },
+      TEST_PROJECT_ID,
+      'lone',
+    );
+
+    expect(summaryQueryService.listTraces).toHaveBeenNthCalledWith(1, TEST_PROJECT_ID, {
+      limit: 1,
+      filters: [
+        {
+          type: 'stringOptions',
+          column: 'conversationId',
+          operator: 'any of',
+          value: ['lone'],
+        },
+      ],
+    });
+    expect(summaryQueryService.listTraces).toHaveBeenNthCalledWith(2, TEST_PROJECT_ID, {
+      limit: 1,
+      traceIds: ['lone'],
+    });
+    expect(subject.conversationId).toBe('lone');
+    expect(subject.hasExplicitConversation).toBe(false);
+    expect(subject.anchor).toEqual({ traceId: 'lone', spanId: null });
+    expect(subject.turns).toHaveLength(1);
+  });
+
+  it('resolves a trace id that belongs to an explicit conversation to that conversation', async () => {
+    const traceRow = summaryRow({
+      trace_id: 'trace-in-conv',
+      started_at: 10,
+      conversation_id: 'conv-9',
+    });
+    const summaryQueryService = summaryQuery([[], [traceRow], [traceRow]]);
+    const tracePayloadReader = spanReader({
+      spansByTraceId: new Map([
+        [
+          'trace-in-conv',
+          [
+            callSpan({
+              traceId: 'trace-in-conv',
+              spanId: 'call-1',
+              startMs: 10,
+              inputMessages: [partsMessage('user', 'question')],
+              outputMessages: [partsMessage('assistant', 'answer')],
+              conversationId: 'conv-9',
+            }),
+          ],
+        ],
+      ]),
+    });
+
+    const subject = await getConversationDetailSubject(
+      { summaryQueryService, tracePayloadReader },
+      TEST_PROJECT_ID,
+      'trace-in-conv',
+    );
+
+    expect(subject.conversationId).toBe('conv-9');
+    expect(subject.hasExplicitConversation).toBe(true);
+    expect(subject.anchor.traceId).toBe('trace-in-conv');
+  });
+
+  it('throws when neither the conversation nor its trace exists', async () => {
+    const summaryQueryService = summaryQuery([[], []]);
+    const tracePayloadReader = spanReader();
+
+    await expect(
+      getConversationDetailSubject(
+        { summaryQueryService, tracePayloadReader },
+        TEST_PROJECT_ID,
+        'missing',
+      ),
+    ).rejects.toBeInstanceOf(ConversationDetailNotFoundError);
     expect(tracePayloadReader.listTraceSpansForTraceIds).not.toHaveBeenCalled();
   });
 });

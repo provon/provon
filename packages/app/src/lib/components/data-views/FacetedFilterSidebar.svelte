@@ -18,8 +18,7 @@ import type {
     FilterState,
   } from "@provon/observability/list-filter";
 import {
-    defaultOperatorForType,
-    emptyValueForType,
+    defaultFilterCondition,
     operatorsForType,
   } from "@provon/observability/list-filter";
 import type { ActiveFilterSummary, FacetState, FilterOption } from "./types";
@@ -119,7 +118,7 @@ import type { ActiveFilterSummary, FacetState, FilterOption } from "./types";
   function addCondition(): void {
     const column = filterColumns[0];
     if (!column) return;
-    const next = [...typedFilters, createDefaultCondition(column)];
+    const next = [...typedFilters, defaultFilterCondition(column)];
     typedFilters = next;
     advancedOpen = true;
     onFilterStateChange?.(next);
@@ -140,7 +139,7 @@ import type { ActiveFilterSummary, FacetState, FilterOption } from "./types";
   function setConditionColumn(index: number, columnId: string | undefined): void {
     const column = columnId ? filterColumnById.get(columnId) : null;
     if (!column) return;
-    updateCondition(index, createDefaultCondition(column));
+    updateCondition(index, defaultFilterCondition(column));
   }
 
   function setConditionOperator(index: number, rawOperator: string | undefined): void {
@@ -153,10 +152,19 @@ import type { ActiveFilterSummary, FacetState, FilterOption } from "./types";
     const condition = typedFilters[index];
     if (!condition) return;
     if (condition.type === 'number') {
-      updateCondition(index, { ...condition, value: Number(value) || 0 });
+      const trimmed = value.trim();
+      const parsed = trimmed === '' ? null : Number(trimmed);
+      updateCondition(index, {
+        ...condition,
+        value: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+      });
       return;
     }
     if (condition.type === 'datetime') {
+      if (value.trim() === '') {
+        updateCondition(index, { ...condition, value: null });
+        return;
+      }
       const timestamp = Date.parse(value);
       if (Number.isFinite(timestamp)) updateCondition(index, { ...condition, value: timestamp });
       return;
@@ -174,33 +182,15 @@ import type { ActiveFilterSummary, FacetState, FilterOption } from "./types";
     }
   }
 
-  function createDefaultCondition(column: FilterColumnDef): FilterCondition {
-    const value = emptyValueForType(column.type);
-    switch (column.type) {
-      case 'datetime':
-        return { type: 'datetime', column: column.id, operator: '>', value: Date.now() };
-      case 'number':
-        return { type: 'number', column: column.id, operator: '=', value: 0 };
-      case 'string':
-        return { type: 'string', column: column.id, operator: 'contains', value: '' };
-      case 'stringOptions':
-        return { type: 'stringOptions', column: column.id, operator: 'any of', value: [] };
-      case 'arrayOptions':
-        return { type: 'arrayOptions', column: column.id, operator: 'any of', value: [] };
-      case 'null':
-        return { type: 'null', column: column.id, operator: 'is null', value: null };
-      default:
-        return { type: column.type, column: column.id, operator: defaultOperatorForType(column.type), value } as FilterCondition;
-    }
-  }
-
   function optionValue(condition: FilterCondition): string {
     return Array.isArray(condition.value) ? (condition.value[0] ?? '') : '';
   }
 
   function conditionValue(condition: FilterCondition): string {
-    if (condition.type === 'datetime') return localDatetimeValue(condition.value);
-    if (condition.type === 'number') return String(condition.value);
+    if (condition.type === 'datetime') {
+      return condition.value === null ? '' : localDatetimeValue(condition.value);
+    }
+    if (condition.type === 'number') return condition.value === null ? '' : String(condition.value);
     if (condition.type === 'string') return condition.value;
     return '';
   }

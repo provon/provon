@@ -130,12 +130,14 @@ describe('TraceViewToolbar presentation', () => {
     const src = source(TOOLBAR_PATH);
     expect(src).toContain("import { Segmented } from '$lib/components/ui/segmented'");
     expect(src).toContain('<Segmented');
-    expect(src).toContain('ariaLabel="Trace view"');
+    expect(src).toContain('ariaLabel="Session view"');
     expect(src).toContain("value: 'tree'");
     expect(src).toContain("label: 'Tree'");
     expect(src).toContain("value: 'trajectory'");
     expect(src).toContain("label: 'Trajectory'");
     expect(src).toContain('onViewChange?.(value)');
+    // Trajectory is the first tab; Tree is secondary.
+    expect(src.indexOf("value: 'trajectory'")).toBeLessThan(src.indexOf("value: 'tree'"));
 
     const toggleIdx = src.indexOf('<Segmented');
     const searchActiveIdx = src.indexOf('{#if searchActive}');
@@ -175,9 +177,9 @@ describe('TraceViewToolbar presentation', () => {
   it('drawer trace navigation + page permalink render only on the drawer presentation', () => {
     const src = source(TOOLBAR_PATH);
     expect(src).toContain("presentation === 'drawer'");
-    expect(src).toContain('Previous trace');
-    expect(src).toContain('Next trace');
-    expect(src).toContain('Open trace page');
+    expect(src).toContain('Previous session');
+    expect(src).toContain('Next session');
+    expect(src).toContain('Open session page');
     // No density switch / outline permalink variant remains.
     expect(src).not.toContain('density');
     expect(src).not.toContain('Permalink</Button>');

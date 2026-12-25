@@ -335,6 +335,7 @@ export class DuckDBTelemetrySummaryQueryService
       buildConversationSummaryReadQuery(
         {
           project: projectId,
+          spansTable: this.spansTable,
           traceSummariesTable: this.traceSummariesTable,
           summaryTableShape: this.summaryTableShape,
           sqlDialect: this.sqlDialect,
@@ -394,6 +395,12 @@ function buildTraceSummaryReadQueryFromSpans(input: {
   sourceFilters.push(...spanRangeConditions(opts.range));
   const traceIdFilter = traceIdsCondition(opts.traceIds);
   if (traceIdFilter) sourceFilters.push(traceIdFilter);
+  const conversationPrefilter = conversationTracePrefilter(
+    opts.filters,
+    input.project,
+    input.spansTable,
+  );
+  if (conversationPrefilter) sourceFilters.push(conversationPrefilter);
   const traceSearch = duckDbTraceSpanSearchCondition(opts.query, opts.searchType);
   assertTraceSearchRange(traceSearch.hasSearch, opts.range);
   if (traceSearch.hasSearch) {
@@ -413,6 +420,7 @@ function buildTraceSummaryReadQueryFromSpans(input: {
       table: input.spansTable,
       projectId: input.project,
       ...(eventDateRange ? { eventDateRange } : {}),
+      ...(conversationPrefilter ? { traceFilter: conversationPrefilter } : {}),
     }),
   ]);
   if (traceSearch.hasSearch) {
@@ -589,8 +597,37 @@ function buildConversationSummaryReadQueryFromSpans(input: {
       telemetryArrayContains(input.sqlDialect, sql`user_ids`, sql`${opts.userId}`),
     );
   }
-  if (opts.search?.trim()) {
-    outputFilters.push(sql`contains(lower(conversation_id), lower(${opts.search.trim()}))`);
+  const search = opts.search?.trim();
+  const spanSearch =
+    search && opts.searchType && opts.searchType.length > 0
+      ? duckDbTraceSpanSearchCondition(search, opts.searchType)
+      : null;
+  const hasTypedSearch = Boolean(spanSearch?.hasSearch);
+  assertTraceSearchRange(hasTypedSearch, opts.range);
+  const searchCtes: SQL[] = [];
+  if (search && !hasTypedSearch) {
+    outputFilters.push(sql`contains(lower(conversation_id), lower(${search}))`);
+  }
+  if (spanSearch && hasTypedSearch) {
+    searchCtes.push(sql`
+      matched_conversation_ids AS (
+        SELECT DISTINCT conversation_id FROM ${sourceTable}
+        WHERE ${sql.join(sourceFilters, sql` AND `)}
+        ${spanSearch.query}
+      )
+    `);
+    outputFilters.push(
+      sql`conversation_id IN (SELECT conversation_id FROM matched_conversation_ids)`,
+    );
+  }
+  if (opts.issue === 'errors') {
+    outputFilters.push(sql`error_span_count > 0`);
+  } else if (opts.issue === 'guardrails') {
+    outputFilters.push(sql`conversation_id IN (
+      SELECT conversation_id FROM ${sourceTable}
+      WHERE ${sql.join(sourceFilters, sql` AND `)}
+        AND contains(coalesce(events_json, ''), '"provon.guard.match"')
+    )`);
   }
   const filterCondition = compileFilterStateToDuckDb(
     opts.filters,
@@ -608,6 +645,7 @@ function buildConversationSummaryReadQueryFromSpans(input: {
       ...(eventDateRange ? { eventDateRange } : {}),
     }),
   ]);
+  ctes.push(...searchCtes);
   ctes.push(sql`
     ranked_spans AS (
       SELECT
@@ -758,6 +796,46 @@ function buildObservedUserSummaryReadQueryFromSpans(input: {
       ORDER BY last_seen_at DESC, user_id DESC
     LIMIT ${clampLimit(opts.limit)}
   `;
+}
+
+/**
+ * Restricts the scanned spans to traces selected by a positive conversation
+ * filter.
+ *
+ * A trace rollup elects its conversation id from one of its spans, so a trace
+ * whose rolled-up conversation matches a positive filter always has a span with
+ * that value. Pushing that trace selection into the span scan keeps
+ * conversation-scoped reads (session detail, unanchored trajectory pages) from
+ * aggregating every trace in the project when no time range narrows the query;
+ * the outer rollup filter still applies the exact predicate, so the prefilter
+ * only needs to be a superset.
+ */
+function conversationTracePrefilter(
+  filters: ListTraceOptions['filters'],
+  project: string,
+  spansTable: SQL,
+): SQL | null {
+  const conversationIds = new Set<string>();
+  for (const condition of filters ?? []) {
+    if (condition.column !== 'conversationId' && condition.column !== 'conversation_id') continue;
+    if (condition.type === 'stringOptions' && condition.operator === 'any of') {
+      for (const value of condition.value) if (value) conversationIds.add(value);
+    } else if (condition.type === 'string' && condition.operator === '=' && condition.value) {
+      conversationIds.add(condition.value);
+    }
+  }
+  if (conversationIds.size === 0) return null;
+  const values = sql.join(
+    [...conversationIds].map((value) => sql`${value}`),
+    sql`, `,
+  );
+  return sql`trace_id IN (
+    SELECT DISTINCT trace_id
+    FROM ${spansTable}
+    WHERE project_id = ${project}
+      AND scope_name IS DISTINCT FROM ${WORKFLOW_RUNTIME_SCOPE}
+      AND conversation_id IN (${values})
+  )`;
 }
 
 function spanRangeConditions(range: ListTraceOptions['range']): SQL[] {

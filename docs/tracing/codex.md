@@ -70,7 +70,7 @@ chmod 600 ~/.codex/config.toml
 ## Verify
 
 Restart Codex, run one prompt with a model request and tool call, then exit normally so the batch
-exporter flushes (`codex`). In the same project open **Traces** → latest Codex trace and confirm
+exporter flushes (`codex`). In the same project open **Sessions** → latest Codex trace and confirm
 model/tool child spans, stable conversation identity, and model/usage/tool/error/outcome evidence. A
 `200` is queued acceptance; summaries appear asynchronously.
 

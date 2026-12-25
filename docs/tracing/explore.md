@@ -1,5 +1,5 @@
 ---
-description: Read traces in the Workbench and CLI — Traces list, Trajectory conversations, Users, search, and the diagnosis investigation flow.
+description: Read traces in the Workbench and CLI — Sessions list, Trajectory conversations, Users, search, and the diagnosis investigation flow.
 updated: 2026-12-19
 ---
 
@@ -10,29 +10,25 @@ when the cause crosses trace boundaries.
 
 ```mermaid
 flowchart LR
-  S["Symptom · id/error/latency"] --> L["Traces list"] --> D["Span tree"]
-  D --> F["First unexpected span"] --> T["Trajectory · whole conversation"]
+  S["Symptom · id/error/latency"] --> L["Sessions list"] --> D["Session trajectory"]
+  D --> F["First unexpected span"] --> T["Tree · span forest"]
 ```
 
-**Traces** has three views — **Traces**, **Sessions**, **Users**. Programmatic:
-[Tracing CLI](../cli/traces.md) · [Trace read API](../api/traces.md).
+**Sessions** lists the project's sessions (conversations) in the Workbench; open a **User ID** for
+one user's sessions. Programmatic: [Tracing CLI](../cli/traces.md) · [Trace read API](../api/traces.md).
 
 > [!NOTE]
 > An empty list means no retained records match the filter/time range — not that the system is
 > healthy. Check [intake prerequisites](./index.md#evidence-prerequisites) first.
 
-## Traces view
+## Sessions list
 
-The execution index shows root operation, start time, duration, span/error counts, conversation and
-user identity, provider/model/agent/type/environment dimensions, token totals (input, output,
-reasoning, cache), cost, and Input/Output previews.
+The session index lists conversations by conversation id, start time, duration, turn count, model,
+token totals (input, output, reasoning, cache), cost, and user identity.
 
-**Input/Output anchor to the same turn**: Input = last user message; Output = last assistant message
-with text. Tool-only/tool-call-only/injected-context messages (e.g. `<environment_context>`) are
-skipped, so replayed history shows the current ask. Empty cells mean nothing was captured or retention
-discarded it; hover for full retained text.
-
-Open a trace for the causal span tree:
+Open a session row to read its **Trajectory** — the whole conversation across all traces sharing
+`gen_ai.conversation.id` or an alias. **Trajectory** is the first, default view; switch to **Tree**
+for the causal span forest:
 
 ```text
 invoke-agent
@@ -47,13 +43,12 @@ attachments.
 
 ## Sessions and Trajectory
 
-Click a **conversation id** in the table (drawer opens in Trajectory), a **Sessions** row, or switch
-**Tree → Trajectory** in any trace of the conversation. Trajectory shows every turn across all
-traces sharing `gen_ai.conversation.id` or an alias. Scoped to a conversation, **Tree** shows the
-span forest of every trace (one root per turn) — views never silently narrow to one trace. Use it
-when the run depends on an earlier constraint, prior tool result, another participant's handoff, a
-later recovery, or several turns for one outcome. If related turns split, fix the identity — do not
-merge in the UI.
+Click a session row (drawer opens in **Trajectory**), or switch **Trajectory → Tree** in any
+session detail. Trajectory shows every turn across all traces sharing `gen_ai.conversation.id` or
+an alias. Scoped to a conversation, **Tree** shows the span forest of every trace (one root per
+turn) — views never silently narrow to one trace. Use it when the run depends on an earlier
+constraint, prior tool result, another participant's handoff, a later recovery, or several turns for
+one outcome. If related turns split, fix the identity — do not merge in the UI.
 
 ## Users
 

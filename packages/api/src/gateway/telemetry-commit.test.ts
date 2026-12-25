@@ -50,6 +50,7 @@ function traceStoreStub(appendSpans: Mock<TraceStore['appendSpans']>) {
     })),
     getTraceOverview: vi.fn(async () => null),
     getSpan: vi.fn(async () => null),
+    getConversationSpan: vi.fn(async () => null),
     listSpans: vi.fn(async () => ({
       spans: [],
       pagination: { limit: 100, nextCursor: null },

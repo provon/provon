@@ -72,7 +72,7 @@
     onNextTrace = null,
     onClose = null,
     presentation,
-    view = 'tree',
+    view = 'trajectory',
     onViewChange = null,
     conversationId = null,
     trajectoryTurns = [],
@@ -167,14 +167,17 @@
       }),
   );
   const effectiveTraceId = $derived(resolvedTrace.traceId ?? traceId ?? spans[0]?.trace_id ?? null);
+  const sessionConversationId = $derived(
+    conversationId ?? resolvedTrace.conversationId ?? effectiveTraceId ?? null,
+  );
   const selectedTreeKey = $derived(
     selectedSpanId === null
       ? null
       : `${selectedSpanTraceId ?? effectiveTraceId ?? ''}:${selectedSpanId}`,
   );
   const detailHref = $derived(
-    effectiveTraceId && $activeProject
-      ? workspaceProjectRoutes.trace($activeProject.slug, effectiveTraceId)
+    sessionConversationId && $activeProject
+      ? workspaceProjectRoutes.session($activeProject.slug, sessionConversationId)
       : null,
   );
   const activeSpan = $derived(
@@ -428,11 +431,14 @@
     entityHref('conversation', headerConversationId, $activeProject?.slug ?? null),
   );
   const userHref = $derived(entityHref('user', headerUserId, $activeProject?.slug ?? null));
+  const spanSessionId = $derived(
+    headerConversationId === '—' ? effectiveTraceId : headerConversationId,
+  );
   const spanHref = $derived(
-    effectiveTraceId && activeSpan?.span_id && $activeProject
-      ? workspaceProjectRoutes.traceSpan(
+    spanSessionId && activeSpan?.span_id && $activeProject
+      ? workspaceProjectRoutes.sessionSpan(
           $activeProject.slug,
-          effectiveTraceId,
+          spanSessionId,
           activeSpan.span_id,
         )
       : null,

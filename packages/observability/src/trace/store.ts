@@ -127,6 +127,17 @@ export interface TracePayloadReader {
     keys: readonly TraceSpanKey[],
     opts?: Pick<TraceReadOptions, 'signal'>,
   ): Promise<OTelSpan[]>;
+  /**
+   * Read one span by its conversation id and span id. Span ids are unique
+   * within a conversation, so this resolves a conversation-scoped deep link to
+   * the trace that owns the span without knowing the trace id.
+   */
+  getConversationSpan(
+    projectId: string,
+    conversationId: string,
+    spanId: string,
+    opts?: Pick<TraceReadOptions, 'signal' | 'range'>,
+  ): Promise<OTelSpan | null>;
 }
 
 export interface TraceSpanListOptions extends TraceReadOptions {

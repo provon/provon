@@ -9,14 +9,13 @@ export type ProjectRoutePath =
   | '/rules'
   | '/mcp'
   | `/mcp/${string}`
-  | '/traces'
+  | '/sessions'
   | '/playground'
   | '/playground/decisions'
   | `/providers/${string}`
   | '/routing'
-  | `/traces/${string}`
-  | `/traces/${string}/spans/${string}`
-  | `/conversations/${string}`
+  | `/sessions/${string}`
+  | `/sessions/${string}/spans/${string}`
   | `/users/${string}`;
 
 export interface ProjectRouteOptions {
@@ -55,7 +54,7 @@ export const workspaceProjectRoutes = {
   mcpDetail: (projectId: string, mcpId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/mcp/${routeSegment(mcpId)}`, options),
   traces: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/traces', options),
+    projectRouteInternal(projectId, '/sessions', options),
   playground: (projectId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, '/playground', options),
   playgroundDecisions: (projectId: string, options?: ProjectRouteOptions): string =>
@@ -73,29 +72,19 @@ export const workspaceProjectRoutes = {
     }),
   providerDetail: (projectId: string, provider: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/providers/${routeSegment(provider)}`, options),
-  trace: (projectId: string, traceId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, `/traces/${routeSegment(traceId)}`, options),
-  traceSpan: (
+  session: (projectId: string, conversationId: string, options?: ProjectRouteOptions): string =>
+    projectRouteInternal(projectId, `/sessions/${routeSegment(conversationId)}`, options),
+  sessionSpan: (
     projectId: string,
-    traceId: string,
+    conversationId: string,
     spanId: string,
     options?: ProjectRouteOptions,
   ): string =>
     projectRouteInternal(
       projectId,
-      `/traces/${routeSegment(traceId)}/spans/${routeSegment(spanId)}`,
+      `/sessions/${routeSegment(conversationId)}/spans/${routeSegment(spanId)}`,
       options,
     ),
-  /**
-   * @deprecated Use trace detail with view=trajectory instead.
-   * This redirect route will be removed in a future version.
-   */
-  conversations: (
-    projectId: string,
-    conversationId: string,
-    options?: ProjectRouteOptions,
-  ): string =>
-    projectRouteInternal(projectId, `/conversations/${routeSegment(conversationId)}`, options),
   users: (projectId: string, userId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/users/${routeSegment(userId)}`, options),
 } as const;

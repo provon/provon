@@ -72,6 +72,52 @@ describe('telemetry summary guardrail queries', () => {
     }
     expect(queries[0]!.sql).toContain('LIMIT 10001');
   });
+  it('pushes a positive conversation filter down to a trace prefilter on append-only spans', async () => {
+    const queries: CompiledSqlQuery[] = [];
+    const service = createDuckDBTelemetrySummaryQueryService({
+      executor: recordingExecutor(queries),
+      querySource: 'append-only-spans',
+    });
+
+    await service.listTraces('p', {
+      filters: [
+        {
+          type: 'stringOptions',
+          column: 'conversationId',
+          operator: 'any of',
+          value: ['conv-1'],
+        },
+      ],
+      limit: 1,
+    });
+
+    const sql = queries[0]!.sql.replace(/\s+/g, ' ');
+    expect(sql).toContain('SELECT DISTINCT trace_id FROM "spans"');
+    expect(sql).toContain('conversation_id IN (');
+    expect(sql.match(/trace_id IN \( SELECT DISTINCT trace_id/g)).toHaveLength(2);
+    expect(queries[0]!.params).toEqual(expect.arrayContaining(['conv-1']));
+  });
+  it('does not push a negative conversation filter down to the span scan', async () => {
+    const queries: CompiledSqlQuery[] = [];
+    const service = createDuckDBTelemetrySummaryQueryService({
+      executor: recordingExecutor(queries),
+      querySource: 'append-only-spans',
+    });
+
+    await service.listTraces('p', {
+      filters: [
+        {
+          type: 'stringOptions',
+          column: 'conversationId',
+          operator: 'none of',
+          value: ['conv-1'],
+        },
+      ],
+      limit: 1,
+    });
+
+    expect(queries[0]!.sql).not.toContain('SELECT DISTINCT trace_id');
+  });
   it('interprets event facts before filtering, cursor slicing and statistics', async () => {
     const event = (id: string) => ({
       name: 'provon.guard.match',

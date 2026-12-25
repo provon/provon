@@ -12,10 +12,6 @@ const embeddedInitialLoadExceptions = new Map([
     `workbench${sep}product-modules${sep}observability${sep}components${sep}conversations${sep}ConversationConsole.svelte`,
     'embedded user-detail tabs load their scoped collection on activation',
   ],
-  [
-    `workbench${sep}product-modules${sep}observability${sep}components${sep}traces${sep}TraceConsole.svelte`,
-    'embedded user-detail tabs may use the explicit remote source',
-  ],
 ]);
 
 const violations: string[] = [];

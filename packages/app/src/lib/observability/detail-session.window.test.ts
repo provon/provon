@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '$lib/api/client';
 import type { TraceDetailSubjectWire } from '$lib/api/traces';
+import type { OTelSpan } from '@provon/telemetry-schema';
 import type { ConversationTrajectoryTurn } from '@provon/observability/conversation/trajectory-read-model';
 import type { TraceSpanSummary } from '@provon/observability/trace/overview';
 import { createTraceDetailSession } from './detail-session.svelte';
@@ -246,5 +247,45 @@ describe('trace detail session evidence window', () => {
     expect(session.totalSpanCount).toBe(2);
     expect(session.spansTruncated).toBe(true);
     expect(session.trajectoryPrevCursor).toBeNull();
+  });
+
+  it('opens a conversation-scoped detail session from the conversation id', async () => {
+    const anchorSpan: OTelSpan = {
+      user_id: null,
+      conversation_id: 'conv-1',
+      trace_id: 'trace-2',
+      span_id: 'span-2',
+      parent_span_id: null,
+      name: 'span-2',
+      kind: 'INTERNAL',
+      start_ms: 20,
+      end_ms: 21,
+      status: 'OK',
+      attributes: {},
+      resource_attributes: {},
+      scope_name: null,
+      events: [],
+    };
+    const window = { ...subject(), spanDetails: [anchorSpan] };
+    const get = vi.fn().mockResolvedValueOnce(window);
+    const session = createTraceDetailSession({ get } as unknown as ApiClient);
+
+    await session.openConversation(
+      { conversationId: 'conv-1', anchorSpanId: 'span-2', anchorTraceId: 'trace-2' },
+      'tree',
+    );
+
+    expect(get).toHaveBeenCalledOnce();
+    expect(get.mock.calls[0]?.[0]).toBe('/conversations/conv-1/detail');
+    expect(get.mock.calls[0]?.[1]).toMatchObject({
+      anchorSpanId: 'span-2',
+      anchorTraceId: 'trace-2',
+      trajectoryLimit: 10,
+    });
+    expect(session.conversationId).toBe('conv-1');
+    expect(session.trace?.traceId).toBe('trace-2');
+    expect(session.turns).toHaveLength(1);
+    expect(session.selectedSpan?.span_id).toBe('span-2');
+    expect(session.loadingSubject).toBe(false);
   });
 });

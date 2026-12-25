@@ -34,7 +34,7 @@ describe('dashboard drilldown filters', () => {
     });
 
     const url = new URL(href, 'http://localhost');
-    expect(url.pathname).toBe('/projects/project_1/traces');
+    expect(url.pathname).toBe('/projects/project_1/sessions');
     expect(url.searchParams.get('range')).toBe('7d');
     expect(url.searchParams.getAll('status')).toEqual(['error']);
   });

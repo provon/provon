@@ -32,7 +32,7 @@ import type { UserDetailData } from '$lib/observability/user-detail';
       title="User is unavailable"
       description={error}
       linkHref={observabilityHref}
-      linkText="Return to trace evidence"
+      linkText="Return to Sessions"
     />
   {:else if user}
     <UserDetailView projectId={data.projectId} {user} presentation="page" />

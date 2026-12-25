@@ -47,6 +47,7 @@ function traceStoreStub() {
   }));
   const getTraceOverview: Mock<TraceStore['getTraceOverview']> = vi.fn(async () => null);
   const getSpan: Mock<TraceStore['getSpan']> = vi.fn(async () => null);
+  const getConversationSpan: Mock<TraceStore['getConversationSpan']> = vi.fn(async () => null);
   const listSpans: Mock<TraceStore['listSpans']> = vi.fn(async () => ({
     spans: [],
     pagination: { limit: 100, nextCursor: null },
@@ -61,6 +62,7 @@ function traceStoreStub() {
     listTraceSpansPage,
     getTraceOverview,
     getSpan,
+    getConversationSpan,
     listSpans,
     countSpans,
     clear,
@@ -390,5 +392,135 @@ describe('trace detail subject route', () => {
         range: { startMs: 10 - 86_400_000, endMs: 10 + 86_400_000 },
       }),
     );
+  });
+});
+
+describe('conversation detail subject route', () => {
+  function conversationFixture() {
+    const rows = [
+      traceRow({
+        trace_id: 't-1',
+        started_at: 10,
+        conversation_id: 'conv-1',
+        root_span_name: 's-1',
+      }),
+      traceRow({
+        trace_id: 't-2',
+        started_at: 20,
+        conversation_id: 'conv-1',
+        root_span_name: 's-2',
+      }),
+    ];
+    const summary = summaryStub();
+    summary.listTraces.mockImplementation(async (_projectId, opts) => {
+      const options = opts ?? {};
+      if (options.traceIds?.length) {
+        return options.traceIds.flatMap((id) => rows.filter((row) => row.trace_id === id));
+      }
+      return [...rows].sort((a, b) => b.started_at - a.started_at);
+    });
+    const store = traceStoreStub();
+    const spans = new Map<string, OTelSpan[]>([
+      [
+        't-1',
+        [
+          traceSpan({
+            trace_id: 't-1',
+            span_id: 's-1',
+            name: 's-1',
+            start_ms: 10,
+            end_ms: 11,
+            conversation_id: 'conv-1',
+            attributes: {
+              'gen_ai.operation.name': 'chat',
+              'gen_ai.input.messages': [{ role: 'user', content: 'first' }],
+              'gen_ai.output.messages': [{ role: 'assistant', content: 'first answer' }],
+            },
+          }),
+        ],
+      ],
+      [
+        't-2',
+        [
+          traceSpan({
+            trace_id: 't-2',
+            span_id: 's-2',
+            name: 's-2',
+            start_ms: 20,
+            end_ms: 21,
+            conversation_id: 'conv-1',
+            attributes: {
+              'gen_ai.operation.name': 'chat',
+              'gen_ai.input.messages': [{ role: 'user', content: 'second' }],
+              'gen_ai.output.messages': [{ role: 'assistant', content: 'second answer' }],
+            },
+          }),
+        ],
+      ],
+    ]);
+    store.listTraceSpansForTraceIds.mockImplementation(async (_projectId, traceIds) => ({
+      spans: traceIds.flatMap((id) => spans.get(id) ?? []),
+      truncated: false,
+    }));
+    return { summary, store };
+  }
+
+  it('loads a conversation subject and anchors on the trace that owns the selected span', async () => {
+    const { summary, store } = conversationFixture();
+    store.getConversationSpan.mockImplementation(async () => {
+      const span = traceSpan({
+        trace_id: 't-1',
+        span_id: 's-1',
+        name: 's-1',
+        start_ms: 10,
+        end_ms: 11,
+        conversation_id: 'conv-1',
+      });
+      return span;
+    });
+    const app = appFor(summary, store, { traceDetailSubjectCacheTtlMs: 0 });
+
+    const res = await app.request(`${PROJECT_PATH}/conversations/conv-1/detail?anchorSpanId=s-1`);
+
+    expect(res.status).toBe(200);
+    expect(store.getConversationSpan).toHaveBeenCalledWith(
+      TEST_PROJECT_ID,
+      'conv-1',
+      's-1',
+      expect.objectContaining({ signal: expect.anything() }),
+    );
+    await expect(res.json()).resolves.toMatchObject({
+      conversationId: 'conv-1',
+      hasExplicitConversation: true,
+      anchor: { traceId: 't-1', spanId: 's-1' },
+      trace: { traceId: 't-1' },
+    });
+  });
+
+  it('defaults the anchor to the conversation newest trace', async () => {
+    const { summary, store } = conversationFixture();
+    const app = appFor(summary, store, { traceDetailSubjectCacheTtlMs: 0 });
+
+    const res = await app.request(`${PROJECT_PATH}/conversations/conv-1/detail`);
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      conversationId: 'conv-1',
+      anchor: { traceId: 't-2', spanId: null },
+      trace: { traceId: 't-2' },
+    });
+  });
+
+  it('returns 404 when the conversation has no traces', async () => {
+    const summary = summaryStub();
+    summary.listTraces.mockResolvedValue([]);
+    const store = traceStoreStub();
+    const app = appFor(summary, store, { traceDetailSubjectCacheTtlMs: 0 });
+
+    const res = await app.request(`${PROJECT_PATH}/conversations/missing/detail`);
+
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toMatchObject({ error: 'session not found' });
+    expect(store.listTraceSpansForTraceIds).not.toHaveBeenCalled();
   });
 });

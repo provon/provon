@@ -46,13 +46,11 @@ export function createWorkspaceNavigation({
     },
     {
       id: 'traces',
-      label: 'Traces',
-      href: projectHref('/traces'),
+      label: 'Sessions',
+      href: projectHref('/sessions'),
       icon: Activity,
       match: (pathname: string) =>
-        pathname.startsWith('/traces') ||
-        pathname.startsWith('/conversations') ||
-        pathname.startsWith('/users'),
+        pathname.startsWith('/sessions') || pathname.startsWith('/users'),
     },
     {
       id: 'findings',

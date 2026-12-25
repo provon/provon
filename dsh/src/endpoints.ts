@@ -31,8 +31,8 @@ export function projectsEndpoint(apiOrigin: string): string {
   return `${apiOrigin}/v1/projects`;
 }
 
-/** Workbench trace link; `project` may be a project id or slug. */
-export function traceLink(workbenchUrl: string, project: string, traceId: string): string {
+/** Workbench session link; `project` may be a project id or slug. */
+export function sessionLink(workbenchUrl: string, project: string, conversationId: string): string {
   const base = workbenchUrl.replace(/\/+$/, '');
-  return `${base}/projects/${encodeURIComponent(project)}/traces/${encodeURIComponent(traceId)}`;
+  return `${base}/projects/${encodeURIComponent(project)}/sessions/${encodeURIComponent(conversationId)}`;
 }

@@ -12,7 +12,7 @@ verify the baseline rules already protecting the project. Each step maps to the
 ```mermaid
 flowchart LR
   W["1 · Workspace<br/>org + project + key"] --> C["2 · Connect<br/>hooks/SDK/DSH"]
-  C --> R["3 · Rule<br/>verify baseline rules"] --> L["Guard loop live<br/>Traces + Findings"]
+  C --> R["3 · Rule<br/>verify baseline rules"] --> L["Guard loop live<br/>Sessions + Findings"]
   L -->|"settled"| M["Memories"]
 ```
 
@@ -66,13 +66,13 @@ Every new project starts with two deterministic protections enabled — no model
 
 **Run check** dry-runs one built-in tool-call sample per protection against the project's saved
 rules. When both samples are blocked, the step switches to its completion state — **Your guard loop
-is live** (or **Your guardrails are ready** until the first traffic) — with the **Traces** and
+is live** (or **Your guardrails are ready** until the first traffic) — with the **Sessions** and
 **Findings** entry points and **Open workspace**. Edit, disable, or extend every rule in
 **Rules → Guardrails** (`/rules?family=guardrails`).
 
 ## Guard loop
 
-- **Traces** — hook/DSH runs record every evaluation including blocks as spans with the fired rule;
+- **Sessions** — hook/DSH runs record every evaluation including blocks as spans with the fired rule;
   SDK callers receive the decision and ingest the matching span.
 - **Findings** — diagnosis clusters repeated same-kind issues into one Finding with occurrence
   count. Automatic diagnosis runs after settled conversations; run it on the latest conversation
@@ -98,7 +98,7 @@ is live** (or **Your guardrails are ready** until the first traffic) — with th
 
 ## After onboarding
 
-1. **Traces** — inspect trajectory and guard matches.
+1. **Sessions** — inspect trajectory and guard matches.
 2. **Rules → Guardrails** — add model-backed checks or Log-only shadow review.
 3. **Rules → Diagnostics** — tune diagnostic Rules for automatic analysis.
 4. **Findings** — confirm/dismiss/handoff; link GitHub, GitLab, Linear, Jira from the tracker menu.

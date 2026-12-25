@@ -57,9 +57,7 @@ pnpm dev
 - `/` redirects to `/metrics` while preserving query parameters.
 - `/metrics` shows aggregate evaluation, trace, user, model, and telemetry
   metrics.
-- `/traces` and `/traces/[traceId]` show trace summarys and span detail.
-- `/conversations` and `/conversations/[id]` show conversation summaries and
-  linked observations.
+- `/sessions` and `/sessions/[conversationId]` show session summaries and span detail.
 - `/users` and `/users/[id]` show observed user activity.
 - `/evals`, `/findings`, and `/policies` manage evaluation activity.
 - `/settings/*`, `/onboarding`, and `/auth/*` cover Workbench setup,

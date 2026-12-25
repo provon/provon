@@ -1,5 +1,5 @@
 ---
-description: Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Traces, Findings, and Memory.
+description: Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Sessions, Findings, and Memory.
 updated: 2026-12-24
 ---
 
@@ -175,7 +175,7 @@ sample containing the term — the result must read **blocked**. Full parameters
 
 ## 5. Confirm the trace
 
-Open **Traces** and select the new run. Hook, DSH and SDK runs record a
+Open **Sessions** and select the new run. Hook, DSH and SDK runs record a
 `provon.guard.tool_call` span (or `provon.guard.match` events) with the rule that fired, and the
 stable conversation id groups multi-turn work. For full transcript evidence from your own runtime,
 upload OTLP spans — see [OpenTelemetry](../tracing/opentelemetry.md).
@@ -195,7 +195,7 @@ See [Findings](../findings/index.md), [Memory](../memory/index.md), and
 
 <CardGrid columns="2">
   <Card title="Rule blocks" icon="shield-check" desc="Inline test returns blocked; a real run returns deny or an audited would_block."/>
-  <Card title="Evidence lands" icon="radar" desc="Traces contains the run with the guard decision and a stable conversation id."/>
+  <Card title="Evidence lands" icon="radar" desc="Sessions contains the run with the guard decision and a stable conversation id."/>
   <Card title="Improvement starts" icon="stethoscope" desc="Repeated failures cluster into a Finding after diagnosis runs."/>
   <Card title="Context persists" icon="database" desc="Settled conversations produce cited memories you can review and inject."/>
 </CardGrid>

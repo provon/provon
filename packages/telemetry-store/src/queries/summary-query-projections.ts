@@ -58,6 +58,7 @@ interface TraceSummaryReadSource {
 
 interface ConversationSummaryReadSource {
   project: string;
+  spansTable: SQL;
   traceSummariesTable: SQL;
   summaryTableShape?: TelemetryTableShape;
   sqlDialect?: TelemetrySqlDialect;
@@ -375,9 +376,58 @@ export function buildConversationSummaryReadQuery(
   const cursorFilter = conversationListCursorCondition(opts.cursor);
   const cursorFilterSql = cursorFilter ? sql`AND ${cursorFilter}` : sql``;
   const search = opts.search?.trim();
-  const searchFilterSql = search
+  const typedSearch =
+    search && opts.searchType && opts.searchType.length > 0
+      ? duckDbTraceSummarySearchCondition(search, opts.searchType)
+      : null;
+  const hasTypedSearch = Boolean(typedSearch?.hasSearch);
+  assertTraceSearchRange(hasTypedSearch, opts.range);
+  const searchCtes: SQL[] = [];
+  let searchFilterSql = search
     ? sql`AND contains(lower(conversation_id), lower(${search}))`
     : sql``;
+  if (typedSearch && hasTypedSearch) {
+    if (typedSearch.spanQuery) {
+      searchCtes.push(sql`
+        matched_trace_ids AS (
+          SELECT DISTINCT s.trace_id
+          FROM ${source.spansTable} AS s
+            WHERE ${sql.join(aliasedSpanSearchSourceFilters(source.project, opts.range), sql` AND `)}
+            ${typedSearch.spanQuery}
+        )
+      `);
+    }
+    const matchedFilters: SQL[] = [];
+    if (typedSearch.summaryQuery) matchedFilters.push(typedSearch.summaryQuery);
+    if (typedSearch.spanQuery) {
+      matchedFilters.push(sql`trace_id IN (SELECT trace_id FROM matched_trace_ids)`);
+    }
+    searchCtes.push(sql`
+      matched_conversation_ids AS (
+        SELECT DISTINCT conversation_id
+        FROM ${summarySourceTable}
+        WHERE project_id = ${source.project}
+          AND conversation_id IS NOT NULL
+          AND conversation_id != ''
+          ${sourceRangeSql}
+          AND (${sql.join(matchedFilters, sql` OR `)})
+      )
+    `);
+    searchFilterSql = sql`AND conversation_id IN (SELECT conversation_id FROM matched_conversation_ids)`;
+  }
+  const issueFilterSql =
+    opts.issue === 'errors'
+      ? sql`AND error_span_count > 0`
+      : opts.issue === 'guardrails'
+        ? sql`AND conversation_id IN (
+            SELECT conversation_id FROM ${summarySourceTable}
+            WHERE project_id = ${source.project}
+              AND conversation_id IS NOT NULL
+              AND conversation_id != ''
+              ${sourceRangeSql}
+              AND ${traceGuardrailCondition(dialect)}
+          )`
+        : sql``;
 
   return sql`
     ${telemetryWithClause([
@@ -388,6 +438,7 @@ export function buildConversationSummaryReadQuery(
           ...(eventDateRange ? { eventDateRange } : {}),
         }),
       ]),
+      ...searchCtes,
       sql`conversation_rollups AS (
         SELECT
           conversation_id,
@@ -457,6 +508,7 @@ export function buildConversationSummaryReadQuery(
       ${columnFilterSql}
       ${cursorFilterSql}
       ${searchFilterSql}
+      ${issueFilterSql}
       ORDER BY started_at DESC, conversation_id DESC
     LIMIT ${clampLimit(opts.limit)}
   `;

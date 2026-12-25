@@ -1355,6 +1355,10 @@ class CapturingTraceStore implements TraceStore {
     return null;
   }
 
+  async getConversationSpan(): Promise<OTelSpan | null> {
+    return null;
+  }
+
   async listSpans(): ReturnType<TraceStore['listSpans']> {
     return { spans: [], pagination: { limit: 100, nextCursor: null } };
   }

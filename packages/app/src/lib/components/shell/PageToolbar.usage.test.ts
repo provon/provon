@@ -6,7 +6,10 @@ const pageComponentsDir = __dirname;
 const productModulesDir = resolve(pageComponentsDir, '../../../workbench/product-modules');
 
 const toolbarViews = {
-  traces: resolve(productModulesDir, 'observability/components/traces/TracesPage.svelte'),
+  sessions: resolve(
+    productModulesDir,
+    'observability/components/conversations/SessionsPage.svelte',
+  ),
   findings: resolve(productModulesDir, 'findings/routes/projects/[projectId]/findings/page.svelte'),
   dashboard: resolve(
     pageComponentsDir,
@@ -38,7 +41,10 @@ const findingsPageSource = readFileSync(
 // page; those tabs must live inside a ToolbarScrollTrack so they scroll
 // instead of wrapping.
 const tabbedViews = {
-  traces: resolve(productModulesDir, 'observability/components/traces/TracesPage.svelte'),
+  sessions: resolve(
+    productModulesDir,
+    'observability/components/conversations/SessionsPage.svelte',
+  ),
   findings: resolve(productModulesDir, 'findings/routes/projects/[projectId]/findings/page.svelte'),
   dashboard: resolve(
     pageComponentsDir,
@@ -67,7 +73,10 @@ describe('PageToolbar reusable page toolbar', () => {
   // Views whose time-range selector is pinned at the front of the right
   // action cluster rather than leading the left cluster.
   const timeRangeViews = {
-    traces: resolve(productModulesDir, 'observability/components/traces/TracesPage.svelte'),
+    sessions: resolve(
+      productModulesDir,
+      'observability/components/conversations/SessionsPage.svelte',
+    ),
     findings: resolve(
       productModulesDir,
       'findings/routes/projects/[projectId]/findings/page.svelte',

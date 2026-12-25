@@ -341,7 +341,7 @@ import {
                 <DropdownMenu.Content align="end" class="w-40 rounded-md border-border">
                   <DropdownMenu.Group>
                     {#if widget.kind === 'query' && widget.config.query.view === 'spans'}
-                      <DropdownMenu.Item onclick={() => onDrillDown(widget)} class="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-label"><ExternalLink class="size-3.5 text-muted-foreground" /><span>Open Traces</span></DropdownMenu.Item>
+                      <DropdownMenu.Item onclick={() => onDrillDown(widget)} class="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-label"><ExternalLink class="size-3.5 text-muted-foreground" /><span>Open Sessions</span></DropdownMenu.Item>
                     {/if}
                     <DropdownMenu.Item onclick={() => onDuplicate?.(widget)} class="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-label"><Copy class="size-3.5 text-muted-foreground" /><span>Duplicate</span></DropdownMenu.Item>
                     <DropdownMenu.Separator />

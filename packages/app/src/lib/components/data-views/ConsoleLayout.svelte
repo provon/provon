@@ -21,6 +21,7 @@
     sidebar,
     sidebarOpen = $bindable(false),
     sidebarEntityLabel = 'entries',
+    framed = true,
   }: {
     state: ConsoleViewState;
     /** Mirrors TableConsoleSkeleton: reserves a filter-sidebar column while loading. */
@@ -41,6 +42,8 @@
     sidebarOpen?: boolean;
     /** Storage key / accessibility label namespace for the sidebar host. */
     sidebarEntityLabel?: string;
+    /** Whether the console draws its own bordered card frame (false when embedded in an existing card). */
+    framed?: boolean;
   } = $props();
 
   // Frame invariant: the bordered frame belongs to the data view. When a
@@ -51,7 +54,9 @@
 
 {#if sidebar}
   <div
-    class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card lg:flex-row"
+    class="flex min-h-0 flex-1 flex-col overflow-hidden {framed
+      ? 'rounded-lg border border-border bg-card'
+      : ''} lg:flex-row"
   >
     <FilterSidebarHost bind:open={sidebarOpen} entityLabel={sidebarEntityLabel}>
       {@render sidebar()}
@@ -70,7 +75,7 @@
   </div>
 {:else}
   {#if state === 'loading'}
-    <div class="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-card">
+    <div class="min-h-0 flex-1 overflow-hidden {framed ? 'rounded-lg border border-border bg-card' : ''}">
       <TableConsoleSkeleton hasSidebar={hasSidebar} rows={skeletonRows} cols={skeletonCols} />
     </div>
   {:else if state === 'empty'}
@@ -78,7 +83,7 @@
       {@render empty()}
     </div>
   {:else}
-    <div class="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-card">
+    <div class="min-h-0 flex-1 overflow-hidden {framed ? 'rounded-lg border border-border bg-card' : ''}">
       {@render children()}
     </div>
   {/if}

@@ -114,7 +114,7 @@ See [Connect your agent](./docs/connect/index.md) for the full comparison.
 ### 3. Add one rule and verify
 
 Enable **Rules → Guardrails → Custom policy terms** with a term such as `confidential` and action
-**Block**, then use **Test a call**. A matching tool call is denied and appears in **Traces**.
+**Block**, then use **Test a call**. A matching tool call is denied and appears in **Sessions**.
 Enable a diagnostic or memory rule to turn settled sessions into Findings and memories.
 
 The complete walkthrough is the [Quickstart](./docs/get-started/quickstart.md).

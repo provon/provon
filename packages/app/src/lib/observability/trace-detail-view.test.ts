@@ -26,8 +26,8 @@ describe('resolveTraceDetailViewMode', () => {
     );
   });
 
-  it('defaults to tree with neither a request nor a preference', () => {
-    expect(resolveTraceDetailViewMode({})).toBe('tree');
+  it('defaults to trajectory with neither a request nor a preference', () => {
+    expect(resolveTraceDetailViewMode({})).toBe('trajectory');
   });
 
   it('keeps trajectory for a lone trace: a single trace still carries turns', () => {
@@ -85,10 +85,10 @@ describe('trace detail view preference storage', () => {
     expect(readStoredTraceDetailViewMode()).toBe('tree');
   });
 
-  it('reads tree for an absent or unrecognized stored value', () => {
-    expect(readStoredTraceDetailViewMode()).toBe('tree');
+  it('reads trajectory for an absent or unrecognized stored value', () => {
+    expect(readStoredTraceDetailViewMode()).toBe('trajectory');
     globalThis.localStorage.setItem(TRACE_DETAIL_VIEW_STORAGE_KEY, 'nonsense');
-    expect(readStoredTraceDetailViewMode()).toBe('tree');
+    expect(readStoredTraceDetailViewMode()).toBe('trajectory');
   });
 
   it('does not throw when storage access is denied', () => {
@@ -100,7 +100,7 @@ describe('trace detail view preference storage', () => {
         throw new Error('denied');
       },
     });
-    expect(readStoredTraceDetailViewMode()).toBe('tree');
+    expect(readStoredTraceDetailViewMode()).toBe('trajectory');
     expect(() => storeTraceDetailViewMode('trajectory')).not.toThrow();
   });
 });

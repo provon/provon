@@ -4,6 +4,7 @@
  */
 import type { ApiClient } from '$lib/api/client';
 import {
+  getConversationDetailSubject,
   getSpan,
   getTraceDetailSubject,
   getTraceOverview,
@@ -28,12 +29,23 @@ import type { TraceDetailViewMode } from '$lib/observability/trace-detail-view';
 
 type ApiClientSource = ApiClient | (() => ApiClient);
 interface TraceDetailTarget {
+  mode: 'trace';
   traceId: string;
   startedAt?: number | null;
   conversationId?: string | null;
   anchorSpanId?: string | null;
   summary?: TraceListItem;
 }
+
+interface ConversationDetailTarget {
+  mode: 'conversation';
+  conversationId: string;
+  anchorSpanId?: string | null;
+  anchorTraceId?: string | null;
+  summary?: TraceListItem;
+}
+
+type DetailTarget = TraceDetailTarget | ConversationDetailTarget;
 
 const TREE_SPAN_PAGE_SIZE = 200;
 
@@ -105,7 +117,7 @@ function mergeTrajectoryTurns(
 }
 
 export function createTraceDetailSession(clientSource: ApiClientSource) {
-  let target: TraceDetailTarget | null = null;
+  let target: DetailTarget | null = null;
   let subject: TraceDetailSubjectWire | null = $state(null);
   let trace: TraceListItem | null = $state(null);
   let conversationId: string | null = $state(null);
@@ -169,20 +181,49 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
     return typeof clientSource === 'function' ? clientSource() : clientSource;
   }
 
-  async function openTrace(next: TraceDetailTarget, view: TraceDetailViewMode): Promise<void> {
+  async function openTrace(
+    next: Omit<TraceDetailTarget, 'mode'>,
+    view: TraceDetailViewMode,
+  ): Promise<void> {
     close();
-    target = next;
+    target = { ...next, mode: 'trace' };
+    trace = next.summary ?? null;
+    await loadView(view);
+  }
+
+  async function openConversation(
+    next: Omit<ConversationDetailTarget, 'mode'>,
+    view: TraceDetailViewMode,
+  ): Promise<void> {
+    close();
+    target = { ...next, mode: 'conversation' };
     trace = next.summary ?? null;
     await loadView(view);
   }
 
   function loadView(view: TraceDetailViewMode): Promise<void> {
+    if (target?.mode === 'conversation') return loadConversationDetail();
     return view === 'tree' ? loadTreePage() : loadConversation();
+  }
+
+  function applySubjectWindow(window: TraceDetailSubjectWire): void {
+    subject = window;
+    trace = traceListItemAdapter.fromOverview(window.trace);
+    conversationId = window.conversationId;
+    spanSummaries = mergeSpanSummaries(spanSummaries, window.spanSummaries);
+    traceGroups = window.traceGroups;
+    totalSpanCount = Math.max(totalSpanCount, window.totalSpanCount, spanSummaries.length);
+    spansTruncated = window.spansTruncated;
+    turns = sortTrajectoryTurns(window.turns);
+    trajectoryPrevCursor = window.trajectoryPagination.prevCursor;
+    trajectoryNextCursor = window.trajectoryPagination.nextCursor;
+    seedSpanDetails(window.spanDetails);
+    selectAnchorSpan();
   }
 
   async function loadTreePage(cursor?: string): Promise<void> {
     const current = target;
-    if (!current || treeRequest || (treeLoaded && !cursor)) return;
+    if (!current || current.mode !== 'trace' || treeRequest || (treeLoaded && !cursor)) return;
     const controller = new AbortController();
     treeRequest = controller;
     if (cursor) {
@@ -222,7 +263,7 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
 
   async function loadConversation(): Promise<void> {
     const current = target;
-    if (!current || subject || conversationRequest) return;
+    if (!current || current.mode !== 'trace' || subject || conversationRequest) return;
     const controller = new AbortController();
     conversationRequest = controller;
     trajectoryLoading = true;
@@ -236,18 +277,7 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      subject = window;
-      trace = traceListItemAdapter.fromOverview(window.trace);
-      conversationId = window.conversationId;
-      spanSummaries = mergeSpanSummaries(spanSummaries, window.spanSummaries);
-      traceGroups = window.traceGroups;
-      totalSpanCount = Math.max(totalSpanCount, window.totalSpanCount, spanSummaries.length);
-      spansTruncated = window.spansTruncated;
-      turns = sortTrajectoryTurns(window.turns);
-      trajectoryPrevCursor = window.trajectoryPagination.prevCursor;
-      trajectoryNextCursor = window.trajectoryPagination.nextCursor;
-      seedSpanDetails(window.spanDetails);
-      selectAnchorSpan();
+      applySubjectWindow(window);
     } catch (error) {
       if (!controller.signal.aborted) {
         trajectoryError = error instanceof Error ? error.message : 'Failed to load trajectory.';
@@ -260,10 +290,48 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
     }
   }
 
-  function selectAnchorSpan(): void {
-    if (target?.anchorSpanId && selectedSpanId === null) {
-      selectSpan(target.anchorSpanId, target.traceId);
+  async function loadConversationDetail(): Promise<void> {
+    const current = target;
+    if (!current || current.mode !== 'conversation' || subject || conversationRequest) return;
+    const controller = new AbortController();
+    conversationRequest = controller;
+    loadingSubject = spanSummaries.length === 0;
+    trajectoryLoading = true;
+    trajectoryError = null;
+    subjectError = null;
+    try {
+      const window = await getConversationDetailSubject(client(), current.conversationId, {
+        anchorSpanId: current.anchorSpanId ?? undefined,
+        anchorTraceId: current.anchorTraceId ?? undefined,
+        trajectoryLimit: DETAIL_TRAJECTORY_INITIAL_PAGE_SIZE,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      applySubjectWindow(window);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : 'Failed to load session.';
+        trajectoryError = message;
+        subjectError = message;
+      }
+    } finally {
+      if (conversationRequest === controller) {
+        conversationRequest = null;
+        trajectoryLoading = false;
+        loadingSubject = false;
+      }
     }
+  }
+
+  function selectAnchorSpan(): void {
+    const current = target;
+    const anchorSpanId = current?.anchorSpanId;
+    if (!current || !anchorSpanId || selectedSpanId !== null) return;
+    const anchorTraceId =
+      current.mode === 'conversation'
+        ? (subject?.anchor.traceId ?? current.anchorTraceId ?? null)
+        : current.traceId;
+    if (anchorTraceId) selectSpan(anchorSpanId, anchorTraceId);
   }
 
   function loadMoreTreeSpans(): Promise<void> | undefined {
@@ -696,6 +764,7 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
     ensureStepContent,
     retryFailedContent,
     openTrace,
+    openConversation,
     loadView,
     loadMoreTreeSpans,
     seedSpanDetails,

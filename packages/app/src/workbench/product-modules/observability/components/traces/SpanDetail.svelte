@@ -104,9 +104,12 @@
     entityHref('conversation', spanConversationId, $activeProject?.slug ?? null),
   );
   const userHref = $derived(entityHref('user', userId, $activeProject?.slug ?? null));
+  const spanSessionId = $derived(
+    spanConversationId === '—' ? effectiveTraceId : spanConversationId,
+  );
   const spanHref = $derived(
-    effectiveTraceId && span?.span_id && $activeProject
-      ? workspaceProjectRoutes.traceSpan($activeProject.slug, effectiveTraceId, span.span_id)
+    spanSessionId && span?.span_id && $activeProject
+      ? workspaceProjectRoutes.sessionSpan($activeProject.slug, spanSessionId, span.span_id)
       : null,
   );
 

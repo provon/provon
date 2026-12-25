@@ -8,21 +8,34 @@
    * trajectory loads the whole conversation around it. The Tree view of that
  * view shows the span forest of every trace in the conversation.
    */
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { page } from '$app/state';
   import EmptyState from '$lib/components/ui/empty-state/EmptyState.svelte';
-  import TableConsoleSkeleton from '$lib/components/data-views/TableConsoleSkeleton.svelte';
+  import ConsoleLayout, {
+    type ConsoleViewState,
+  } from '$lib/components/data-views/ConsoleLayout.svelte';
   import TraceDetailDrawer from '../traces/TraceDetailDrawer.svelte';
   import FacetedFilterSidebar from '$lib/components/data-views/FacetedFilterSidebar.svelte';
   import EntityDataTable from '$lib/components/data-views/EntityDataTable.svelte';
+  import JsonHoverPreview from '$lib/components/data-views/JsonHoverPreview.svelte';
   import DurationBadge from '../traces/DurationBadge.svelte';
   import { Button } from '$lib/components/ui/button';
+  import * as HoverCard from '$lib/components/ui/hover-card';
   import Check from '@lucide/svelte/icons/check';
   import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
   import CircleHelp from '@lucide/svelte/icons/circle-help';
   import Copy from '@lucide/svelte/icons/copy';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import XCircle from '@lucide/svelte/icons/x-circle';
   import { toast } from 'svelte-sonner';
-  import { compactNumber, plainValue } from '$lib/components/data-views/cell-renderers';
+  import {
+    cleanText,
+    compactNumber,
+    hasContent,
+    plainValue,
+    shortText,
+    textPreviewClass,
+  } from '$lib/components/data-views/cell-renderers';
   import { defaultRowHeight } from '$lib/components/data-views/row-height-options';
   import type {
     ActiveFilterSummary,
@@ -41,10 +54,12 @@
     removeActiveFilterFromState,
   } from '$lib/components/data-views/filter-model';
   import { formatDate, formatMoney } from '$lib/utils/format';
+  import { patchCurrentUrlSearchParams } from '$lib/utils/url-query';
   import {
     applyConversationFilters,
     buildConversationFacets,
     conversationColumns,
+    conversationConsoleViewState,
     conversationFacetStateToFilterState,
     conversationFilterColumns,
     conversationFilterStateForApi,
@@ -52,16 +67,23 @@
     defaultVisibleConversationColumns,
     type ConversationConsoleRow,
   } from './conversation-console.view-model';
+  import {
+    createConversationPagination,
+    type ConversationConsoleSnapshot,
+  } from './conversation-pagination.svelte';
   import { apiClient } from '$lib/api/browser-client';
   import {
-    listConversations,
     listConversationTraces,
     type ListConversationsParams,
-    type ListPagination,
   } from '$lib/api/traces';
   import { traceListItemAdapter } from '$lib/observability/summary-adapter';
-  import type { ConversationListItem, TraceListItem } from '$lib/api/observability-read-model';
+  import type { TraceListItem } from '$lib/api/observability-read-model';
   import { userIdForScope, type ConversationListSource } from '$lib/observability/list-source';
+  import type { TraceIssueFilter } from '@provon/observability/trace-summary/issue-filter';
+  import {
+    traceSearchTypesForMode,
+    type TraceSearchMode,
+  } from '$lib/observability/trace-search-scope';
   import { getGatewayProviderCatalog } from '$lib/api/gateway';
   import {
     EMPTY_GATEWAY_PROVIDER_CATALOG,
@@ -70,7 +92,11 @@
 
   type EntityDataTableHandle = {
     resetColumnSizing: () => void;
+    captureScroll: () => { top: number; left: number };
+    restoreScroll: (position: { top: number; left: number }) => void;
   };
+
+  const SESSION_DRAWER_PARAM = 'session';
 
   let {
     projectId,
@@ -83,6 +109,11 @@
     rowHeight = $bindable<RowHeight>(defaultRowHeight),
     visibleColumnIds = $bindable(defaultVisibleConversationColumns()),
     columnOrderIds = $bindable([]),
+    searchMode = 'all',
+    issue = undefined,
+    queryRange = undefined,
+    tablePreferencesKey = 'observability.sessions.v2',
+    framed = true,
     emptyMessage = 'No sessions match your filters.',
   }: {
     projectId: string;
@@ -95,43 +126,63 @@
     rowHeight?: RowHeight;
     visibleColumnIds?: string[];
     columnOrderIds?: string[];
+    searchMode?: TraceSearchMode;
+    issue?: TraceIssueFilter;
+    queryRange?: string;
+    tablePreferencesKey?: string;
+    framed?: boolean;
     emptyMessage?: string;
   } = $props();
 
-  const CONVERSATION_LIST_PAGE_SIZE = 100;
-
   const client = $derived(apiClient.withProject(projectId));
+  const pagination = createConversationPagination(() => client);
+  const conversations = $derived(pagination.conversations);
+  const error = $derived(pagination.error);
+  const loading = $derived(pagination.loading);
+  const canLoadRemote = $derived(source.kind === 'remote' || source.scope !== undefined);
 
-  let conversations: ConversationListItem[] = $state([]);
-  let error: string | null = $state(null);
-  let pageError: string | null = $state(null);
-  let loading = $state(true);
-  let loadingMore = $state(false);
-  let nextCursor: string | null = $state(null);
   let copiedConversationId = $state<string | null>(null);
   let copiedConversationIdTimer: number | null = null;
+  let activeJsonPreviewKey = $state<string | null>(null);
   let tableRef = $state<EntityDataTableHandle | null>(null);
   let providerCatalog: GatewayProviderCatalog = $state(EMPTY_GATEWAY_PROVIDER_CATALOG);
   let openingConversationId = $state<string | null>(null);
+  let searchEffectInitialized = false;
+  let restoreVersion = $state(0);
+  let restoredQuerySignature: string | null = null;
+  let lastRequestSignature: string | null = null;
 
   // The drawer owns its own unified detail session; the console only tracks the
   // anchor trace selected for opening.
   let selectedTrace: TraceListItem | null = $state(null);
   const scopedUserId = $derived(userIdForScope(source.scope));
 
-  let listRequestId = 0;
-  let searchEffectInitialized = false;
+  function applySource(nextSource: ConversationListSource): void {
+    if (nextSource.kind === 'initialSummaries') {
+      pagination.hydrate(nextSource.summaries, nextSource.pagination, requestParams(), nextSource.error ?? null);
+    }
+  }
+
+  untrack(() => applySource(source));
+  $effect(() => {
+    const nextSource = source;
+    untrack(() => applySource(nextSource));
+  });
 
   const conversationRows = $derived(conversationsToRows(conversations));
   const facets = $derived(buildConversationFacets(conversationRows));
+  // Remote pages are already narrowed by the server query; filtering them again
+  // client-side would drop rows matched by span content the row cannot see.
   const visibleRows = $derived(
-    applyConversationFilters(conversationRows, {
-      query,
-      dateRange,
-      facetState,
-      filterState,
-      facets,
-    }),
+    canLoadRemote
+      ? conversationRows
+      : applyConversationFilters(conversationRows, {
+          query,
+          dateRange,
+          facetState,
+          filterState,
+          facets,
+        }),
   );
 
   const activeFilters = $derived(
@@ -147,106 +198,104 @@
   const hasActiveFilters = $derived(
     activeFilterCount({ query, dateRange, facetState, filterState }) > 0,
   );
+  const hasNarrowingFilters = $derived(activeFilters.length > 0 || issue !== undefined);
+  const initializing = $derived(source.kind === 'remote' && !pagination.hasLoaded);
+  const viewState = $derived<ConsoleViewState>(
+    conversationConsoleViewState({
+      loading: loading || initializing,
+      conversationCount: conversations.length,
+    }),
+  );
+
+  function requestParams(): Omit<ListConversationsParams, 'limit' | 'cursor'> {
+    const search = query.trim();
+    const structured = conversationFacetStateToFilterState(facetState, {
+      fallbackUserId: scopedUserId,
+    });
+    return {
+      search: search || undefined,
+      searchType: search ? traceSearchTypesForMode(searchMode) : undefined,
+      issue,
+      ...(scopedUserId ? { userId: scopedUserId } : {}),
+      range: conversationRangeForApi(queryRange ?? dateRange),
+      ...conversationFilterStateForApi([...structured.filters, ...filterState], {
+        fallbackUserId: scopedUserId,
+      }),
+    };
+  }
 
   $effect(() => {
-    const searchValue = query;
-    const range = dateRange;
-    const facetsSnapshot = facetState;
-    const typedFilters = filterState;
-    if (!searchEffectInitialized) {
-      searchEffectInitialized = true;
+    const params = requestParams();
+    const signature = JSON.stringify(params);
+    restoreVersion;
+    if (restoredQuerySignature === signature) {
+      restoredQuerySignature = null;
+      lastRequestSignature = signature;
       return;
     }
-
-    const timeout = window.setTimeout(() => {
-      void loadConversationList({ searchValue, range, facetsSnapshot, typedFilters });
-    }, 300);
-
+    if (!searchEffectInitialized) {
+      searchEffectInitialized = true;
+      lastRequestSignature = signature;
+      return;
+    }
+    if (!canLoadRemote) return;
+    if (signature === lastRequestSignature) return;
+    lastRequestSignature = signature;
+    pagination.invalidate();
+    const timeout = window.setTimeout(() => void loadConversationList(params), 300);
     return () => window.clearTimeout(timeout);
   });
 
+  async function loadConversationList(params = requestParams()): Promise<void> {
+    await pagination.load(params);
+    if (!pagination.error) {
+      await tick();
+      tableRef?.restoreScroll({ top: 0, left: 0 });
+    }
+  }
+
   export async function refresh(): Promise<void> {
-    await loadConversationList({
-      searchValue: query,
-      range: dateRange,
-      facetsSnapshot: facetState,
-      typedFilters: filterState,
-    });
+    if (!canLoadRemote) {
+      applySource(source);
+      return;
+    }
+    await loadConversationList();
   }
 
   export function resetColumnSizing(): void {
     tableRef?.resetColumnSizing?.();
   }
 
-  async function loadMoreConversations(): Promise<void> {
-    if (nextCursor === null || loadingMore) return;
-    await loadConversationList({
-      searchValue: query,
-      range: dateRange,
-      facetsSnapshot: facetState,
-      typedFilters: filterState,
-      cursor: nextCursor,
-      append: true,
-    });
+  export function capture(): ConversationConsoleSnapshot {
+    return {
+      pagination: pagination.capture(),
+      scroll: tableRef?.captureScroll() ?? { top: 0, left: 0 },
+    };
   }
 
-  async function loadConversationList(options: {
-    searchValue: string;
-    range?: string;
-    facetsSnapshot?: FacetState;
-    typedFilters?: FilterState;
-    cursor?: string | null;
-    append?: boolean;
-  }): Promise<void> {
-    const {
-      searchValue,
-      range = dateRange,
-      facetsSnapshot = facetState,
-      typedFilters = filterState,
-      cursor = null,
-      append = false,
-    } = options;
-    const requestId = ++listRequestId;
-    try {
-      if (append) {
-        pageError = null;
-        loadingMore = true;
-      } else {
-        error = null;
-        pageError = null;
-        loading = true;
-        nextCursor = null;
-      }
-      const trimmedSearch = searchValue.trim();
-      const structuredFacetFilters = conversationFacetStateToFilterState(facetsSnapshot, {
-        fallbackUserId: scopedUserId,
-      });
-      const res = await listConversations(client, {
-        limit: CONVERSATION_LIST_PAGE_SIZE,
-        cursor,
-        search: trimmedSearch.length > 0 ? trimmedSearch : undefined,
-        ...(scopedUserId ? { userId: scopedUserId } : {}),
-        range: conversationRangeForApi(range),
-        ...conversationFilterStateForApi([...structuredFacetFilters.filters, ...typedFilters], {
-          fallbackUserId: scopedUserId,
-        }),
-      });
-      if (requestId === listRequestId) {
-        conversations = append
-          ? mergeConversations(conversations, res.conversations)
-          : res.conversations;
-        nextCursor = readNextCursor(res.pagination);
-      }
-    } catch (e) {
-      if (requestId === listRequestId) {
-        if (append) pageError = (e as Error).message;
-        else error = (e as Error).message;
-      }
-    } finally {
-      if (requestId === listRequestId) {
-        loading = false;
-        loadingMore = false;
-      }
+  export async function restore(snapshot: ConversationConsoleSnapshot): Promise<void> {
+    restoredQuerySignature = JSON.stringify(requestParams());
+    restoreVersion += 1;
+    pagination.restore(snapshot.pagination);
+    await tick();
+    tableRef?.restoreScroll(snapshot.scroll);
+  }
+
+  async function changePage(target: number): Promise<void> {
+    if (!canLoadRemote) return;
+    await pagination.changePage(target);
+    if (!pagination.error) {
+      await tick();
+      tableRef?.restoreScroll({ top: 0, left: 0 });
+    }
+  }
+
+  async function changePageSize(size: number): Promise<void> {
+    if (!canLoadRemote) return;
+    await pagination.changePageSize(size);
+    if (!pagination.error) {
+      await tick();
+      tableRef?.restoreScroll({ top: 0, left: 0 });
     }
   }
 
@@ -260,30 +309,24 @@
         // Provider branding is optional.
       });
 
-    void loadConversationList({ searchValue: untrack(() => query) });
+    if (source.kind === 'remote') {
+      void loadConversationList();
+    }
+
+    const sessionFromUrl = page.url.searchParams.get(SESSION_DRAWER_PARAM)?.trim();
+    if (sessionFromUrl) void openConversationById(sessionFromUrl);
 
     return () => {
       mounted = false;
     };
   });
 
-  function readNextCursor(pagination: ListPagination | undefined): string | null {
-    return typeof pagination?.nextCursor === 'string' && pagination.nextCursor.length > 0
-      ? pagination.nextCursor
-      : null;
-  }
-
-  function mergeConversations(
-    current: readonly ConversationListItem[],
-    next: readonly ConversationListItem[],
-  ): ConversationListItem[] {
-    const merged = new Map(current.map((conversation) => [conversation.key, conversation]));
-    for (const conversation of next) merged.set(conversation.key, conversation);
-    return [...merged.values()];
-  }
-
   function conversationRangeForApi(value: string): ListConversationsParams['range'] {
     return normalizeTimeRangeValue(value, defaultTimeRange);
+  }
+
+  function syncSessionParam(conversationId: string | null): void {
+    patchCurrentUrlSearchParams({ [SESSION_DRAWER_PARAM]: conversationId });
   }
 
   /**
@@ -293,8 +336,7 @@
    * and used as the anchor; the trajectory then pages the rest of the
    * conversation around it.
    */
-  async function openConversation(row: ConversationConsoleRow): Promise<void> {
-    const conversationId = row.conversationId;
+  async function openConversationById(conversationId: string): Promise<void> {
     if (!conversationId || openingConversationId === conversationId) return;
     openingConversationId = conversationId;
     try {
@@ -302,9 +344,11 @@
       const anchor = res.traces[0];
       if (!anchor) {
         toast.error('This session has no traces to open.');
+        syncSessionParam(null);
         return;
       }
       selectedTrace = traceListItemAdapter.fromConversationTrace(anchor);
+      syncSessionParam(conversationId);
     } catch (e) {
       toast.error(`Could not open the session: ${(e as Error).message}`);
     } finally {
@@ -314,6 +358,19 @@
 
   function closeTrace(): void {
     selectedTrace = null;
+    syncSessionParam(null);
+  }
+
+  function jsonPreviewKey(row: ConversationConsoleRow, columnId: 'input' | 'output'): string {
+    return `${row.key}:${columnId}`;
+  }
+
+  function setJsonPreviewOpen(key: string, open: boolean): void {
+    if (open) {
+      activeJsonPreviewKey = key;
+      return;
+    }
+    if (activeJsonPreviewKey === key) activeJsonPreviewKey = null;
   }
 
   function resetFilters(): void {
@@ -352,43 +409,54 @@
   }
 </script>
 
-{#if loading}
-  <TableConsoleSkeleton hasSidebar={showFilters} rows={8} cols={4} />
-{:else if error}
-  <EmptyState
-    variant="error"
-    title="Sessions are unavailable"
-    description={`The session request failed: ${error}`}
-  />
-{:else if conversations.length === 0}
-  <EmptyState
-    illustration="traces"
-    title="No sessions yet"
-    description="Sessions appear once traces carry a conversation ID."
-  />
-{:else}
-  {#snippet indexContent(row: ConversationConsoleRow)}
-    {#if row.status === 'error'}
-      <span
-        class="inline-flex size-5 items-center justify-center rounded-full bg-destructive/10 text-destructive"
-        title="Error"
+<ConsoleLayout
+  state={viewState}
+  hasSidebar={showFilters}
+  bind:sidebarOpen={showFilters}
+  sidebarEntityLabel="sessions"
+  skeletonRows={8}
+  skeletonCols={4}
+  {framed}
+>
+  {#snippet sidebar()}
+    <FacetedFilterSidebar
+      {facets}
+      bind:state={facetState}
+      {hasActiveFilters}
+      {activeFilters}
+      onRemoveFilter={removeFilter}
+      filterColumns={conversationFilterColumns}
+      bind:filterState
+      {resetFilters}
+    />
+  {/snippet}
+
+  {#snippet empty()}
+    {#if error}
+      <EmptyState
+        variant="error"
+        title="Sessions are unavailable"
+        description={`The session request failed: ${error}`}
       >
-        <XCircle class="size-3.5" />
-      </span>
-    {:else if row.status === 'ok'}
-      <span
-        class="inline-flex size-5 items-center justify-center rounded-full bg-success-muted text-success-muted-foreground"
-        title="OK"
-      >
-        <CheckCircle2 class="size-3.5" />
-      </span>
+        {#snippet actions()}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onclick={() => void pagination.retry(requestParams())}
+          >
+            Retry
+          </Button>
+        {/snippet}
+      </EmptyState>
     {:else}
-      <span
-        class="inline-flex size-5 items-center justify-center rounded-full bg-muted text-muted-foreground"
-        title="Unknown"
-      >
-        <CircleHelp class="size-3.5" />
-      </span>
+      <EmptyState
+        illustration="traces"
+        title={hasNarrowingFilters ? emptyMessage : 'No sessions yet'}
+        description={hasNarrowingFilters
+          ? 'Adjust the query, filters, or time range to see sessions.'
+          : 'Sessions appear once traces carry a conversation ID.'}
+      />
     {/if}
   {/snippet}
 
@@ -398,58 +466,82 @@
     columns={conversationColumns}
     bind:visibleColumnIds
     bind:columnOrderIds
-    bind:showFilters
     bind:rowHeight
-    selectedRowKey={selectedTrace?.conversationId
-      ? `conversation:${selectedTrace.conversationId}`
-      : null}
+    selectedRowKey={openingConversationId
+      ? `conversation:${openingConversationId}`
+      : selectedTrace?.conversationId
+        ? `conversation:${selectedTrace.conversationId}`
+        : null}
     entityLabel="sessions"
-    tablePreferencesKey="observability.sessions"
+    {tablePreferencesKey}
     {emptyMessage}
-    {indexContent}
-    onRowClick={(row: ConversationConsoleRow) => openConversation(row)}
+    onRowClick={(row: ConversationConsoleRow) => void openConversationById(row.conversationId)}
     showToolbar={false}
+    serverPagination={canLoadRemote
+      ? {
+          page: pagination.page,
+          pageSize: pagination.pageSize,
+          total: null,
+          hasNextPage: pagination.nextCursor !== null,
+          loading,
+          onPageChange: (target) => void changePage(target),
+          onPageSizeChange: (size) => void changePageSize(size),
+        }
+      : null}
   >
-    {#snippet sidebar()}
-      {#if showFilters}
-        <FacetedFilterSidebar
-          {facets}
-          bind:state={facetState}
-          {hasActiveFilters}
-          {activeFilters}
-          onRemoveFilter={removeFilter}
-          filterColumns={conversationFilterColumns}
-          bind:filterState
-          {resetFilters}
-        />
+    {#snippet indexContent(row: ConversationConsoleRow)}
+      {#if row.status === 'error'}
+        <span
+          class="inline-flex size-5 items-center justify-center rounded-full bg-destructive/10 text-destructive"
+          title="Error"
+        >
+          <XCircle class="size-3.5" />
+        </span>
+      {:else if row.status === 'ok'}
+        <span
+          class="inline-flex size-5 items-center justify-center rounded-full bg-success-muted text-success-muted-foreground"
+          title="OK"
+        >
+          <CheckCircle2 class="size-3.5" />
+        </span>
+      {:else}
+        <span
+          class="inline-flex size-5 items-center justify-center rounded-full bg-muted text-muted-foreground"
+          title="Unknown"
+        >
+          <CircleHelp class="size-3.5" />
+        </span>
       {/if}
     {/snippet}
 
     {#snippet footerActions()}
-      {#if pageError}
-        <span class="text-label text-destructive">{pageError}</span>
-      {/if}
-      {#if nextCursor !== null}
+      {#if error}
+        <span role="alert" class="text-label text-destructive">{error}</span>
         <Button
           variant="outline"
           size="sm"
           class="h-7 rounded-md px-2 text-label shadow-none"
-          disabled={loadingMore}
-          onclick={loadMoreConversations}
+          disabled={loading}
+          onclick={() => void pagination.retry(requestParams())}
         >
-          {loadingMore ? 'Loading more...' : 'Load more'}
+          Retry
         </Button>
       {/if}
     {/snippet}
 
-    {#snippet cellContent(row: ConversationConsoleRow, columnId: string)}
+    {#snippet cellContent(row: ConversationConsoleRow, columnId: string, height: RowHeight)}
       {#if columnId === 'conversationId'}
         <div class="flex w-full min-w-0 items-center gap-2">
           <code
             class="min-w-0 truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-label text-muted-foreground"
             title={row.conversationId}>{row.conversationId}</code
           >
-          {#if row.conversationId}
+          {#if openingConversationId === row.conversationId}
+            <LoaderCircle
+              class="ml-auto size-3.5 shrink-0 animate-spin text-muted-foreground"
+              aria-label="Opening session"
+            />
+          {:else if row.conversationId}
             <Button
               variant="ghost"
               size="icon-xs"
@@ -466,6 +558,60 @@
             </Button>
           {/if}
         </div>
+      {:else if columnId === 'input'}
+        {#if hasContent(row.input)}
+          {@const previewKey = jsonPreviewKey(row, 'input')}
+          <HoverCard.Root
+            open={activeJsonPreviewKey === previewKey}
+            onOpenChange={(open) => setJsonPreviewOpen(previewKey, open)}
+            openDelay={150}
+            closeDelay={200}
+          >
+            <HoverCard.Trigger class="block min-w-0">
+              <span class="text-muted-foreground block {textPreviewClass(height)}"
+                >{height === 'small' ? shortText(row.input) : cleanText(row.input)}</span
+              >
+            </HoverCard.Trigger>
+            <HoverCard.Content
+              align="start"
+              interactOutsideBehavior="defer-otherwise-close"
+              class="max-h-[28rem] w-[min(40rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-border bg-popover p-0 shadow-2xl"
+            >
+              <JsonHoverPreview value={row.input} />
+            </HoverCard.Content>
+          </HoverCard.Root>
+        {:else}
+          <span class="text-muted-foreground block {textPreviewClass(height)}"
+            >{height === 'small' ? shortText(row.input) : cleanText(row.input)}</span
+          >
+        {/if}
+      {:else if columnId === 'output'}
+        {#if hasContent(row.output)}
+          {@const previewKey = jsonPreviewKey(row, 'output')}
+          <HoverCard.Root
+            open={activeJsonPreviewKey === previewKey}
+            onOpenChange={(open) => setJsonPreviewOpen(previewKey, open)}
+            openDelay={150}
+            closeDelay={200}
+          >
+            <HoverCard.Trigger class="block min-w-0">
+              <span class="text-muted-foreground block {textPreviewClass(height)}"
+                >{height === 'small' ? shortText(row.output) : cleanText(row.output)}</span
+              >
+            </HoverCard.Trigger>
+            <HoverCard.Content
+              align="start"
+              interactOutsideBehavior="defer-otherwise-close"
+              class="max-h-[28rem] w-[min(40rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-border bg-popover p-0 shadow-2xl"
+            >
+              <JsonHoverPreview value={row.output} />
+            </HoverCard.Content>
+          </HoverCard.Root>
+        {:else}
+          <span class="text-muted-foreground block {textPreviewClass(height)}"
+            >{height === 'small' ? shortText(row.output) : cleanText(row.output)}</span
+          >
+        {/if}
       {:else if columnId === 'startedAt'}
         <span class="whitespace-nowrap font-mono text-label text-muted-foreground"
           >{formatDate(row.startedAt)}</span
@@ -511,14 +657,14 @@
       {/if}
     {/snippet}
   </EntityDataTable>
+</ConsoleLayout>
 
-  {#if selectedTrace}
-    <TraceDetailDrawer
-      {projectId}
-      trace={selectedTrace}
-      requestedView="trajectory"
-      {providerCatalog}
-      onClose={closeTrace}
-    />
-  {/if}
+{#if selectedTrace}
+  <TraceDetailDrawer
+    {projectId}
+    trace={selectedTrace}
+    requestedView="trajectory"
+    {providerCatalog}
+    onClose={closeTrace}
+  />
 {/if}

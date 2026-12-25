@@ -13,7 +13,10 @@ const FINDINGS_PAGE_LOAD_PATH = fileURLToPath(
   new URL('../../../../findings/routes/projects/[projectId]/findings/page.ts', import.meta.url),
 );
 const TRACE_LIST_LOAD_PATH = fileURLToPath(
-  new URL('../../../../observability/routes/projects/[projectId]/traces/page.ts', import.meta.url),
+  new URL(
+    '../../../../observability/routes/projects/[projectId]/sessions/page.ts',
+    import.meta.url,
+  ),
 );
 const USER_DETAIL_LOAD_PATH = fileURLToPath(
   new URL(

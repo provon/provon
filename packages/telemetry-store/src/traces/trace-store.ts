@@ -311,6 +311,54 @@ export class DuckDBTraceStore implements TraceStore {
     return rows.map(spanFromRow);
   }
 
+  async getConversationSpan(
+    projectId: string,
+    conversationId: string,
+    spanId: string,
+    opts?: Pick<TraceReadOptions, 'signal' | 'range'>,
+  ): Promise<OTelSpan | null> {
+    const eventDateRange = opts?.range
+      ? eventDateRangeFromMs(opts.range.startMs, opts.range.endMs)
+      : undefined;
+    if (this.tableShape === 'append-only') {
+      const ctes = telemetryWithClause([
+        dedupedSpansCte({
+          table: this.table,
+          projectId,
+          conversationIds: [conversationId],
+          ...(eventDateRange ? { eventDateRange } : {}),
+        }),
+      ]);
+      const { rows } = await this.exec<SpanRow>(
+        sql`
+          ${ctes}
+          SELECT ${fullSpanColumns(sql`s`)}
+          FROM ${DEDUPED_SPANS_TABLE} AS s
+          WHERE s.conversation_id = ${conversationId}
+            AND s.span_id = ${spanId}
+          ${spanReadRangeFilter('s', opts?.range, eventDateRange)}
+          ORDER BY s.start_ms ASC, s.span_id ASC
+          LIMIT 1
+        `,
+        opts,
+      );
+      return rows[0] ? spanFromRow(rows[0]) : null;
+    }
+    const { rows } = await this.exec<SpanRow>(
+      sql`
+        SELECT ${fullSpanColumns(sql`s`)}
+        FROM ${this.table} AS s
+        WHERE s.project_id = ${projectId}
+          AND s.conversation_id = ${conversationId}
+          AND s.span_id = ${spanId}
+          ${spanReadRangeFilter('s', opts?.range, eventDateRange)}
+        LIMIT 1
+      `,
+      opts,
+    );
+    return rows[0] ? spanFromRow(rows[0]) : null;
+  }
+
   async listTraceSpansPage(
     projectId: string,
     traceId: string,

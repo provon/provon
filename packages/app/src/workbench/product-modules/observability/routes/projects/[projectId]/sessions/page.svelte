@@ -1,21 +1,21 @@
 <script lang="ts">
-  import TracesPage from '../../../../components/traces/TracesPage.svelte';
+  import SessionsPage from '../../../../components/conversations/SessionsPage.svelte';
 
   import type { Snapshot } from '@sveltejs/kit';
   let { data } = $props();
-  let tracesPage = $state<TracesPage | null>(null);
+  let sessionsPage = $state<SessionsPage | null>(null);
   export const snapshot: Snapshot = {
-    capture: () => tracesPage?.capture() ?? null,
-    restore: (state) => { if (state) void tracesPage?.restore(state); },
+    capture: () => sessionsPage?.capture() ?? null,
+    restore: (state) => { if (state) void sessionsPage?.restore(state); },
   };
 </script>
 
 <svelte:head>
-  <title>Traces · Provon</title>
+  <title>Sessions · Provon</title>
 </svelte:head>
 
-<TracesPage
-  bind:this={tracesPage}
+<SessionsPage
+  bind:this={sessionsPage}
   projectId={data.projectId}
   queriesEnabled={data.project.activatedAt !== null}
   initialQuery={data.initialQuery}
@@ -23,9 +23,9 @@
   initialDateRange={data.initialDateRange}
   initialFacetState={data.initialFacetState}
   initialFilterState={data.initialFilterState}
-  initialTraceSummaries={data.initialTraceSummaries}
-  initialTracePagination={data.initialTracePagination}
-  initialTraceError={data.initialTraceError}
+  initialConversationSummaries={data.initialConversationSummaries}
+  initialConversationPagination={data.initialConversationPagination}
+  initialConversationError={data.initialConversationError}
   initialTraceStats={data.initialTraceStats}
   initialTraceStatsError={data.initialTraceStatsError}
   initialIssue={data.initialIssue}

@@ -71,7 +71,7 @@ describe('Workbench materialization', () => {
     expectRouteFile(workbench.routes, 'projects/[projectId]/findings/[findingId]/+page.svelte');
     expectRouteFile(
       workbench.routes,
-      'projects/[projectId]/traces/[traceId]/spans/[spanId]/+page.svelte',
+      'projects/[projectId]/sessions/[conversationId]/spans/[spanId]/+page.svelte',
     );
     expect(existsSync(join(workbench.routes, 'projects/[projectId]/models/catalog'))).toBe(false);
     expectRouteFile(workbench.routes, 'account/+layout.ts');
@@ -140,7 +140,7 @@ describe('Workbench materialization', () => {
     const { generatedRoutesRoot } = tempGeneratedRoots();
     for (const host of ['node', 'worker']) {
       const result = materializeWorkbenchRoutes(host, { workbenchRoot, generatedRoutesRoot });
-      const traces = readGenerated(result.routes, 'projects/[projectId]/traces/+page.svelte');
+      const traces = readGenerated(result.routes, 'projects/[projectId]/sessions/+page.svelte');
       expect(traces).toContain('export const snapshot: Snapshot');
       expect(traces).toContain('route?.snapshot.capture()');
       expect(traces).toContain('route?.snapshot.restore(state)');

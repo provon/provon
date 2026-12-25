@@ -161,10 +161,10 @@
   }
 
   function citationHref(citation: MemoryRecord['citations'][number]): string {
-    if (citation.traceId) {
-      return workspaceProjectRoutes.trace(projectId, citation.traceId);
-    }
-    return workspaceProjectRoutes.conversations(projectId, citation.conversationId);
+    return workspaceProjectRoutes.session(
+      projectId,
+      citation.conversationId || citation.traceId || '',
+    );
   }
 </script>
 

@@ -46,6 +46,47 @@ export function continuationInputDelta(
   return suffix.slice(consumed);
 }
 
+/**
+ * Input messages introduced by a later inference relative to a preceding one.
+ *
+ * When the later request provably continues the previous transcript, the exact
+ * continuation delta is returned (see {@link continuationInputDelta}). Some
+ * runtimes instead send a stateless request — the same system prompt plus only
+ * the new user message — so the previous transcript is not a prefix. In that
+ * case identical leading messages (typically the unchanged system prompt) are
+ * already represented by the preceding step and are dropped from the delta.
+ */
+export function introducedInputMessages(
+  previousInput: readonly JsonValue[],
+  previousOutput: readonly JsonValue[],
+  laterInput: readonly JsonValue[],
+): JsonValue[] {
+  const delta = continuationInputDelta(previousInput, previousOutput, laterInput);
+  if (delta !== null) return delta;
+  return laterInput.slice(sharedMessagePrefixLength(previousInput, laterInput));
+}
+
+function sharedMessagePrefixLength(
+  left: readonly JsonValue[],
+  right: readonly JsonValue[],
+): number {
+  const limit = Math.min(left.length, right.length);
+  let index = 0;
+  while (index < limit) {
+    const leftMessage = left[index];
+    const rightMessage = right[index];
+    if (
+      leftMessage === undefined ||
+      rightMessage === undefined ||
+      !messageEqual(leftMessage, rightMessage)
+    ) {
+      break;
+    }
+    index += 1;
+  }
+  return index;
+}
+
 function messageEqual(left: JsonValue, right: JsonValue | undefined): boolean {
   if (right === undefined) return false;
   if (isMessageLike(left) && isMessageLike(right)) {

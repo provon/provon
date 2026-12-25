@@ -36,7 +36,7 @@ export function resolveProjectSearchHref(
   if (!query) return null;
 
   if (mode === 'auto' && TRACE_ID_PATTERN.test(query)) {
-    return workspaceProjectRoutes.trace(projectSlug, query);
+    return workspaceProjectRoutes.session(projectSlug, query);
   }
 
   return workspaceProjectRoutes.traces(projectSlug, {

@@ -7,7 +7,7 @@
  */
 import type { JsonValue, OTelSpan } from '@provon/telemetry-schema';
 import type { TracePayloadReader, TraceSpanKey } from '../trace/store.js';
-import { continuationInputDelta } from './message-continuity.js';
+import { introducedInputMessages } from './message-continuity.js';
 import {
   trajectoryStepContentKey,
   type TrajectoryContentMap,
@@ -51,19 +51,19 @@ function stepContent(
   if (!current) return null;
   // `previousSpan` is a conversation-order predecessor, not a tree parent. Its
   // input/output transcript is only a baseline for removing history already
-  // represented by the prior step. If either continuity cannot be proven or
-  // the predecessor is unavailable, returning the current full input preserves
-  // correctness at the cost of possible repetition.
+  // represented by the prior step, including an unchanged leading prompt when
+  // a runtime resends a stateless request. Only a missing predecessor falls
+  // back to the full current input.
   const previous = ref.previousSpan
     ? inferenceMessages(spansByKey.get(traceSpanKey(ref.previousSpan)))
     : null;
   return {
     input_messages: previous
-      ? (continuationInputDelta(
+      ? introducedInputMessages(
           previous.input_messages,
           previous.output_messages,
           current.input_messages,
-        ) ?? current.input_messages)
+        )
       : current.input_messages,
     output_messages: current.output_messages,
   };

@@ -680,7 +680,7 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
               href={workspaceProjectRoutes.traces(projectSlug)}
               class="text-label text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
             >
-              Browse traces
+              Browse sessions
             </a>
           </div>
         {/snippet}
