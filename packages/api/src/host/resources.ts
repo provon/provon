@@ -15,7 +15,7 @@ import {
   CookieSessionAuthResolver,
 } from '../auth/resolvers.js';
 import { createPlatformServices } from './platform-services.js';
-import { createDiagnosticsEnqueuers } from '../diagnostics/enqueuers.js';
+import { createChecksEnqueuers } from '../checks/enqueuers.js';
 import type { PlatformServicesOptions } from './types.js';
 import type { CreateApiHostAssemblyOptions } from './options.js';
 import { createMcpManagementService } from '../mcp/management/service.js';
@@ -94,12 +94,12 @@ export function createApiHostResources(opts: CreateApiHostAssemblyOptions) {
   const projectOrganizations = requireProjectOrganizationResolver(
     analysisStores.systemWorkspaceCatalog,
   );
-  const { diagnosticRuleEnqueuer: diagnosticRuleService } = createDiagnosticsEnqueuers({
+  const { checkRuleEnqueuer: checkRuleService } = createChecksEnqueuers({
     analysisStores,
     conversationEvidenceQueryService: observability.conversationEvidenceQueryService,
     analysisRunHistory: observability.analysisRunHistory,
-    jobDispatcher: opts.conversationDiagnosticTaskDispatcher,
-    diagnosisCreditsGate: opts.diagnosisCreditsGate,
+    jobDispatcher: opts.conversationCheckTaskDispatcher,
+    checkCreditsGate: opts.checkCreditsGate,
     ...(opts.env?.PROVON_INACTIVITY_DELAY_MS
       ? { inactivityDelayMs: parseInt(opts.env.PROVON_INACTIVITY_DELAY_MS, 10) }
       : {}),
@@ -185,7 +185,7 @@ export function createApiHostResources(opts: CreateApiHostAssemblyOptions) {
     modelInvoker,
     analysisStores,
     platformStores,
-    diagnosticRuleService,
+    checkRuleService,
     workspaceReadModel,
     projectActivationStore,
     configuredAuthResolver,

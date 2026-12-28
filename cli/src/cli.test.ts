@@ -48,15 +48,16 @@ describe('provon CLI', () => {
     expect(help).toContain('--profile');
     expect(help).toContain('auth');
     expect(help).toContain('config');
-    expect(help).toContain('diagnose');
+    expect(help).toContain('check');
     expect(help).toContain('findings');
     expect(help).toMatch(/^\s+hook\b/m);
     expect(help).toMatch(/^\s+plugin\b/m);
     expect(help).toContain('project');
+    expect(help).toMatch(/^\s+runner\b/m);
     expect(help).toContain('traces');
     // The old guard/setup/ingest product surface is gone; the unified runtime
     // entry stays hidden under `hook invoke`.
-    expect(help).not.toMatch(/^\s+(setup|guard|ingest)\b/m);
+    expect(help).not.toMatch(/^\s+(setup|guard|ingest|runtime)\b/m);
     expect(help).not.toContain('sync');
     expect(help).not.toContain('transcripts');
     expect(help).not.toContain('telemetry');
@@ -167,8 +168,26 @@ describe('provon CLI', () => {
     expect(stderr.join('')).toContain('MISSING_PROJECT_ID');
   });
 
-  it('rejects the removed setup command and unknown hook subcommands', async () => {
-    for (const args of [['setup'], ['hook', 'frobnicate'], ['plugin', 'install', 'hermes']]) {
+  it('exposes the task runner lifecycle commands', async () => {
+    const chunks: string[] = [];
+    const code = await runCli(['runner', '--help'], {
+      stdout: (s) => chunks.push(s),
+      stderr: () => undefined,
+    });
+    expect(code).toBe(0);
+    const help = chunks.join('');
+    for (const command of ['start', 'run', 'stop', 'status', 'logs']) {
+      expect(help).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
+    }
+  });
+
+  it('rejects removed commands and unknown hook subcommands', async () => {
+    for (const args of [
+      ['setup'],
+      ['runtime', 'start'],
+      ['hook', 'frobnicate'],
+      ['plugin', 'install', 'hermes'],
+    ]) {
       const chunks: string[] = [];
       const code = await runCli(args, {
         stdout: () => undefined,

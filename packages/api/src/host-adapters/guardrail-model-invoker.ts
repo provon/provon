@@ -5,13 +5,13 @@ import type { GatewayModelClient, GatewayModelTraceContext } from './gateway-mod
 
 export interface GuardrailModelCapabilities {
   invokeModel?: InvokeGuardrailModel;
-  resolveDefaultModel?: () => Promise<string | null>;
 }
 
 /**
- * Adapts the Gateway model port into the guardrail model capabilities. A
- * checker call may target a decision model; an unnamed model resolves to the
- * project's default decision model once per evaluation.
+ * Adapts the Gateway checker port into the guardrail model capabilities.
+ * Model-backed rules pass a concrete route or Auto Router (`auto`); the
+ * gateway routes text models through chat and decision-only models through
+ * typed decisions. There is no project-level default checker model to resolve.
  */
 export function guardrailModelCapabilities(input: {
   modelClient?: GatewayModelClient;
@@ -23,7 +23,6 @@ export function guardrailModelCapabilities(input: {
 }): GuardrailModelCapabilities {
   const client = input.modelClient;
   if (!client) return {};
-  let defaultModel: Promise<string | null> | undefined;
   return {
     invokeModel: async (request) => {
       const result = await client.decide({
@@ -35,10 +34,6 @@ export function guardrailModelCapabilities(input: {
         input.onTraceSpans?.(result.traceSpans);
       }
       return result.content;
-    },
-    resolveDefaultModel: () => {
-      defaultModel ??= client.resolveDefaultDecisionModel(input.requestContext()).catch(() => null);
-      return defaultModel;
     },
   };
 }

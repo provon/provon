@@ -98,7 +98,7 @@ describe('parseGuardRequest incremental tool-call', () => {
     for (const field of ['projectId', 'targets', 'owners', 'ruleIds', 'rule_ids']) {
       const result = parseGuardRequest({
         conversationId: 'conv_1',
-        [field]: field === 'projectId' ? 'project_other' : ['diagnosis'],
+        [field]: field === 'projectId' ? 'project_other' : ['check'],
       });
       expect(result).toMatchObject({
         ok: false,

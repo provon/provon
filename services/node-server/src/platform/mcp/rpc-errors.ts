@@ -46,7 +46,7 @@ function describe(err: unknown): string {
 
 /**
  * Map any thrown SDK / transport / network error onto a stable JSON-RPC code and
- * the outcome category the diagnostics trajectory classifier already reads.
+ * the outcome category the checks trajectory classifier already reads.
  * Bounded: no upstream URL, header, or secret is embedded.
  */
 export function mapUpstreamError(err: unknown): MappedMcpError {

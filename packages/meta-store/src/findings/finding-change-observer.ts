@@ -1,4 +1,4 @@
-import type { Finding } from '@provon/diagnostics/findings/finding';
+import type { Finding } from '@provon/checks/findings/finding';
 
 /**
  * Persistence-side notification hook for Finding writes. Composition wires an

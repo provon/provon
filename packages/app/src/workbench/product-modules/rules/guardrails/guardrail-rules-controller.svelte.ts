@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 import { toast } from 'svelte-sonner';
 import { apiClient } from '$lib/api/browser-client';
 import { patchRule, saveGuardrailSettings } from '$lib/api/rules';
-import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
+import { normalizeAutoModelRef, type GatewayModelOption } from '$lib/gateway/provider-catalog';
 import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
 import type { GuardrailStats } from '@provon/observability/guardrails/query-service';
@@ -64,7 +64,6 @@ export interface GuardrailRulesControllerData {
   initialHitsError: string | null;
   modelOptions: GatewayModelOption[];
   modelSelectionLoaded: boolean;
-  defaultCheckerModel: string;
 }
 
 type ActiveSheet = 'add' | 'test' | null;
@@ -100,7 +99,6 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
   function normalizeRuleParams(
     rule: RuleDef,
     params: Record<string, unknown>,
-    defaultCheckerModel: string,
   ): RuleState['params'] {
     const result: RuleState['params'] = {};
     for (const field of rule.params) {
@@ -127,7 +125,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
             ? raw
             : field.default;
       } else if (field.kind === 'gatewayModel') {
-        result[field.key] = typeof raw === 'string' && raw.trim() ? raw : defaultCheckerModel;
+        result[field.key] = normalizeAutoModelRef(typeof raw === 'string' ? raw : undefined);
       } else if (field.kind === 'boolean') {
         result[field.key] = typeof raw === 'boolean' ? raw : Boolean(field.default);
       } else if (field.kind === 'choice') {
@@ -148,7 +146,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     return {
       enabled: record?.enabled ?? false,
       action: savedAction && rule.actions.includes(savedAction) ? savedAction : rule.defaultAction,
-      params: normalizeRuleParams(rule, params, data.defaultCheckerModel),
+      params: normalizeRuleParams(rule, params),
     };
   }
 
@@ -156,7 +154,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     return {
       enabled: false,
       action: rule.defaultAction,
-      params: normalizeRuleParams(rule, {}, data.defaultCheckerModel),
+      params: normalizeRuleParams(rule, {}),
     };
   }
 
@@ -187,6 +185,12 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
         }
       }
       return Array.isArray(raw) && raw.length === 0;
+    }
+    if (field.kind === 'gatewayModel') {
+      return (
+        normalizeAutoModelRef(typeof raw === 'string' ? raw : undefined) ===
+        normalizeAutoModelRef(String(field.default))
+      );
     }
     if (field.kind === 'choiceList' || field.kind === 'stringList') {
       const values = Array.isArray(raw)
@@ -234,16 +238,11 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     ),
   );
   let semanticPolicyDrafts = $state<SemanticPolicyDraft[]>(
-    untrack(() =>
-      hydrateSemanticPolicyDrafts(
-        ruleRecord('semantic')?.config?.policies,
-        data.defaultCheckerModel,
-      ),
-    ),
+    untrack(() => hydrateSemanticPolicyDrafts(ruleRecord('semantic')?.config?.policies)),
   );
   const duplicatePolicyIds = $derived(duplicateSemanticPolicyIds(semanticPolicyDrafts));
 
-  // Per-card persistence state, shared with the diagnosis families through
+  // Per-card persistence state, shared with the check families through
   // the same RuleSaveState contract.
   const saveStates = $state<Record<GuardrailRuleId, RuleSaveState>>(
     Object.fromEntries(guardrailRules.map((rule) => [rule.rule, cleanRuleSave()])) as Record<
@@ -366,7 +365,6 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     computeGuardrailModelCoverage({
       options: data.modelOptions,
       manifestsLoaded: data.modelSelectionLoaded,
-      defaultCheckerModel: data.defaultCheckerModel,
       ruleStates: ruleState,
       semanticPolicies: semanticPolicyDrafts,
     }),
@@ -434,7 +432,6 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
       lines: [
         `${coverage.readyModelCount} ready ${modelNoun} available.`,
         `${coverage.demandRuleCount} model-powered ${ruleNoun} covered.`,
-        ...(coverage.defaultModelLabel ? [`Default checker: ${coverage.defaultModelLabel}.`] : []),
       ],
     };
   });
@@ -617,12 +614,12 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
         ? {
             enabled: entry.enabled,
             action: entry.action,
-            params: normalizeRuleParams(rule, entry.params, data.defaultCheckerModel),
+            params: normalizeRuleParams(rule, entry.params),
           }
         : {
             enabled: false,
             action: rule.defaultAction,
-            params: normalizeRuleParams(rule, {}, data.defaultCheckerModel),
+            params: normalizeRuleParams(rule, {}),
           };
     }
     ruleState = next;
@@ -632,10 +629,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
         ? denylistParams.rulesJson
         : JSON.stringify(denylistParams.rules ?? []);
     toolCallDenylistRuleDrafts = parseToolCallDenylistRuleDrafts(denylistRaw);
-    semanticPolicyDrafts = hydrateSemanticPolicyDrafts(
-      entries.get('semantic')?.params.policies,
-      data.defaultCheckerModel,
-    );
+    semanticPolicyDrafts = hydrateSemanticPolicyDrafts(entries.get('semantic')?.params.policies);
     parallelChecksEnabled = profile.parallelChecks === true;
     onEvaluationFailure = profile.onEvaluationFailure;
     configuredRules = new Set(profile.rules.map((entry) => entry.rule));
@@ -778,7 +772,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
       } else if (field.kind === 'choice') {
         out[field.key] = String(value ?? field.default);
       } else if (field.kind === 'gatewayModel') {
-        out[field.key] = String(value ?? '');
+        out[field.key] = normalizeAutoModelRef(typeof value === 'string' ? value : undefined);
       } else {
         out[field.key] =
           typeof value === 'number' && Number.isFinite(value) ? value : field.default;
@@ -882,7 +876,6 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
       ...semanticPolicyDrafts,
       createSemanticPolicyDraft({
         id: nextSemanticPolicyId(),
-        model: data.defaultCheckerModel,
       }),
     ];
   }

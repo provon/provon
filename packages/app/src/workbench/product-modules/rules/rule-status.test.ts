@@ -10,7 +10,7 @@ describe('deriveRuleStatus', () => {
       tone: 'muted',
       label: 'Off',
     });
-    expect(deriveRuleStatus({ family: 'diagnosis', enabled: false })).toMatchObject({
+    expect(deriveRuleStatus({ family: 'checks', enabled: false })).toMatchObject({
       key: 'off',
       tone: 'muted',
     });
@@ -60,11 +60,11 @@ describe('deriveRuleStatus', () => {
     });
   });
 
-  it('maps an enabled diagnosis family to Diagnosing', () => {
-    expect(deriveRuleStatus({ family: 'diagnosis', enabled: true })).toMatchObject({
-      key: 'diagnosing',
+  it('maps an enabled check family to Checking', () => {
+    expect(deriveRuleStatus({ family: 'checks', enabled: true })).toMatchObject({
+      key: 'checking',
       tone: 'primary',
-      label: 'Diagnosing',
+      label: 'Checking',
     });
   });
 });

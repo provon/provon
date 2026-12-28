@@ -1,28 +1,28 @@
 import type { FindingsDb } from '../db/scopes.js';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type {
-  DiagnosticBackfillProgress,
-  DiagnosticBackfillRecord,
-  DiagnosticBackfillStore,
-  ListDiagnosticBackfillsOptions,
-  UpsertDiagnosticBackfillInput,
-} from '@provon/diagnostics/rules/backfills';
-import { diagnosticBackfills } from '../schema/index.js';
+  CheckBackfillProgress,
+  CheckBackfillRecord,
+  CheckBackfillStore,
+  ListCheckBackfillsOptions,
+  UpsertCheckBackfillInput,
+} from '@provon/checks/rules/backfills';
+import { checkBackfills } from '../schema/index.js';
 
-type DiagnosticBackfillRow = typeof diagnosticBackfills.$inferSelect;
+type CheckBackfillRow = typeof checkBackfills.$inferSelect;
 
 const MAX_ERROR_LENGTH = 2_000;
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 100;
 
-/** Drizzle/libSQL persistence for diagnostic-rule backfill progress. */
-export class DrizzleDiagnosticBackfillStore implements DiagnosticBackfillStore {
+/** Drizzle/libSQL persistence for check-rule backfill progress. */
+export class DrizzleCheckBackfillStore implements CheckBackfillStore {
   constructor(private readonly db: FindingsDb) {}
 
   async upsertBackfill(
     projectId: string,
-    input: UpsertDiagnosticBackfillInput,
-  ): Promise<DiagnosticBackfillRecord> {
+    input: UpsertCheckBackfillInput,
+  ): Promise<CheckBackfillRecord> {
     const row = {
       projectId,
       id: input.id,
@@ -38,19 +38,17 @@ export class DrizzleDiagnosticBackfillStore implements DiagnosticBackfillStore {
       startedAt: null,
       finishedAt: null,
       errorMessage: null,
-    } satisfies typeof diagnosticBackfills.$inferInsert;
+    } satisfies typeof checkBackfills.$inferInsert;
     const inserted = await this.db
-      .insert(diagnosticBackfills)
+      .insert(checkBackfills)
       .values(row)
       .onConflictDoNothing()
       .returning();
     if (inserted[0]) return backfillFromRow(inserted[0]);
     const existing = await this.db
       .select()
-      .from(diagnosticBackfills)
-      .where(
-        and(eq(diagnosticBackfills.projectId, projectId), eq(diagnosticBackfills.id, input.id)),
-      )
+      .from(checkBackfills)
+      .where(and(eq(checkBackfills.projectId, projectId), eq(checkBackfills.id, input.id)))
       .limit(1)
       .get();
     if (!existing) throw new Error(`Analysis backfill was not persisted: ${input.id}`);
@@ -60,20 +58,18 @@ export class DrizzleDiagnosticBackfillStore implements DiagnosticBackfillStore {
   async advanceBackfill(
     projectId: string,
     backfillId: string,
-    progress: DiagnosticBackfillProgress,
-  ): Promise<DiagnosticBackfillRecord | null> {
+    progress: CheckBackfillProgress,
+  ): Promise<CheckBackfillRecord | null> {
     const rows = await this.db
-      .update(diagnosticBackfills)
+      .update(checkBackfills)
       .set({
         status: 'running',
         scannedConversations: progress.scannedConversations,
         runsCreated: progress.runsCreated,
         page: progress.page,
-        startedAt: sql`COALESCE(${diagnosticBackfills.startedAt}, ${Date.now()})`,
-      } as unknown as Partial<typeof diagnosticBackfills.$inferInsert>)
-      .where(
-        and(eq(diagnosticBackfills.projectId, projectId), eq(diagnosticBackfills.id, backfillId)),
-      )
+        startedAt: sql`COALESCE(${checkBackfills.startedAt}, ${Date.now()})`,
+      } as unknown as Partial<typeof checkBackfills.$inferInsert>)
+      .where(and(eq(checkBackfills.projectId, projectId), eq(checkBackfills.id, backfillId)))
       .returning();
     return rows[0] ? backfillFromRow(rows[0]) : null;
   }
@@ -81,11 +77,11 @@ export class DrizzleDiagnosticBackfillStore implements DiagnosticBackfillStore {
   async completeBackfill(
     projectId: string,
     backfillId: string,
-    progress: DiagnosticBackfillProgress,
+    progress: CheckBackfillProgress,
     finishedAt: number,
-  ): Promise<DiagnosticBackfillRecord | null> {
+  ): Promise<CheckBackfillRecord | null> {
     const rows = await this.db
-      .update(diagnosticBackfills)
+      .update(checkBackfills)
       .set({
         status: 'completed',
         scannedConversations: progress.scannedConversations,
@@ -93,9 +89,7 @@ export class DrizzleDiagnosticBackfillStore implements DiagnosticBackfillStore {
         page: progress.page,
         finishedAt,
       })
-      .where(
-        and(eq(diagnosticBackfills.projectId, projectId), eq(diagnosticBackfills.id, backfillId)),
-      )
+      .where(and(eq(checkBackfills.projectId, projectId), eq(checkBackfills.id, backfillId)))
       .returning();
     return rows[0] ? backfillFromRow(rows[0]) : null;
   }
@@ -105,39 +99,37 @@ export class DrizzleDiagnosticBackfillStore implements DiagnosticBackfillStore {
     backfillId: string,
     errorMessage: string,
     finishedAt: number,
-  ): Promise<DiagnosticBackfillRecord | null> {
+  ): Promise<CheckBackfillRecord | null> {
     const rows = await this.db
-      .update(diagnosticBackfills)
+      .update(checkBackfills)
       .set({
         status: 'failed',
         errorMessage: errorMessage.slice(0, MAX_ERROR_LENGTH),
         finishedAt,
       })
-      .where(
-        and(eq(diagnosticBackfills.projectId, projectId), eq(diagnosticBackfills.id, backfillId)),
-      )
+      .where(and(eq(checkBackfills.projectId, projectId), eq(checkBackfills.id, backfillId)))
       .returning();
     return rows[0] ? backfillFromRow(rows[0]) : null;
   }
 
   async listBackfills(
     projectId: string,
-    options: ListDiagnosticBackfillsOptions = {},
-  ): Promise<DiagnosticBackfillRecord[]> {
+    options: ListCheckBackfillsOptions = {},
+  ): Promise<CheckBackfillRecord[]> {
     const limit = Math.max(1, Math.min(options.limit ?? DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT));
-    const clauses = [eq(diagnosticBackfills.projectId, projectId)];
-    if (options.ruleId) clauses.push(eq(diagnosticBackfills.ruleId, options.ruleId));
+    const clauses = [eq(checkBackfills.projectId, projectId)];
+    if (options.ruleId) clauses.push(eq(checkBackfills.ruleId, options.ruleId));
     const rows = await this.db
       .select()
-      .from(diagnosticBackfills)
+      .from(checkBackfills)
       .where(and(...clauses))
-      .orderBy(desc(diagnosticBackfills.createdAt), desc(diagnosticBackfills.id))
+      .orderBy(desc(checkBackfills.createdAt), desc(checkBackfills.id))
       .limit(limit);
     return rows.map((row) => backfillFromRow(row));
   }
 }
 
-function backfillFromRow(row: DiagnosticBackfillRow): DiagnosticBackfillRecord {
+function backfillFromRow(row: CheckBackfillRow): CheckBackfillRecord {
   return {
     id: row.id,
     projectId: row.projectId,

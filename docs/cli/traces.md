@@ -6,8 +6,8 @@ updated: 2026-12-19
 # Traces
 
 `provon traces` reads the API-backed trace store: find a trace, inspect its spans, summarize
-bottlenecks, or export a bundle for offline diagnosis. Commands need a resolved project and a key
-with `telemetry:read`. Local-only analysis uses [`provon diagnose`](./diagnose.md) instead.
+bottlenecks, or export a bundle for offline check. Commands need a resolved project and a key
+with `telemetry:read`. Local-only analysis uses [`provon check`](./check.md) instead.
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
   O --> G["get / span"]
   O --> S["summarize"]
   G --> E["export bundle"]
-  E --> D["provon diagnose"]
+  E --> D["provon check"]
   C["conversations / users"] --> G
 ```
 
@@ -67,7 +67,7 @@ provon traces summarize <trace-id> --top 5
 Returns a compact `summary` (status, duration, span/error counts, cost, provider/model/user),
 `coverage` (fetched vs total spans, truncation), `bottlenecks` (slowest spans), `errors`, token
 totals, and dimension lists. Flags: `--limit` span summaries to fetch (default `200`), `--top`
-slowest/error spans to include (default `5`). Summarize does not run diagnostic Rules or create
+slowest/error spans to include (default `5`). Summarize does not run check rules or create
 Findings.
 
 ## Export a bundle
@@ -86,10 +86,10 @@ provon traces export <trace-id> --out ./trace-evidence
 The bundle contains `manifest.json`, `trace.jsonl`, `spans.jsonl`, `overview.json`, and
 `git_context.json`. Git context records root, HEAD, branch, remote, and dirty paths — never file
 contents. Existing files fail without `--force` (`wx` create mode). Feed the bundle to local
-diagnosis:
+check:
 
 ```bash
-provon diagnose ./trace-evidence
+provon check ./trace-evidence
 ```
 
 ## Aggregates, conversations, users
@@ -121,7 +121,7 @@ The Workbench equivalent is [Trace exploration](../tracing/explore.md).
 ## Next
 
 <CardGrid columns="3">
-  <Card title="Diagnose locally" icon="stethoscope" href="./diagnose.md" desc="Run diagnostic rules over an exported bundle."/>
+  <Card title="Check locally" icon="stethoscope" href="./check.md" desc="Run check rules over an exported bundle."/>
   <Card title="Findings" icon="radar" href="./findings.md" desc="Review clustered failures from settled traces."/>
   <Card title="Explore traces" icon="book-open" href="../tracing/explore.md" desc="The interactive Sessions view."/>
 </CardGrid>

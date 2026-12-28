@@ -16,7 +16,7 @@ import {
   projectConversationDetail,
   projectConversationSummary,
   projectConversationTrajectory,
-  projectDiagnosticRule,
+  projectCheckRule,
   projectFindingDetail,
   projectFindingStats,
   projectFindingSummary,
@@ -37,7 +37,7 @@ import {
   REQUEST_RULE_BACKFILL_TOOL,
   RESOLVE_FINDING_TOOL,
   REVIEW_FINDING_TOOL,
-  RUN_CONVERSATION_DIAGNOSIS_TOOL,
+  RUN_CONVERSATION_CHECK_TOOL,
   SYNC_FINDING_WORK_ITEM_TOOL,
   GET_FINDING_COUNTS_TOOL,
   GET_FINDING_STATS_TOOL,
@@ -52,7 +52,7 @@ import {
   GET_TRACE_STATS_TOOL,
   GET_TRACE_TOOL,
   LIST_CONVERSATIONS_TOOL,
-  LIST_DIAGNOSTIC_RULES_TOOL,
+  LIST_CHECK_RULES_TOOL,
   LIST_FINDINGS_TOOL,
   LIST_OBSERVED_USERS_TOOL,
   SEARCH_TRACES_TOOL,
@@ -65,7 +65,7 @@ export const PROVON_MCP_INSTRUCTIONS =
   'Read-only Provon investigation server. Start with get_project, then use search_traces, ' +
   'list_conversations, list_observed_users, or list_findings to locate activity. Inspect a trace ' +
   'with get_trace and get_span/get_spans, a conversation with get_conversation and ' +
-  'get_conversation_trajectory/get_trajectory_content, and a diagnosed defect with get_finding. ' +
+  'get_conversation_trajectory/get_trajectory_content, and a checked defect with get_finding. ' +
   'Use get_trace_stats, get_finding_stats, and get_guardrail_stats for trends. Pass nextCursor ' +
   'back as cursor to page through results.';
 
@@ -88,7 +88,7 @@ export function createProvonMcpServer(
     {
       instructions: writesEnabled
         ? `${PROVON_MCP_INSTRUCTIONS} Write tools are enabled: review/resolve Findings, hand off ` +
-          'or sync repair work items, run conversation diagnosis, and request rule backfills.'
+          'or sync repair work items, run conversation check, and request rule backfills.'
         : PROVON_MCP_INSTRUCTIONS,
     },
   );
@@ -488,15 +488,15 @@ export function createProvonMcpServer(
   );
 
   server.registerTool(
-    LIST_DIAGNOSTIC_RULES_TOOL.name,
-    toolConfig(LIST_DIAGNOSTIC_RULES_TOOL),
+    LIST_CHECK_RULES_TOOL.name,
+    toolConfig(LIST_CHECK_RULES_TOOL),
     async (args): Promise<CallToolResult> => {
       try {
         const input = asRecord(args);
         const includeDetails = optionalBoolean(input['include_details']) ?? false;
-        const rules = await client.listDiagnosticRules();
+        const rules = await client.listCheckRules();
         return success({
-          rules: rules.map((rule) => projectDiagnosticRule(rule, includeDetails)),
+          rules: rules.map((rule) => projectCheckRule(rule, includeDetails)),
         });
       } catch (error) {
         return failure(error);
@@ -675,8 +675,8 @@ function registerWriteTools(server: McpServer, client: ProvonClient): void {
   );
 
   server.registerTool(
-    RUN_CONVERSATION_DIAGNOSIS_TOOL.name,
-    toolConfig(RUN_CONVERSATION_DIAGNOSIS_TOOL),
+    RUN_CONVERSATION_CHECK_TOOL.name,
+    toolConfig(RUN_CONVERSATION_CHECK_TOOL),
     async (args): Promise<CallToolResult> => {
       try {
         const input = asRecord(args);
@@ -687,7 +687,7 @@ function registerWriteTools(server: McpServer, client: ProvonClient): void {
           return failureMessage('last_activity_at must be a non-negative epoch-millisecond value.');
         }
         const traceIds = stringArray(input['trace_ids']);
-        const result = await client.runConversationDiagnosis({
+        const result = await client.runConversationCheck({
           conversationId,
           lastActivityAt,
           ...(traceIds.length > 0 ? { traceIds } : {}),

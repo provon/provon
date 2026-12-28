@@ -12,7 +12,7 @@ import {
   isTraceSummaryMaterializer,
   type TraceSummaryMaterializationQueue,
 } from '@provon/observability/trace-summary/materialization';
-import type { DiagnosticRuleService } from '@provon/api/diagnostics/diagnostic-rule-service';
+import type { CheckRuleService } from '@provon/api/checks/check-rule-service';
 import type { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
 import type { MemoryExtractionRecorder } from '@provon/api/memory/memory-extraction-recorder';
 import {
@@ -43,7 +43,7 @@ export interface IngestWorkerDependencies {
 export interface TraceSummaryMaterializationDependencies {
   readonly traceStore: TraceStore;
   readonly traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
-  readonly diagnosticRuleService?: Pick<DiagnosticRuleService, 'enqueueAutomaticRunsForTraces'>;
+  readonly checkRuleService?: Pick<CheckRuleService, 'enqueueAutomaticRunsForTraces'>;
   readonly guardrailFindingRecorder?: Pick<GuardrailFindingRecorder, 'recordTraces'>;
   readonly memoryExtractionRecorder?: Pick<MemoryExtractionRecorder, 'recordTraces'>;
 }
@@ -125,13 +125,13 @@ export function startTraceSummaryMaterializationLoop(
   const settledAnalysisBus = new SettledAnalysisBus(
     createSettledAnalysisHandlers(
       {
-        diagnosticRuleEnqueuer: dependencies.diagnosticRuleService,
+        checkRuleEnqueuer: dependencies.checkRuleService,
         guardrailFindingRecorder: dependencies.guardrailFindingRecorder,
         memoryExtractionRecorder: dependencies.memoryExtractionRecorder,
       },
-      // Node durability: a diagnostic enqueue outage must nack and retry the
+      // Node durability: a check enqueue outage must nack and retry the
       // summary job instead of being swallowed (Cloudflare isolates it).
-      { diagnosticFailure: 'propagate' },
+      { checkFailure: 'propagate' },
     ),
     // Node logs a stable string rather than the raw error object.
     (message, error) => console.error(message, errorMessage(error)),

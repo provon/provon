@@ -58,9 +58,9 @@
       "baseName": "provon-gateway-telemetry-dlq"
     },
     {
-      "id": "queue:diagnostics",
+      "id": "queue:checks",
       "kind": "queue",
-      "baseName": "provon-diagnostics"
+      "baseName": "provon-checks"
     },
     {
       "id": "kv:gateway-cache",
@@ -78,20 +78,20 @@
         "component:gateway",
         "component:mcp",
         "component:telemetry-warehouse",
-        "component:diagnostics",
+        "component:checks",
         "dbInit:meta",
         "dbInit:metering"
       ],
       "validation": {
         "gzipKiB": 625,
         "forbiddenInputs": [
-          "packages/api/src/diagnostics/services.ts",
-          "packages/api/dist/diagnostics/services.js",
-          "packages/api/src/diagnostics/model-signal-reviewer.ts",
-          "packages/api/dist/diagnostics/model-signal-reviewer.js",
-          "services/cloudflare/src/diagnostics/composition.ts",
-          "services/cloudflare/src/diagnostics/queue-handler.ts",
-          "services/cloudflare/src/diagnostics/coordinator.ts",
+          "packages/api/src/checks/services.ts",
+          "packages/api/dist/checks/services.js",
+          "packages/api/src/checks/model-signal-reviewer.ts",
+          "packages/api/dist/checks/model-signal-reviewer.js",
+          "services/cloudflare/src/checks/composition.ts",
+          "services/cloudflare/src/checks/queue-handler.ts",
+          "services/cloudflare/src/checks/coordinator.ts",
           "packages/api/src/gateway/runtime-assembly.ts",
           "packages/api/src/gateway/runtime-adapters.ts",
           "packages/api/src/gateway/proxy/routes.ts",
@@ -157,7 +157,7 @@
       },
       "dependsOn": [
         "component:telemetry-warehouse",
-        "component:diagnostics",
+        "component:checks",
         "resource:r2:blobs",
         "dbInit:meta",
         "dbInit:metering"
@@ -167,10 +167,10 @@
       }
     },
     {
-      "id": "diagnostics",
+      "id": "checks",
       "kind": "worker",
-      "baseName": "provon-diagnostics",
-      "configTemplate": "services/cloudflare/wrangler.diagnostics.example.toml",
+      "baseName": "provon-checks",
+      "configTemplate": "services/cloudflare/wrangler.checks.example.toml",
       "dependsOn": [
         "component:gateway",
         "component:telemetry-warehouse",

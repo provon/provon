@@ -109,7 +109,7 @@ function normalizeOne(
       `${label} action must be 'audit' or 'block', got ${JSON.stringify(action)}`,
     );
   }
-  // An omitted model falls back to the project's default decision model.
+  // An omitted model stays empty so the checker routes through Auto Router.
   const model = typeof raw.model === 'string' ? raw.model.trim() : '';
   const policyText = typeof raw.policy === 'string' ? raw.policy.trim() : '';
   if (!policyText) {

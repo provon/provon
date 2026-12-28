@@ -17,7 +17,7 @@ This directory owns deployment-agnostic observability contracts and query logic.
 - `conversation/trace-snapshot.ts` is the UI-safe contract for one trace inside a conversation.
 - `conversation/trace-service.ts` owns server-side snapshot assembly from stored spans.
 - `ConversationTraceSnapshot` is span-derived only. Do not add evaluation, Finding, judgement, or review fields.
-- `conversation/evidence-query-service.ts` owns observed-conversation activity and evidence query shapes. Diagnostic application services consume these types directly; observability must not depend on diagnostic scheduling or task execution.
+- `conversation/evidence-query-service.ts` owns observed-conversation activity and evidence query shapes. Check application services consume these types directly; observability must not depend on check scheduling or task execution.
 - Adapters that bind analysis scheduling to a `TraceStore` are composition concerns and live in `@provon/api/composition`, not in this package.
 
 ## Trace Boundaries

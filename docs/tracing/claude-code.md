@@ -6,7 +6,7 @@ updated: 2026-12-19
 # Claude Code
 
 Claude Code has native OpenTelemetry for metrics, structured logs, and distributed traces. Export its
-traces to inspect coding-agent sessions and run conversation diagnosis.
+traces to inspect coding-agent sessions and run conversation checks.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ Live hooks capture during the run; there is no standalone historical transcript 
 
 ## Signals and prerequisites
 
-Only **traces** are required; diagnostics build conversation evidence from spans, and logs/metrics
+Only **traces** are required; checks build conversation evidence from spans, and logs/metrics
 do not enrich that trajectory automatically.
 
 | Signal  | Upstream  | Recommendation | Provon use                                      |
@@ -71,7 +71,7 @@ Default content is privacy-bounded: prompts redacted; tool parameters, file/comm
 I/O omitted; raw Anthropic bodies omitted. The trace still has hierarchy, timing, model, token usage,
 tool names, permission decisions, success, and errors.
 
-Opt into only the fields diagnosis needs (they also control span content, even with logs disabled):
+Opt into only the fields that checks need (they also control span content, even with logs disabled):
 
 ```bash
 export OTEL_LOG_USER_PROMPTS=1   # actual user goal
@@ -86,7 +86,7 @@ export OTEL_LOG_TOOL_CONTENT=1
 
 `OTEL_LOG_TOOL_CONTENT` requires tracing and exports file/command/tool content; Claude Code truncates
 attributes but truncation is not sanitization. Do **not** enable `OTEL_LOG_RAW_API_BODIES` for normal
-use — raw bodies hold full history and aren't needed for exploration/diagnosis.
+use — raw bodies hold full history and aren't needed for exploration/checks.
 
 ## Verify
 
@@ -136,12 +136,12 @@ matching `/traces` endpoint.
 
 ## Troubleshooting
 
-| Symptom             | Fix                                                                                                                                                                                                              |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No trace arrives    | Set both `CLAUDE_CODE_ENABLE_TELEMETRY=1` and `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`; `OTEL_TRACES_EXPORTER=otlp`; endpoint ends exactly `/v1/traces`; protocol `http/protobuf`; restart; run `claude --debug`. |
-| `401` / `403`       | Header expands to `Authorization=Bearer <key>`; key belongs to the project and has `telemetry:ingest`; don't use an Anthropic key.                                                                               |
-| Content is redacted | Default behavior; enable `OTEL_LOG_USER_PROMPTS` / `OTEL_LOG_TOOL_DETAILS` only as needed, or use transcript sync.                                                                                               |
-| Diagnosis is weak   | Check identity, prompts, model/tool spans, errors, recovery, outcome against [Best practices](./best-practices.md); native support doesn't guarantee complete evidence every release.                            |
+| Symptom                | Fix                                                                                                                                                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No trace arrives       | Set both `CLAUDE_CODE_ENABLE_TELEMETRY=1` and `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`; `OTEL_TRACES_EXPORTER=otlp`; endpoint ends exactly `/v1/traces`; protocol `http/protobuf`; restart; run `claude --debug`. |
+| `401` / `403`          | Header expands to `Authorization=Bearer <key>`; key belongs to the project and has `telemetry:ingest`; don't use an Anthropic key.                                                                               |
+| Content is redacted    | Default behavior; enable `OTEL_LOG_USER_PROMPTS` / `OTEL_LOG_TOOL_DETAILS` only as needed, or use transcript sync.                                                                                               |
+| Check evidence is weak | Check identity, prompts, model/tool spans, errors, recovery, outcome against [Best practices](./best-practices.md); native support doesn't guarantee complete evidence every release.                            |
 
 ## Limitations
 

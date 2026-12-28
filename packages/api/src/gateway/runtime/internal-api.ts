@@ -11,8 +11,6 @@ import type { GatewayModelDecisionAnswerProjection, GatewayModelMessage } from '
 
 export const GATEWAY_MODEL_SERVICE_PATH = '/_internal/gateway/models/chat';
 export const GATEWAY_MODEL_DECISION_SERVICE_PATH = '/_internal/gateway/models/decision';
-export const GATEWAY_DEFAULT_DECISION_MODEL_SERVICE_PATH =
-  '/_internal/gateway/models/default-decision-model';
 export const GATEWAY_EXECUTION_SERVICE_PATH = '/_internal/gateway/execute';
 export const GATEWAY_CREDITS_SERVICE_PATH = '/_internal/gateway/credits';
 export const GATEWAY_CONNECTION_TEST_SERVICE_PATH = '/_internal/gateway/connection-test';
@@ -52,10 +50,6 @@ export interface GatewayModelDecisionServiceRequest {
   temperature?: number;
   maxTokens?: number;
   trace?: GatewayModelTraceWire;
-}
-
-export interface GatewayDefaultDecisionModelServiceResponse {
-  model: string | null;
 }
 
 export interface GatewayModelServiceErrorResponse {

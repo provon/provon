@@ -7,7 +7,7 @@ import {
   userAuthorizationCodes,
   agentExecutionEvents,
   agentExecutions,
-  diagnosticBackfills,
+  checkBackfills,
   findingConversations,
   findingHandoffs,
   findingObservationRelations,
@@ -27,7 +27,7 @@ export interface MetaStoreMaintenanceResult {
   userAuthorizationCodes: number;
   organizationInvitations: number;
   agentExecutions: number;
-  diagnosticBackfills: number;
+  checkBackfills: number;
   findingObservationRelations: number;
   playgroundAgents: number;
   playgrounds: number;
@@ -110,11 +110,11 @@ export async function runMetaStoreMaintenance(
   );
   const analysisBackfillCount = await deleteBatch(
     db,
-    diagnosticBackfills,
+    checkBackfills,
     and(
-      inArray(diagnosticBackfills.status, ['completed', 'failed']),
-      isNotNull(diagnosticBackfills.finishedAt),
-      lt(diagnosticBackfills.finishedAt, analysisHistoryCutoff),
+      inArray(checkBackfills.status, ['completed', 'failed']),
+      isNotNull(checkBackfills.finishedAt),
+      lt(checkBackfills.finishedAt, analysisHistoryCutoff),
     ),
     batchSize,
   );
@@ -204,7 +204,7 @@ export async function runMetaStoreMaintenance(
     userAuthorizationCodes: userAuthorizationCodeCount,
     organizationInvitations: invitationCount,
     agentExecutions: agentExecutionCount,
-    diagnosticBackfills: analysisBackfillCount,
+    checkBackfills: analysisBackfillCount,
     findingObservationRelations: staleObservationRelationCount,
     playgroundAgents: playgroundAgentCount,
     playgrounds: playgroundCount,

@@ -171,14 +171,14 @@ export interface FindingReviewHistoryRow {
   reviewedAt: number;
 }
 
-/** The list shape returned by `GET /v1/projects/:projectId/diagnostics/findings`. */
+/** The list shape returned by `GET /v1/projects/:projectId/checks/findings`. */
 export interface FindingListItemRow {
   id: string;
   title: string;
   summary: string | null;
   severity: string;
-  diagnosticScore: number;
-  diagnosticConfidence: number;
+  checkScore: number;
+  checkConfidence: number;
   categoryKey: string;
   categoryLabel: string;
   stage: string;
@@ -196,7 +196,7 @@ export interface FindingListItemRow {
   workItem: FindingWorkItemRow | null;
 }
 
-/** The detail shape returned by `GET /v1/projects/:projectId/diagnostics/findings/:findingId`. */
+/** The detail shape returned by `GET /v1/projects/:projectId/checks/findings/:findingId`. */
 export interface FindingRow extends FindingListItemRow {
   evidence: unknown[];
   evidenceWindow?: unknown;
@@ -209,7 +209,7 @@ export interface FindingRow extends FindingListItemRow {
   regressedAt: number | null;
 }
 
-/** The facet counts returned by `GET /v1/projects/:projectId/diagnostics/findings/counts`. */
+/** The facet counts returned by `GET /v1/projects/:projectId/checks/findings/counts`. */
 export interface FindingCountsRow {
   byQueue: { all: number; active: number; resolved: number; ignored: number };
   bySeverity: Record<string, number>;
@@ -220,8 +220,8 @@ export interface FindingCountsRow {
   >;
 }
 
-/** The rule catalog returned by `GET /v1/projects/:projectId/diagnostics/rules`. */
-export interface DiagnosticRuleRow {
+/** The rule catalog returned by `GET /v1/projects/:projectId/checks/rules`. */
+export interface CheckRuleRow {
   id: string;
   key: string;
   name: string;
@@ -485,7 +485,7 @@ export interface FindingWorkItemSyncResponseRow {
   finding: FindingRow;
 }
 
-export interface DiagnosisRunInput {
+export interface CheckRunInput {
   conversationId: string;
   lastActivityAt: number;
   traceIds?: readonly string[];
@@ -543,14 +543,14 @@ export interface ProvonClient {
     findingId: string,
     workItemId: string,
   ): Promise<FindingWorkItemSyncResponseRow>;
-  runConversationDiagnosis(input: DiagnosisRunInput): Promise<Record<string, unknown>>;
+  runConversationCheck(input: CheckRunInput): Promise<Record<string, unknown>>;
   requestRuleBackfill(
     ruleId: string,
     input: RuleBackfillInput,
     idempotencyKey?: string,
   ): Promise<Record<string, unknown>>;
   getGuardrailStats(input: GuardrailStatsInput): Promise<GuardrailStatsRow>;
-  listDiagnosticRules(): Promise<DiagnosticRuleRow[]>;
+  listCheckRules(): Promise<CheckRuleRow[]>;
   getGuardrails(): Promise<GuardrailProfileRow>;
   getProject(): Promise<ProjectSummaryRow>;
 }
@@ -848,7 +848,7 @@ export function createProvonClient(
       const page = await requestProject<{
         findings: FindingListItemRow[];
         pagination?: { nextCursor?: string | null };
-      }>('/diagnostics/findings', {
+      }>('/checks/findings', {
         ...findingFilterQuery(input),
         limit: String(input.limit),
         ...(input.cursor ? { cursor: input.cursor } : {}),
@@ -861,7 +861,7 @@ export function createProvonClient(
 
     async getFinding(findingId) {
       return requestProject<FindingRow>(
-        `/diagnostics/findings/${encodeURIComponent(findingId)}`,
+        `/checks/findings/${encodeURIComponent(findingId)}`,
         {},
         { notFoundAsNull: true },
       );
@@ -869,13 +869,13 @@ export function createProvonClient(
 
     async getFindingCounts(filters) {
       return requestProjectBody<FindingCountsRow>(
-        '/diagnostics/findings/counts',
+        '/checks/findings/counts',
         findingFilterQuery(filters),
       );
     },
 
     async getFindingStats(input) {
-      return requestProjectBody<FindingStatsRow>('/diagnostics/findings/stats', {
+      return requestProjectBody<FindingStatsRow>('/checks/findings/stats', {
         ...findingFilterQuery(input),
         range: input.range,
       });
@@ -883,7 +883,7 @@ export function createProvonClient(
 
     async updateFinding(findingId, input) {
       return requestProjectMutation<FindingRow>(
-        `/diagnostics/findings/${encodeURIComponent(findingId)}`,
+        `/checks/findings/${encodeURIComponent(findingId)}`,
         input,
         { method: 'PATCH' },
       );
@@ -891,25 +891,25 @@ export function createProvonClient(
 
     async createFindingHandoff(findingId, input) {
       return requestProjectMutation<FindingRow>(
-        `/diagnostics/findings/${encodeURIComponent(findingId)}/handoffs`,
+        `/checks/findings/${encodeURIComponent(findingId)}/handoffs`,
         input,
       );
     },
 
     async syncFindingWorkItem(findingId, workItemId) {
       return requestProjectMutation<FindingWorkItemSyncResponseRow>(
-        `/diagnostics/findings/${encodeURIComponent(findingId)}/work-items/${encodeURIComponent(workItemId)}/sync`,
+        `/checks/findings/${encodeURIComponent(findingId)}/work-items/${encodeURIComponent(workItemId)}/sync`,
         {},
       );
     },
 
-    async runConversationDiagnosis(input) {
-      return requestProjectMutation<Record<string, unknown>>('/diagnostics/analysis-runs', input);
+    async runConversationCheck(input) {
+      return requestProjectMutation<Record<string, unknown>>('/checks/analysis-runs', input);
     },
 
     async requestRuleBackfill(ruleId, input, idempotencyKey) {
       return requestProjectMutation<Record<string, unknown>>(
-        `/diagnostics/rules/${encodeURIComponent(ruleId)}/backfill-requests`,
+        `/checks/rules/${encodeURIComponent(ruleId)}/backfill-requests`,
         input,
         idempotencyKey ? { headers: { 'idempotency-key': idempotencyKey } } : {},
       );
@@ -922,8 +922,8 @@ export function createProvonClient(
       });
     },
 
-    async listDiagnosticRules() {
-      const page = await requestProjectBody<{ rules: DiagnosticRuleRow[] }>('/diagnostics/rules');
+    async listCheckRules() {
+      const page = await requestProjectBody<{ rules: CheckRuleRow[] }>('/checks/rules');
       return page.rules;
     },
 
@@ -985,7 +985,7 @@ function findingFilterQuery(filters: FindingFilters): Record<string, string | un
     ...(filters.resolutionStatus ? { resolutionStatus: filters.resolutionStatus } : {}),
     ...(filters.queue ? { queue: filters.queue } : {}),
     ...(filters.stages && filters.stages.length > 0 ? { stage: filters.stages.join(',') } : {}),
-    ...(filters.minScore !== undefined ? { minDiagnosticScore: String(filters.minScore) } : {}),
+    ...(filters.minScore !== undefined ? { minCheckScore: String(filters.minScore) } : {}),
     ...(filters.minConfidence !== undefined
       ? { minConfidence: String(filters.minConfidence) }
       : {}),

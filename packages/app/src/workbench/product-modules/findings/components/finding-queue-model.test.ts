@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { FindingWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
-import type { FindingWorkItem } from '@provon/diagnostics/work-items';
+import type { FindingWithWorkItem as Finding } from '@provon/checks/findings/views';
+import type { FindingWorkItem } from '@provon/checks/work-items';
 import {
   getFindingLifecycleStage,
   buildFindingQueueCards,
@@ -88,8 +88,8 @@ function finding(overrides: Partial<Finding> = {}): Finding {
     dismissalReason: null,
     resolutionStatus: 'unresolved',
     severity: 'high',
-    diagnosticScore: 0.9,
-    diagnosticConfidence: 0.8,
+    checkScore: 0.9,
+    checkConfidence: 0.8,
     title: 'Finding title',
     summary: 'Summary',
     rootCauseSummary: 'Cause',
@@ -100,7 +100,7 @@ function finding(overrides: Partial<Finding> = {}): Finding {
     firstSeenAt: 100,
     lastSeenAt: 200,
     conversationOccurrences: [],
-    diagnosticAnchor: null,
+    checkAnchor: null,
     evidence: [],
     evidenceWindow: { startMs: 100, endMs: 200 },
     analysisRevision: 'analysis-1',

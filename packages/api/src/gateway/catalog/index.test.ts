@@ -258,6 +258,48 @@ describe('gateway provider catalog', () => {
     expect(auto?.disabledReason).toContain('chat capabilities');
   });
 
+  it('treats an omitted autoRouter config as enabled', () => {
+    const matrix = {
+      generatedAt: 1,
+      endpoints: [],
+      providers: [],
+      keys: [
+        {
+          id: 'key-1',
+          provider: 'openai',
+          enabled: true,
+          enabledCredentialCount: 1,
+          endpoints: [{ endpoint: 'chat-completions', status: 'native', features: [] }],
+          modelBindings: [
+            {
+              gatewayModelId: 'gpt-test',
+              upstreamModelId: 'gpt-test',
+              enabled: true,
+              endpointTypes: ['chat-completions'],
+              features: [],
+            },
+          ],
+        },
+      ],
+    } as GatewayCapabilityMatrix;
+    const runtimeSnapshot = {
+      enabled: true,
+      config: { providers: [] },
+    } as GatewayProjectRuntimeSnapshot;
+
+    const manifest = buildGatewayModelSelectionManifest({
+      catalog: buildGatewayProviderCatalog(),
+      matrix,
+      runtimeSnapshot,
+      endpoint: 'chat-completions',
+    });
+
+    expect(manifest.options.find((option) => option.value === 'auto')).toMatchObject({
+      status: 'ready',
+      available: true,
+    });
+  });
+
   it('inherits provider endpoint transport features for a narrow binding', () => {
     // A binding that only declares a model-specific feature must not hide the
     // model from a streaming playground when the provider chat endpoint

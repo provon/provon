@@ -216,9 +216,7 @@ async function replaceProjectInUrl(projectId: string): Promise<void> {
       segments[3] === 'dashboard' ? `/projects/${encodedProjectId}/dashboard` : segments.join('/');
     if (segments[3] === 'dashboard') url.hash = '';
   } else {
-    url.pathname = project
-      ? defaultProjectRoute(project)
-      : `/projects/${encodedProjectId}/dashboard`;
+    url.pathname = project ? defaultProjectRoute(project) : `/projects/${encodedProjectId}`;
   }
   await goto(`${url.pathname}${url.search}${url.hash}`, {
     replaceState: true,

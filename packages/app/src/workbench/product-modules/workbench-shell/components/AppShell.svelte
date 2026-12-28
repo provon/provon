@@ -9,6 +9,7 @@
     BreadcrumbSection,
     NavItem,
     SettingsMenuGroup,
+    SidebarPrimaryAction,
   } from '../navigation-types';
   import { navigationLayout } from '../navigation-layout';
   import { hydrateSidebarWidth, sidebarResizing, sidebarWidth } from '../sidebar-width';
@@ -16,6 +17,7 @@
   let {
     navigation = [],
     breadcrumbSections = [],
+    sidebarPrimaryAction,
     settingsMenuGroups = [],
     appMeta,
     isHostWorkspace = false,
@@ -30,6 +32,7 @@
   } = $props<{
     navigation?: NavItem[];
     breadcrumbSections?: BreadcrumbSection[];
+    sidebarPrimaryAction?: SidebarPrimaryAction;
     settingsMenuGroups?: SettingsMenuGroup[];
     appMeta: AppMeta;
     isHostWorkspace?: boolean;
@@ -62,6 +65,7 @@
     <AppSidebar
       {navigation}
       workspaceSwitcher={sidebarHeaderSwitcher}
+      primaryAction={sidebarPrimaryAction}
       {settingsMenuGroups}
       {authActionsEnabled}
       {accountMenuExtension}

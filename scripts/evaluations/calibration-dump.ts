@@ -12,12 +12,12 @@ import { resolve } from 'node:path';
 
 import { enrichTrajectoryEvidence } from '@provon/observability/conversation/trajectory-enrichment';
 import { repositoryRoot } from '../tooling/repository.js';
-import { diagnosticDetectors } from '../../packages/diagnostics/src/detectors/catalog.ts';
-import { runDetectors } from '../../packages/diagnostics/src/detectors/run-detectors.ts';
-import { observationToSignal } from '../../packages/diagnostics/src/detectors/review-bridge.ts';
-import { buildLedger } from '../../packages/diagnostics/src/facts/ledger.ts';
-import { lexiconCueMatcher } from '../../packages/diagnostics/src/trajectory/cue-matcher.ts';
-import { projectDiagnosticTrajectory } from '../../packages/diagnostics/src/trajectory/projection.ts';
+import { checkDetectors } from '../../packages/checks/src/detectors/catalog.ts';
+import { runDetectors } from '../../packages/checks/src/detectors/run-detectors.ts';
+import { observationToSignal } from '../../packages/checks/src/detectors/review-bridge.ts';
+import { buildLedger } from '../../packages/checks/src/facts/ledger.ts';
+import { lexiconCueMatcher } from '../../packages/checks/src/trajectory/cue-matcher.ts';
+import { projectCheckTrajectory } from '../../packages/checks/src/trajectory/projection.ts';
 import { toTrajectory } from './trajectory-projection.js';
 import { createAtdDetectorEnvironment, listCaseDirs, loadAtdCase } from './case-loader.js';
 import { resolveEvaluationEnrichmentOptions } from './enrichment-defaults.js';
@@ -48,10 +48,10 @@ for (const caseId of listCaseDirs(datasetDir)) {
     toTrajectory(task, transcripts).trajectory,
     resolveEvaluationEnrichmentOptions({}, cueMatcher),
   );
-  const trajectory = projectDiagnosticTrajectory(source, env);
+  const trajectory = projectCheckTrajectory(source, env);
   const ledger = buildLedger(trajectory, env);
   const gold = goldByType(caseId);
-  const detection = runDetectors(diagnosticDetectors, trajectory, ledger, env);
+  const detection = runDetectors(checkDetectors, trajectory, ledger, env);
 
   for (const observation of [...detection.published, ...detection.withheld]) {
     const signal = observationToSignal(observation, trajectory);

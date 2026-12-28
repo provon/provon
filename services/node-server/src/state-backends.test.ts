@@ -12,10 +12,10 @@ import { applyJobsDbMigrations } from './platform/libsql/migrations/jobs.js';
 import { LibsqlGatewayUsageStateStore } from './platform/libsql/gateway/usage-state-store.js';
 import { LibsqlIngestQueue } from './platform/libsql/queues/ingest.js';
 import { LibsqlGatewayTelemetryQueue } from './platform/libsql/queues/gateway-telemetry.js';
-import { LibsqlDiagnosticsQueue } from './platform/libsql/queues/diagnostics.js';
+import { LibsqlChecksQueue } from './platform/libsql/queues/checks.js';
 import { LibsqlTraceSummaryQueue } from './platform/libsql/queues/trace-summary.js';
 import type { GatewayTelemetrySinkWrite } from '@provon/api/gateway/telemetry-sink';
-import { type DiagnosticRunTask } from '@provon/api/diagnostics/tasks';
+import { type CheckRunTask } from '@provon/api/checks/tasks';
 import { createStateBackends } from './state-backends.js';
 
 const organizationId = 'org_1';
@@ -233,15 +233,15 @@ describe('Node server libSQL state backends', () => {
 
   it('claims conversation analysis exactly once across concurrent queue instances', async () => {
     const database = await jobsDatabase();
-    const queueA = new LibsqlDiagnosticsQueue({
+    const queueA = new LibsqlChecksQueue({
       client: await database.openClient(),
       now: () => 4_000,
     });
-    const queueB = new LibsqlDiagnosticsQueue({
+    const queueB = new LibsqlChecksQueue({
       client: await database.openClient(),
       now: () => 4_000,
     });
-    await queueA.dispatch(createDiagnosticTask());
+    await queueA.dispatch(createCheckTask());
 
     const [claimsA, claimsB] = await Promise.all([
       queueA.claim({ max: 1, lockMs: 1_000, nowMs: 4_000 }),
@@ -346,9 +346,9 @@ async function rowCount(client: Client, table: string): Promise<number> {
   return Number(result.rows[0]?.rows ?? 0);
 }
 
-function createDiagnosticTask(): DiagnosticRunTask {
+function createCheckTask(): CheckRunTask {
   return {
-    kind: 'diagnostic.rule',
+    kind: 'check.rule',
 
     id: 'analysis_atomic',
     scopeKey: 'analysis_scope',

@@ -22,17 +22,18 @@
   import { findingDismissalReasonLabel } from './finding-dismissal';
   import { findingStageIcon } from './finding-stage-icons';
   import { handoffProviderIcon, handoffProviderName, type HandoffProvider } from './finding-handoff-providers';
-  import type { FindingWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
+  import type { FindingWithWorkItem as Finding } from '@provon/checks/findings/views';
   import {
     getFindingOccurrenceDetectionCount,
     getFindingOccurrenceLastDetectedAt,
-  } from '@provon/diagnostics/findings/occurrences';
-  import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
+  } from '@provon/checks/findings/occurrences';
+  import type { FindingWorkItemProvider } from '@provon/checks/work-items';
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ClipboardCheck from '@lucide/svelte/icons/clipboard-check';
   import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Play from '@lucide/svelte/icons/play';
   import History from '@lucide/svelte/icons/history';
   import Lightbulb from '@lucide/svelte/icons/lightbulb';
   import Link2 from '@lucide/svelte/icons/link-2';
@@ -155,7 +156,7 @@
 
   function locationSummary(): string | null {
     const location =
-      finding.diagnosticAnchor ?? finding.evidence.find((item) => item.location)?.location;
+      finding.checkAnchor ?? finding.evidence.find((item) => item.location)?.location;
     if (!location) return null;
     const parts = [
       location.conversationId ? `Conversation ${location.conversationId}` : '',
@@ -175,7 +176,7 @@
   const detailFacts = $derived<DetailFact[]>([
     { label: 'Severity', severity: true },
     { label: 'Impact', value: `${impactCount} conversation${impactCount === 1 ? '' : 's'}` },
-    { label: 'Confidence', value: `${Math.round(finding.diagnosticConfidence * 100)}%` },
+    { label: 'Confidence', value: `${Math.round(finding.checkConfidence * 100)}%` },
     { label: 'Category', value: typeLabel },
     { label: 'Source', value: admissionSourceLabel },
     { label: 'Review decision', value: reviewStatusLabel() },
@@ -845,6 +846,16 @@
             <Check class="size-3.5" /> Verify fix
           </Button>
         {/if}
+        <Button
+          variant="outline"
+          size="sm"
+          class="h-7 gap-1.5 text-label"
+          href={workspaceProjectRoutes.home(projectSlug, {
+            search: `finding=${encodeURIComponent(finding.id)}`,
+          })}
+        >
+          <Play class="size-3.5" /> Dispatch task
+        </Button>
         <Button
           variant="ghost"
           size="sm"

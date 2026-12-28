@@ -20,7 +20,7 @@ import {
 } from '../schema/read-model.js';
 import { DEFAULT_SPANS_TABLE } from '../schema/table-names.js';
 import { duckDbTelemetrySqlDialect, type TelemetrySqlDialect } from '../sql/dialect.js';
-import { DIAGNOSTIC_ANALYSIS_SCOPE } from '../traces/analysis-scope.js';
+import { CHECK_ANALYSIS_SCOPE } from '../traces/analysis-scope.js';
 
 const DERIVED_KIND = 'conversation_analysis_run';
 const DEFAULT_PAGE_LIMIT = 50;
@@ -149,7 +149,7 @@ export class DuckDBAnalysisRunQueryService implements AnalysisRunHistory {
     projectId: string,
     options: ListAnalysisRunsOptions,
   ): Promise<AnalysisRunPage> {
-    // R2 JSON scalar functions reject payloads above 2 KB. Scan only diagnostic
+    // R2 JSON scalar functions reject payloads above 2 KB. Scan only check
     // spans in bounded pages and interpret full attributes here, without truncating
     // evidence, changing persistence, or relying on SQL predicate evaluation order.
     const limit = Math.max(
@@ -170,7 +170,7 @@ export class DuckDBAnalysisRunQueryService implements AnalysisRunHistory {
     while (true) {
       const filters = [
         sql`s.project_id = ${projectId}`,
-        sql`s.scope_name = ${DIAGNOSTIC_ANALYSIS_SCOPE}`,
+        sql`s.scope_name = ${CHECK_ANALYSIS_SCOPE}`,
       ];
       if (Number.isFinite(options.startMs)) filters.push(sql`s.start_ms >= ${options.startMs}`);
       if (Number.isFinite(options.endMs)) filters.push(sql`s.start_ms <= ${options.endMs}`);
@@ -214,7 +214,7 @@ export class DuckDBAnalysisRunQueryService implements AnalysisRunHistory {
     const filters: SQL[] = [];
     if (projectId) filters.push(sql`${sql.raw(alias)}.project_id = ${projectId}`);
     filters.push(
-      sql`${sql.raw(alias)}.scope_name = ${DIAGNOSTIC_ANALYSIS_SCOPE}`,
+      sql`${sql.raw(alias)}.scope_name = ${CHECK_ANALYSIS_SCOPE}`,
       sql`${this.jsonText(alias, ATTR_KEYS.derivedKind)} = ${DERIVED_KIND}`,
       sql`${this.jsonText(alias, ATTR_KEYS.jobKind)} = ${options.jobKind}`,
     );

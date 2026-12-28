@@ -2,8 +2,8 @@
  * Pure projection: ATD transcript format -> ConversationTrajectoryEvidence.
  *
  * This module is IO-free and side-effect free. It contains only the mapping
- * from ATD raw events to the trajectory diagnosis
- * consumes. The benchmark runner (diagnosis.ts) owns file IO, scoring, and finding
+ * from ATD raw events to the trajectory check
+ * consumes. The benchmark runner (check.ts) owns file IO, scoring, and finding
  * type mapping; this module owns neither.
  *
  * Fidelity boundary (see ATD transcript-event schema): an ATD event formally
@@ -88,7 +88,7 @@ export interface AtdTranscript {
 
 /**
  * The result of projecting one ATD case: the conversation trajectory
- * diagnosis consumes, PLUS the single source of truth for stable event ids on
+ * check consumes, PLUS the single source of truth for stable event ids on
  * the submission wire.
  *
  * Exploding parallel-call turns into one span per call happens EXACTLY here,

@@ -43,7 +43,7 @@ export function registerHookCommands(program: Command, runtime: CliRuntime): voi
     .option('--fail-mode <open|closed>', 'decision when the Provon API cannot answer', 'open')
     .option(
       '--memory-mode <off|inject>',
-      'how project memories are injected: SessionStart baseline plus per-prompt recall (Claude/Cursor), or off',
+      'how project memories are injected: session-start context at SessionStart, or off',
       'inject',
     )
     .action((options: HookInstallOptions) =>

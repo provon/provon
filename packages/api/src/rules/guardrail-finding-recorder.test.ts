@@ -4,7 +4,7 @@ import {
   GuardrailFindingRecorder,
 } from './guardrail-finding-recorder.js';
 import type { RuleStore } from '@provon/rules';
-import type { FindingCommandStore } from '@provon/diagnostics/findings/store';
+import type { FindingCommandStore } from '@provon/checks/findings/store';
 
 function guardMatchSpan(overrides: Record<string, unknown> = {}) {
   return {

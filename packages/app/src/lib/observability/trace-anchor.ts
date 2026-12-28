@@ -41,7 +41,7 @@ const EVENT_ID_ATTRIBUTE_KEYS = [
   'user_event.id',
   'gen_ai.event.id',
   'gen_ai.event.event_id',
-  'diagnostics.event_id',
+  'checks.event_id',
   'app.event.id',
 ] as const;
 

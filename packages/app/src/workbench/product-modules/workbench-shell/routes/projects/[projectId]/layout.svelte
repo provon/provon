@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import PageStack from '$lib/components/shell/PageStack.svelte';
   import WorkbenchShell from '../../../WorkbenchShell.svelte';
+  import TaskBlockerAlerts from '../../../../tasks/components/TaskBlockerAlerts.svelte';
 
   let { data, children } = $props();
 
@@ -11,6 +12,9 @@
 </script>
 
 <WorkbenchShell {data}>
+  {#if data.taskAlertUserId}
+    <TaskBlockerAlerts projectId={data.projectId} projectSlug={data.projectSlug} userId={data.taskAlertUserId} />
+  {/if}
   <PageStack overflow={scrollMode}>
     {@render children?.()}
   </PageStack>

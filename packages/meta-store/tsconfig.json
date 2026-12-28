@@ -20,7 +20,7 @@
       "path": "../auth"
     },
     {
-      "path": "../diagnostics"
+      "path": "../checks"
     },
     {
       "path": "../gateway"

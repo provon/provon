@@ -2,13 +2,13 @@ import type { GatewayPipelineContext } from '@provon/gateway/request/pipeline';
 import { resolveGatewayTraceBoundary } from '@provon/gateway/request/context';
 import type { GuardrailModelCapabilities } from '../../../host-adapters/guardrail-model-invoker.js';
 import type { GatewayServiceRequestInput } from '../../proxy/service-dependencies.js';
-import { requireGatewayRequestContext, stateValue } from '../state.js';
-import { GUARDRAIL_STATE, appendModelReviewSpans } from './state.js';
+import { requireGatewayRequestContext } from '../state.js';
+import { appendModelReviewSpans } from './state.js';
 
 /**
- * Guardrail model capabilities memoized on the request context. The default
- * decision model is resolved at most once per request, including repeated
- * incremental output passes.
+ * Guardrail model capabilities bound to the gateway request context. Checker
+ * calls join the request's trace; unset rule models already carry Auto Router
+ * so no project-level default model is resolved here.
  */
 export function guardrailModelCapabilitiesFor(
   input: GatewayServiceRequestInput,
@@ -28,16 +28,6 @@ export function guardrailModelCapabilitiesFor(
       });
       appendModelReviewSpans(ctx, result.traceSpans ?? []);
       return result.content;
-    },
-    resolveDefaultModel: () => {
-      let pending = stateValue<Promise<string | null>>(ctx, GUARDRAIL_STATE.defaultDecisionModel);
-      if (!pending) {
-        pending = client
-          .resolveDefaultDecisionModel(requireGatewayRequestContext(ctx))
-          .catch(() => null);
-        ctx.state.set(GUARDRAIL_STATE.defaultDecisionModel, pending);
-      }
-      return pending;
     },
   };
 }

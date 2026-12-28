@@ -7,17 +7,17 @@ import type { RuleFamily } from './rule-roster';
  * answers "what does this rule actually do right now". The global project
  * posture was removed, so the card itself is the single source of truth for
  * guardrail behaviour: an enabled guardrail rule acts according to its
- * own action, and a disabled rule (or any diagnosis family switched off) is
+ * own action, and a disabled rule (or any check family switched off) is
  * idle.
  */
-export type RuleStatusKey = 'off' | 'log' | 'block' | 'transform' | 'diagnosing' | 'learning';
+export type RuleStatusKey = 'off' | 'log' | 'block' | 'transform' | 'checking' | 'learning';
 
 /** Semantic colour token family; never raw palette values. */
 export type RuleStatusTone = 'muted' | 'info' | 'destructive' | 'warning' | 'primary';
 
 export interface RuleStatus {
   key: RuleStatusKey;
-  /** Short pill label, e.g. Log / Block / Redact / Diagnosing. */
+  /** Short pill label, e.g. Log / Block / Redact / Checking. */
   label: string;
   tone: RuleStatusTone;
   /** Longer explanation used as the pill tooltip. */
@@ -27,7 +27,7 @@ export interface RuleStatus {
 export interface DeriveRuleStatusInput {
   family: RuleFamily;
   enabled: boolean;
-  /** Guardrail rule action; ignored for diagnosis and when disabled. */
+  /** Guardrail rule action; ignored for check and when disabled. */
   action?: string;
   /**
    * Label for a `transform` action. Data-protection rules redact content;
@@ -50,10 +50,10 @@ const OFF_STATUS: RuleStatus = {
 export function deriveRuleStatus(input: DeriveRuleStatusInput): RuleStatus {
   if (!input.enabled) return OFF_STATUS;
 
-  if (input.family === 'diagnosis') {
+  if (input.family === 'checks') {
     return {
-      key: 'diagnosing',
-      label: 'Diagnosing',
+      key: 'checking',
+      label: 'Checking',
       tone: 'primary',
       hint: 'Runs after conversations settle and records findings without blocking traffic.',
     };

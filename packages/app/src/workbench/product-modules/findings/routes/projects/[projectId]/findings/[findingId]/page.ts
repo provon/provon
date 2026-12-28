@@ -1,12 +1,12 @@
 import { error } from '@sveltejs/kit';
 import { ApiClient } from '$lib/api/client';
-import { getFinding } from '$lib/api/diagnostics';
+import { getFinding } from '$lib/api/checks';
 import { listProjectConnectors } from '$lib/api/project-connectors';
 import { ApiError } from '$lib/api/errors';
 import type { Load } from '@sveltejs/kit';
 
 export const load = (async ({ params, parent, depends, fetch }) => {
-  depends('provon:diagnostics');
+  depends('provon:checks');
 
   const { projectId, projectSlug } = (await parent()) as {
     projectId: string;

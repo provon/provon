@@ -1,7 +1,7 @@
 /**
  * Registry-driven fan-out for work that becomes possible once a trace summary
  * is visible (`conversation_settled`). The three analysis families —
- * diagnostics, guardrail finding promotion, and memory extraction — each
+ * checks, guardrail finding promotion, and memory extraction — each
  * contribute a named handler. Both runtime entrypoints (Cloudflare pipeline
  * and the Node background loop) compose the same handler list from their own
  * recorder bindings and run it through this bus, so adding a family no longer
@@ -16,7 +16,7 @@ export interface SettledAnalysisTraceRecorder {
   recordTraces(projectId: string, traceIds: readonly string[]): Promise<unknown>;
 }
 
-export interface DiagnosticRunEnqueuer {
+export interface CheckRunEnqueuer {
   enqueueAutomaticRunsForTraces(
     projectId: string,
     input: { traceIds: readonly string[] },
@@ -32,30 +32,30 @@ export interface SettledAnalysisHandler {
    * Whether the bus isolates a failure (default true): log through the sink
    * and continue with later handlers. Set false for a critical dispatch whose
    * failure must propagate to the queue so the job is nacked and retried
-   * (the Node diagnostic enqueue path).
+   * (the Node check enqueue path).
    */
   readonly isolate?: boolean;
   run(projectId: string, traceIds: readonly string[]): Promise<void>;
 }
 
 export interface SettledAnalysisDependencies {
-  diagnosticRuleEnqueuer?: DiagnosticRunEnqueuer;
+  checkRuleEnqueuer?: CheckRunEnqueuer;
   guardrailFindingRecorder?: SettledAnalysisTraceRecorder;
   memoryExtractionRecorder?: SettledAnalysisTraceRecorder;
 }
 
 export interface SettledAnalysisOptions {
   /**
-   * Failure policy for the diagnostic enqueue. Cloudflare isolates it (the
+   * Failure policy for the check enqueue. Cloudflare isolates it (the
    * summary job is acked and the failure is logged); the Node loop propagates
    * it so the durable job is nacked and retried. Defaults to isolate.
    */
-  diagnosticFailure?: 'isolate' | 'propagate';
+  checkFailure?: 'isolate' | 'propagate';
 }
 
 /**
  * Build the canonical ordered handler list from the recorder bindings a
- * composition root provides. Order matches the historical fan-out: diagnose
+ * composition root provides. Order matches the historical fan-out: check
  * first, then promote guardrail findings, then extract memories.
  */
 export function createSettledAnalysisHandlers(
@@ -63,14 +63,14 @@ export function createSettledAnalysisHandlers(
   options: SettledAnalysisOptions = {},
 ): SettledAnalysisHandler[] {
   const handlers: SettledAnalysisHandler[] = [];
-  const isolateDiagnostic = options.diagnosticFailure !== 'propagate';
+  const isolateCheck = options.checkFailure !== 'propagate';
 
-  if (deps.diagnosticRuleEnqueuer) {
-    const enqueuer = deps.diagnosticRuleEnqueuer;
+  if (deps.checkRuleEnqueuer) {
+    const enqueuer = deps.checkRuleEnqueuer;
     handlers.push({
-      name: 'diagnostic-rules',
+      name: 'check-rules',
       failureMessage: 'run enqueue failed',
-      isolate: isolateDiagnostic,
+      isolate: isolateCheck,
       run: (projectId, traceIds) =>
         enqueuer.enqueueAutomaticRunsForTraces(projectId, { traceIds }).then(() => undefined),
     });
@@ -132,7 +132,7 @@ export class SettledAnalysisBus {
       try {
         await handler.run(projectId, traceIds);
       } catch (error) {
-        // Critical dispatch (e.g. Node diagnostic enqueue) propagates to the
+        // Critical dispatch (e.g. Node check enqueue) propagates to the
         // queue so the durable job is nacked and retried; later handlers skip.
         if (handler.isolate === false) throw error;
         this.errorSink(`[${handler.name}] ${handler.failureMessage}`, error);

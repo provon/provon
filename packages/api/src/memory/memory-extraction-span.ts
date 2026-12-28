@@ -10,10 +10,10 @@ import type { MemoryConversationResult } from './memory-extraction.js';
  *
  * The span follows the neutral `conversation_analysis_run` envelope (so the
  * existing analysis-run projection can list it under `memory_extraction`) and
- * carries the screening structure in `provon.memory.*` attributes: whether the
- * cheap screen ran, the relevance decision, the model refs, and every skip
- * reason. This is telemetry only — it never changes the extraction decision or
- * persists a second copy of memories.
+ * carries the memory outcome in `provon.memory.*` attributes: focus point
+ * count, model ref, candidate/publish counts and every skip reason. This is
+ * telemetry only — it never changes the extraction decision or persists a
+ * second copy of memories.
  */
 
 export const MEMORY_EXTRACTION_JOB_KIND = 'memory_extraction';
@@ -49,8 +49,6 @@ export function memoryExtractionRunStatus(
   ) {
     return 'skipped';
   }
-  // filtered_irrelevant / filter_error / filter_parse_error are normal,
-  // fail-open outcomes: the pipeline ran correctly.
   return 'completed';
 }
 
@@ -71,9 +69,6 @@ export function memoryExtractionSkipReason(
       null
     );
   }
-  if (result.skipped.includes('filtered_irrelevant')) return 'filtered_irrelevant';
-  if (result.skipped.includes('filter_parse_error')) return 'filter_parse_error';
-  if (result.skipped.includes('filter_error')) return 'filter_error';
   return null;
 }
 
@@ -103,7 +98,6 @@ export function buildMemoryExtractionSpan(input: {
   const { result } = input;
   const status = memoryExtractionRunStatus(result);
   const skipReason = memoryExtractionSkipReason(result, status);
-  const extractionAttempted = !result.skipped.includes('filtered_irrelevant');
   const errorMessage =
     status === 'failed'
       ? (result.skipped.find((reason) => reason.startsWith('model_error:')) ??
@@ -124,13 +118,9 @@ export function buildMemoryExtractionSpan(input: {
     'provon.analysis.skip_reason': skipReason,
     'provon.analysis.result_count': result.published,
     'provon.analysis.performed': true,
-    // Memory-specific screening structure.
+    // Memory-specific outcome.
     'provon.memory.focus_points': result.focusPoints,
-    'provon.memory.screening_model': result.screeningModel,
     'provon.memory.extraction_model': result.extractionModel,
-    'provon.memory.screened': result.screened,
-    'provon.memory.relevant': result.relevant,
-    'provon.memory.extraction_attempted': extractionAttempted,
     'provon.memory.candidates': result.candidates,
     'provon.memory.published': result.published,
     'provon.memory.created': result.created,

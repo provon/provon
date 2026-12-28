@@ -211,7 +211,7 @@ describe('aggregate consistency across the Node (libSQL) and D1 ledgers', () => 
           usageByMeter: {
             gateway_requests: 0,
             telemetry_records: 1,
-            diagnosis_runs: 0,
+            check_runs: 0,
             model_tokens: 7,
             storage_byte_days: 180_000,
           },
@@ -288,7 +288,7 @@ describe('aggregate consistency across the Node (libSQL) and D1 ledgers', () => 
           usageByMeter: {
             gateway_requests: 0,
             telemetry_records: 5,
-            diagnosis_runs: 0,
+            check_runs: 0,
             model_tokens: 7,
             storage_byte_days: 180_000,
           },
@@ -314,7 +314,7 @@ describe('aggregate consistency across the Node (libSQL) and D1 ledgers', () => 
           usageByMeter: {
             gateway_requests: 0,
             telemetry_records: 0,
-            diagnosis_runs: 0,
+            check_runs: 0,
             model_tokens: 0,
             storage_byte_days: 0,
           },
@@ -358,7 +358,10 @@ async function d1Ledger(options: import('./receipts.js').UsageLedgerOptions = {}
   const path = tempPath('d1');
   rmSync(path, { force: true });
   const client = createClient({ url: `file:${path}` });
-  const ddl = await readFile(new URL('../../drizzle/0000_tiny_nova.sql', import.meta.url), 'utf8');
+  const ddl = await readFile(
+    new URL('../../drizzle/0000_adorable_centennial.sql', import.meta.url),
+    'utf8',
+  );
   for (const statement of ddl.split('--> statement-breakpoint')) {
     if (statement.trim()) await client.execute(statement);
   }

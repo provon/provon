@@ -18,7 +18,6 @@ const config: Config = {
   spoolDir: '/tmp/provon-dsh-index-test',
   workbenchUrl: '',
   memoryMode: 'off',
-  memoryFile: 'MEMORY.md',
 };
 
 function mockContext(systemPrompt?: { context: ReturnType<typeof vi.fn> }) {
@@ -75,15 +74,15 @@ describe('apply', () => {
     expect(listeners.has('llm-pi-ai/request-headers')).toBe(true);
   });
 
-  it('registers baseline and recall memory context injection in inject mode', () => {
+  it('registers session-start memory context injection in inject mode', () => {
     const context = { context: vi.fn(() => () => undefined) };
     const { ctx, listeners } = mockContext(context);
 
     apply(ctx, { ...config, memoryMode: 'inject' });
 
-    expect(context.context).toHaveBeenCalledTimes(2);
+    expect(context.context).toHaveBeenCalledTimes(1);
     const names = context.context.mock.calls.map((call) => (call[0] as { name: string }).name);
-    expect(names).toEqual(['provon:memory', 'provon:memory-recall']);
+    expect(names).toEqual(['provon:memory']);
     expect(listeners.has('agent/pre-step')).toBe(true);
   });
 
@@ -135,9 +134,9 @@ describe('apply', () => {
     const context = { context: vi.fn(() => () => undefined) };
     provide('systemPrompt', context);
 
-    expect(context.context).toHaveBeenCalledTimes(2);
+    expect(context.context).toHaveBeenCalledTimes(1);
     const names = context.context.mock.calls.map((call) => (call[0] as { name: string }).name);
-    expect(names).toEqual(['provon:memory', 'provon:memory-recall']);
+    expect(names).toEqual(['provon:memory']);
     expect(listeners.has('agent/pre-step')).toBe(true);
   });
 

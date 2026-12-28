@@ -41,10 +41,10 @@ const SERVICE_ENDPOINTS: readonly ServiceEndpoint[] = [
     binding: (env) => env.PROVON_TEST_TELEMETRY_PIPELINE,
   },
   {
-    name: 'diagnostics',
-    prefix: '/diagnostics',
+    name: 'checks',
+    prefix: '/checks',
     healthPath: '/healthz',
-    binding: (env) => env.PROVON_TEST_DIAGNOSTICS,
+    binding: (env) => env.PROVON_TEST_CHECKS,
   },
   {
     name: 'maintenance',

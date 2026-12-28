@@ -25,8 +25,8 @@ const COMPLETION_CONTRACT_ATTRIBUTE = 'provon.conversation.completion_contract';
 /**
  * Known interactive agent transcript protocols close a run either with a final
  * user-facing message or a structured terminal/error boundary. The adapter—not
- * the diagnostics layer—declares that contract; generic transcripts remain
- * unknown and must abstain on terminal-absence diagnosis.
+ * the checks layer—declares that contract; generic transcripts remain
+ * unknown and must abstain on terminal-absence check.
  */
 const SOURCE_COMPLETION_CONTRACTS: Partial<Record<AgentTranscriptSource, 'either'>> = {
   'claude-code': 'either',

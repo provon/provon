@@ -1,8 +1,8 @@
 import type {
   FindingListItemWithWorkItem,
   FindingWithWorkItem,
-} from '@provon/diagnostics/findings/views';
-import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
+} from '@provon/checks/findings/views';
+import type { FindingWorkItemProvider } from '@provon/checks/work-items';
 
 export interface FindingActionState {
   canAbandonHandoff: boolean;

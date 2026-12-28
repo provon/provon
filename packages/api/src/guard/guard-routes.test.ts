@@ -116,7 +116,7 @@ describe('guard route', () => {
   });
 
   it('requires guard:invoke for API keys', async () => {
-    const response = await toolRoute(['diagnostics:write']).request(
+    const response = await toolRoute(['checks:write']).request(
       projectRoutePath,
       request(projectRoutePath, toolCallBody()),
     );
@@ -142,7 +142,7 @@ describe('guard route', () => {
   it('rejects selector fields before parsing the envelope', async () => {
     const response = await toolRoute().request(
       projectRoutePath,
-      request(projectRoutePath, toolCallBody({ targets: ['diagnosis'] })),
+      request(projectRoutePath, toolCallBody({ targets: ['check'] })),
     );
 
     expect(response.status).toBe(400);

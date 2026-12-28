@@ -224,6 +224,7 @@ function resolveDevConfig(options: DevOptions, forcedPorts?: ForcedPorts): DevCo
       PROVON_HTTP_PORT: String(apiPort),
       PROVON_SERVE_WORKBENCH: '0',
       PROVON_WORKBENCH_ORIGINS: workbenchOrigins,
+      PROVON_APP_URL: process.env.PROVON_APP_URL?.trim() || workbenchOrigin,
     },
     workbenchEnv: {
       ...baseEnv,

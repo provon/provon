@@ -137,7 +137,7 @@ export function conversationTrajectoriesFromRecords(
     const totalSpanEvents = entry.totalSpanEvents || sampledSpanSequences.length;
     const coverage = trajectoryCoverage(sampledSpanSequences, totalSpanEvents, spanKindEvents);
     // Any sampling gap (not only a cut tail) means the authoritative terminal
-    // event was not fully observed: aligned with diagnostics' omittedStepCount>0.
+    // event was not fully observed: aligned with checks' omittedStepCount>0.
     const coverageIncomplete = coverage.omittedEventCount > 0;
     return {
       version: 'conversation-trajectory-v2',
@@ -596,8 +596,8 @@ function goalFromEvents(
  *    `authoritativeRunEnded` false. Sources that declare no completion protocol
  *    land here by construction and must abstain.
  *  - The fact layer NEVER publishes `no_terminal_answer`: "work happened but no
- *    confirmed answer" is a diagnostic judgement, not a raw fact, and collapses
- *    to `unknown`. It is NEVER upgraded by the diagnostics layer.
+ *    confirmed answer" is a check judgement, not a raw fact, and collapses
+ *    to `unknown`. It is NEVER upgraded by the checks layer.
  */
 function terminalFromEvents(
   events: readonly ConversationTrajectoryEvent[],

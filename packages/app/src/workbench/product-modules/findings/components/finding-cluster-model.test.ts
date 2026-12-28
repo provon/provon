@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FindingWithWorkItem } from '@provon/diagnostics/findings/views';
+import type { FindingWithWorkItem } from '@provon/checks/findings/views';
 import {
   buildFindingClusterGroups,
   formatConfidence,
@@ -8,8 +8,8 @@ import {
 
 describe('buildFindingClusterGroups', () => {
   it('groups findings sharing a clusterFingerprint into one cluster', () => {
-    const a = finding({ id: 'a', clusterFingerprint: 'fp-1', diagnosticConfidence: 0.6 });
-    const b = finding({ id: 'b', clusterFingerprint: 'fp-1', diagnosticConfidence: 0.9 });
+    const a = finding({ id: 'a', clusterFingerprint: 'fp-1', checkConfidence: 0.6 });
+    const b = finding({ id: 'b', clusterFingerprint: 'fp-1', checkConfidence: 0.9 });
     const c = finding({ id: 'c', clusterFingerprint: 'fp-2' });
 
     const groups = buildFindingClusterGroups([a, b, c]);
@@ -25,7 +25,7 @@ describe('buildFindingClusterGroups', () => {
       id: 'a',
       clusterFingerprint: 'fp-1',
       severity: 'medium',
-      diagnosticConfidence: 0.4,
+      checkConfidence: 0.4,
       firstSeenAt: 300,
       lastSeenAt: 400,
     });
@@ -33,7 +33,7 @@ describe('buildFindingClusterGroups', () => {
       id: 'b',
       clusterFingerprint: 'fp-1',
       severity: 'critical',
-      diagnosticConfidence: 0.95,
+      checkConfidence: 0.95,
       firstSeenAt: 100,
       lastSeenAt: 500,
     });
@@ -106,8 +106,8 @@ function finding(overrides: Partial<FindingWithWorkItem> = {}): FindingWithWorkI
     dismissalReason: null,
     resolutionStatus: 'unresolved',
     severity: 'high',
-    diagnosticScore: 0.9,
-    diagnosticConfidence: 0.8,
+    checkScore: 0.9,
+    checkConfidence: 0.8,
     title: 'Finding title',
     summary: 'Summary',
     rootCauseSummary: 'Cause',
@@ -118,7 +118,7 @@ function finding(overrides: Partial<FindingWithWorkItem> = {}): FindingWithWorkI
     firstSeenAt: 100,
     lastSeenAt: 200,
     conversationOccurrences: [],
-    diagnosticAnchor: null,
+    checkAnchor: null,
     evidence: [],
     evidenceWindow: { startMs: 100, endMs: 200 },
     analysisRevision: 'analysis-1',

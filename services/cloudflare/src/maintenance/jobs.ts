@@ -1,4 +1,4 @@
-import type { FindingWorkItemSyncResult } from '@provon/diagnostics/work-items';
+import type { FindingWorkItemSyncResult } from '@provon/checks/work-items';
 import { runMetaStoreMaintenance } from '@provon/meta-store/maintenance/meta-store-maintenance';
 import { D1MeteredUsageLedger } from '@provon/metering-store/usage/d1-metered-usage-ledger';
 import { createWorkerMetaDb } from '../platform/d1/meta-db.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FINDING_STAGES } from '@provon/diagnostics/taxonomy/finding-types';
-import type { FindingWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
+import { FINDING_STAGES } from '@provon/checks/taxonomy/finding-types';
+import type { FindingWithWorkItem as Finding } from '@provon/checks/findings/views';
 import {
   findingStage,
   findingStageLabels,
@@ -20,8 +20,8 @@ function finding(overrides: Partial<Finding> = {}): Finding {
     observationRole: 'independent',
     causalRelations: [],
     reviewHistory: [],
-    diagnosticScore: 0.8,
-    diagnosticConfidence: 0.8,
+    checkScore: 0.8,
+    checkConfidence: 0.8,
     title: 'T',
     summary: null,
     rootCauseSummary: null,
@@ -34,7 +34,7 @@ function finding(overrides: Partial<Finding> = {}): Finding {
     firstSeenAt: 1,
     lastSeenAt: 1,
     conversationOccurrences: [],
-    diagnosticAnchor: null,
+    checkAnchor: null,
     evidence: [],
     evidenceWindow: { startMs: 1, endMs: 2 },
     analysisRevision: 'r1',

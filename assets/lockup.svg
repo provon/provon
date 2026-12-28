@@ -52,6 +52,6 @@
   <line x1="568" y1="240" x2="1016" y2="240" stroke="#fff" stroke-opacity=".16"/>
   <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
     <text x="568" y="300" font-size="30" font-weight="600" letter-spacing="-.7" fill="#F3F5F4">Guard every call.</text>
-    <text x="568" y="342" font-size="30" font-weight="600" letter-spacing="-.7" fill="#F3F5F4">Diagnose the whole run<tspan fill="#34D399">.</tspan></text>
+    <text x="568" y="342" font-size="30" font-weight="600" letter-spacing="-.7" fill="#F3F5F4">Check the whole run<tspan fill="#34D399">.</tspan></text>
   </g>
 </svg>

@@ -1,6 +1,6 @@
-import type { FindingObservationRole, FindingReviewHistoryEntry } from '@provon/diagnostics/types';
+import type { FindingObservationRole, FindingReviewHistoryEntry } from '@provon/checks/types';
 import type { BadgeVariant } from '$lib/components/ui/badge';
-import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
+import type { FindingListItemWithWorkItem as Finding } from '@provon/checks/findings/views';
 
 /**
  * Presentation grouping derived from current observation-level causal edges.

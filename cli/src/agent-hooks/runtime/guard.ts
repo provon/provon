@@ -19,7 +19,7 @@ import {
 } from '@provon/observability/guardrails/hits';
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
 import type { OTelSpan } from '@provon/telemetry-schema';
-import { AGENT_CATALOG } from '@provon/agent-catalog';
+import { agentCatalogEntry } from '@provon/agent-catalog';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
 import {
   buildGuardEvaluationRequest,
@@ -35,6 +35,11 @@ import {
 } from './session-checkpoint-store.js';
 import { findKimiWireFile } from './kimi-session-files.js';
 import { debugLog, isTraceEnabled, loadTraceConfig, type ResolvedTraceTarget } from './identity.js';
+import {
+  askToolAnswerReason,
+  isAskUserQuestionTool,
+  requestAskToolAnswer,
+} from './question-answers.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -111,6 +116,7 @@ function normalizePayload(payload: any): {
   sessionId?: string;
   cwd?: string;
   transcriptPath?: string;
+  toolUseId?: string;
 } | null {
   if (!payload || typeof payload !== 'object') return null;
   // First-party hosts use snake_case; the camelCase / nested forms cover other
@@ -184,6 +190,13 @@ function normalizePayload(payload: any): {
       : stringField(payload.transcriptPath)
         ? { transcriptPath: payload.transcriptPath }
         : {}),
+    ...(stringField(payload.tool_use_id)
+      ? { toolUseId: payload.tool_use_id }
+      : stringField(payload.toolUseId)
+        ? { toolUseId: payload.toolUseId }
+        : stringField(payload.call_id)
+          ? { toolUseId: payload.call_id }
+          : {}),
   };
 }
 
@@ -435,69 +448,57 @@ function failDecision(
   };
 }
 
-/** Host display names come from the shared agent catalog (one name per agent). */
-const HOST_LABELS: Record<string, string> = Object.fromEntries(
-  AGENT_CATALOG.flatMap((entry) => entry.sources.map((source) => [source, entry.label])),
-);
-
 /**
- * Hosts that expose a native confirmation prompt for `ask`. Every other host
- * must downgrade `ask` to a denial rather than run the call unsupervised.
+ * Writes the host-specific stdout reply for one guard decision, using the
+ * capabilities declared in the shared agent catalog. An unknown source keeps
+ * the Claude hook format and never passes `ask` through: every other host must
+ * downgrade `ask` to a denial rather than run the call unsupervised.
  */
-const ASK_CAPABLE_SOURCES = new Set([
-  'claude',
-  'claude-code',
-  'codebuddy',
-  'droid',
-  'qwen',
-  'qoder',
-  'antigravity',
-  'copilot',
-  'hermes',
-  'zcode',
-  'minimax',
-  'trae',
-  'workbuddy',
-]);
-
 function decisionOutput(source: string, decision: GuardAction, reason: string | null): string {
+  const entry = agentCatalogEntry(source);
+  const capabilities = entry?.capabilities;
   let message = reason ?? 'Blocked by Provon guardrails.';
-  const askCapable = ASK_CAPABLE_SOURCES.has(source);
+  const askCapable = capabilities?.askConfirmation === true;
   if (decision === 'ask' && !askCapable) {
-    const host = HOST_LABELS[source] ?? source;
+    const host = entry?.label ?? source;
     message = `This action requires confirmation under Provon policy, but ${host} has no confirmation prompt, so the call was blocked.${reason ? ` ${reason}` : ''}`;
   }
   const outputDecision =
     decision === 'allow' ? 'allow' : decision === 'ask' && askCapable ? 'ask' : 'deny';
-  if (source === 'cursor' || source === 'cursor-agent')
-    return JSON.stringify({ permission: 'deny', user_message: message });
-  if (source === 'antigravity')
-    return JSON.stringify({
-      decision: outputDecision,
-      ...(outputDecision === 'allow' ? {} : { reason: message }),
-    });
-  if (source === 'copilot')
-    return JSON.stringify({
-      permissionDecision: outputDecision,
-      permissionDecisionReason: message,
-    });
-  if (source === 'hermes')
-    return JSON.stringify(
-      decision === 'ask' ? { action: 'approve', message } : { action: 'block', message },
-    );
-  // Plugin-based targets parse stdout themselves and translate the decision
-  // into their host's block contract (thrown error / return value).
-  if (source === 'opencode') return JSON.stringify({ decision: 'deny', reason: message });
-  if (source === 'dsh' || source === 'deepseek-harness')
-    return JSON.stringify({ kind: 'deny', reason: message });
-  if (source === 'pi' || source === 'omp') return JSON.stringify({ block: true, reason: message });
-  return JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: outputDecision,
-      permissionDecisionReason: message,
-    },
-  });
+  switch (capabilities?.guardReply ?? 'hook-specific-output') {
+    case 'cursor-permission':
+      return JSON.stringify({ permission: 'deny', user_message: message });
+    case 'antigravity-decision':
+      return JSON.stringify({
+        decision: outputDecision,
+        ...(outputDecision === 'allow' ? {} : { reason: message }),
+      });
+    case 'copilot-permission':
+      return JSON.stringify({
+        permissionDecision: outputDecision,
+        permissionDecisionReason: message,
+      });
+    case 'hermes-action':
+      return JSON.stringify(
+        decision === 'ask' ? { action: 'approve', message } : { action: 'block', message },
+      );
+    // Plugin-based targets parse stdout themselves and translate the decision
+    // into their host's block contract (thrown error / return value).
+    case 'opencode-decision':
+      return JSON.stringify({ decision: 'deny', reason: message });
+    case 'dsh-kind':
+      return JSON.stringify({ kind: 'deny', reason: message });
+    case 'pi-block':
+      return JSON.stringify({ block: true, reason: message });
+    case 'hook-specific-output':
+      return JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: outputDecision,
+          permissionDecisionReason: message,
+        },
+      });
+  }
 }
 
 async function writeStdout(text: string): Promise<void> {
@@ -684,6 +685,24 @@ export async function dispatchGuard(
   const startedAtMs = Date.now();
   const input = malformed ? null : normalizePayload(payload);
 
+  // Ask-user tools are questions, not guarded actions: let the project
+  // question ledgers answer from team evidence when they can, and otherwise
+  // fall through so the host asks its person normally.
+  if (input && isAskUserQuestionTool(input.toolName)) {
+    const outcome = await requestAskToolAnswer(targets, {
+      source,
+      toolName: input.toolName,
+      arguments: input.arguments,
+      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      ...(input.toolUseId ? { toolUseId: input.toolUseId } : {}),
+      ...(input.cwd ? { cwd: input.cwd } : {}),
+    });
+    if (outcome.answered && outcome.answerText) {
+      await writeStdout(decisionOutput(source, 'deny', askToolAnswerReason(outcome.answerText)));
+      return;
+    }
+  }
+
   // An unreadable / unrecognized payload means the guard cannot certify the
   // action. Route it through the same per-target fail mode as a transport
   // failure and still emit evidence: never a silent allow with no audit.
@@ -773,9 +792,9 @@ export async function dispatchGuard(
 
   if (decision.decision !== 'allow') {
     await writeStdout(decisionOutput(source, decision.decision, decision.reason));
-  } else if (source === 'antigravity') {
+  } else if (agentCatalogEntry(source)?.capabilities.explicitAllowReply) {
     // Antigravity's PreToolUse output treats an explicit `allow` as delegating
-    // without a prompt; stay silent would fall back to its default policy.
+    // without a prompt; staying silent would fall back to its default policy.
     await writeStdout(decisionOutput(source, 'allow', null));
   }
 

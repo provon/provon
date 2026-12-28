@@ -126,7 +126,7 @@ describe('createMetaStoreApiAssemblyAdapters', () => {
 
     expect(stores.findingStore).toBeDefined();
     expect(stores.findingWorkItemStore).toBeDefined();
-    expect(stores.diagnosticRuleStore).toBeDefined();
+    expect(stores.checkRuleStore).toBeDefined();
     expect(stores.findingHandoffService).toBeDefined();
     expect(stores.findingWorkItemSyncService).toBeDefined();
   });

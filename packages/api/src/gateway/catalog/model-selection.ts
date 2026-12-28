@@ -1,5 +1,6 @@
 import type { GatewayCapabilityMatrix } from '@provon/gateway/providers/capabilities';
 import { modelCategoryEndpointTypes } from '@provon/gateway/providers/model-endpoint-scope';
+import { gatewayAutoRouterEnabled } from '@provon/gateway/settings/schema';
 import type {
   GatewayProviderEndpoint,
   GatewayProviderFeature,
@@ -400,7 +401,7 @@ function bindingEndpointForKey(
 function autoRouterEnabled(
   runtimeSnapshot: GatewayProjectRuntimeSnapshot | null | undefined,
 ): boolean {
-  return Boolean(runtimeSnapshot?.enabled && runtimeSnapshot.config.autoRouter?.enabled);
+  return Boolean(runtimeSnapshot?.enabled && gatewayAutoRouterEnabled(runtimeSnapshot.config));
 }
 
 function autoRouterReady(
@@ -410,7 +411,7 @@ function autoRouterReady(
   features: readonly GatewayProviderFeature[],
   baselineFeatures: Map<string, readonly GatewayProviderFeature[]>,
 ): boolean {
-  if (!runtimeSnapshot?.enabled || !runtimeSnapshot.config.autoRouter?.enabled) return false;
+  if (!runtimeSnapshot?.enabled || !gatewayAutoRouterEnabled(runtimeSnapshot.config)) return false;
   const providerKeyReady = [...readyKeysByProvider.values()].some((keys) =>
     keys.some((key) =>
       key.modelBindings.some((binding) => {

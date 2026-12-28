@@ -8,6 +8,11 @@ import type { ResolvedConfig } from './config.js';
 import { guardAttributes, guardEvents, type GuardDecisionRecord } from './guard-record.js';
 import { spanIdFor, traceIdFor } from './ids.js';
 import { makeSpan } from './otel.js';
+import {
+  askToolAnswerReason,
+  buildAskQuestionRequest,
+  isAskUserQuestionTool,
+} from './questions.js';
 
 export interface LastGuardDecision {
   at: number;
@@ -41,6 +46,8 @@ export interface GuardHost {
   ): void;
   /** Active turn trace for the session, when a turn is open. */
   guardTrace?(sessionId?: string): { traceId: string; parentSpanId: string } | null;
+  /** Drop the pending ask-user record after Provon answered it automatically. */
+  forgetPendingQuestion?(sessionId: string | undefined, callId: string): void;
   markInvalidKey(): void;
 }
 
@@ -79,6 +86,16 @@ export class ToolGuard {
     const cwd = this.resolveCwd(exec);
     const guardTrace = this.host.guardTrace?.(exec.agent?.id) ?? null;
     const sessionId = exec.agent?.id;
+    // A question tool asks the team, not for permission: answer it from project
+    // knowledge when Provon can, and otherwise fall through to the normal host
+    // question flow (guard rules may still confirm or deny the call).
+    if (config.mode === 'protect' && sessionId && isAskUserQuestionTool(exec.name)) {
+      const answer = await this.tryAnswerQuestion(exec, sessionId, cwd);
+      if (answer) {
+        this.host.forgetPendingQuestion?.(sessionId, exec.callId);
+        return deny(askToolAnswerReason(answer), 'PROVON_QUESTION_ANSWERED');
+      }
+    }
     const conversationId = this.host.conversationIdFor?.(sessionId) ?? sessionId;
     const delta = this.host.deltaFor?.(sessionId) ?? null;
     const request: GuardRequest = {
@@ -115,6 +132,36 @@ export class ToolGuard {
       this.host.logger.warn(`Provon guard could not be reached; allowing ${exec.name}.`);
     }
     return next();
+  }
+
+  private async tryAnswerQuestion(
+    exec: ToolExecution,
+    sessionId: string,
+    cwd: string | undefined,
+  ): Promise<string | null> {
+    const client = this.host.client;
+    if (!client) return null;
+    const request = buildAskQuestionRequest({
+      sessionId,
+      callId: exec.callId,
+      toolArguments: exec.arguments,
+      ...(cwd ? { cwd } : {}),
+    });
+    try {
+      const result = await client.askQuestion({
+        prompt: request.prompt,
+        originRef: request.originRef,
+        ...(request.context ? { context: request.context } : {}),
+        ...(exec.signal ? { signal: exec.signal } : {}),
+      });
+      return result.outcome === 'answered' && result.answerText ? result.answerText : null;
+    } catch (error) {
+      if (isAuthorizationError(error)) this.host.markInvalidKey();
+      this.host.logger.warn(
+        `Provon question answer failed; asking the user instead: ${errorMessage(error)}`,
+      );
+      return null;
+    }
   }
 
   private async evaluate(

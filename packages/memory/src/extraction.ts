@@ -3,9 +3,10 @@ import {
   MEMORY_CITATION_MAX_COUNT,
   MEMORY_CONTENT_MAX_LENGTH,
   MEMORY_TITLE_MAX_LENGTH,
-  MEMORY_TOPIC_MAX_COUNT,
+  normalizeMemoryTopics,
   type MemoryCitation,
 } from './memory-record.js';
+import { looksLikeMemorySecret } from './memory-secrets.js';
 
 /**
  * Boundary parsing and grounding for the extractor model output. The model is
@@ -102,13 +103,16 @@ export function parseMemoryExtraction(
     const content = typeof record['content'] === 'string' ? record['content'].trim() : '';
     if (content.length < 8) reasons.push('content is too short');
     if (content.length > MEMORY_CONTENT_MAX_LENGTH) reasons.push('content exceeds maximum length');
+    if (content.length >= 8 && looksLikeMemorySecret(content)) {
+      reasons.push('content looks like a secret');
+    }
 
     const title =
       typeof record['title'] === 'string' && record['title'].trim()
         ? record['title'].trim().slice(0, MEMORY_TITLE_MAX_LENGTH)
         : null;
 
-    const topics = normalizeTopics(record['topics']);
+    const topics = normalizeMemoryTopics(record['topics']);
     const confidence = normalizeConfidence(record['confidence']);
     const citations = parseCitations(record['citations'], options.conversationId, reasons);
 
@@ -128,22 +132,6 @@ export function parseMemoryExtraction(
   });
 
   return { accepted, rejected };
-}
-
-function normalizeTopics(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set<string>();
-  const topics: string[] = [];
-  for (const entry of value) {
-    if (typeof entry !== 'string') continue;
-    const topic = entry.trim().slice(0, 80);
-    const key = topic.toLowerCase();
-    if (!topic || seen.has(key)) continue;
-    seen.add(key);
-    topics.push(topic);
-    if (topics.length >= MEMORY_TOPIC_MAX_COUNT) break;
-  }
-  return topics;
 }
 
 function normalizeConfidence(value: unknown): number {
@@ -176,10 +164,6 @@ function parseCitations(
       typeof record['traceId'] === 'string' && record['traceId'].trim()
         ? record['traceId'].trim()
         : undefined;
-    const spanId =
-      typeof record['spanId'] === 'string' && record['spanId'].trim()
-        ? record['spanId'].trim()
-        : undefined;
     if (!evidenceRef && !excerpt) continue;
     citations.push({
       conversationId:
@@ -187,7 +171,6 @@ function parseCitations(
           ? record['conversationId'].trim()
           : conversationId,
       ...(traceId ? { traceId } : {}),
-      ...(spanId ? { spanId } : {}),
       ...(evidenceRef ? { evidenceRef } : {}),
       ...(excerpt ? { excerpt } : {}),
     });

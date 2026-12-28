@@ -14,22 +14,22 @@ export function registerStatusCommand(ctx: Context, runtime: ProvonRuntime): voi
   try {
     commands.register({
       name: 'provon',
-      description: 'Show Provon state, session link, or manage workspace memories.',
+      description: 'Show Provon state, session link, or manage shared project memories.',
       input: {
-        hint: 'status | link | remember [kind] <statement> | memories | forget <n> [--global]',
+        hint: 'status | link | remember [kind] <statement> | memories | forget <n>',
       },
       handler: async (invocation) => {
         const tokens = invocation.rawInput.trim().split(/\s+/);
         const verb = tokens[0]?.toLowerCase() ?? 'status';
         const rest = invocation.rawInput.trim().slice(verb.length).trim();
         if (verb === 'remember' || verb === 'mem') {
-          return runRememberCommand(runtime, invocation.agent.id, rest);
+          return runRememberCommand(runtime, rest);
         }
         if (verb === 'memories' || verb === 'memory' || verb === 'list') {
-          return runMemoryListCommand(runtime, invocation.agent.id);
+          return runMemoryListCommand(runtime);
         }
         if (verb === 'forget' || verb === 'rm' || verb === 'delete') {
-          return runMemoryForgetCommand(runtime, invocation.agent.id, rest);
+          return runMemoryForgetCommand(runtime, rest);
         }
         if (verb === 'link') {
           const link = runtime.sessionLinkFor(invocation.agent.id);
@@ -38,9 +38,7 @@ export function registerStatusCommand(ctx: Context, runtime: ProvonRuntime): voi
             : { kind: 'success', text: 'No Provon trace has been recorded for this session yet.' };
         }
         if (verb === 'status' || verb === '') {
-          const base = runtime.statusText(invocation.agent.id);
-          const memoryLine = await runtime.memoryStatusLine(invocation.agent.id);
-          return { kind: 'success', text: memoryLine ? `${base}\n${memoryLine}` : base };
+          return { kind: 'success', text: runtime.statusText(invocation.agent.id) };
         }
         return { kind: 'error', text: 'Usage: /provon [status|link|remember|memories|forget]' };
       },

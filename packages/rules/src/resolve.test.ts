@@ -17,8 +17,8 @@ const capabilities: readonly RuleCapability[] = [
     actions: [{ verb: 'enforce' }, { verb: 'record', targets: ['telemetry', 'check_record'] }],
   },
   {
-    bindingId: 'diagnostic-findings',
-    owner: 'diagnostics',
+    bindingId: 'check-findings',
+    owner: 'checks',
     synchronous: false,
     triggers: ['conversation_settled', 'backfill'],
     actions: [
@@ -51,7 +51,7 @@ const guardRule: Rule = {
   ],
 };
 
-const diagnosticRule: Rule = {
+const checkRule: Rule = {
   id: 'rule-safety-001',
   enabled: true,
   trigger: 'conversation_settled',
@@ -93,9 +93,9 @@ describe('rule capability resolution', () => {
     expect(owners(guardRule)).toEqual(['guardrails']);
   });
 
-  it('binds a settled-conversation emit rule to the diagnosis owner only', () => {
-    expect(validateRule(diagnosticRule, capabilities).valid).toBe(true);
-    expect(owners(diagnosticRule)).toEqual(['diagnostics']);
+  it('binds a settled-conversation emit rule to the check owner only', () => {
+    expect(validateRule(checkRule, capabilities).valid).toBe(true);
+    expect(owners(checkRule)).toEqual(['checks']);
   });
 
   it('binds a settled-conversation write rule to the memory owner only', () => {
@@ -129,7 +129,7 @@ describe('rule capability resolution', () => {
 
   it('rejects a target the binding does not own', () => {
     const rule: Rule = {
-      ...diagnosticRule,
+      ...checkRule,
       actions: [{ verb: 'emit', target: 'unregistered-sink' }],
     };
     const validation = validateRule(rule, capabilities);

@@ -4,9 +4,9 @@ import { hashBuiltinMemoryRuleId } from './memory-ids.js';
  * Product-facing memory policy.
  *
  * Memory has exactly one extraction policy per project. The user expresses what
- * is worth remembering as a list of free-text focus points; a cheap screening
- * model decides whether a settled conversation is relevant before the more
- * expensive extractor runs. The five memory kinds are output vocabulary only:
+ * is worth remembering as a list of free-text focus points; after a
+ * conversation settles, one extraction call turns matching statements into
+ * durable, cited memories. The five memory kinds are output vocabulary only:
  * the extractor classifies each statement and the user can reclassify it later.
  *
  * The neutral `@provon/rules` statement still carries trigger/match/evaluator;
@@ -29,19 +29,10 @@ export const MAX_MEMORIES_PER_RUN_CAP = 100;
 export const MAX_FOCUS_POINTS = 200;
 export const MAX_FOCUS_POINT_LENGTH = 200;
 
-/** Screening uses a smaller evidence window because it only judges relevance. */
-export const SCREENING_EVIDENCE_MAX_CHARS = 12_000;
-export const SCREENING_MAX_TOKENS = 256;
-
 export interface MemoryRuleConfiguration {
   /** What this project wants remembered; the primary user-configured surface. */
   focusPoints: string[];
-  /**
-   * Cheap relevance model ref. Configure a low-cost model to keep screening
-   * inexpensive; null falls back to the project default decision model.
-   */
-  screeningModel: string | null;
-  /** Extraction model ref; null uses the project default decision model. */
+  /** Extraction model ref; null routes through Auto Router. */
   extractionModel: string | null;
 }
 
@@ -63,8 +54,8 @@ export interface BuiltinMemoryRuleDefinition {
 }
 
 /**
- * Recommended starting focus points, merged from the former five built-in
- * families. They are prefilled but fully editable and removable.
+ * Recommended starting focus points. They are prefilled but fully editable and
+ * removable.
  */
 export const DEFAULT_MEMORY_FOCUS_POINTS: readonly string[] = [
   'coding conventions and style rules',
@@ -86,11 +77,10 @@ export const MEMORY_RULE_DEFINITION: BuiltinMemoryRuleDefinition = {
   key: MEMORY_RULE_KEY,
   name: 'Memory extraction',
   description:
-    'Extract durable, actionable facts from settled conversations that match the focus points below. A screening model filters irrelevant conversations first to reduce cost.',
+    'Extract durable, actionable facts from settled conversations that match the focus points below.',
   defaultFocusPoints: DEFAULT_MEMORY_FOCUS_POINTS,
   defaultConfiguration: {
     focusPoints: [...DEFAULT_MEMORY_FOCUS_POINTS],
-    screeningModel: null,
     extractionModel: null,
   },
 };
@@ -105,7 +95,6 @@ export function normalizeMemoryRuleConfiguration(
   const raw = input ?? {};
   return {
     focusPoints: normalizeFocusPoints(raw.focusPoints),
-    screeningModel: normalizeModelRef(raw.screeningModel),
     extractionModel: normalizeModelRef(raw.extractionModel),
   };
 }

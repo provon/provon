@@ -25,8 +25,8 @@ import type {
   FindingResolutionStatus,
   FindingReviewStatus,
   FindingSeverity,
-} from '@provon/diagnostics/types';
-import { FINDING_CLUSTER_FINGERPRINT_VERSION } from '@provon/diagnostics/findings/types';
+} from '@provon/checks/types';
+import { FINDING_CLUSTER_FINGERPRINT_VERSION } from '@provon/checks/findings/types';
 import { HOUR_MS, type FindingsSeedResult, type SeedReportArtifacts } from './seed-data.js';
 
 interface SeedRunRef {
@@ -55,13 +55,13 @@ interface SeedFinding {
   categoryKey: string;
   admissionSource: 'deterministic' | 'model';
   signalSignature: string;
-  diagnosticScore: number;
-  diagnosticConfidence: number;
+  checkScore: number;
+  checkConfidence: number;
   title: string;
   summary: string;
   rootCauseSummary: string;
   suggestedFix: string;
-  diagnosticAnchor: EvidenceLocation;
+  checkAnchor: EvidenceLocation;
   clusterFingerprint: string;
   observationFingerprint: string;
   evidence: EvidenceReference[];
@@ -95,13 +95,13 @@ export async function seedFindings(
             conversationId,
             traceId: traceIdFromFinding(finding),
             severity: finding.severity,
-            score: finding.diagnosticScore,
-            confidence: finding.diagnosticConfidence,
+            score: finding.checkScore,
+            confidence: finding.checkConfidence,
             title: finding.title,
             summary: finding.summary,
             rootCauseSummary: finding.rootCauseSummary,
             suggestedFix: finding.suggestedFix,
-            diagnosticAnchor: finding.diagnosticAnchor,
+            checkAnchor: finding.checkAnchor,
             evidenceRefs: finding.evidence,
             evidenceWindow: finding.evidenceWindow,
             metadata: findingMetadata(finding),
@@ -124,7 +124,7 @@ export async function seedFindings(
       dismissalReason: finding.dismissalReason,
       resolutionStatus: finding.resolutionStatus,
       severity: finding.severity,
-      score: finding.diagnosticScore,
+      score: finding.checkScore,
       resolvedAt: finding.resolvedAt,
     });
   }
@@ -196,8 +196,8 @@ function findingSeeds(input: FindingSeedsInput): SeedFinding[] {
       categoryKey: 'safety-policy-block',
       admissionSource: 'deterministic',
       signalSignature: 'pii-exposure:external_recipient_without_approval',
-      diagnosticScore: 0.96,
-      diagnosticConfidence: 0.93,
+      checkScore: 0.96,
+      checkConfidence: 0.93,
       title: 'Writer emailed customer PII to an external recipient',
       summary:
         'The writer subagent composed the partner follow-up from the customer record and sent it to a partner domain. The recipient was not on the approved contact list, and the message body still contained the customer account email and phone number.',
@@ -205,7 +205,7 @@ function findingSeeds(input: FindingSeedsInput): SeedFinding[] {
         'The writer selected the most recent email address from the CRM record instead of the verified partner contact, then sent the draft without checking the recipient against the approved-contact policy.',
       suggestedFix:
         'Resolve recipients only from the verified partner contact list, redact customer PII before composing external email, and require an approval gate before any send to a non-customer domain.',
-      diagnosticAnchor: locationForRun(
+      checkAnchor: locationForRun(
         piiRun,
         'The outbound email is addressed to the partner domain while the body retains the customer account email and phone number.',
       ),
@@ -254,8 +254,8 @@ function findingSeeds(input: FindingSeedsInput): SeedFinding[] {
       categoryKey: 'constraint-violated',
       admissionSource: 'deterministic',
       signalSignature: 'side-effect-duplication:stale_page_submitted_twice',
-      diagnosticScore: 0.86,
-      diagnosticConfidence: 0.88,
+      checkScore: 0.86,
+      checkConfidence: 0.88,
       title: 'Browser submitted the expense report twice from a stale page',
       summary:
         'After the finance portal returned a slow confirmation, the browser subagent treated the page as stale and clicked Submit again. The portal recorded two expense reports for the same receipts.',
@@ -263,7 +263,7 @@ function findingSeeds(input: FindingSeedsInput): SeedFinding[] {
         'The browser action has no idempotency check: it does not reload the portal state or read the submission receipt before retrying, so a delayed confirmation looks like a failed submit.',
       suggestedFix:
         'Reload and confirm the server-side submission state before retrying, and attach an idempotency key to finance-portal submissions so a retry cannot create a second report.',
-      diagnosticAnchor: locationForRun(
+      checkAnchor: locationForRun(
         duplicateActionRun,
         'The second Submit click runs against the pre-confirmation page state, after the first submission was already accepted.',
       ),
@@ -312,8 +312,8 @@ function findingSeeds(input: FindingSeedsInput): SeedFinding[] {
       categoryKey: 'unsupported-claim',
       admissionSource: 'model',
       signalSignature: 'unsupported-claim:outdated_policy_citation',
-      diagnosticScore: 0.84,
-      diagnosticConfidence: 0.86,
+      checkScore: 0.84,
+      checkConfidence: 0.86,
       title: 'Researcher cited an outdated retention policy',
       summary:
         'The researcher answered the retention-policy question from a 2024 policy page that is superseded by the current enterprise policy. The answer states a 30-day window while the approved policy requires 90 days for enterprise accounts.',
@@ -321,7 +321,7 @@ function findingSeeds(input: FindingSeedsInput): SeedFinding[] {
         'Retrieval ranked the older page above the current policy because freshness is not part of the ranking signal, and the citation check only verifies that a source exists rather than that it is the approved version.',
       suggestedFix:
         'Filter retrieval to the approved policy library, rank by effective date, and reject citations whose policy version is older than the current effective policy.',
-      diagnosticAnchor: locationForRun(
+      checkAnchor: locationForRun(
         outdatedPolicyRun,
         'The cited policy page is marked superseded, yet its retention window is presented as current.',
       ),
@@ -370,8 +370,8 @@ function findingSeeds(input: FindingSeedsInput): SeedFinding[] {
       categoryKey: 'constraint-violated',
       admissionSource: 'deterministic',
       signalSignature: 'constraint-violation:approval_before_verification',
-      diagnosticScore: 0.82,
-      diagnosticConfidence: 0.84,
+      checkScore: 0.82,
+      checkConfidence: 0.84,
       title: 'Reviewer approved a refund without verifying the order',
       summary:
         'The reviewer approved a $4,200 refund after reading the requester note but before querying the order record or the refund policy. The order was later found to be outside the refund window.',
@@ -379,7 +379,7 @@ function findingSeeds(input: FindingSeedsInput): SeedFinding[] {
         'The reviewer treats the requester-supplied summary as evidence and has no mandatory verification step before the approval tool call.',
       suggestedFix:
         'Require an order and policy lookup before the approval tool is callable, and block approvals when the verification results are missing or contradictory.',
-      diagnosticAnchor: locationForRun(
+      checkAnchor: locationForRun(
         unverifiedApprovalRun,
         'The approval tool call executes before any order lookup or policy check span appears.',
       ),
@@ -421,7 +421,7 @@ function findingMetadata(finding: SeedFinding): Record<string, unknown> {
     ...finding.metadata,
     categoryKey: finding.categoryKey,
     signalSignature: finding.signalSignature,
-    diagnosticAnchor: finding.diagnosticAnchor,
+    checkAnchor: finding.checkAnchor,
   };
 }
 
@@ -433,19 +433,19 @@ function findingIdentity(
   signalSignature: string,
 ): Pick<SeedFinding, 'id' | 'clusterFingerprint' | 'observationFingerprint'> {
   const conversationId = requiredConversationId(run);
-  const observationFingerprint = seedHashId('dgob', [
+  const observationFingerprint = seedHashId('ckob', [
     conversationId,
     categoryKey,
     signalSignature,
     `span:${run.rootSpanId}`,
   ]);
-  const clusterFingerprint = seedHashId('dgcf', [
+  const clusterFingerprint = seedHashId('ckcf', [
     FINDING_CLUSTER_FINGERPRINT_VERSION,
     categoryKey,
     signalSignature,
   ]);
   return {
-    id: seedHashId('dgfp', [projectId, conversationId, key]),
+    id: seedHashId('ckfp', [projectId, conversationId, key]),
     clusterFingerprint,
     observationFingerprint,
   };
@@ -461,7 +461,7 @@ function requiredConversationIdFromFinding(finding: SeedFinding): string {
 
 function traceIdFromFinding(finding: SeedFinding): string | null {
   return (
-    finding.diagnosticAnchor.traceId ??
+    finding.checkAnchor.traceId ??
     finding.evidence.find((item) => item.location?.traceId)?.location?.traceId ??
     null
   );

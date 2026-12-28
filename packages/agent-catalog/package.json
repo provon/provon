@@ -2,7 +2,7 @@
   "name": "@provon/agent-catalog",
   "version": "0.1.0",
   "private": false,
-  "description": "Agent catalog: supported coding agents, integration surfaces, and hook/transcript source tokens.",
+  "description": "Agent catalog: supported coding agents, hook capabilities, headless launch profiles, and hook/transcript source tokens.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

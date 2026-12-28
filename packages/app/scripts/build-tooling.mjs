@@ -30,7 +30,7 @@ await esbuild.build({
   external: [
     '@provon/api',
     '@provon/auth',
-    '@provon/diagnostics',
+    '@provon/checks',
     '@provon/gateway',
     '@provon/model-pricing',
     '@provon/mcp',

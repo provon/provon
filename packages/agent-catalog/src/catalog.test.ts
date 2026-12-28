@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_CATALOG,
   agentCatalogEntry,
+  agentCatalogEntryByTarget,
   agentDisplayLabel,
   type AgentCatalogEntry,
+  type DispatchableAgentId,
 } from './catalog.js';
 
 describe('AGENT_CATALOG', () => {
@@ -93,6 +95,92 @@ describe('AGENT_CATALOG', () => {
       platform: 'darwin',
       base: 'home',
       path: '.local/bin/agy',
+    });
+  });
+
+  it('resolves targets to the same entries as ids and source tokens', () => {
+    for (const entry of AGENT_CATALOG) {
+      expect(agentCatalogEntryByTarget(entry.target)).toBe(entry);
+      expect(agentCatalogEntry(entry.target)).toBe(entry);
+      expect(agentCatalogEntry(entry.source)).toBe(entry);
+    }
+    expect(agentCatalogEntryByTarget('future-agent')).toBeUndefined();
+  });
+
+  it('declares hook capabilities on every entry and keeps them consistent with the integration', () => {
+    const guardReplies = new Set([
+      'hook-specific-output',
+      'cursor-permission',
+      'antigravity-decision',
+      'copilot-permission',
+      'hermes-action',
+      'opencode-decision',
+      'dsh-kind',
+      'pi-block',
+    ]);
+    for (const entry of AGENT_CATALOG) {
+      const { capabilities } = entry;
+      expect(guardReplies.has(capabilities.guardReply), entry.id).toBe(true);
+      if (entry.integration === 'plugin') {
+        expect(capabilities.hookConfig, entry.id).toBe('plugin');
+        expect(capabilities.hookStorage, entry.id).toBe('plugin');
+      } else {
+        expect(capabilities.hookConfig, entry.id).not.toBe('plugin');
+        expect(capabilities.hookStorage, entry.id).not.toBe('plugin');
+      }
+    }
+    expect(agentCatalogEntry('claude-code')?.capabilities.askConfirmation).toBe(true);
+    expect(agentCatalogEntry('claude-code')?.capabilities.memoryContextOutput).toBe(true);
+    expect(agentCatalogEntry('kimi')?.capabilities.askConfirmation).toBe(false);
+    expect(agentCatalogEntry('kimi')?.capabilities.hookConfig).toBe('global');
+    expect(agentCatalogEntry('hermes')?.capabilities.hookConfig).toBe('global');
+    expect(
+      AGENT_CATALOG.filter((entry) => entry.capabilities.explicitAllowReply).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(['antigravity']);
+    expect(
+      AGENT_CATALOG.filter((entry) => entry.capabilities.hookStorage === 'extension-file').map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(['opencode', 'pi', 'omp']);
+  });
+
+  it('declares a complete headless launch profile for every dispatchable agent', () => {
+    const ids: DispatchableAgentId[] = AGENT_CATALOG.flatMap((entry) =>
+      entry.launch ? [entry.id as DispatchableAgentId] : [],
+    );
+    expect(ids).toEqual(['claude-code', 'codex', 'pi', 'deepseek-harness']);
+    const profiles = AGENT_CATALOG.flatMap((entry) => (entry.launch ? [entry.launch] : []));
+    for (const profile of profiles) {
+      expect(profile.models.length).toBeGreaterThan(0);
+      const modelIds = profile.models.map((model) => model.id);
+      expect(new Set(modelIds).size).toBe(modelIds.length);
+      for (const model of profile.models) {
+        expect(model.id.length).toBeGreaterThan(0);
+        expect(model.label.length).toBeGreaterThan(0);
+        expect(new Set(model.reasoningEfforts).size).toBe(model.reasoningEfforts.length);
+      }
+    }
+    expect(agentCatalogEntry('claude-code')?.launch).toMatchObject({
+      resume: true,
+      permission: 'accept-edits',
+      stream: 'claude-stream-json',
+    });
+    expect(agentCatalogEntry('codex')?.launch).toMatchObject({
+      resume: false,
+      permission: 'workspace-write',
+      stream: 'codex-exec-json',
+    });
+    expect(agentCatalogEntry('deepseek-harness')?.launch).toMatchObject({
+      resume: true,
+      permission: 'workspace-write',
+      stream: 'dsh-headless-json',
+    });
+    expect(agentCatalogEntry('pi')?.launch).toMatchObject({
+      resume: false,
+      permission: 'none',
+      stream: 'pi-json',
     });
   });
 });

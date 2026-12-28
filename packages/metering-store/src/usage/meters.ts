@@ -6,7 +6,7 @@
 export const USAGE_METERS = [
   'gateway_requests',
   'telemetry_records',
-  'diagnosis_runs',
+  'check_runs',
   'model_tokens',
   'storage_byte_days',
 ] as const;
@@ -22,7 +22,7 @@ export function emptyMeteredUsageSummary(): MeteredUsageSummary {
     usageByMeter: {
       gateway_requests: 0,
       telemetry_records: 0,
-      diagnosis_runs: 0,
+      check_runs: 0,
       model_tokens: 0,
       storage_byte_days: 0,
     },

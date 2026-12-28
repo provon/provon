@@ -6,22 +6,22 @@ updated: 2026-12-19
 # Self-hosting operations
 
 Operate Provon as an evidence system, not only an HTTP service. Liveness, ingest acceptance,
-telemetry visibility, diagnostic execution, and external repair status are separate signals.
+telemetry visibility, check execution, and external repair status are separate signals.
 
 ## Service objectives
 
 Set explicit targets, then derive alerts and capacity from them rather than from default polling
 intervals:
 
-| Signal               | Objective to define                                      |
-| -------------------- | -------------------------------------------------------- |
-| Workbench and API    | Availability and interactive latency                     |
-| OTLP acceptance      | Accepted requests, rejected bodies, admission saturation |
-| Evidence visibility  | Time from acceptance to queryable trace                  |
-| Diagnostic execution | Time from quiet conversation to completed Run            |
-| Queue and jobs       | Oldest pending age, retries, dead letters                |
-| Repair status        | Time from external PR/Issue change to Finding update     |
-| Retention            | Time from expiry to physical deletion                    |
+| Signal              | Objective to define                                      |
+| ------------------- | -------------------------------------------------------- |
+| Workbench and API   | Availability and interactive latency                     |
+| OTLP acceptance     | Accepted requests, rejected bodies, admission saturation |
+| Evidence visibility | Time from acceptance to queryable trace                  |
+| Check execution     | Time from quiet conversation to completed Run            |
+| Queue and jobs      | Oldest pending age, retries, dead letters                |
+| Repair status       | Time from external PR/Issue change to Finding update     |
+| Retention           | Time from expiry to physical deletion                    |
 
 ## Health checks and synthetic verification
 
@@ -32,11 +32,11 @@ Public request-facing deployments expose `GET /healthz` with `status`, `version`
 curl --fail --silent https://provon.example.com/healthz
 ```
 
-Use it for the Node process and the API/OTLP Workers. Pipeline, diagnostics, and maintenance
+Use it for the Node process and the API/OTLP Workers. Pipeline, checks, and maintenance
 Workers return plain `healthz: ok`; the warehouse Worker exposes `GET /health`.
 
 `/healthz` does not prove metadata queries, telemetry read/write, queue draining, provider
-reachability, diagnostics completion, or Connector actions. Add synthetic checks with a
+reachability, checks completion, or Connector actions. Add synthetic checks with a
 dedicated project:
 
 <Steps>
@@ -52,12 +52,12 @@ dedicated project:
   <Step title="Guard correlation">
     Send a Guard decision and correlate its `evaluationId` to the guard trace.
   </Step>
-  <Step title="Diagnostics">
-    Periodically run a deterministic diagnostic Rule over known evidence.
+  <Step title="Checks">
+    Periodically run a deterministic check rule over known evidence.
   </Step>
 </Steps>
 
-Keep synthetic data labeled and outside production diagnostic inputs where possible.
+Keep synthetic data labeled and outside production check inputs where possible.
 
 ## Monitor the pipeline
 
@@ -66,7 +66,7 @@ Keep synthetic data labeled and outside production diagnostic inputs where possi
 Capture stdout/stderr and alert on repeated error labels:
 
 `[ingest-worker]` · `[gateway-telemetry-worker]` · `[telemetry-summary-materialization]` ·
-`[diagnostics]` · `[finding-work-item-sync]` · `[data-retention]` ·
+`[checks]` · `[finding-work-item-sync]` · `[data-retention]` ·
 `[meta-store-maintenance]` · `[gateway-usage-reconciliation]`
 
 Also watch process restarts, filesystem free space, file descriptors, memory, CPU, and DuckDB
@@ -74,7 +74,7 @@ query latency.
 
 ### Cloudflare
 
-Monitor each deployment independently: API/OTLP/pipeline/diagnostics/maintenance errors; queue
+Monitor each deployment independently: API/OTLP/pipeline/checks/maintenance errors; queue
 backlog, oldest message age, retry exhaustion, and the ingest DLQ; maintenance cron success;
 Container starts/failures/write latency; Basin SQL errors; Basin Catalog append, compaction,
 snapshot-expiration, and retention failures; and D1/R2/KV/DO/Queue/Container usage.
@@ -270,6 +270,6 @@ cross-store references; resume only after end-to-end checks.
 - Synthetic API, Guard, and OTLP checks pass.
 - New version and configuration revision are recorded.
 - Current initialization baseline is prepared explicitly before the first release.
-- Evidence visibility and diagnostic latency stay within objectives.
+- Evidence visibility and check latency stay within objectives.
 - Retention and Basin Catalog maintenance completed successfully.
 - Previous artifact and rollback procedure remain available.

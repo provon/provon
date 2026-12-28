@@ -66,26 +66,25 @@ The dump should contain a `# == @provon/dsh` section with a `provon` row. Restar
 
 Open **Settings → Plugins → Provon**; the form is generated from the plugin Config schema. Changes apply on plugin reload when live patch reload is enabled, otherwise restart dsh. A key from `apiKeyEnv` is never written to the patch.
 
-| Setting           | Default                  | Purpose                                                                                                                                                               |
-| ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apiOrigin`       | `https://api.provon.dev` | Provon API and Workbench origin.                                                                                                                                      |
-| `otelOrigin`      | derived from `apiOrigin` | OTLP/HTTP origin; set when API and OTLP hosts differ.                                                                                                                 |
-| `apiKey`          | empty                    | Project key; prefer `apiKeyEnv` to keep it out of the patch.                                                                                                          |
-| `apiKeyEnv`       | `PROVON_API_KEY`         | Env var read when `apiKey` is empty.                                                                                                                                  |
-| `projectId`       | discovered               | Override when discovery is unavailable.                                                                                                                               |
-| `mode`            | `protect`                | `protect` enforces deny; `observe` records without blocking.                                                                                                          |
-| `guardEnabled`    | `true`                   | Evaluate `tools/pre-execute` calls.                                                                                                                                   |
-| `traceEnabled`    | `true`                   | Project dsh session events into traces.                                                                                                                               |
-| `traceContent`    | `full`                   | `full` includes message text and tool I/O; `summary` omits it.                                                                                                        |
-| `guardFailMode`   | `open`                   | API unreachable in `protect` mode: `open` allows, `closed` denies.                                                                                                    |
-| `guardTimeoutMs`  | `8000`                   | Decision budget for protect and background observe evaluations.                                                                                                       |
-| `flushIntervalMs` | `2000`                   | Batch and spool-drain interval.                                                                                                                                       |
-| `spoolDir`        | `$DSH_HOME/provon/spool` | Local queue for undeliverable batches.                                                                                                                                |
-| `workbenchUrl`    | `apiOrigin`              | Origin used by `/provon link`; set for split domains.                                                                                                                 |
-| `memoryMode`      | `inject`                 | `off` · `inject`. `inject` loads the workspace `MEMORY.md` baseline, runs per-turn recall, and reconciles it with the project store; `off` disables memory injection. |
-| `memoryFile`      | `MEMORY.md`              | Memory document path; relative to the session workspace or absolute.                                                                                                  |
+| Setting           | Default                  | Purpose                                                                                                                                                                    |
+| ----------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiOrigin`       | `https://api.provon.dev` | Provon API and Workbench origin.                                                                                                                                           |
+| `otelOrigin`      | derived from `apiOrigin` | OTLP/HTTP origin; set when API and OTLP hosts differ.                                                                                                                      |
+| `apiKey`          | empty                    | Project key; prefer `apiKeyEnv` to keep it out of the patch.                                                                                                               |
+| `apiKeyEnv`       | `PROVON_API_KEY`         | Env var read when `apiKey` is empty.                                                                                                                                       |
+| `projectId`       | discovered               | Override when discovery is unavailable.                                                                                                                                    |
+| `mode`            | `protect`                | `protect` enforces deny; `observe` records without blocking.                                                                                                               |
+| `guardEnabled`    | `true`                   | Evaluate `tools/pre-execute` calls.                                                                                                                                        |
+| `traceEnabled`    | `true`                   | Project dsh session events into traces.                                                                                                                                    |
+| `traceContent`    | `full`                   | `full` includes message text and tool I/O; `summary` omits it.                                                                                                             |
+| `guardFailMode`   | `open`                   | API unreachable in `protect` mode: `open` allows, `closed` denies.                                                                                                         |
+| `guardTimeoutMs`  | `8000`                   | Decision budget for protect and background observe evaluations.                                                                                                            |
+| `flushIntervalMs` | `2000`                   | Batch and spool-drain interval.                                                                                                                                            |
+| `spoolDir`        | `$DSH_HOME/provon/spool` | Local queue for undeliverable batches.                                                                                                                                     |
+| `workbenchUrl`    | `apiOrigin`              | Origin used by `/provon link`; set for split domains.                                                                                                                      |
+| `memoryMode`      | `inject`                 | `off` · `inject`. `inject` fetches the shared project memory context on the first `agent/pre-step` and injects it into the system prompt; `off` disables memory injection. |
 
-Memory delivery has two layers. A stable `MEMORY.md` baseline is frozen after a bounded file↔DB sync on the first `agent/pre-step` (the local file is injected even if the remote is slow), and a lean query-ranked recall block is recomputed locally on each turn from the full entry set, excluding baseline entries. Use `/provon remember [kind] <statement>` to add an entry, `/provon memories` to list numbered entries, `/provon forget <n>` to remove one locally, and `/provon forget <n> --global` to delete the shared project row with a server tombstone (it cannot be revived by sync or extraction). `/provon status` shows the last sync result. See [Memory injection](../memory/injection.md).
+Memory comes from the shared project library. On the first `agent/pre-step` the plugin fetches `GET /memories/context` once and freezes the bounded block for the session. Use `/provon remember [kind] <statement>` to add a memory to the shared library, `/provon memories` to list numbered active memories, and `/provon forget <n>` to delete one for everyone. Adding and deleting require a project key with `memory:write`. See [Memory injection](../memory/injection.md).
 
 ## Modes and decision budget
 
@@ -113,7 +112,7 @@ Guard evidence on the governed `execute_tool` span: `provon.guard.decision`, `mo
 - Turn root: `provon.permission.preset`, `provon.sandbox.mode`, `provon.approval.policy`; the real user goal (synthetic AGENTS.md/skill-catalog context excluded); `provon.conversation.completion_contract=either`.
 - Tool spans carry `provon.approval.*` and `provon.job.*` when dsh asked the human or started a background job.
 - `chat` spans keep private reasoning in `provon.dsh.reasoning`; `gen_ai.output.messages` holds visible text only. A non-zero bash `exit code: N` marks the tool span an error with `provon.tool.exit_code`.
-- `traceContent: summary` omits reasoning, tool contents, and error messages (span structure, model, usage, tool name, status, structured error types remain), so content/claim-based diagnosis loses evidence while failure repetition still works.
+- `traceContent: summary` omits reasoning, tool contents, and error messages (span structure, model, usage, tool name, status, structured error types remain), so content/claim-based check loses evidence while failure repetition still works.
 
 Batches flush at turn boundaries and every `flushIntervalMs`; a turn over 64 spans splits into 64-span uploads. Failed uploads write to `spoolDir` with user-only permissions and retry next interval or startup. The queue keeps at most 100 batches (oldest dropped first); a corrupt spool file is discarded.
 
@@ -181,7 +180,7 @@ Then install the bundle above and restart dsh.
 | No guard decision            | `guardEnabled` off, no `guard:invoke`, or Audit rule          | Use a default key; inspect the governed `execute_tool` span.                                             |
 | Session link missing/404     | Discovery failed or Workbench on another origin               | Set `projectId`; set `workbenchUrl` for split domains.                                                   |
 | Traces stay in spool         | Split API/OTLP domains or revoked key                         | Set `otelOrigin`; check `/provon` invalid-key state.                                                     |
-| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                | Review **Rules → Guardrails**; use `observe`/`open` while diagnosing.                                    |
+| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                | Review **Rules → Guardrails**; use `observe`/`open` while checking.                                      |
 | Duplicate decisions/spans    | Retired generated hooks remain                                | Delete the legacy `provon-*-plugin.mjs` files and patch rows described in Migrate; keep only the bundle. |
 | Guard adds latency           | Round-trip exceeds budget                                     | Move Provon closer; keep `guardTimeoutMs` within network budget (≥6000 semantic); or use `observe`.      |
 
@@ -190,7 +189,7 @@ Rotate a leaked key in **API keys**, then update the plugin secret or env var. T
 ## Next
 
 <CardGrid columns="3">
-  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Inject the workspace MEMORY.md snapshot into dsh sessions with file↔DB sync."/>
+  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Inject the shared project memory context into dsh sessions."/>
   <Card title="SDK overview" icon="plug" href="./sdks.md" desc="Typed TypeScript, Python, and Go clients for guard decisions."/>
   <Card title="Agent hooks" icon="terminal" href="./agent-hooks.md" desc="Hooks for Claude Code, Codex, Cursor, and more."/>
 </CardGrid>

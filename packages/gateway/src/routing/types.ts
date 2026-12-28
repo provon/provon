@@ -95,6 +95,7 @@ export interface GatewayRuntimeHints {
  * the planner and load balancer respectively.
  */
 export interface GatewayAutoRouterConfig {
+  /** Auto Router is on unless a project explicitly sets this to `false`. */
   enabled: boolean;
   allowedModels?: string[];
   /**

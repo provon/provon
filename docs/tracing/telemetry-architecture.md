@@ -23,7 +23,7 @@ flowchart LR
   C --> I
   I --> S["Staging + queue"] --> N["Normalize + project"] --> D["Trace store"]
   D --> SUM["Summaries"]
-  SUM --> X["Diagnosis → Findings"]
+  SUM --> X["Check → Findings"]
   SUM --> M["Memory extraction"]
 ```
 

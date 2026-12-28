@@ -1,18 +1,18 @@
-import { FINDING_SEVERITIES } from '@provon/diagnostics/types';
-import { REVIEWER_DISCOVERY_POLICIES } from '@provon/diagnostics/review/coverage';
-import { BUILTIN_LEXICON_TABLES } from '@provon/diagnostics/lexicon';
+import { FINDING_SEVERITIES } from '@provon/checks/types';
+import { REVIEWER_DISCOVERY_POLICIES } from '@provon/checks/review/coverage';
+import { BUILTIN_LEXICON_TABLES } from '@provon/checks/lexicon';
 import { jsonErrorResponse } from '../http/hono/responses.js';
 import { isRecord } from '../http/request/payload.js';
 
 /**
  * Strict wire validation for the unified Rules write boundary. The service
- * merges a diagnosis patch over the stored configuration, so only provided
+ * merges a check patch over the stored configuration, so only provided
  * fields are type-checked; every accepted value still has to be well-formed.
  * Malformed input is rejected with 400 instead of being silently coerced by the
  * normalizer (which is a storage projection, not a request validator).
  */
 
-export interface ParsedDiagnosisRulePatch {
+export interface ParsedCheckRulePatch {
   status?: 'enabled' | 'disabled';
   configuration?: Record<string, unknown>;
   expectedRevision?: number;
@@ -32,11 +32,11 @@ function finiteUnitNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
-/** Validates a PATCH body addressed at a diagnosis rule. */
-export function parseDiagnosisRulePatch(body: unknown): ParsedDiagnosisRulePatch | Response {
+/** Validates a PATCH body addressed at a check rule. */
+export function parseCheckRulePatch(body: unknown): ParsedCheckRulePatch | Response {
   if (!isRecord(body)) return invalid('Request body must be a JSON object.');
 
-  const patch: ParsedDiagnosisRulePatch = {};
+  const patch: ParsedCheckRulePatch = {};
   let provided = false;
 
   if (body['status'] !== undefined) {
@@ -84,7 +84,7 @@ function parseConfiguration(value: unknown): Record<string, unknown> | Response 
     configuration['keywords'] = value['keywords'];
   }
 
-  for (const field of ['minSignalScore', 'minDiagnosticConfidence'] as const) {
+  for (const field of ['minSignalScore', 'minCheckConfidence'] as const) {
     if (value[field] !== undefined) {
       if (!finiteUnitNumber(value[field])) {
         return invalid(`configuration.${field} must be a finite number between 0 and 1.`);
@@ -335,7 +335,7 @@ export function parseMemoryRulePatch(body: unknown): ParsedMemoryRulePatch | Res
           return invalid('configuration.focusPoints must be an array of strings.');
         }
         configuration[key] = value;
-      } else if (key === 'screeningModel' || key === 'extractionModel') {
+      } else if (key === 'extractionModel') {
         if (value !== null && typeof value !== 'string') {
           return invalid(`configuration.${key} must be a string or null.`);
         }
@@ -370,7 +370,7 @@ export function parseMemoryRulePatch(body: unknown): ParsedMemoryRulePatch | Res
  */
 export const RULE_PATCH_PARSERS = {
   guardrails: parseGuardrailRulePatch,
-  diagnosis: parseDiagnosisRulePatch,
+  checks: parseCheckRulePatch,
   memory: parseMemoryRulePatch,
 } as const;
 
@@ -379,7 +379,7 @@ export type RulePatchOwner = keyof typeof RULE_PATCH_PARSERS;
 export function parseRulePatch(
   owner: string,
   body: unknown,
-): ParsedGuardrailRulePatch | ParsedDiagnosisRulePatch | ParsedMemoryRulePatch | Response {
+): ParsedGuardrailRulePatch | ParsedCheckRulePatch | ParsedMemoryRulePatch | Response {
   const parse = RULE_PATCH_PARSERS[owner as RulePatchOwner];
   if (!parse) return invalid(`Unsupported rule family: ${owner}.`);
   return parse(body);

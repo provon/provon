@@ -1,4 +1,4 @@
-import type { FindingConversationOccurrence } from '@provon/diagnostics/findings/occurrences';
+import type { FindingConversationOccurrence } from '@provon/checks/findings/occurrences';
 
 export function bucketFindingDetectionCounts(
   occurrences: readonly FindingConversationOccurrence[],

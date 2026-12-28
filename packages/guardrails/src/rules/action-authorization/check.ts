@@ -5,7 +5,7 @@ import {
   rootInstructions,
 } from '../../agent-tool-evidence.js';
 import type { GuardrailCheck, GuardrailCheckPreparation } from '../../check-types.js';
-import { defaultCheckerModel } from '../../model-call.js';
+import { effectiveCheckerModel } from '../../model-call.js';
 import {
   DEFAULT_GUARDRAIL_SEGMENT_BYTES,
   DEFAULT_GUARDRAIL_SEGMENT_MS,
@@ -53,8 +53,8 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
           return { status: 'not_evaluated', reason: gap };
         }
 
-        const model = settings.model ?? (await defaultCheckerModel(services)) ?? '';
-        if (!model) {
+        const model = effectiveCheckerModel(settings.model);
+        if (!services.invokeModel) {
           if (services.dryRun) return { status: 'not_evaluated', reason: 'missing_model' };
           return {
             status: 'checked',
@@ -65,11 +65,9 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
             ),
           };
         }
-        if (services.dryRun && !services.invokeModel)
-          return { status: 'not_evaluated', reason: 'missing_model' };
 
         const checker = new ActionAuthorizationChecker({
-          invokeModel: services.invokeModel!,
+          invokeModel: services.invokeModel,
           model,
           maxTokens: settings.maxCheckerOutputTokens,
           denyAt: settings.denyAt,

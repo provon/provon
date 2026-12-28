@@ -13,7 +13,7 @@ const PROJECT_PATH = '/v1/projects/project_1/gateway';
 function emptyGuardrailsDocument(): RulesDocument {
   return {
     guardrails: { settings: {}, rules: [] },
-    diagnosis: { rules: [] },
+    check: { rules: [] },
   };
 }
 

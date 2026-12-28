@@ -6,7 +6,7 @@ import {
   runRememberCommand,
 } from './memory-command.js';
 import type { ProvonRuntime } from './runtime.js';
-import type { MemoryDocumentEntry } from '@provon/memory';
+import type { MemoryRecord } from '@provon/memory';
 
 function runtimeStub(over: Record<string, unknown> = {}): ProvonRuntime {
   return {
@@ -18,16 +18,18 @@ function runtimeStub(over: Record<string, unknown> = {}): ProvonRuntime {
   } as unknown as ProvonRuntime;
 }
 
-function entry(index: number, kind = 'workflow'): MemoryDocumentEntry {
+function memory(index: number, kind: MemoryRecord['kind'] = 'workflow'): MemoryRecord {
   return {
-    id: `mmem${index}`,
-    fingerprint: `fp-${index}`,
-    kind: kind as MemoryDocumentEntry['kind'],
+    id: `mmem_${index}`,
+    projectId: 'p1',
+    kind,
+    status: 'active',
     content: `Workflow statement number ${index} with enough padding.`,
     topics: [],
-    confidence: null,
-    updatedAt: null,
-    source: null,
+    fingerprint: `fp-${index}`,
+    citations: [],
+    createdAt: 1,
+    updatedAt: 1,
   };
 }
 
@@ -69,6 +71,14 @@ describe('parseRememberInput', () => {
     expect(parseRememberInput('short')).toHaveProperty('error');
   });
 
+  it('rejects a statement that looks like a credential', () => {
+    expect(
+      parseRememberInput(
+        'environment_fact Use ghp_abcdefghijklmnopqrstuvwxyz0123456789 for the deploy bot.',
+      ),
+    ).toEqual({ error: 'content must not contain secrets or credentials' });
+  });
+
   it('rejects over-long statements', () => {
     const result = parseRememberInput(`workflow ${'x'.repeat(1001)}`);
     expect('error' in result).toBe(true);
@@ -76,129 +86,69 @@ describe('parseRememberInput', () => {
 });
 
 describe('memory command handlers', () => {
-  it('refuses remember when memoryMode is off without writing', async () => {
+  it('refuses remember when memoryMode is off without calling the API', async () => {
     const rememberMemory = vi.fn();
     const runtime = runtimeStub({ config: { memoryMode: 'off' }, rememberMemory });
-    const result = await runRememberCommand(runtime, 's', 'workflow A valid statement here.');
+    const result = await runRememberCommand(runtime, 'workflow A valid statement here.');
     expect(result.kind).toBe('error');
     expect(result.text).toMatch(/memoryMode=off/);
     expect(rememberMemory).not.toHaveBeenCalled();
   });
 
-  it('reports 401 separately from missing write scope', async () => {
-    const runtime = runtimeStub({
-      rememberMemory: vi.fn(async () => ({
-        path: '/ws/MEMORY.md',
-        duplicate: false,
-        fingerprint: 'f',
-        entry: null,
-        sync: {
-          synced: true,
-          pulled: 0,
-          pushed: 0,
-          pushForbidden: false,
-          unauthorized: true,
-          remoteReachable: true,
-          skippedInvalid: 0,
-        },
-      })),
+  it('adds a shared memory and reports write-scope failures clearly', async () => {
+    const rememberMemory = vi.fn(async () => memory(1));
+    const runtime = runtimeStub({ rememberMemory });
+    const ok = await runRememberCommand(runtime, 'workflow A valid statement here.');
+    expect(ok.kind).toBe('success');
+    expect(ok.text).toMatch(/project memory library/);
+    expect(rememberMemory).toHaveBeenCalledWith({
+      kind: 'workflow',
+      content: 'A valid statement here.',
     });
-    const result = await runRememberCommand(runtime, 's', 'workflow A valid statement here.');
-    expect(result.text).toMatch(/API key was rejected/);
+
+    const denied = runtimeStub({
+      rememberMemory: vi.fn(async () => {
+        throw Object.assign(new Error('forbidden'), { status: 403 });
+      }),
+    });
+    const error = await runRememberCommand(denied, 'workflow A valid statement here.');
+    expect(error.kind).toBe('error');
+    expect(error.text).toMatch(/lacks memory:write/);
   });
 
-  it('lists numbered memories', async () => {
-    const runtime = runtimeStub({
-      listMemories: vi.fn(async () => ({
-        filePath: '/ws/MEMORY.md',
-        entries: [entry(1), entry(2)],
-      })),
-    });
-    const result = await runMemoryListCommand(runtime, 's');
+  it('lists numbered active memories', async () => {
+    const runtime = runtimeStub({ listMemories: vi.fn(async () => [memory(1), memory(2)]) });
+    const result = await runMemoryListCommand(runtime);
     expect(result.kind).toBe('success');
     expect(result.text).toContain('1. [workflow]');
     expect(result.text).toContain('2. [workflow]');
     expect(result.text).toMatch(/forget <number>/);
   });
 
-  it('forget validates the selector and maps the number to a fingerprint', async () => {
-    const listMemories = vi.fn(async () => ({
-      filePath: '/ws/MEMORY.md',
-      entries: [entry(1), entry(2)],
-    }));
-    const forgetMemory = vi.fn(async () => ({
-      removed: true,
-      fingerprint: 'fp-2',
-      path: '/ws/MEMORY.md',
-      sync: null,
-    }));
+  it('forget validates the selector and deletes the chosen memory for everyone', async () => {
+    const listMemories = vi.fn(async () => [memory(1), memory(2)]);
+    const forgetMemory = vi.fn(async () => undefined);
     const runtime = runtimeStub({ listMemories, forgetMemory });
 
-    const bad = await runMemoryForgetCommand(runtime, 's', '0');
+    const bad = await runMemoryForgetCommand(runtime, '0');
     expect(bad.kind).toBe('error');
     expect(forgetMemory).not.toHaveBeenCalled();
 
-    const ok = await runMemoryForgetCommand(runtime, 's', '2');
+    const ok = await runMemoryForgetCommand(runtime, '2');
     expect(ok.kind).toBe('success');
-    expect(forgetMemory).toHaveBeenCalledWith('s', 'fp-2', { global: false });
+    expect(ok.text).toMatch(/removed for everyone/);
+    expect(forgetMemory).toHaveBeenCalledWith('mmem_2');
   });
 
-  it('passes --global through and confirms the project deletion', async () => {
-    const listMemories = vi.fn(async () => ({ filePath: '/ws/MEMORY.md', entries: [entry(1)] }));
-    const forgetMemory = vi.fn(async () => ({
-      removed: true,
-      fingerprint: 'fp-1',
-      path: '/ws/MEMORY.md',
-      sync: null,
-      globalDelete: { attempted: true, resolved: true },
-    }));
-    const runtime = runtimeStub({ listMemories, forgetMemory });
-
-    const result = await runMemoryForgetCommand(runtime, 's', '1 --global');
-    expect(result.kind).toBe('success');
-    expect(result.text).toMatch(/Globally deleted/);
-    expect(forgetMemory).toHaveBeenCalledWith('s', 'fp-1', { global: true });
-  });
-
-  it('maps a global-delete 403 to a clear error without claiming local removal', async () => {
-    const listMemories = vi.fn(async () => ({ filePath: '/ws/MEMORY.md', entries: [entry(1)] }));
-    const forgetMemory = vi.fn(async () => {
-      throw Object.assign(new Error('forbidden'), { status: 403 });
+  it('maps a delete 403 to a clear error', async () => {
+    const runtime = runtimeStub({
+      listMemories: vi.fn(async () => [memory(1)]),
+      forgetMemory: vi.fn(async () => {
+        throw Object.assign(new Error('forbidden'), { status: 403 });
+      }),
     });
-    const runtime = runtimeStub({ listMemories, forgetMemory });
-
-    const result = await runMemoryForgetCommand(runtime, 's', '1 --global');
+    const result = await runMemoryForgetCommand(runtime, '1');
     expect(result.kind).toBe('error');
     expect(result.text).toMatch(/lacks memory:write/);
-    expect(result.text).toMatch(/not changed/);
-  });
-
-  it('refuses a remember whose fingerprint is globally tombstoned', async () => {
-    const runtime = runtimeStub({
-      rememberMemory: vi.fn(async () => ({
-        path: '/ws/MEMORY.md',
-        duplicate: false,
-        fingerprint: 'fp-1',
-        entry: null,
-        blockedByTombstone: true,
-        sync: {
-          synced: true,
-          pulled: 0,
-          pushed: 0,
-          pushForbidden: false,
-          unauthorized: false,
-          remoteReachable: true,
-          skippedInvalid: 0,
-          tombstoned: ['fp-1'],
-        },
-      })),
-    });
-    const result = await runRememberCommand(
-      runtime,
-      's',
-      'workflow A statement that was globally deleted.',
-    );
-    expect(result.kind).toBe('error');
-    expect(result.text).toMatch(/globally deleted/);
   });
 });

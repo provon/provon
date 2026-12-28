@@ -27,20 +27,21 @@ flowchart LR
 
 ## Choose an API
 
-| Need                                                | Reference                                                               | Auth capability                          |
-| --------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------- |
-| Synchronous allow/deny/ask for a pending tool call  | [SDKs](../connect/sdks.md) · [wire contract](./guardrail-evaluation.md) | `guard:invoke`                           |
-| Export traces, logs, metrics via OTLP/HTTP          | [OTLP/HTTP](./otlp.md)                                                  | `telemetry:ingest`                       |
-| Search traces and inspect spans                     | [Traces](./traces.md)                                                   | `telemetry:read`                         |
-| Query normalized logs and metrics                   | [Telemetry](./telemetry.md)                                             | `telemetry:read`                         |
-| Build/query dashboards                              | [Dashboards](./dashboards.md)                                           | `workspace:read`                         |
-| Look up normalized evidence fields                  | [Attribute reference](./tracing-attributes.md)                          | —                                        |
-| Review Findings or schedule diagnostic Runs         | [Findings](./findings.md)                                               | `diagnostics:read` / `diagnostics:write` |
-| Read/revise project memories                        | [Memory](./memories.md)                                                 | `memory:read` / `memory:write`           |
-| Orgs, projects, keys, model settings, unified Rules | [Workspace](./workspace.md)                                             | see page                                 |
-| Resolve/override model token prices                 | [Model Pricing](./model-pricing.md)                                     | `model-pricing:read/write`               |
-| Run model-comparison Playgrounds                    | [Playground](./playground.md)                                           | `models:manage`                          |
-| Service health                                      | [`GET /healthz`](#health-check)                                         | none                                     |
+| Need                                                | Reference                                                               | Auth capability                |
+| --------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------ |
+| Synchronous allow/deny/ask for a pending tool call  | [SDKs](../connect/sdks.md) · [wire contract](./guardrail-evaluation.md) | `guard:invoke`                 |
+| Export traces, logs, metrics via OTLP/HTTP          | [OTLP/HTTP](./otlp.md)                                                  | `telemetry:ingest`             |
+| Search traces and inspect spans                     | [Traces](./traces.md)                                                   | `telemetry:read`               |
+| Query normalized logs and metrics                   | [Telemetry](./telemetry.md)                                             | `telemetry:read`               |
+| Build/query dashboards                              | [Dashboards](./dashboards.md)                                           | `workspace:read`               |
+| Look up normalized evidence fields                  | [Attribute reference](./tracing-attributes.md)                          | —                              |
+| Preview rules or schedule check runs                | [Checks](./checks.md)                                                   | `checks:read` / `checks:write` |
+| Review Findings or hand off a repair                | [Findings](./findings.md)                                               | `checks:read` / `checks:write` |
+| Read/revise project memories                        | [Memory](./memories.md)                                                 | `memory:read` / `memory:write` |
+| Orgs, projects, keys, model settings, unified Rules | [Workspace](./workspace.md)                                             | see page                       |
+| Resolve/override model token prices                 | [Model Pricing](./model-pricing.md)                                     | `model-pricing:read/write`     |
+| Run model-comparison Playgrounds                    | [Playground](./playground.md)                                           | `models:manage`                |
+| Service health                                      | [`GET /healthz`](#health-check)                                         | none                           |
 
 ## Base URLs
 
@@ -77,24 +78,24 @@ The complete key capability vocabulary (single source of truth in `@provon/auth`
 | `telemetry:ingest`    | OTLP trace/log/metric writes                                    | Yes         |
 | `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads       | Yes         |
 | `guard:invoke`        | Synchronous guard decisions and guardrail profile/dry-run reads | Yes         |
-| `rules:read`          | Read the unified Rules document (guardrails, diagnosis, memory) | Yes         |
+| `rules:read`          | Read the unified Rules document (guardrails, checks, memory)    | Yes         |
 | `memory:read`         | Memory list, context, and record reads                          | Yes         |
 | `gateway:invoke`      | LLM Gateway proxy and real-time model invocations               | Yes         |
 | `model-pricing:read`  | Resolved model prices and match checks                          | Yes         |
-| `diagnostics:read`    | Finding, diagnostic Rule, and settings reads                    | Yes         |
+| `checks:read`         | Finding, check rule, and settings reads                         | Yes         |
 | `workspace:read`      | Organization/project discovery and model-settings reads         | Yes         |
 | `rules:write`         | Configure, reset, and revise Rules                              | No          |
-| `memory:write`        | Upsert (`/sync`), revise, and delete memories                   | Yes         |
+| `memory:write`        | Add, revise, and delete memories                                | Yes         |
 | `gateway:manage`      | Provider key and model-binding writes (Settings → Models)       | No          |
 | `model-pricing:write` | Project model price overrides                                   | No          |
-| `diagnostics:write`   | Runs, backfills, Finding review, repair handoff                 | No          |
+| `checks:write`        | Runs, backfills, Finding review, repair handoff                 | No          |
 | `workspace:write`     | Supported project configuration writes                          | No          |
 | `models:manage`       | Playground canvas, Agent column, and Execution writes           | No          |
 | `mcp:invoke`          | MCP proxy tool invocation                                       | No          |
 | `mcp:manage`          | MCP server/tool catalog and policy management                   | No          |
 
 Keys created without an explicit `capabilities` list receive the ten default capabilities marked
-**Yes** (including `memory:write` for the MEMORY.md sync). Grant only what the workload needs;
+**Yes** (including `memory:write` for adding and curating memories). Grant only what the workload needs;
 the other mutation capabilities must be requested explicitly.
 
 ## Public and project-qualified paths

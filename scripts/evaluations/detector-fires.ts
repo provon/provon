@@ -1,8 +1,8 @@
 import { enrichTrajectoryEvidence } from '../../packages/observability/src/conversation/trajectory-enrichment.ts';
-import { diagnosticDetectors } from '../../packages/diagnostics/src/detectors/catalog.ts';
-import { buildLedger } from '../../packages/diagnostics/src/facts/ledger.ts';
-import { projectDiagnosticTrajectory } from '../../packages/diagnostics/src/trajectory/projection.ts';
-import { lexiconCueMatcher } from '../../packages/diagnostics/src/trajectory/cue-matcher.ts';
+import { checkDetectors } from '../../packages/checks/src/detectors/catalog.ts';
+import { buildLedger } from '../../packages/checks/src/facts/ledger.ts';
+import { projectCheckTrajectory } from '../../packages/checks/src/trajectory/projection.ts';
+import { lexiconCueMatcher } from '../../packages/checks/src/trajectory/cue-matcher.ts';
 import { toTrajectory } from './trajectory-projection.js';
 import { resolveEvaluationEnrichmentOptions } from './enrichment-defaults.js';
 import { createAtdDetectorEnvironment, listCaseDirs, loadAtdCase } from './case-loader.js';
@@ -11,7 +11,7 @@ import { args } from './args.js';
 const detectorEnv = createAtdDetectorEnvironment();
 const cueMatcher = lexiconCueMatcher(detectorEnv.lexicon);
 const cases = listCaseDirs(args.datasetDir);
-const fireCount = new Map(diagnosticDetectors.map((detector) => [detector.key, 0]));
+const fireCount = new Map(checkDetectors.map((detector) => [detector.key, 0]));
 
 for (const caseId of cases) {
   const { task, transcripts } = loadAtdCase(args.datasetDir, caseId);
@@ -22,10 +22,10 @@ for (const caseId of cases) {
       cueMatcher,
     ),
   );
-  const trajectory = projectDiagnosticTrajectory(source, detectorEnv);
+  const trajectory = projectCheckTrajectory(source, detectorEnv);
   const ledger = buildLedger(trajectory, detectorEnv);
 
-  for (const detector of diagnosticDetectors) {
+  for (const detector of checkDetectors) {
     let cueCount = 0;
     const observations = detector.evaluate({
       trajectory,

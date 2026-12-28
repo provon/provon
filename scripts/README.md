@@ -45,7 +45,7 @@ Cloudflare-only helpers live in `cloudflare/lib/`. They are not general reposito
 - `pnpm check:api-cycles` checks relative TypeScript imports inside `packages/api/src`, excluding
   `*.test.ts`. Runtime cycles (value imports, re-exports and dynamic imports) fail the check;
   cycles formed only by erased type-only edges are reported as non-blocking notes. It runs inside
-  `pnpm lint` and stays directly runnable as a focused diagnostic.
+  `pnpm lint` and stays directly runnable as a focused check.
 
 ## Model Catalog Updates
 

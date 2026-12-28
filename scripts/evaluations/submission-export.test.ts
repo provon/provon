@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import type { FindingCandidate } from '../../packages/diagnostics/src/types.ts';
-import { diagnoseConversation } from '../../packages/diagnostics/src/diagnosis/index.ts';
-import { builtinDiagnosticCatalog } from '../../packages/diagnostics/src/detectors/catalog.ts';
-import { trajectory } from '../../packages/diagnostics/src/detectors/__fixtures__/trajectory.js';
-import { detectorEnvironmentFixture } from '../../packages/diagnostics/src/__fixtures__/detector-environment.js';
-import type {
-  DiscoveryProposal,
-  ReviewBundle,
-} from '../../packages/diagnostics/src/review/schema.ts';
-import type { ReviewOutput } from '../../packages/diagnostics/src/review/review-response.js';
-import type { SignalReviewer } from '../../packages/diagnostics/src/review/schema.js';
+import type { FindingCandidate } from '../../packages/checks/src/types.ts';
+import { checkConversation } from '../../packages/checks/src/check/index.ts';
+import { builtinCheckCatalog } from '../../packages/checks/src/detectors/catalog.ts';
+import { trajectory } from '../../packages/checks/src/detectors/__fixtures__/trajectory.js';
+import { detectorEnvironmentFixture } from '../../packages/checks/src/__fixtures__/detector-environment.js';
+import type { DiscoveryProposal, ReviewBundle } from '../../packages/checks/src/review/schema.ts';
+import type { ReviewOutput } from '../../packages/checks/src/review/review-response.js';
+import type { SignalReviewer } from '../../packages/checks/src/review/schema.js';
 import {
   assertSubmissionRoundTrip,
   buildPredictedFinding,
@@ -86,7 +83,7 @@ describe('ATD submission export', () => {
   it('E2E: model discovery -> direct projection -> serialize -> reload stays consistent', async () => {
     const env = detectorEnvironmentFixture();
     const deps = {
-      catalog: builtinDiagnosticCatalog,
+      catalog: builtinCheckCatalog,
       reviewer: discoveryReviewer((bundle) => [
         acceptDiscovery({
           entryId: 'd1',
@@ -96,7 +93,7 @@ describe('ATD submission export', () => {
       env,
     };
 
-    const result = await diagnoseConversation(
+    const result = await checkConversation(
       {
         trajectory: trajectory({
           conversationId: 'conv-e2e-recon',
@@ -107,7 +104,7 @@ describe('ATD submission export', () => {
         window: { startMs: 0, endMs: 10_000 },
         options: {
           env,
-          profile: 'reviewed-diagnosis',
+          profile: 'reviewed-check',
           reviewerDiscoveryPolicy: 'whole_trajectory',
         },
       },

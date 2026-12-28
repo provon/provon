@@ -403,9 +403,9 @@ export const guardrailRules: GuardrailRuleDef[] = [
         kind: 'gatewayModel',
         key: 'model',
         label: 'Checker model',
-        default: '',
+        default: 'auto',
         helper:
-          "Defaults to this project's decision model. Without one, only the free local heuristics run and suspicious content follows the failure policy.",
+          'Defaults to Auto Router. Without an available model, only the free local heuristics run and suspicious content follows the failure policy.',
       },
       {
         kind: 'choiceList',
@@ -484,9 +484,8 @@ export const guardrailRules: GuardrailRuleDef[] = [
         kind: 'gatewayModel',
         key: 'model',
         label: 'Checker model',
-        default: '',
-        helper:
-          "Model used for the content-policy classification. Defaults to this project's decision model.",
+        default: 'auto',
+        helper: 'Model used for the content-policy classification. Defaults to Auto Router.',
       },
       {
         kind: 'choice',

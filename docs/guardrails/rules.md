@@ -83,7 +83,7 @@ The profile document holds the rule list plus family settings (parallel checks, 
 policy, evidence capture), with no project-wide mode. Replacing the whole profile is the supported
 programmatic path — preserve existing rules. Single-rule `PATCH` needs `expectedRevision`; stale
 revisions return `409 RULE_REVISION_CONFLICT`. Full contract:
-[Workspace API](../api/workspace.md#unified-rules). The same API serves [diagnosis](../findings/rules.md)
+[Workspace API](../api/workspace.md#unified-rules). The same API serves [check](../checks/rules.md)
 and [memory](../memory/rules.md) families.
 
 ## Validation and evidence

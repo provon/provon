@@ -1,0 +1,1068 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  TASK_RUNNER_HEARTBEAT_INTERVAL_MS,
+  AGENT_TASK_CLAIM_WAIT_MAX_MS,
+  MAX_AGENT_TASK_QUESTION_LENGTH,
+  primaryTaskSourceFolder,
+  type TaskRunnerCapabilities,
+  type AgentTaskRunClaim,
+} from '@provon/tasks/tasks';
+import { createAgentDiscovery } from '../agent-hooks/agent-discovery.js';
+import { dshBundlePresent, installDshPlugin } from '../agent-hooks/dsh-plugin.js';
+import { CliApiError, CliConfigError, errorMessage } from '../cli-errors.js';
+import type { CliRuntime } from '../cli-runtime.js';
+import { resolveApiClientOptions } from '../api-client/auth.js';
+import { connectedAgentIds } from './agent-connections.js';
+import {
+  buildTaskPrompt,
+  DISPATCHABLE_AGENTS,
+  dispatchableAgentIds,
+  type DetectedDispatchableAgent,
+  type DispatchableAgentAdapter,
+} from './agents.js';
+import { RunnerApi, type RunnerMessagePayload } from './api.js';
+import { collectTaskChanges } from './task-changes.js';
+import { GitPushStatus } from './git-push-status.js';
+import {
+  captureGitBaseCommit,
+  resolveTaskSourceFolders,
+  taskProcessEnv,
+  type ResolvedTaskSourceFolders,
+} from './task-folders.js';
+import {
+  appendLogLine,
+  deviceIdentity,
+  ensureRunnerDirs,
+  isRecordedProcess,
+  liveRunnerProcess,
+  readActiveTasks,
+  readRunnerKeys,
+  readRunnerState,
+  removeFile,
+  runnerPaths,
+  writeActiveTasks,
+  writePidRecord,
+  writeRunnerKeys,
+  writeRunnerState,
+  type ActiveTaskRecord,
+  type TaskRunnerState,
+  type RunnerPaths,
+} from './state.js';
+
+export interface TaskRunnerOptions {
+  runtime: CliRuntime;
+  version: string;
+  foreground?: boolean;
+  profileNames?: string[];
+  agentIds?: string[];
+  deviceName?: string;
+  projectIdOverride?: string;
+}
+
+export interface TaskRunnerSummary {
+  deviceId: string;
+  deviceName: string;
+  profiles: Record<string, { projectId: string; runners: Record<string, string> }>;
+}
+
+interface ProfileInput {
+  name: string;
+  projectId: string;
+  apiUrl: string;
+  credentialType: 'project_api_key' | 'user_access';
+  credentialToken: string;
+}
+
+interface RunnerSlot {
+  profileName: string;
+  projectId: string;
+  apiUrl: string;
+  api: RunnerApi;
+  token: string;
+  adapter: DispatchableAgentAdapter;
+  command: string;
+  runnerId: string;
+  wakeSeq: number;
+  abort: AbortController;
+  requestCancel: (runId: string) => void;
+}
+
+/**
+ * Capabilities of the project key the runner provisions for itself: it claims
+ * and reports tasks, and the agent's in-process Provon plugin uses the same key
+ * for guard decisions and trace ingestion on this machine.
+ */
+const RUNNER_KEY_CAPABILITIES = ['tasks:run', 'guard:invoke', 'telemetry:ingest'] as const;
+
+const MESSAGE_FLUSH_INTERVAL_MS = 500;
+const MESSAGE_FLUSH_BATCH = 20;
+const CANCEL_GRACE_MS = 5_000;
+const CLAIM_RETRY_DELAY_MS = 2_000;
+/** Minimum spacing between empty claims, in case a server or proxy answers without long-polling. */
+const CLAIM_MIN_IDLE_MS = 500;
+/** Heartbeat cadence while a task is executing so cancel requests arrive within seconds. */
+const ACTIVE_TASK_HEARTBEAT_INTERVAL_MS = 2_000;
+const HEARTBEAT_TICK_MS = 1_000;
+const MAX_STDERR_CHARS = 4_000;
+const MAX_MESSAGE_TEXT_CHARS = 8_000;
+
+/**
+ * Runs the local task runner until `signal` aborts.
+ *
+ * For every credential profile it resolves the project credential (creating a
+ * `Runner (<device>)` project key for user-access profiles), registers one
+ * runner per dispatchable agent connected to that project, then claims and
+ * executes tasks while heartbeating their liveness.
+ */
+export async function runTaskRunner(
+  options: TaskRunnerOptions,
+  signal: AbortSignal,
+): Promise<TaskRunnerSummary> {
+  const env = options.runtime.env;
+  const paths = runnerPaths(env);
+  await ensureRunnerDirs(paths);
+  // One live runner per state directory: a second process would share the
+  // runner registration and overwrite the active-task records.
+  const live = await liveRunnerProcess(paths);
+  if (live && live.record.pid !== process.pid) {
+    throw new CliConfigError(
+      'runner.already_running',
+      `A task runner is already running for this state directory (pid ${live.record.pid}). Stop it with "provon runner stop" first.`,
+    );
+  }
+  const log = (message: string) => {
+    void appendLogLine(paths.log, message);
+    if (options.foreground) options.runtime.stderr(`${message}\n`);
+  };
+  const logInfo = (message: string) => {
+    log(message);
+  };
+
+  const previousState = await readRunnerState(paths);
+  const { deviceId, deviceName } = deviceIdentity(paths, env, previousState, options.deviceName);
+
+  const profileInputs = await resolveProfiles(options, logInfo);
+  if (profileInputs.length === 0) {
+    const message =
+      'No authenticated project profile is available. Run "provon auth login" or "provon auth token set --project <id>".';
+    logInfo(message);
+    throw new CliConfigError('runner.no_profiles', message);
+  }
+
+  const adapters = detectDispatchableAgents(options.agentIds, logInfo);
+  if (adapters.length === 0) {
+    const message = `No dispatchable agent CLI was found on this machine (supported: ${dispatchableAgentIds().join(', ')}).`;
+    logInfo(message);
+    throw new CliConfigError('runner.no_agents', message);
+  }
+
+  const keyStore = await readRunnerKeys(paths);
+  const slots: RunnerSlot[] = [];
+  const profileState: Record<string, { projectId: string; runners: Record<string, string> }> = {};
+  let state: TaskRunnerState = {
+    version: 1,
+    deviceId,
+    deviceName,
+    pid: process.pid,
+    entry: process.argv[1] ?? '',
+    cliVersion: options.version,
+    startedAt: Date.now(),
+    profiles: {},
+  };
+
+  const persistState = async () => {
+    for (const slot of slots) {
+      const entry = (profileState[slot.profileName] ??= { projectId: slot.projectId, runners: {} });
+      entry.runners[slot.adapter.id] = slot.runnerId;
+    }
+    state = { ...state, profiles: profileState };
+    await writeRunnerState(paths, state);
+  };
+
+  let connectedAgentAvailable = false;
+  for (const profile of profileInputs) {
+    const connected = connectedAgentIds(profile.projectId);
+    const profileAdapters = adapters.filter(({ adapter }) => connected.has(adapter.id));
+    for (const { adapter } of adapters) {
+      if (!connected.has(adapter.id)) {
+        logInfo(`agent ${adapter.id}: not connected to project ${profile.projectId}; skipped`);
+      }
+    }
+    if (profileAdapters.length === 0) {
+      logInfo(`profile ${profile.name}: no connected agent for project ${profile.projectId}`);
+      continue;
+    }
+    connectedAgentAvailable = true;
+    const api = new RunnerApi({ apiUrl: profile.apiUrl, fetchImpl: options.runtime.fetchImpl });
+    let token: string;
+    try {
+      token = await resolveRunnerToken(profile, api, deviceName, keyStore, paths);
+    } catch (error) {
+      logInfo(`profile ${profile.name}: credential setup failed: ${errorMessage(error)}`);
+      continue;
+    }
+    profileState[profile.name] = { projectId: profile.projectId, runners: {} };
+    for (const { adapter, command } of profileAdapters) {
+      try {
+        const registered = await registerRunner(
+          api,
+          token,
+          profile.projectId,
+          deviceId,
+          deviceName,
+          adapter,
+        );
+        const slot: RunnerSlot = {
+          profileName: profile.name,
+          projectId: profile.projectId,
+          apiUrl: profile.apiUrl,
+          api,
+          token,
+          adapter,
+          command,
+          runnerId: registered.runner.id,
+          wakeSeq: registered.runner.wake_seq,
+          abort: new AbortController(),
+          requestCancel: () => undefined,
+        };
+        slots.push(slot);
+        profileState[profile.name]!.runners[adapter.id] = slot.runnerId;
+        logInfo(
+          `registered runner ${slot.runnerId} for ${adapter.id} on ${deviceName} (profile ${profile.name})`,
+        );
+      } catch (error) {
+        if (
+          profile.credentialType === 'user_access' &&
+          error instanceof CliApiError &&
+          (error.status === 401 || error.status === 403)
+        ) {
+          // A stored runner key may have been revoked; mint a fresh one once.
+          delete keyStore.keys[profile.name];
+          await writeRunnerKeys(paths, keyStore);
+          try {
+            token = await resolveRunnerToken(profile, api, deviceName, keyStore, paths);
+            const registered = await registerRunner(
+              api,
+              token,
+              profile.projectId,
+              deviceId,
+              deviceName,
+              adapter,
+            );
+            const slot: RunnerSlot = {
+              profileName: profile.name,
+              projectId: profile.projectId,
+              apiUrl: profile.apiUrl,
+              api,
+              token,
+              adapter,
+              command,
+              runnerId: registered.runner.id,
+              wakeSeq: registered.runner.wake_seq,
+              abort: new AbortController(),
+              requestCancel: () => undefined,
+            };
+            slots.push(slot);
+            profileState[profile.name]!.runners[adapter.id] = slot.runnerId;
+            logInfo(
+              `registered runner ${slot.runnerId} for ${adapter.id} on ${deviceName} (profile ${profile.name})`,
+            );
+            continue;
+          } catch (retryError) {
+            logInfo(
+              `profile ${profile.name}: register ${adapter.id} failed after key rotation: ${errorMessage(retryError)}`,
+            );
+            continue;
+          }
+        }
+        logInfo(
+          `profile ${profile.name}: register ${adapter.id} failed: ${describeRegisterError(error)}`,
+        );
+      }
+    }
+  }
+
+  if (slots.length === 0) {
+    const message = connectedAgentAvailable
+      ? 'No task runner could be registered. Check that the project key carries the tasks:run capability.'
+      : 'No connected agent was found for the configured project. Connect an agent in the Workbench or run "provon hook install" / "provon plugin install dsh", then start the runner again.';
+    logInfo(message);
+    throw new CliConfigError(
+      connectedAgentAvailable ? 'runner.registration_failed' : 'runner.no_connected_agents',
+      message,
+    );
+  }
+
+  await persistState();
+  await writePidRecord(paths, {
+    pid: process.pid,
+    entry: state.entry,
+    cliVersion: options.version,
+    startedAt: state.startedAt,
+  });
+  ensureDshPluginInstalled(slots, logInfo);
+
+  const activeTasks: ActiveTaskRecord[] = [];
+  const persistActiveTasks = async () => {
+    await writeActiveTasks(paths, activeTasks);
+  };
+  await recoverLeftoverTasks(slots, paths, logInfo);
+
+  let shuttingDown = false;
+  const workers = slots.map((slot) =>
+    runSlotWorker({
+      slot,
+      paths,
+      env,
+      signal,
+      activeTasks,
+      persistActiveTasks,
+      isShuttingDown: () => shuttingDown,
+      log: logInfo,
+    }),
+  );
+
+  const heartbeatLoop = runHeartbeatLoop(
+    slots,
+    paths,
+    keyStore,
+    deviceId,
+    deviceName,
+    logInfo,
+    signal,
+    persistState,
+    () => activeTasks.length > 0,
+  );
+
+  await waitForAbort(signal);
+  shuttingDown = true;
+  for (const slot of slots) slot.abort.abort();
+  await Promise.race([Promise.allSettled([...workers, heartbeatLoop]), delay(15_000)]);
+  for (const slot of slots) {
+    await slot.api.deregister(slot.token, slot.projectId, slot.runnerId).catch(() => undefined);
+  }
+  await writeActiveTasks(paths, []);
+  await removeFile(paths.pid);
+  await writeRunnerState(paths, { ...state, pid: 0 });
+  logInfo('runner stopped');
+  return { deviceId, deviceName, profiles: profileState };
+}
+
+async function resolveProfiles(
+  options: TaskRunnerOptions,
+  log: (message: string) => void,
+): Promise<ProfileInput[]> {
+  const env = options.runtime.env;
+  const config = await options.runtime.authStore.read(env);
+  const activeProfile = config?.activeProfile ?? 'default';
+  const requested = options.profileNames?.filter(Boolean) ?? [];
+  const names =
+    requested.length > 0
+      ? requested
+      : config && Object.keys(config.profiles).length > 0
+        ? Object.keys(config.profiles)
+        : [activeProfile];
+  const profiles: ProfileInput[] = [];
+  for (const name of names) {
+    try {
+      const resolved = await resolveApiClientOptions({
+        profile: name,
+        ...(options.projectIdOverride ? { projectId: options.projectIdOverride } : {}),
+        env,
+        fetchImpl: options.runtime.fetchImpl,
+        authStore: options.runtime.authStore,
+      });
+      if (!resolved.projectId) {
+        log(`profile ${name}: no project id configured; skipped`);
+        continue;
+      }
+      profiles.push({
+        name,
+        projectId: resolved.projectId,
+        apiUrl: resolved.apiUrl,
+        credentialType: resolved.credentialType,
+        credentialToken: resolved.accessToken,
+      });
+    } catch (error) {
+      log(`profile ${name}: ${errorMessage(error)}`);
+    }
+  }
+  return profiles;
+}
+
+function detectDispatchableAgents(
+  agentIds: string[] | undefined,
+  log: (message: string) => void,
+): DetectedDispatchableAgent[] {
+  const discovery = createAgentDiscovery();
+  const wanted = agentIds?.filter(Boolean) ?? [];
+  const adapters = DISPATCHABLE_AGENTS.filter(
+    (adapter) => wanted.length === 0 || wanted.includes(adapter.id),
+  );
+  const detected: DetectedDispatchableAgent[] = [];
+  for (const adapter of adapters) {
+    const result = discovery.resolve(adapter.target);
+    if (result.cli) {
+      detected.push({ adapter, command: result.cli });
+    } else {
+      log(`agent ${adapter.id}: CLI not found on this machine; skipped`);
+    }
+  }
+  return detected;
+}
+
+async function resolveRunnerToken(
+  profile: ProfileInput,
+  api: RunnerApi,
+  deviceName: string,
+  keyStore: Awaited<ReturnType<typeof readRunnerKeys>>,
+  paths: RunnerPaths,
+): Promise<string> {
+  if (profile.credentialType === 'project_api_key') return profile.credentialToken;
+  const existing = keyStore.keys[profile.name];
+  if (
+    existing &&
+    existing.projectId === profile.projectId &&
+    existing.apiUrl === profile.apiUrl &&
+    RUNNER_KEY_CAPABILITIES.every((capability) => existing.capabilities?.includes(capability))
+  ) {
+    return existing.apiKey;
+  }
+  const name = `Runner (${deviceName})`;
+  const created = await api.createProjectApiKey(profile.credentialToken, profile.projectId, {
+    name,
+    capabilities: [...RUNNER_KEY_CAPABILITIES],
+  });
+  if (existing && existing.projectId === profile.projectId) {
+    // The stored key predates the plugin capabilities; retire it once replaced.
+    await api
+      .revokeProjectApiKey(profile.credentialToken, profile.projectId, existing.keyId)
+      .catch(() => undefined);
+  }
+  keyStore.keys[profile.name] = {
+    keyId: created.id,
+    apiKey: created.secretKey,
+    name,
+    projectId: profile.projectId,
+    apiUrl: profile.apiUrl,
+    capabilities: [...RUNNER_KEY_CAPABILITIES],
+  };
+  await writeRunnerKeys(paths, keyStore);
+  return created.secretKey;
+}
+
+/**
+ * Dispatched DeepSeek Harness tasks run through the headless profile; make
+ * sure it carries the Provon plugin so guard decisions and traces cover that
+ * work. Per-task connection settings are supplied by the runner patch file.
+ */
+function ensureDshPluginInstalled(slots: RunnerSlot[], log: (message: string) => void): void {
+  const slot = slots.find((candidate) => candidate.adapter.provonPluginConfig);
+  if (!slot || dshBundlePresent('headless')) return;
+  try {
+    installDshPlugin({
+      profile: 'headless',
+      apiKey: slot.token,
+      apiOrigin: slot.apiUrl,
+      projectId: slot.projectId,
+    });
+    log('installed the Provon plugin into the dsh headless profile for dispatched tasks');
+  } catch (error) {
+    log(
+      `could not install the Provon plugin into the dsh headless profile: ${errorMessage(error)}`,
+    );
+  }
+}
+
+/** Writes the adapter's plugin config overlay for one task and returns its path. */
+async function writeProvonPluginPatch(
+  slot: RunnerSlot,
+  paths: RunnerPaths,
+): Promise<string | undefined> {
+  const content = slot.adapter.provonPluginConfig?.({
+    apiUrl: slot.apiUrl,
+    apiKey: slot.token,
+    projectId: slot.projectId,
+  });
+  if (!content) return undefined;
+  const profile = slot.profileName.replace(/[^A-Za-z0-9._-]/g, '_');
+  const file = join(paths.dir, `provon-plugin-${profile}-${slot.adapter.id}.yml`);
+  await writeFile(file, content, { mode: 0o600 });
+  return file;
+}
+
+function registerRunner(
+  api: RunnerApi,
+  token: string,
+  projectId: string,
+  deviceId: string,
+  deviceName: string,
+  adapter: DispatchableAgentAdapter,
+) {
+  const capabilities: TaskRunnerCapabilities = { models: adapter.models };
+  return api.registerRunner(token, projectId, {
+    device_id: deviceId,
+    device_name: deviceName,
+    agent: adapter.id,
+    agent_version: null,
+    capabilities,
+  });
+}
+
+function describeRegisterError(error: unknown): string {
+  if (error instanceof CliApiError && (error.status === 401 || error.status === 403)) {
+    return `${errorMessage(error)} — the project API key needs the tasks:run capability; create one with "provon api-keys create --name \\"Runner (${'<hostname>'})\\" --capabilities tasks:run" and pass it via "provon auth token set --project <id>".`;
+  }
+  return errorMessage(error);
+}
+
+async function recoverLeftoverTasks(
+  slots: RunnerSlot[],
+  paths: RunnerPaths,
+  log: (message: string) => void,
+): Promise<void> {
+  const leftovers = await readActiveTasks(paths);
+  if (leftovers.length === 0) return;
+  for (const record of leftovers) {
+    if (record.pid) {
+      // A recorded pid is only a number; signal it only while it still is the
+      // agent process this runner spawned.
+      if (await isRecordedProcess(record.pid, record.pidStartedAt)) {
+        killProcessGroup(record.pid, 'SIGTERM');
+      } else {
+        log(
+          `leftover process ${record.pid} is gone or no longer the recorded agent; not signalling it`,
+        );
+      }
+    }
+    const slot = slots.find((candidate) => candidate.runnerId === record.runnerId);
+    if (!slot) continue;
+    await slot.api
+      .failRun(
+        slot.token,
+        slot.projectId,
+        slot.runnerId,
+        record.runId,
+        'runner_restarted',
+        'The task runner restarted before the task finished.',
+      )
+      .catch((error: unknown) => {
+        log(`could not settle leftover run ${record.runId}: ${errorMessage(error)}`);
+      });
+  }
+  await writeActiveTasks(paths, []);
+}
+
+interface SlotWorkerContext {
+  slot: RunnerSlot;
+  paths: RunnerPaths;
+  env: Record<string, string | undefined>;
+  signal: AbortSignal;
+  activeTasks: ActiveTaskRecord[];
+  persistActiveTasks: () => Promise<void>;
+  isShuttingDown: () => boolean;
+  log: (message: string) => void;
+}
+
+async function runSlotWorker(context: SlotWorkerContext): Promise<void> {
+  const { slot, signal, log } = context;
+  while (!signal.aborted) {
+    if (slot.abort.signal.aborted) {
+      slot.abort = new AbortController();
+    }
+    const claimSignal = AbortSignal.any([signal, slot.abort.signal]);
+    const claimStartedAt = Date.now();
+    let claim;
+    try {
+      claim = await slot.api.claimRuns(
+        slot.token,
+        slot.projectId,
+        slot.runnerId,
+        {
+          max_runs: 1,
+          wait_ms: AGENT_TASK_CLAIM_WAIT_MAX_MS,
+          since_wake_seq: slot.wakeSeq,
+          held_run_ids: [],
+        },
+        claimSignal,
+      );
+    } catch (error) {
+      if (signal.aborted) return;
+      log(`claim failed for ${slot.adapter.id}: ${errorMessage(error)}`);
+      await delay(CLAIM_RETRY_DELAY_MS, signal);
+      continue;
+    }
+    slot.wakeSeq = claim.wake_seq;
+    const run = claim.runs[0];
+    if (!run) {
+      if (Date.now() - claimStartedAt < CLAIM_MIN_IDLE_MS) {
+        await delay(CLAIM_MIN_IDLE_MS, signal);
+      }
+      continue;
+    }
+    log(`run ${run.id} received by runner ${slot.runnerId} (${slot.adapter.id})`);
+    await executeTask(context, run);
+  }
+}
+
+async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): Promise<void> {
+  const { slot, paths, env, activeTasks, persistActiveTasks, isShuttingDown, log, signal } =
+    context;
+  // Follow-up runs of the same task work in the same bound project folders and,
+  // when the adapter supports it, continue the previous agent session.
+  const baseFile = join(paths.tasks, `${run.task_id}.base`);
+  const questionFile = join(paths.tasks, `${run.task_id}.question.txt`);
+  const activeRecord: ActiveTaskRecord = {
+    runId: run.id,
+    runnerId: slot.runnerId,
+    agent: slot.adapter.id,
+    workspaceDir: primaryTaskSourceFolder(run.source_folders)?.path ?? '',
+    pid: null,
+    startedAt: Date.now(),
+  };
+  activeTasks.push(activeRecord);
+  await persistActiveTasks();
+
+  const cleanup = async () => {
+    slot.requestCancel = () => undefined;
+    await rm(questionFile, { force: true }).catch(() => undefined);
+    const index = activeTasks.indexOf(activeRecord);
+    if (index >= 0) activeTasks.splice(index, 1);
+    await persistActiveTasks();
+  };
+
+  const preparationCancel = new AbortController();
+  const preparationSignal = AbortSignal.any([signal, preparationCancel.signal]);
+  slot.requestCancel = (runId: string) => {
+    if (runId === run.id) preparationCancel.abort();
+  };
+  try {
+    await slot.api.startRun(slot.token, slot.projectId, slot.runnerId, run.id);
+  } catch (error) {
+    log(`run ${run.id}: start rejected: ${errorMessage(error)}`);
+    await cleanup();
+    return;
+  }
+
+  await rm(questionFile, { force: true }).catch(() => undefined);
+  let provonPluginPatchPath: string | undefined;
+  let resolvedFolders: ResolvedTaskSourceFolders;
+  let baseCommit: string | null = null;
+  let preparationFailure = 'source_folder_unavailable';
+  try {
+    resolvedFolders = await resolveTaskSourceFolders({ folders: run.source_folders, env });
+    activeRecord.workspaceDir = resolvedFolders.primaryDir;
+    const recordedBase = await readFile(baseFile, 'utf8')
+      .then((value) => value.trim())
+      .catch(() => '');
+    if (recordedBase) {
+      baseCommit = recordedBase;
+    } else {
+      baseCommit = await captureGitBaseCommit({ directory: resolvedFolders.primaryDir, env });
+      if (baseCommit) {
+        await writeFile(baseFile, baseCommit, { mode: 0o600 }).catch(() => undefined);
+      }
+    }
+    preparationFailure = 'plugin_config_failed';
+    provonPluginPatchPath = await writeProvonPluginPatch(slot, paths);
+    preparationSignal.throwIfAborted();
+  } catch (error) {
+    const outcome = preparationCancel.signal.aborted
+      ? slot.api.cancelRunAck(slot.token, slot.projectId, slot.runnerId, run.id)
+      : slot.api.failRun(
+          slot.token,
+          slot.projectId,
+          slot.runnerId,
+          run.id,
+          signal.aborted ? 'runner_shutdown' : preparationFailure,
+          signal.aborted ? 'The task runner stopped before the task started.' : errorMessage(error),
+        );
+    await outcome.catch((cause: unknown) => {
+      log(`run ${run.id}: preparation report failed: ${errorMessage(cause)}`);
+    });
+    await cleanup();
+    return;
+  }
+  const workspaceDir = resolvedFolders.primaryDir;
+  const prompt = buildTaskPrompt({
+    prompt: run.prompt,
+    contextRefs: run.context_refs,
+    sourceFolders: resolvedFolders.folders,
+    questionFilePath: questionFile,
+  });
+  const pendingMessages: RunnerMessagePayload[] = [];
+  let nextSeq = 1;
+  let lastSessionId: string | undefined;
+  let lastFinalText: string | undefined;
+  let streamError: string | undefined;
+  let stderrTail = '';
+  let cancelled = false;
+  let stdoutBuffer = '';
+  const gitPush = new GitPushStatus();
+
+  const flushMessages = async () => {
+    if (pendingMessages.length === 0) return;
+    const batch = pendingMessages.splice(0, pendingMessages.length);
+    await slot.api
+      .reportMessages(slot.token, slot.projectId, slot.runnerId, run.id, batch)
+      .catch((error: unknown) => {
+        log(`run ${run.id}: message report failed: ${errorMessage(error)}`);
+      });
+  };
+
+  const recordEvent = (kind: RunnerMessagePayload['kind'], payload: Record<string, unknown>) => {
+    gitPush.observe(kind, payload);
+    pendingMessages.push({ seq: nextSeq, kind, payload: truncatePayload(payload) });
+    nextSeq += 1;
+    if (pendingMessages.length >= MESSAGE_FLUSH_BATCH) void flushMessages();
+  };
+
+  recordEvent('session', { cwd: workspaceDir });
+  const invocation = slot.adapter.buildInvocation({
+    command: slot.command,
+    prompt,
+    model: run.model,
+    reasoningEffort: run.reasoning_effort,
+    workspaceDir,
+    ...(run.resume_session_id ? { resumeSessionId: run.resume_session_id } : {}),
+    ...(provonPluginPatchPath ? { provonPluginPatchPath } : {}),
+  });
+
+  let child: ChildProcess;
+  try {
+    const baseEnv = taskProcessEnv(env);
+    const childEnv = slot.adapter.launchEnvironment?.(baseEnv) ?? baseEnv;
+    child = spawn(invocation.command, invocation.args, {
+      cwd: workspaceDir,
+      env: childEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    });
+  } catch (error) {
+    await slot.api
+      .failRun(
+        slot.token,
+        slot.projectId,
+        slot.runnerId,
+        run.id,
+        'spawn_failed',
+        `Could not start ${slot.adapter.label}: ${errorMessage(error)}`,
+      )
+      .catch(() => undefined);
+    await cleanup();
+    return;
+  }
+  activeRecord.pid = child.pid ?? null;
+  activeRecord.pidStartedAt = child.pid ? Date.now() : undefined;
+
+  const flushTimer = setInterval(() => {
+    void flushMessages();
+  }, MESSAGE_FLUSH_INTERVAL_MS);
+
+  const killChild = (signalName: NodeJS.Signals) => {
+    if (!child.pid) return;
+    if (process.platform === 'win32') {
+      child.kill(signalName);
+    } else {
+      killProcessGroup(child.pid, signalName);
+    }
+  };
+
+  const cancelHandler = () => {
+    if (cancelled) return;
+    cancelled = true;
+    killChild('SIGTERM');
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) killChild('SIGKILL');
+    }, CANCEL_GRACE_MS).unref();
+  };
+  slot.requestCancel = (runId: string) => {
+    if (runId === run.id) cancelHandler();
+  };
+  const onShutdown = () => {
+    if (child.exitCode === null && child.signalCode === null) killChild('SIGTERM');
+  };
+  signal.addEventListener('abort', onShutdown, { once: true });
+  if (preparationCancel.signal.aborted) cancelHandler();
+  else if (signal.aborted) onShutdown();
+
+  child.stdout?.setEncoding('utf8');
+  child.stdout?.on('data', (chunk: string) => {
+    stdoutBuffer += chunk;
+    let newline = stdoutBuffer.indexOf('\n');
+    while (newline !== -1) {
+      const line = stdoutBuffer.slice(0, newline);
+      stdoutBuffer = stdoutBuffer.slice(newline + 1);
+      newline = stdoutBuffer.indexOf('\n');
+      if (!line.trim()) continue;
+      const parsed = slot.adapter.parseLine(line);
+      if (!parsed) continue;
+      if (parsed.sessionId) lastSessionId = parsed.sessionId;
+      if (parsed.finalText !== undefined) lastFinalText = parsed.finalText;
+      if (parsed.error) streamError = parsed.error;
+      for (const event of parsed.events) recordEvent(event.kind, event.payload);
+    }
+  });
+  child.stderr?.setEncoding('utf8');
+  child.stderr?.on('data', (chunk: string) => {
+    stderrTail = `${stderrTail}${chunk}`.slice(-MAX_STDERR_CHARS);
+  });
+
+  const startedAt = Date.now();
+  const exitPromise = new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+    error?: Error;
+  }>((resolve) => {
+    child.once('error', (error) => resolve({ code: null, signal: null, error }));
+    child.once('close', (code, closeSignal) => resolve({ code, signal: closeSignal }));
+  });
+  await persistActiveTasks();
+  const exit = await exitPromise;
+  signal.removeEventListener('abort', onShutdown);
+  clearInterval(flushTimer);
+  if (stdoutBuffer.trim()) {
+    const parsed = slot.adapter.parseLine(stdoutBuffer);
+    if (parsed) {
+      if (parsed.sessionId) lastSessionId = parsed.sessionId;
+      if (parsed.finalText !== undefined) lastFinalText = parsed.finalText;
+      if (parsed.error) streamError = parsed.error;
+      for (const event of parsed.events) recordEvent(event.kind, event.payload);
+    }
+  }
+  await flushMessages();
+  slot.requestCancel = () => undefined;
+
+  const durationMs = Date.now() - startedAt;
+  const checkpointFor = async () => {
+    const head = baseCommit ? await captureGitBaseCommit({ directory: workspaceDir, env }) : null;
+    return {
+      exit_code: exit.code,
+      duration_ms: durationMs,
+      ...(baseCommit ? { base_commit: baseCommit } : {}),
+      ...(head ? { head_commit: head } : {}),
+      ...(lastSessionId ? { session_id: lastSessionId } : {}),
+    };
+  };
+  try {
+    if (cancelled) {
+      await slot.api
+        .cancelRunAck(slot.token, slot.projectId, slot.runnerId, run.id)
+        .catch((error: unknown) => {
+          log(`run ${run.id}: cancel ack failed: ${errorMessage(error)}`);
+        });
+    } else if (isShuttingDown() || signal.aborted) {
+      await slot.api
+        .failRun(
+          slot.token,
+          slot.projectId,
+          slot.runnerId,
+          run.id,
+          'runner_shutdown',
+          'The task runner stopped before the task finished.',
+          await checkpointFor(),
+        )
+        .catch(() => undefined);
+    } else if (exit.error || exit.code !== 0 || streamError) {
+      const reason = gitPush.isTerminalAuthenticationFailure
+        ? 'git_push_authentication'
+        : exit.error
+          ? 'spawn_failed'
+          : streamError
+            ? 'agent_error'
+            : 'agent_exit_nonzero';
+      const message =
+        streamError ??
+        (exit.error
+          ? `Could not start ${slot.adapter.label}: ${errorMessage(exit.error)}`
+          : stderrTail.trim() ||
+            `${slot.adapter.label} exited with code ${exit.code ?? 'unknown'}.`);
+      await slot.api
+        .failRun(
+          slot.token,
+          slot.projectId,
+          slot.runnerId,
+          run.id,
+          reason,
+          message,
+          await checkpointFor(),
+        )
+        .catch((error: unknown) => {
+          log(`run ${run.id}: fail report failed: ${errorMessage(error)}`);
+        });
+    } else {
+      const question = await readQuestionText(questionFile);
+      if (question) {
+        const reported = await slot.api
+          .askQuestion(slot.token, slot.projectId, slot.runnerId, run.id, question, {
+            ...(await checkpointFor()),
+            ...(lastFinalText ? { text: lastFinalText.slice(0, MAX_MESSAGE_TEXT_CHARS) } : {}),
+          })
+          .catch((error: unknown) => {
+            log(`run ${run.id}: question report failed: ${errorMessage(error)}`);
+            return null;
+          });
+        if (reported) {
+          log(
+            reported.question.status === 'answered'
+              ? `run ${run.id} question was answered by Provon`
+              : `run ${run.id} is waiting for a team answer`,
+          );
+        }
+      } else if (gitPush.isTerminalAuthenticationFailure) {
+        await slot.api
+          .failRun(
+            slot.token,
+            slot.projectId,
+            slot.runnerId,
+            run.id,
+            'git_push_authentication',
+            'Git rejected authentication during the last push.',
+            await checkpointFor(),
+          )
+          .catch((error: unknown) => {
+            log(`run ${run.id}: could not report blocked push: ${errorMessage(error)}`);
+          });
+      } else {
+        const changes = baseCommit
+          ? await collectTaskChanges({
+              directory: workspaceDir,
+              baseCommit,
+              env,
+            }).catch((error: unknown) => {
+              log(`run ${run.id}: could not collect folder changes: ${errorMessage(error)}`);
+              return undefined;
+            })
+          : undefined;
+        await slot.api
+          .completeRun(slot.token, slot.projectId, slot.runnerId, run.id, {
+            exit_code: exit.code,
+            duration_ms: durationMs,
+            ...(baseCommit ? { base_commit: baseCommit } : {}),
+            ...(lastSessionId ? { session_id: lastSessionId } : {}),
+            ...(lastFinalText ? { text: lastFinalText.slice(0, MAX_MESSAGE_TEXT_CHARS) } : {}),
+            ...(changes ? { changes } : {}),
+          })
+          .catch((error: unknown) => {
+            log(`run ${run.id}: complete report failed: ${errorMessage(error)}`);
+          });
+      }
+    }
+  } finally {
+    await cleanup();
+    log(
+      `run ${run.id} finished (${cancelled ? 'cancelled' : exit.code === 0 ? 'completed' : 'failed'})`,
+    );
+  }
+}
+
+/** The one question the agent wrote for the team, if it stopped to ask. */
+async function readQuestionText(file: string): Promise<string | null> {
+  const raw = await readFile(file, 'utf8').catch(() => null);
+  const text = raw?.trim() ?? '';
+  return text ? text.slice(0, MAX_AGENT_TASK_QUESTION_LENGTH) : null;
+}
+
+async function runHeartbeatLoop(
+  slots: RunnerSlot[],
+  paths: RunnerPaths,
+  keyStore: Awaited<ReturnType<typeof readRunnerKeys>>,
+  deviceId: string,
+  deviceName: string,
+  log: (message: string) => void,
+  signal: AbortSignal,
+  persistState: () => Promise<void>,
+  hasActiveTasks: () => boolean,
+): Promise<void> {
+  let lastHeartbeatAt = Date.now();
+  while (!signal.aborted) {
+    await delay(HEARTBEAT_TICK_MS, signal);
+    if (signal.aborted) return;
+    const now = Date.now();
+    const interval = hasActiveTasks()
+      ? ACTIVE_TASK_HEARTBEAT_INTERVAL_MS
+      : TASK_RUNNER_HEARTBEAT_INTERVAL_MS;
+    if (now - lastHeartbeatAt < interval) continue;
+    lastHeartbeatAt = now;
+    for (const slot of slots) {
+      try {
+        const result = await slot.api.heartbeat(slot.token, slot.projectId, slot.runnerId);
+        for (const runId of result.cancel_run_ids) slot.requestCancel(runId);
+      } catch (error) {
+        if (error instanceof CliApiError && error.status === 404) {
+          try {
+            const registered = await registerRunner(
+              slot.api,
+              slot.token,
+              slot.projectId,
+              deviceId,
+              deviceName,
+              slot.adapter,
+            );
+            slot.runnerId = registered.runner.id;
+            slot.wakeSeq = registered.runner.wake_seq;
+            slot.abort.abort();
+            await persistState();
+            log(`runner for ${slot.adapter.id} re-registered as ${slot.runnerId}`);
+          } catch (registerError) {
+            log(
+              `runner re-registration failed for ${slot.adapter.id}: ${errorMessage(registerError)}`,
+            );
+          }
+          continue;
+        }
+        if (error instanceof CliApiError && error.status === 401 && slot.profileName) {
+          // Stored runner key revoked: forget it so the next start re-provisions.
+          delete keyStore.keys[slot.profileName];
+          await writeRunnerKeys(paths, keyStore);
+        }
+        log(`heartbeat failed for runner ${slot.runnerId}: ${errorMessage(error)}`);
+      }
+    }
+  }
+}
+
+function truncatePayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(payload)) {
+    result[key] =
+      typeof value === 'string' && value.length > MAX_MESSAGE_TEXT_CHARS
+        ? `${value.slice(0, MAX_MESSAGE_TEXT_CHARS)}…`
+        : value;
+  }
+  return result;
+}
+
+function killProcessGroup(pid: number, signalName: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signalName);
+  } catch {
+    try {
+      process.kill(pid, signalName);
+    } catch {
+      // The process already exited.
+    }
+  }
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+
+function waitForAbort(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+}

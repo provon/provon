@@ -25,7 +25,7 @@ describe('trace summary projection', () => {
     expect(duckdb).toContain(
       `(status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM`,
     );
-    expect(duckdbQuery.params).toContain('provon.diagnostics');
+    expect(duckdbQuery.params).toContain('provon.checks');
     expect(duckdb).toContain('sum(coalesce(input_tokens, 0))');
     expect(duckdb).toContain('__trace_root_rank');
     expect(duckdb).toContain('AS root_span_id');

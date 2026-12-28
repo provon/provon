@@ -72,7 +72,10 @@ function input(
     value: {
       opts: {
         plugins,
-        modelInvoker: { chat, decide: chat, resolveDefaultDecisionModel: async () => null },
+        modelInvoker: {
+          chat,
+          decide: chat,
+        },
       },
       now: Date.now,
       maxResponseCaptureBytes: 1_000_000,

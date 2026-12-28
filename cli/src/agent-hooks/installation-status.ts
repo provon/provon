@@ -7,6 +7,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { agentCatalogEntryByTarget } from '@provon/agent-catalog';
 import { createAgentDiscovery } from './agent-discovery.js';
 import { hookComponentPath } from './agent-paths.js';
 import { ANTIGRAVITY_HOOK_SET } from './antigravity.js';
@@ -77,23 +78,9 @@ export interface HookTargetStatus extends HookConfigurationStatus {
  * Provon-owned). OpenCode/Pi/OMP generate one plugin file per component, so the
  * ownership marker plus the file itself is their evidence.
  */
-const SHARED_CONFIG_TARGETS: ReadonlySet<TargetName> = new Set([
-  'claude',
-  'codex',
-  'cursor',
-  'codebuddy',
-  'droid',
-  'qwen',
-  'qoder',
-  'antigravity',
-  'copilot',
-  'hermes',
-  'kimi',
-  'zcode',
-  'minimax',
-  'trae',
-  'workbuddy',
-]);
+function hasSharedHookConfig(target: TargetName): boolean {
+  return agentCatalogEntryByTarget(target)?.capabilities.hookStorage === 'config-file';
+}
 
 export function hookInstallationStatuses(
   projectDir?: string,
@@ -158,7 +145,7 @@ function hookConfigurationStatus(
   if (projectDir && !hasProjectHookConfig(target)) return emptyHookConfiguration();
   const guardPath = hookComponentPath(target, 'guard', projectDir, configDir);
   const tracePath = hookComponentPath(target, 'trace', projectDir, configDir);
-  if (SHARED_CONFIG_TARGETS.has(target)) {
+  if (hasSharedHookConfig(target)) {
     const commands = guardPath ? sharedConfigCommands(target, guardPath) : [];
     const guard = { installed: commands.some(isComponentCommand('guard')), path: guardPath };
     const trace = { installed: commands.some(isComponentCommand('trace')), path: tracePath };
@@ -315,7 +302,7 @@ function readJsonObjectAt(source: string, start: number): Record<string, unknown
  */
 export function guardTraceCompanionWarnings(statuses: readonly HookTargetStatus[]): string[] {
   return statuses.flatMap((status) => {
-    if (status.target === 'dsh') return [];
+    if (agentCatalogEntryByTarget(status.target)?.capabilities.hookConfig === 'plugin') return [];
     const configurations = status.editions.length
       ? status.editions
       : [{ ...status, edition: null }];
@@ -390,7 +377,7 @@ export function probeInstalledHookCommands(projectDir?: string): HookCommandHeal
     target,
     guard: { path: file },
   } of hookInstallationStatuses(projectDir)) {
-    if (!SHARED_CONFIG_TARGETS.has(target) || !file) continue;
+    if (!hasSharedHookConfig(target) || !file) continue;
     for (const command of sharedConfigCommands(target, file)) {
       if (seen.has(command)) continue;
       seen.add(command);

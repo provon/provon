@@ -43,7 +43,7 @@ export interface GatewayTraceCaptureConfig {
 /**
  * The generic trace capability ships no opinionated outcome rules.
  * Capability-owned evidence rules are projected in by the API runtime resolver
- * from each capability's evidence policy; diagnostic rules come from the
+ * from each capability's evidence policy; check rules come from the
  * observability settings. An empty baseline means `filtered` with no
  * configured signal retains nothing rather than silently re-adding domain
  * rules.
@@ -53,7 +53,7 @@ export const DEFAULT_GATEWAY_TRACE_CAPTURE_FILTERS: readonly GatewayTraceCapture
 /**
  * Neutral engine fallback used only when no projected config reaches the
  * capture evaluator. Production traffic always receives the resolver projection
- * (master mode + diagnostic filters + capability evidence). Hooks, the SDK and
+ * (master mode + check filters + capability evidence). Hooks, the SDK and
  * the DSH plugin upload their own traces and are not governed by this setting.
  */
 export function defaultGatewayTraceCaptureConfig(): GatewayTraceCaptureConfig {

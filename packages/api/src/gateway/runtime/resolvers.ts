@@ -1,4 +1,5 @@
 import {
+  gatewayAutoRouterEnabled,
   normalizeGatewayConfig,
   normalizeGatewaySecret,
   findGatewayProviderSecret,
@@ -132,7 +133,7 @@ export function createGatewayRoutingResolver(
     if (input.runtimeSnapshot) return resolveSnapshot(input);
     const config = await loadConfig(options, input.requestContext.projectId, now(), ttlMs);
     if (!config) return null;
-    const runtimeTargets = config.autoRouter?.enabled
+    const runtimeTargets = gatewayAutoRouterEnabled(config)
       ? await cachedValue({
           cache: targets,
           key: cacheKey(input.requestContext.organizationId, input.requestContext.projectId),

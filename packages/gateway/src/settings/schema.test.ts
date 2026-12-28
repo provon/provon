@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultGatewayTraceCaptureConfig } from '../telemetry/trace-capture.js';
 import {
+  gatewayAutoRouterEnabled,
   mergeGatewaySecrets,
   normalizeGatewayConfig,
   normalizeGatewaySecret,
@@ -131,7 +132,7 @@ describe('Gateway settings secrets', () => {
     });
   });
 
-  it('defaults observability trace capture to filtered with no diagnostic filters', () => {
+  it('defaults observability trace capture to filtered with no check filters', () => {
     const defaults = defaultGatewayTraceCaptureConfig();
     expect(defaults).toEqual({ mode: 'filtered', filters: [] });
     for (const config of [
@@ -266,6 +267,13 @@ describe('normalizeGatewayConfig routing policy', () => {
     });
 
     expect(normalized.routingPolicy).toBeUndefined();
+  });
+
+  it('enables Auto Router unless a project explicitly disables it', () => {
+    expect(gatewayAutoRouterEnabled({})).toBe(true);
+    expect(gatewayAutoRouterEnabled(null)).toBe(true);
+    expect(gatewayAutoRouterEnabled({ autoRouter: { enabled: true } })).toBe(true);
+    expect(gatewayAutoRouterEnabled({ autoRouter: { enabled: false } })).toBe(false);
   });
 
   it('normalizes model policies through the routing model policy normalizer', () => {

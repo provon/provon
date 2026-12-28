@@ -19,7 +19,7 @@ import {
   startMetaStoreMaintenanceLoop,
   startUsageReceiptMaintenanceLoop,
 } from './background/maintenance.js';
-import { startDiagnosticsLoop, startFindingWorkItemSyncLoop } from './background/analysis.js';
+import { startChecksLoop, startFindingWorkItemSyncLoop } from './background/analysis.js';
 import { startWebhookDeliveryLoop } from './background/webhooks.js';
 import { createOpenTelemetryJobObserver } from './background/scheduler/job-telemetry.js';
 import type { PeriodicTaskHandle } from './background/scheduler/periodic-task.js';
@@ -61,10 +61,8 @@ export function createBackgroundServices(
     : undefined;
   const jobObserver = createOpenTelemetryJobObserver();
   const coordinatorLease = opts.coordinatorLease;
-  const diagnostics = {
-    ...(opts.runtime.diagnosticRuleService
-      ? { diagnosticRuleService: opts.runtime.diagnosticRuleService }
-      : {}),
+  const checks = {
+    ...(opts.runtime.checkRuleService ? { checkRuleService: opts.runtime.checkRuleService } : {}),
   };
   const guardrailFindingRecorder =
     opts.analysisStores.ruleStore && opts.analysisStores.findingStore
@@ -85,7 +83,7 @@ export function createBackgroundServices(
   let usageReceiptMaintenanceLoop: PeriodicTaskHandle | null = null;
   let gatewayUsageStaleReservationLoop: PeriodicTaskHandle | null = null;
   let findingWorkItemSyncLoop: PeriodicTaskHandle | null = null;
-  let diagnosticsLoop: PeriodicTaskHandle | null = null;
+  let checksLoop: PeriodicTaskHandle | null = null;
   let metaStoreMaintenanceLoop: PeriodicTaskHandle | null = null;
   let webhookDeliveryLoop: PeriodicTaskHandle | null = null;
 
@@ -161,7 +159,7 @@ export function createBackgroundServices(
                 traceSummaryMaterializationQueue: opts.runtime.traceSummaryMaterializationQueue,
               }
             : {}),
-          ...diagnostics,
+          ...checks,
           ...(guardrailFindingRecorder ? { guardrailFindingRecorder } : {}),
           ...(memoryRecorder ? { memoryExtractionRecorder: memoryRecorder } : {}),
         },
@@ -192,10 +190,10 @@ export function createBackgroundServices(
           opts.config.background.findingWorkItemSync.intervalMs,
         ),
       );
-      diagnosticsLoop = startDiagnosticsLoop(
-        opts.runtime.diagnosticRuleProcessor,
-        opts.resources.stateBackends.conversationDiagnosticTasks,
-        opts.config.background.diagnostics,
+      checksLoop = startChecksLoop(
+        opts.runtime.checkRuleProcessor,
+        opts.resources.stateBackends.conversationCheckTasks,
+        opts.config.background.checks,
         jobObserver,
       );
       webhookDeliveryLoop = startWebhookDeliveryLoop(
@@ -231,7 +229,7 @@ export function createBackgroundServices(
         usageReceiptMaintenanceLoop,
         gatewayUsageStaleReservationLoop,
         findingWorkItemSyncLoop,
-        diagnosticsLoop,
+        checksLoop,
         metaStoreMaintenanceLoop,
         webhookDeliveryLoop,
       ]),

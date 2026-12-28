@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Finding } from '@provon/diagnostics/findings/finding';
+import type { Finding } from '@provon/checks/findings/finding';
 import { createWorkerWebhookRuntime } from './webhooks.js';
 
 function uniq(prefix: string): string {
@@ -53,7 +53,7 @@ function sampleFinding(): Finding {
     firstSeenAt: Date.now() - 5000,
     lastSeenAt: Date.now(),
     conversationOccurrences: [],
-    diagnosticAnchor: null,
+    checkAnchor: null,
     evidenceWindow: { startMs: 1, endMs: 2 },
     analysisRevision: 'rev',
     evidenceSnapshotRevision: null,

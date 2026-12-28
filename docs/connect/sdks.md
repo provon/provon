@@ -1,5 +1,5 @@
 ---
-description: Official Provon SDKs — TypeScript (@provon/sdk), Python (provon), and Go (github.com/provon/provon/sdk/go) clients for the public HTTP API grouped by route family: guard, memories, and traces.
+description: 'Official Provon SDKs — TypeScript (@provon/sdk), Python (provon), and Go (github.com/provon/provon/sdk/go) clients for the public HTTP API grouped by route family: guard, memories, and traces.'
 updated: 2026-12-24
 ---
 
@@ -44,7 +44,7 @@ flowchart LR
 | Ask policy          | `onAsk`: `'deny'` (default), `'return'`                                      | `on_ask`: `"deny"` (default), `"return"`                                     | `OnAsk`: `AskPolicyDeny` (default), `AskPolicyReturn`                                |
 | Conversation state  | `guard.session({ conversationId })` with compare-and-set `GuardSessionStore` | `client.guard.session(conversation_id=...)` with CAS store                   | `client.Guard.Session(...)` with CAS store                                           |
 | Raw envelope        | `guard.decideEnvelope(envelope, options?)`                                   | `client.guard.decide_envelope(envelope, ...)`                                | `client.Guard.DecideEnvelope(ctx, envelope, ...)`                                    |
-| Memories            | `memories.context/list/search/sync/get/update/delete`                        | `client.memories.context/list/search/sync/get/update/delete`                 | `client.Memories.Context/List/Search/Sync/Get/Update/Delete`                         |
+| Memories            | `memories.context/list/create/get/update/delete`                             | `client.memories.context/list/create/get/update/delete`                      | `client.Memories.Context/List/Create/Get/Update/Delete`                              |
 | Traces              | `traces.ingest/ingestBytes/list/get/spans`                                   | `client.traces.ingest/ingest_bytes/list/get/spans`                           | `client.Traces.Ingest/IngestBytes/List/Get/Spans`                                    |
 | Decision evidence   | `recordDecision` (default on) plus `traceId` / `parentSpanId`                | `record_decision` plus `trace_id` / `parent_span_id`                         | `WithRecordDecision` plus `TraceID` / `ParentSpanID`                                 |
 | Per-call transport  | `signal`, `timeoutMs`, `headers`, `projectId`                                | `timeout`, `headers`, `project_id`                                           | `context.Context`, `Headers`, `ProjectID`                                            |
@@ -59,7 +59,7 @@ All three SDKs authenticate with `Authorization: Bearer <project_api_key>` and d
 
 > [!NOTE]
 > All three SDKs cover the memory management routes and the trace ingest/read routes directly, and
-> validate responses strictly before returning typed objects. For file-first agent injection, see
+> validate responses strictly before returning typed objects. For session-start memory context, see
 > [Memory injection](../memory/injection.md).
 
 ## Not writing code?

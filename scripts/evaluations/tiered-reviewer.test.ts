@@ -5,9 +5,9 @@ import type {
   ReviewSignalView,
   SignalVerdict,
   SignalVerdictDecision,
-} from '../../packages/diagnostics/src/review/schema.js';
-import type { ReviewOutput } from '../../packages/diagnostics/src/review/review-response.js';
-import type { SignalReviewer } from '../../packages/diagnostics/src/review/schema.js';
+} from '../../packages/checks/src/review/schema.js';
+import type { ReviewOutput } from '../../packages/checks/src/review/review-response.js';
+import type { SignalReviewer } from '../../packages/checks/src/review/schema.js';
 
 function makeBundle(signalIds: readonly string[]): ReviewBundle {
   return {
@@ -65,7 +65,7 @@ describe('TieredSignalReviewer', () => {
     const full = reviewerThat(() => output([]));
     const reviewer = new TieredSignalReviewer({ fast, full });
 
-    const result = await reviewer.evaluate({ bundle: makeBundle(['s1']) });
+    const result = await reviewer.evaluate({ bundle: makeBundle(['s1']), model: 'judge' });
 
     expect(fast.calls).toHaveLength(1);
     expect(full.calls).toHaveLength(0);
@@ -82,7 +82,7 @@ describe('TieredSignalReviewer', () => {
     );
     const reviewer = new TieredSignalReviewer({ fast, full });
 
-    const result = await reviewer.evaluate({ bundle: makeBundle(['s1', 's2']) });
+    const result = await reviewer.evaluate({ bundle: makeBundle(['s1', 's2']), model: 'judge' });
 
     expect(full.calls).toHaveLength(1);
     // The escalation bundle carries only the unresolved signal.
@@ -107,7 +107,10 @@ describe('TieredSignalReviewer', () => {
       maxEscalations: 1,
     });
 
-    const result = await reviewer.evaluate({ bundle: makeBundle(['s1', 's2', 's3']) });
+    const result = await reviewer.evaluate({
+      bundle: makeBundle(['s1', 's2', 's3']),
+      model: 'judge',
+    });
 
     expect(full.calls[0]?.signals.map((signal) => signal.signalId)).toEqual(['s1']);
     expect(result.metadata.budgetExhaustedSignalIds).toEqual(['s2', 's3']);
@@ -122,7 +125,7 @@ describe('TieredSignalReviewer', () => {
     const full = reviewerThat(() => output([verdict('s1', 'confirmed', 0.95)]));
     const reviewer = new TieredSignalReviewer({ full });
 
-    const result = await reviewer.evaluate({ bundle: makeBundle(['s1']) });
+    const result = await reviewer.evaluate({ bundle: makeBundle(['s1']), model: 'judge' });
 
     expect(full.calls).toHaveLength(1);
     expect(full.calls[0]?.signals.map((signal) => signal.signalId)).toEqual(['s1']);
@@ -134,7 +137,7 @@ describe('TieredSignalReviewer', () => {
     const full = reviewerThat(() => output([verdict('s1', 'confirmed', 0.95)]));
     const reviewer = new TieredSignalReviewer({ fast, full });
 
-    const result = await reviewer.evaluate({ bundle: makeBundle(['s1']) });
+    const result = await reviewer.evaluate({ bundle: makeBundle(['s1']), model: 'judge' });
 
     expect(full.calls).toHaveLength(1);
     expect(result.verdicts[0]?.confidence).toBe(0.95);

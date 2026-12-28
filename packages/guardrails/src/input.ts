@@ -49,7 +49,6 @@ export async function evaluateInputGuardrails(
     input.parallelChecks === true && !checks.some((check) => check.transforms);
   const services: GuardrailCheckServices = {
     invokeModel: input.invokeModel,
-    resolveDefaultModel: input.resolveDefaultModel,
     verdictCache: input.verdictCache,
     resolveContextWindow: input.resolveContextWindow,
     signal: input.signal,

@@ -118,7 +118,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
 
   const initialAutoRouter = $derived(gatewayConfig(gatewaySettings).autoRouter);
 
-  let autoRouterEnabled = $state(untrack(() => initialAutoRouter?.enabled ?? false));
+  let autoRouterEnabled = $state(untrack(() => initialAutoRouter?.enabled ?? true));
   let autoRouterQualityCostTradeoff = $state(
     untrack(() => initialAutoRouter?.qualityCostTradeoff ?? 5),
   );
@@ -128,7 +128,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
     const sig = JSON.stringify(initialAutoRouter ?? null);
     if (sig !== lastLoadedAutoRouterSig) {
       lastLoadedAutoRouterSig = sig;
-      autoRouterEnabled = initialAutoRouter?.enabled ?? false;
+      autoRouterEnabled = initialAutoRouter?.enabled ?? true;
       autoRouterQualityCostTradeoff = initialAutoRouter?.qualityCostTradeoff ?? 5;
     }
   });
@@ -142,7 +142,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
   let savedAutoRouterSignature = $state(
     untrack(() =>
       JSON.stringify({
-        enabled: initialAutoRouter?.enabled ?? false,
+        enabled: initialAutoRouter?.enabled ?? true,
         qualityCostTradeoff: initialAutoRouter?.qualityCostTradeoff ?? 5,
       }),
     ),
@@ -175,7 +175,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
     if (next) {
       // Reset local draft to persisted state on open.
       rules = initialPolicies.map(editableRuleFromPolicy).filter(Boolean) as EditableRule[];
-      autoRouterEnabled = initialAutoRouter?.enabled ?? false;
+      autoRouterEnabled = initialAutoRouter?.enabled ?? true;
       autoRouterQualityCostTradeoff = initialAutoRouter?.qualityCostTradeoff ?? 5;
     }
   }

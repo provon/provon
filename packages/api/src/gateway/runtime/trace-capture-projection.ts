@@ -11,7 +11,7 @@ import type {
  * trace capture runtime config.
  *
  * - `observability.traceCapture` owns the single master `mode` and the generic
- *   diagnostic filters (latency/cost/tokens/status/error category/recovery),
+ *   check filters (latency/cost/tokens/status/error category/recovery),
  *   including any operator-configured `decision_action` filter.
  * - Guardrail hit retention is per rule: every enabled rule's decisions force
  *   retention through a rule-scoped `decision_rule` filter (both `trace` and

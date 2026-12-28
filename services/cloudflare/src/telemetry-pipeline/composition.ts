@@ -8,8 +8,8 @@ import {
   memoizeProjectActivation,
   type ProjectActivationStore,
 } from '@provon/tenancy/workspace-store';
-import { createDiagnosticsEnqueuers } from '@provon/api/diagnostics/enqueuers';
-import type { DiagnosticRuleEnqueuer } from '@provon/api/diagnostics/diagnostic-rule-service';
+import { createChecksEnqueuers } from '@provon/api/checks/enqueuers';
+import type { CheckRuleEnqueuer } from '@provon/api/checks/check-rule-service';
 import { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
 import { MemoryService } from '@provon/api/memory/memory-service';
 import { MemoryExtractionExecutor } from '@provon/api/memory/memory-extraction';
@@ -58,7 +58,7 @@ import { createWorkerBasinSqlExecutor } from '../telemetry/query/basin-sql-execu
 import { telemetryMutationTrackingExecutorOptions } from '../telemetry/retention/mutation-tracking.js';
 import type { TraceSummaryMaterialization } from '@provon/telemetry-store/traces/append-only-trace-summary-materialization';
 import { createWorkerTelemetryWarehouseExecutor } from '../telemetry/warehouse/executor.js';
-import { CloudflareConversationDiagnosticTasks } from '../platform/diagnostic-tasks.js';
+import { CloudflareConversationCheckTasks } from '../platform/check-tasks.js';
 import type { CloudflareIngestExhaustionSink } from '../platform/queues/ingest-queue.js';
 import type { CloudflareSummaryExhaustionSink } from '../platform/queues/trace-summary-materialization-queue.js';
 import {
@@ -88,12 +88,12 @@ export interface TelemetryPipelineRuntime {
   otlpProtobufDecoders?: OtlpProtobufDecoders;
   traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
   traceSummaryMaterialization?: TraceSummaryMaterialization;
-  diagnosticRuleEnqueuer?: DiagnosticRuleEnqueuer;
+  checkRuleEnqueuer?: CheckRuleEnqueuer;
   guardrailFindingRecorder?: Pick<GuardrailFindingRecorder, 'recordTraces'>;
   memoryExtractionRecorder?: {
     recordTraces(projectId: string, traceIds: readonly string[]): Promise<void>;
   };
-  conversationDiagnosticTasks: CloudflareConversationDiagnosticTasks;
+  conversationCheckTasks: CloudflareConversationCheckTasks;
 }
 
 /**
@@ -124,9 +124,9 @@ export async function getTelemetryPipelineRuntime(
       'Provon telemetry pipeline configuration is invalid: Missing required telemetry backend config',
     );
   }
-  if (!env.PROVON_DIAGNOSTICS_COORDINATOR) {
+  if (!env.PROVON_CHECKS_COORDINATOR) {
     throw new Error(
-      'Provon telemetry pipeline configuration is invalid: Missing PROVON_DIAGNOSTICS_COORDINATOR binding',
+      'Provon telemetry pipeline configuration is invalid: Missing PROVON_CHECKS_COORDINATOR binding',
     );
   }
   const metaDb = createWorkerMetaDb(env);
@@ -187,13 +187,13 @@ export async function getTelemetryPipelineRuntime(
   const projectActivationStore = projectActivationStoreBase
     ? memoizeProjectActivation(projectActivationStoreBase)
     : undefined;
-  const conversationDiagnosticTasks = new CloudflareConversationDiagnosticTasks(
-    env.PROVON_DIAGNOSTICS_COORDINATOR,
+  const conversationCheckTasks = new CloudflareConversationCheckTasks(
+    env.PROVON_CHECKS_COORDINATOR,
   );
-  const enqueuers = createDiagnosticsEnqueuers({
+  const enqueuers = createChecksEnqueuers({
     analysisStores,
     conversationEvidenceQueryService: observability.conversationEvidenceQueryService,
-    jobDispatcher: conversationDiagnosticTasks,
+    jobDispatcher: conversationCheckTasks,
   });
   const guardrailFindingRecorder =
     analysisStores.ruleStore && analysisStores.findingStore
@@ -236,12 +236,10 @@ export async function getTelemetryPipelineRuntime(
     otlpProtobufDecoders: createOtlpProtobufDecoders(),
     ...(traceSummaryMaterializationQueue ? { traceSummaryMaterializationQueue } : {}),
     ...(traceSummaryMaterialization ? { traceSummaryMaterialization } : {}),
-    ...(enqueuers.diagnosticRuleEnqueuer
-      ? { diagnosticRuleEnqueuer: enqueuers.diagnosticRuleEnqueuer }
-      : {}),
+    ...(enqueuers.checkRuleEnqueuer ? { checkRuleEnqueuer: enqueuers.checkRuleEnqueuer } : {}),
     ...(guardrailFindingRecorder ? { guardrailFindingRecorder } : {}),
     ...(memoryExtractionRecorder ? { memoryExtractionRecorder } : {}),
-    conversationDiagnosticTasks,
+    conversationCheckTasks,
   };
   runtimeByEnv.set(env, runtime);
   return runtime;

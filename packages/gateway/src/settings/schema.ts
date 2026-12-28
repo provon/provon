@@ -58,8 +58,20 @@ export interface GatewayIntegrationConfig {
   /**
    * Auto Router is invoked explicitly with `model: "auto"`. It selects
    * a concrete provider/model pair from configured Provider Key capabilities.
+   * It is on unless a project persists `enabled: false`, so a configured chat
+   * model is enough for Auto routes to resolve.
    */
   autoRouter?: GatewayAutoRouterConfig;
+}
+
+/**
+ * Whether Auto Router handles `model: "auto"` for a project config. An omitted
+ * config keeps the default on; only an explicit `enabled: false` turns it off.
+ */
+export function gatewayAutoRouterEnabled(
+  config: Pick<GatewayIntegrationConfig, 'autoRouter'> | null | undefined,
+): boolean {
+  return config?.autoRouter?.enabled !== false;
 }
 
 export interface GatewayObservabilityConfig {
@@ -169,7 +181,7 @@ export function normalizeGatewayTraceCaptureConfig(value: unknown): GatewayTrace
 }
 
 /**
- * Persisted observability filters are the generic diagnostic signals only.
+ * Persisted observability filters are the generic check signals only.
  * Capability-owned evidence signals (for example policy decision actions and
  * reviewer spans) are owned by each capability's evidence policy and projected
  * onto the runtime capture config by the API resolver, so those filter shapes

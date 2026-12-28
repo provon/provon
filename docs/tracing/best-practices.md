@@ -1,11 +1,11 @@
 ---
-description: How to instrument traces that survive diagnosis — boundaries, stable names, causality, participant identity, content bounds, and a review checklist.
+description: How to instrument traces that survive checks — boundaries, stable names, causality, participant identity, content bounds, and a review checklist.
 updated: 2026-12-19
 ---
 
-# Diagnosis-ready tracing
+# Check-ready tracing
 
-A valid OTel trace can still be too weak for diagnosis. Provon needs enough structured evidence to
+A valid OTel trace can still be too weak for checks. Provon needs enough structured evidence to
 reconstruct goal, path, failure, recovery, and outcome without guessing from raw logs.
 
 ```mermaid
@@ -13,7 +13,7 @@ flowchart LR
   R["One real run"] --> C["Capture complete"]
   C --> V["Compare in Workbench"]
   V --> F["Fix boundaries & evidence"]
-  F --> D["Run diagnostic Rule"]
+  F --> D["Run a check rule"]
   D --> R
 ```
 
@@ -35,7 +35,7 @@ fields: [Attribute reference](../api/tracing-attributes.md).
 2. Capture it completely, open it in the Workbench, and compare against the real execution.
 3. Fix missing boundaries, ownership, inputs, results, and errors.
 4. Confirm the Trajectory view tells the same story across turns.
-5. Run the relevant diagnostic Rule and inspect the evidence it can support.
+5. Run the relevant check rule and inspect the evidence it can support.
 
 One complete trace is a better integration test than thousands of model-only records.
 
@@ -88,7 +88,7 @@ invoke-agent
 ## Attribute every participant
 
 Set `gen_ai.agent.id` (plus `.name` / `.version` when available) on every agent-owned span. Do not
-flatten agents into one anonymous orchestration span — diagnosis must distinguish delegator, actor,
+flatten agents into one anonymous orchestration span — check must distinguish delegator, actor,
 and final answerer. Patterns: [Multi-agent](./multi-agent.md).
 
 ## Keep useful evidence, cut noise
@@ -111,13 +111,13 @@ code, untrusted output, and binaries.
 
 ## Quality levels
 
-| Level       | Evidence                                                         | Result                            |
-| ----------- | ---------------------------------------------------------------- | --------------------------------- |
-| Visible     | IDs, timestamps, names, parents                                  | Tree and timing                   |
-| Searchable  | Service, operation, conversation, user, agent, model, status     | Filters, summaries, conversations |
-| Diagnosable | Goal, ordered messages, tool I/O, failures, retries, final state | Rules and Findings                |
+| Level      | Evidence                                                         | Result                            |
+| ---------- | ---------------------------------------------------------------- | --------------------------------- |
+| Visible    | IDs, timestamps, names, parents                                  | Tree and timing                   |
+| Searchable | Service, operation, conversation, user, agent, model, status     | Filters, summaries, conversations |
+| Checkable  | Goal, ordered messages, tool I/O, failures, retries, final state | Rules and Findings                |
 
-Feed diagnosable traces to workflows behind Findings; infrastructure-only telemetry may stay
+Feed checkable traces to workflows behind Findings; infrastructure-only telemetry may stay
 visible/searchable without private content.
 
 ## Common failure patterns

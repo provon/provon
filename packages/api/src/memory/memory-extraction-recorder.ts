@@ -45,7 +45,7 @@ export interface MemoryExtractionRecorderOptions {
  * fingerprint-idempotent, so materialization replays are safe. Failures are
  * contained per conversation and never break the materialization drain, but
  * they are logged through the sink so a silently empty memory library is
- * diagnosable. The screening decision is additionally emitted as a telemetry
+ * checkable. The screening decision is additionally emitted as a telemetry
  * span on the source trace.
  */
 export class MemoryExtractionRecorderImpl implements MemoryExtractionRecorder {

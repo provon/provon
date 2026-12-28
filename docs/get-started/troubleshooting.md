@@ -1,11 +1,11 @@
 ---
-description: Symptom-by-symptom fixes for sign-in, startup, installer services, hooks, OTLP ingestion, conversation grouping, diagnosis, Findings, repair handoff, and seeds.
+description: Symptom-by-symptom fixes for sign-in, startup, installer services, hooks, OTLP ingestion, conversation grouping, checks, Findings, repair handoff, and seeds.
 updated: 2026-12-19
 ---
 
 # Troubleshooting
 
-Start at the first failed verification stage. A Guard decision, an ingested trace, a diagnostic Run,
+Start at the first failed verification stage. A Guard decision, an ingested trace, a check run,
 a Finding, and a tracker handoff are separate stages.
 
 ## Healthy-state checklist
@@ -92,41 +92,23 @@ inspect ingest-worker and dead-letter logs for malformed envelopes/rejected reco
 Never retry `401`, `402`, `403`, `413`, `422`, or `501` unchanged. Full contract:
 [OTLP/HTTP API](../api/otlp.md).
 
-## Grouping and diagnosis quality
+## Grouping and check quality
 
 | Symptom                           | Cause                       | Fix                                                                                                                                                                                                |
 | --------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Traces lack conversation grouping | No stable conversation key  | Add `gen_ai.conversation.id` consistently; reusing a trace id is not a substitute (one conversation has many traces). `session.id` is retained but is not the primary key                          |
 | Aliases not recognized            | Used an unsupported name    | Recognized: `conversation.id`, `conversation_id`, `provon.conversation_id`, `thread.id`, `thread_id`                                                                                               |
-| Trace visible but not diagnosable | Missing trajectory evidence | Verify bounded root + ordered children; goal in `gen_ai.input.messages`; answer in `gen_ai.output.messages`; tool ids/args/results/failures/retries; `ERROR` + `error.type`; retained raw evidence |
+| Trace visible but not checkable   | Missing trajectory evidence | Verify bounded root + ordered children; goal in `gen_ai.input.messages`; answer in `gen_ai.output.messages`; tool ids/args/results/failures/retries; `ERROR` + `error.type`; retained raw evidence |
 | Search misses an older trace      | Default range too short     | CLI `list`/`search` default to `1h`: `provon traces list --range 7d`; widen the Workbench range picker                                                                                             |
 | Content search limited            | Projected previews only     | Content/input/output search matches retained previews (works with projected-only retention); full raw body unavailable later                                                                       |
 
-Diagnosis checklist: [Trace model](../tracing/trace-model.md#diagnosis-readiness) ·
+Check checklist: [Trace model](../tracing/trace-model.md#check-readiness) ·
 [Best practices](../tracing/best-practices.md).
 
-## No Findings appear from automatic diagnosis
+## No Findings appear from automatic checks
 
-This can be correct — healthy conversations and weak candidates should not produce them. Verify:
-
-| #   | Check                                                                                                                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | At least one Rule enabled under **Rules → Diagnostics** (`/rules?family=diagnostics`; use **Configure rules** from Findings). Automatic diagnosis is off only when every Rule is disabled. |
-| 2   | The relevant Rules are enabled.                                                                                                                                                            |
-| 3   | Conversation inactive for at least **10 minutes**.                                                                                                                                         |
-| 4   | Stable conversation id and usable trajectory exist.                                                                                                                                        |
-| 5   | Rule keywords match captured text.                                                                                                                                                         |
-| 6   | Signal/confidence thresholds aren't filtering candidates.                                                                                                                                  |
-| 7   | A review model is set in **Settings → Models** (or the Rule's `reviewModel`).                                                                                                              |
-
-Separate scheduling from detection with the Rule's **Historical scan** dialog (presets: 24 hours, 7,
-30, 90 days, all time; default 30 days). Locally run
-`provon diagnose <trace-or-transcript-path> --mode rule-signals` — no review model; deterministic
-Findings only.
-
-**A Rule Run is skipped** for one of: Rule disabled; all Rules disabled so scheduling is off;
-conversation no longer exists; newer activity superseded the queued snapshot; no reconstructable
-trajectory; keywords did not match. Skipped Runs publish no Findings.
+Use [Checks troubleshooting](../checks/troubleshooting.md#no-findings-appear) to verify
+that a rule was enabled, the trace had enough evidence, and a check ran.
 
 ## Create repair issue fails
 

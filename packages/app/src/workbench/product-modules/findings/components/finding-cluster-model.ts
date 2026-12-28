@@ -1,5 +1,5 @@
-import type { FindingSeverity } from '@provon/diagnostics/types';
-import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
+import type { FindingSeverity } from '@provon/checks/types';
+import type { FindingListItemWithWorkItem as Finding } from '@provon/checks/findings/views';
 
 /**
  * A cluster of findings that share a `clusterFingerprint`. The list page folds
@@ -47,8 +47,8 @@ export function buildFindingClusterGroups(findings: readonly Finding[]): Finding
   for (const [fingerprint, members] of groups) {
     const first = members[0]!;
     let worst = first.severity;
-    let minConfidence = first.diagnosticConfidence;
-    let maxConfidence = first.diagnosticConfidence;
+    let minConfidence = first.checkConfidence;
+    let maxConfidence = first.checkConfidence;
     let firstSeenAt = first.firstSeenAt;
     let lastSeenAt = first.lastSeenAt;
     const seenConversations = new Set<string>();
@@ -56,8 +56,8 @@ export function buildFindingClusterGroups(findings: readonly Finding[]): Finding
 
     for (const member of members) {
       if (SEVERITY_ORDER[member.severity] < SEVERITY_ORDER[worst]) worst = member.severity;
-      minConfidence = Math.min(minConfidence, member.diagnosticConfidence);
-      maxConfidence = Math.max(maxConfidence, member.diagnosticConfidence);
+      minConfidence = Math.min(minConfidence, member.checkConfidence);
+      maxConfidence = Math.max(maxConfidence, member.checkConfidence);
       firstSeenAt = Math.min(firstSeenAt, member.firstSeenAt);
       lastSeenAt = Math.max(lastSeenAt, member.lastSeenAt);
       for (const occurrence of member.conversationOccurrences ?? []) {

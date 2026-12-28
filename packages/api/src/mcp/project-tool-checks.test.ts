@@ -106,7 +106,10 @@ describe('project tool checks', () => {
       caller,
       settings: { get },
       payloadChecks: createMcpGuardrail(),
-      modelClient: { chat, decide: chat, resolveDefaultDecisionModel: async () => null },
+      modelClient: {
+        chat,
+        decide: chat,
+      },
     });
     const result = await checks.scanOutput(
       { content: 'text', structuredContent: { text: 'ordinary' }, isError: false },
@@ -126,7 +129,10 @@ describe('project tool checks', () => {
       requestId: 'r',
       raw: '',
     }));
-    const modelClient = { chat, decide: chat, resolveDefaultDecisionModel: async () => null };
+    const modelClient = {
+      chat,
+      decide: chat,
+    };
     const auditChecks = createProjectToolChecks({
       caller,
       settings: {

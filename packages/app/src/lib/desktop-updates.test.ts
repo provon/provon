@@ -89,7 +89,7 @@ describe('updateIndicatorCopy', () => {
     });
   });
 
-  it('shows classified retry copy without raw diagnostics', () => {
+  it('shows classified retry copy without raw checks', () => {
     expect(
       updateIndicatorCopy({
         failed: false,

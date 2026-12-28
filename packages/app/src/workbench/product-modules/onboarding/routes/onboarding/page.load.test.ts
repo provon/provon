@@ -30,7 +30,7 @@ const rulesDocument = {
     settings: { mode: 'enforce' },
     rules: [],
   },
-  diagnosis: { rules: [] },
+  check: { rules: [] },
   memory: { rules: [] },
 };
 
@@ -128,7 +128,7 @@ describe('onboarding rule stage route data', () => {
   it('sends a retired discover link to the project workspace', async () => {
     await expect(
       invokeLoad(workspaceFetch(), 'https://app/onboarding?step=discover&project=project_1'),
-    ).rejects.toMatchObject({ status: 303, location: '/projects/acme/dashboard' });
+    ).rejects.toMatchObject({ status: 303, location: '/projects/acme' });
   });
 });
 

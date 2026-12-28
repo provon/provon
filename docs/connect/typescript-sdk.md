@@ -217,30 +217,27 @@ serialized within one client.
 `provon.memories` mirrors the [Memory API](../api/memories.md):
 
 ```ts
-const baseline = await provon.memories.context({ layer: 'baseline' });
-const recall = await provon.memories.context({ layer: 'recall', query: userPrompt });
-if (recall.context) injectAdditionalContext(recall.context);
+const context = await provon.memories.context({ limit: 40 });
+if (context.context) injectAdditionalContext(context.context);
 
 const { memories } = await provon.memories.list({ kind: 'workflow', status: 'active' });
-const matches = await provon.memories.search({ query: 'release steps' });
-await provon.memories.sync({
-  entries: [{ kind: 'workflow', content: 'Run pnpm release after CI is green.' }],
+const created = await provon.memories.create({
+  kind: 'workflow',
+  content: 'Run pnpm release after CI is green.',
 });
-await provon.memories.update(memories[0]!.id, { status: 'invalid' });
+await provon.memories.update(created.id, { status: 'archived' });
 ```
 
 | Method                           | HTTP route                 |
 | -------------------------------- | -------------------------- |
 | `context(request?, options?)`    | `GET /v1/memories/context` |
 | `list(request?, options?)`       | `GET /v1/memories`         |
-| `search(request?, options?)`     | `GET /v1/memories/search`  |
-| `sync(request, options?)`        | `POST /v1/memories/sync`   |
+| `create(request, options?)`      | `POST /v1/memories`        |
 | `get(memoryId, options?)`        | `GET /v1/memories/:id`     |
 | `update(memoryId, patch, opts?)` | `PATCH /v1/memories/:id`   |
 | `delete(memoryId, options?)`     | `DELETE /v1/memories/:id`  |
 
-`context` defaults to `layer: 'recall'`, `limit: 8` for recall, truncates
-`query` to 200 characters, and defaults the request timeout to 4000ms (a per-call
+`context` accepts an optional `limit` and defaults the request timeout to 4000ms (a per-call
 `timeoutMs` overrides it). It returns `{ context, memories }` and rejects with
 `ProvonError` on API or transport failures instead of swallowing them. Pass
 `{ projectId }` in options for the project-qualified route.

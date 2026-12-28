@@ -14,11 +14,7 @@ function extractionResult(
   return {
     conversationId: 'c1',
     focusPoints: 13,
-    screeningModel: null,
     extractionModel: null,
-    screened: true,
-    relevant: true,
-    matchedIndexes: [],
     candidates: 0,
     published: 0,
     created: 0,

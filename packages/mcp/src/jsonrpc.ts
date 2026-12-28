@@ -89,7 +89,7 @@ export function mcpErrorResponse(id: JsonRpcId | null, error: JsonRpcError): Jso
   return { jsonrpc: '2.0', id, error };
 }
 
-/** Outcome categories consumed by diagnostics trajectory projection. */
+/** Outcome categories consumed by checks trajectory projection. */
 export type McpOutcomeCategory =
   | 'ok'
   | 'capability_unavailable'
@@ -101,7 +101,7 @@ export type McpOutcomeCategory =
 
 /**
  * Map a JSON-RPC error code to an outcome category. Anchors match the existing
- * diagnostics trajectory classifier so outbound spans are picked up with zero
+ * checks trajectory classifier so outbound spans are picked up with zero
  * changes there: -32601 -> capability_unavailable, -32001/-32003 ->
  * permission_denied.
  */

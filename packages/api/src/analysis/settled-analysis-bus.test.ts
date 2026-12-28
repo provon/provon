@@ -8,13 +8,13 @@ describe('createSettledAnalysisHandlers', () => {
     const memory = { recordTraces: vi.fn(async () => undefined) };
 
     const handlers = createSettledAnalysisHandlers({
-      diagnosticRuleEnqueuer: { enqueueAutomaticRunsForTraces: enqueue },
+      checkRuleEnqueuer: { enqueueAutomaticRunsForTraces: enqueue },
       guardrailFindingRecorder: guard,
       memoryExtractionRecorder: memory,
     });
 
     expect(handlers.map((h) => h.name)).toEqual([
-      'diagnostic-rules',
+      'check-rules',
       'guardrail-findings',
       'memory-extraction',
     ]);
@@ -24,10 +24,10 @@ describe('createSettledAnalysisHandlers', () => {
     expect(createSettledAnalysisHandlers({})).toEqual([]);
   });
 
-  it('maps the diagnostic enqueuer input shape', async () => {
+  it('maps the check enqueuer input shape', async () => {
     const enqueue = vi.fn(async () => ({}));
     const [handler] = createSettledAnalysisHandlers({
-      diagnosticRuleEnqueuer: { enqueueAutomaticRunsForTraces: enqueue },
+      checkRuleEnqueuer: { enqueueAutomaticRunsForTraces: enqueue },
     });
     await handler!.run('p1', ['t1']);
     expect(enqueue).toHaveBeenCalledWith('p1', { traceIds: ['t1'] });
@@ -94,7 +94,7 @@ describe('SettledAnalysisBus', () => {
     const bus = new SettledAnalysisBus(
       [
         {
-          name: 'diagnostic-rules',
+          name: 'check-rules',
           failureMessage: 'run enqueue failed',
           isolate: false,
           run: async () => {
@@ -111,11 +111,11 @@ describe('SettledAnalysisBus', () => {
     expect(sink).not.toHaveBeenCalled();
   });
 
-  it('marks the diagnostic handler non-isolated when configured to propagate', () => {
-    const [diagnostic] = createSettledAnalysisHandlers(
-      { diagnosticRuleEnqueuer: { enqueueAutomaticRunsForTraces: vi.fn() } },
-      { diagnosticFailure: 'propagate' },
+  it('marks the check handler non-isolated when configured to propagate', () => {
+    const [check] = createSettledAnalysisHandlers(
+      { checkRuleEnqueuer: { enqueueAutomaticRunsForTraces: vi.fn() } },
+      { checkFailure: 'propagate' },
     );
-    expect(diagnostic?.isolate).toBe(false);
+    expect(check?.isolate).toBe(false);
   });
 });

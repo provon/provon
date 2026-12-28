@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FindingConversationOccurrence } from '@provon/diagnostics/findings/occurrences';
+  import type { FindingConversationOccurrence } from '@provon/checks/findings/occurrences';
   import { bucketFindingDetectionCounts, buildSparklinePath } from './finding-detection-sparkline';
 
   let {

@@ -1,7 +1,9 @@
 export {
   AGENT_CATALOG,
   agentCatalogEntry,
+  agentCatalogEntryByTarget,
   agentDisplayLabel,
+  type AgentCapabilities,
   type AgentCatalogEntry,
   type AgentCatalogId,
   type AgentCatalogSource,
@@ -9,5 +11,11 @@ export {
   type AgentCommandDiscovery,
   type AgentDiscovery,
   type AgentExecutableLocation,
+  type AgentGuardReply,
+  type AgentLaunchModel,
+  type AgentLaunchPermission,
+  type AgentLaunchProfile,
+  type AgentLaunchStream,
   type AgentMacApplicationDiscovery,
+  type DispatchableAgentId,
 } from './catalog.js';

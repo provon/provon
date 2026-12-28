@@ -1,7 +1,7 @@
 import { enrichTrajectoryEvidence } from '../../packages/observability/src/conversation/trajectory-enrichment.ts';
-import { lexiconCueMatcher } from '../../packages/diagnostics/src/trajectory/cue-matcher.ts';
-import { builtinDiagnosticCatalog } from '../../packages/diagnostics/src/detectors/catalog.ts';
-import { diagnoseConversation } from '../../packages/diagnostics/src/diagnosis/diagnose.ts';
+import { lexiconCueMatcher } from '../../packages/checks/src/trajectory/cue-matcher.ts';
+import { builtinCheckCatalog } from '../../packages/checks/src/detectors/catalog.ts';
+import { checkConversation } from '../../packages/checks/src/check/check.ts';
 import { toTrajectory } from './trajectory-projection.js';
 import { resolveEvaluationEnrichmentOptions } from './enrichment-defaults.js';
 import { createAtdDetectorEnvironment, listCaseDirs, loadAtdCase } from './case-loader.js';
@@ -27,7 +27,7 @@ for (const caseId of cases) {
       cueMatcher,
     ),
   );
-  const result = await diagnoseConversation(
+  const result = await checkConversation(
     {
       trajectory,
       window: {
@@ -37,7 +37,7 @@ for (const caseId of cases) {
       },
       options: { profile: 'rule-signals', env: detectorEnv },
     },
-    { catalog: builtinDiagnosticCatalog, env: detectorEnv },
+    { catalog: builtinCheckCatalog, env: detectorEnv },
   );
   for (const assessment of result.signalAssessments) {
     bump2(

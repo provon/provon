@@ -22,6 +22,7 @@ interface KeyRecord {
   projectId: string;
   name: string;
   secretKey: string;
+  capabilities: string[];
 }
 
 const roots: string[] = [];
@@ -169,12 +170,16 @@ async function fixture(
       if (init?.method === 'POST') {
         creations += 1;
         const id = `key_${nextKey++}`;
-        const body = JSON.parse(String(init.body)) as { name?: string };
+        const body = JSON.parse(String(init.body)) as {
+          name?: string;
+          capabilities?: string[];
+        };
         const record: KeyRecord = {
           id,
           projectId,
           name: body.name ?? 'Desktop Agent Hooks',
           secretKey: `secret_${id}`,
+          capabilities: body.capabilities ?? [],
         };
         keys.set(id, record);
         if (options.invalidCreatedKey) {
@@ -446,6 +451,9 @@ async function fixture(
       await rm(cliConfigPath, { force: true });
       return { removed: true } as T;
     }
+    if (args[0] === 'runner' && args[1] === 'start') {
+      return { started: true, alreadyRunning: false } as T;
+    }
     throw new Error(`unexpected CLI call: ${args.join(' ')}`);
   };
 
@@ -494,6 +502,29 @@ describe('agent connections', () => {
 
     expect(f.keys.size).toBe(0);
     expect(f.revoked).toEqual(['key_1']);
+  });
+
+  it('grants tasks:run on the device key and starts the bundled task runner after connecting', async () => {
+    const f = await fixture();
+    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+
+    const key = [...f.keys.values()][0]!;
+    expect(key.capabilities).toEqual(['guard:invoke', 'telemetry:ingest', 'tasks:run']);
+    expect(f.calls).toContainEqual(['runner', 'start']);
+  });
+
+  it('replaces a stored device key that lacks tasks:run', async () => {
+    const f = await fixture();
+    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    const legacyKey = [...f.keys.values()][0]!;
+    legacyKey.capabilities = ['guard:invoke', 'telemetry:ingest'];
+
+    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    expect(f.creations).toBe(2);
+    const replacement = [...f.keys.values()].find((key) => key.id !== legacyKey.id);
+    expect(replacement?.capabilities).toEqual(['guard:invoke', 'telemetry:ingest', 'tasks:run']);
+    const state = await f.deps.stateStore.read();
+    expect(state.keys.p2?.keyId).toBe(replacement?.id);
   });
 
   it('connects selected agents, reuses keys, and keeps per-agent bindings', async () => {

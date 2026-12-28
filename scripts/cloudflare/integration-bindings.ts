@@ -6,7 +6,7 @@ const driverBindings = [
   ['gateway', 'PROVON_TEST_GATEWAY'],
   ['mcp', 'PROVON_TEST_MCP'],
   ['telemetry-pipeline', 'PROVON_TEST_TELEMETRY_PIPELINE'],
-  ['diagnostics', 'PROVON_TEST_DIAGNOSTICS'],
+  ['checks', 'PROVON_TEST_CHECKS'],
   ['maintenance', 'PROVON_TEST_MAINTENANCE'],
   ['telemetry-warehouse', 'PROVON_TEST_TELEMETRY'],
 ] as const;

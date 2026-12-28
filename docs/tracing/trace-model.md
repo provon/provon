@@ -6,7 +6,7 @@ updated: 2026-12-19
 # Trace model
 
 Structure decides whether Provon only **displays** telemetry or can **reconstruct** a run for
-diagnosis. Field-level contract: [attribute reference](../api/tracing-attributes.md); workflow and
+check. Field-level contract: [attribute reference](../api/tracing-attributes.md); workflow and
 anti-patterns: [Best practices](./best-practices.md).
 
 ## Causality model
@@ -133,15 +133,15 @@ span.setAttribute(
 - **Errors:** `ERROR` status, stable `error.type`, exception event when supported. Recovery is a later
   span. A success-claiming final message after failure is valuable evidence — don't erase the error.
 
-## Diagnosis readiness
+## Check readiness
 
-| Level       | Minimum evidence                                                   | Provon result             |
-| ----------- | ------------------------------------------------------------------ | ------------------------- |
-| Visible     | Trace/span ids, timestamps, names                                  | Tree and timing           |
-| Searchable  | Service, operation, conversation, user, model, status              | Lists, filters, summaries |
-| Diagnosable | Goal, ordered messages, tool I/O, errors, retries, terminal answer | Trajectory and Rules      |
+| Level      | Minimum evidence                                                   | Provon result             |
+| ---------- | ------------------------------------------------------------------ | ------------------------- |
+| Visible    | Trace/span ids, timestamps, names                                  | Tree and timing           |
+| Searchable | Service, operation, conversation, user, model, status              | Lists, filters, summaries |
+| Checkable  | Goal, ordered messages, tool I/O, errors, retries, terminal answer | Trajectory and Rules      |
 
-Aim for diagnosable traces on Finding-fed workflows. Sampling, redaction, projected-only retention
+Aim for checkable traces on Finding-fed workflows. Sampling, redaction, projected-only retention
 lower the level — document the trade-off first.
 
 ## Limitations

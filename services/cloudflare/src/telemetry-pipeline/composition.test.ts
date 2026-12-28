@@ -182,7 +182,7 @@ function workerEnv(): TelemetryPipelineEnv {
     PROVON_INGEST_QUEUE: { send: vi.fn(async () => undefined) },
     PROVON_INGEST_DLQ: { send: vi.fn(async () => undefined) },
     PROVON_TELEMETRY_SUMMARY_QUEUE: { send: vi.fn(async () => undefined) },
-    PROVON_DIAGNOSTICS_COORDINATOR: {
+    PROVON_CHECKS_COORDINATOR: {
       getByName: vi.fn(() => ({
         schedule: vi.fn(),
         claim: vi.fn(),

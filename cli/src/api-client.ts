@@ -5,7 +5,8 @@ import {
   type RawRequestInit,
 } from './api-client/base-client.js';
 import { WorkspaceApiClient } from './api-client/workspace-client.js';
-import { DiagnosticsApiClient } from './api-client/diagnostics-client.js';
+import { ChecksApiClient } from './api-client/checks-client.js';
+import { MemoryApiClient } from './api-client/memory-client.js';
 import { GatewayApiClient } from './api-client/gateway-client.js';
 import { TelemetryApiClient } from './api-client/telemetry-client.js';
 import { ProjectApiKeysClient } from './api-client/project-api-keys-client.js';
@@ -25,7 +26,8 @@ export { resolveApiClientOptions };
  */
 export class CliApiClient extends BaseApiClient {
   readonly workspace = new WorkspaceApiClient(this.opts);
-  readonly diagnostics = new DiagnosticsApiClient(this.opts);
+  readonly checks = new ChecksApiClient(this.opts);
+  readonly memory = new MemoryApiClient(this.opts);
   readonly gateway = new GatewayApiClient(this.opts);
   readonly telemetry = new TelemetryApiClient(this.opts);
   readonly projectApiKeys = new ProjectApiKeysClient(this.opts);
@@ -105,45 +107,45 @@ export class CliApiClient extends BaseApiClient {
     return this.workspace.removeProjectMemberRole<T>(projectId, userId);
   }
 
-  // --- Diagnostics / findings -----------------------------------------------
+  // --- Checks / findings -----------------------------------------------
 
   listFindings<T>(query: Query): Promise<T> {
-    return this.diagnostics.listFindings<T>(query);
+    return this.checks.listFindings<T>(query);
   }
 
   getFinding<T>(findingId: string): Promise<T> {
-    return this.diagnostics.getFinding<T>(findingId);
+    return this.checks.getFinding<T>(findingId);
   }
 
   updateFinding<T>(findingId: string, body: Record<string, unknown>): Promise<T> {
-    return this.diagnostics.updateFinding<T>(findingId, body);
+    return this.checks.updateFinding<T>(findingId, body);
   }
 
   startFindingHandoff<T>(
     findingId: string,
     body: { provider: string; destination?: Record<string, string> },
   ): Promise<T> {
-    return this.diagnostics.startFindingHandoff<T>(findingId, body);
+    return this.checks.startFindingHandoff<T>(findingId, body);
   }
 
   listFindingWorkItems<T>(findingId: string): Promise<T> {
-    return this.diagnostics.listFindingWorkItems<T>(findingId);
+    return this.checks.listFindingWorkItems<T>(findingId);
   }
 
   getFindingWorkItem<T>(findingId: string, workItemId: string): Promise<T> {
-    return this.diagnostics.getFindingWorkItem<T>(findingId, workItemId);
+    return this.checks.getFindingWorkItem<T>(findingId, workItemId);
   }
 
-  getDiagnosticRule<T>(ruleId: string): Promise<T> {
-    return this.diagnostics.getDiagnosticRule<T>(ruleId);
+  getCheckRule<T>(ruleId: string): Promise<T> {
+    return this.checks.getCheckRule<T>(ruleId);
   }
 
   syncFindingWorkItem<T>(findingId: string, workItemId: string): Promise<T> {
-    return this.diagnostics.syncFindingWorkItem<T>(findingId, workItemId);
+    return this.checks.syncFindingWorkItem<T>(findingId, workItemId);
   }
 
   retryFindingHandoff<T>(findingId: string, handoffId: string): Promise<T> {
-    return this.diagnostics.retryFindingHandoff<T>(findingId, handoffId);
+    return this.checks.retryFindingHandoff<T>(findingId, handoffId);
   }
 
   replaceFindingWorkItem<T>(
@@ -151,35 +153,35 @@ export class CliApiClient extends BaseApiClient {
     workItemId: string,
     body: Record<string, unknown>,
   ): Promise<T> {
-    return this.diagnostics.replaceFindingWorkItem<T>(findingId, workItemId, body);
+    return this.checks.replaceFindingWorkItem<T>(findingId, workItemId, body);
   }
 
   abandonFindingHandoff<T>(findingId: string, handoffId: string): Promise<T> {
-    return this.diagnostics.abandonFindingHandoff<T>(findingId, handoffId);
+    return this.checks.abandonFindingHandoff<T>(findingId, handoffId);
   }
 
-  getDiagnosticRun<T>(conversationId: string, revision: string): Promise<T> {
-    return this.diagnostics.getDiagnosticRun<T>(conversationId, revision);
+  getCheckRun<T>(conversationId: string, revision: string): Promise<T> {
+    return this.checks.getCheckRun<T>(conversationId, revision);
   }
 
   discoverLatestFindings<T>(): Promise<T> {
-    return this.diagnostics.discoverLatestFindings<T>();
+    return this.checks.discoverLatestFindings<T>();
   }
 
-  enqueueDiagnosticAnalysisForConversation<T>(body: Record<string, unknown>): Promise<T> {
-    return this.diagnostics.enqueueDiagnosticAnalysisForConversation<T>(body);
+  enqueueCheckAnalysisForConversation<T>(body: Record<string, unknown>): Promise<T> {
+    return this.checks.enqueueCheckAnalysisForConversation<T>(body);
   }
 
-  listDiagnosticRules<T>(): Promise<T> {
-    return this.diagnostics.listDiagnosticRules<T>();
+  listCheckRules<T>(): Promise<T> {
+    return this.checks.listCheckRules<T>();
   }
 
-  updateDiagnosticRule<T>(ruleId: string, body: Record<string, unknown>): Promise<T> {
-    return this.diagnostics.updateDiagnosticRule<T>(ruleId, body);
+  updateCheckRule<T>(ruleId: string, body: Record<string, unknown>): Promise<T> {
+    return this.checks.updateCheckRule<T>(ruleId, body);
   }
 
-  enqueueDiagnosticRuleBackfill<T>(ruleId: string, body: Record<string, unknown>): Promise<T> {
-    return this.diagnostics.enqueueDiagnosticRuleBackfill<T>(ruleId, body);
+  enqueueCheckRuleBackfill<T>(ruleId: string, body: Record<string, unknown>): Promise<T> {
+    return this.checks.enqueueCheckRuleBackfill<T>(ruleId, body);
   }
 
   // --- Gateway --------------------------------------------------------------

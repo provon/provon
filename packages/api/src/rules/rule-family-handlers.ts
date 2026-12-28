@@ -8,15 +8,8 @@ import {
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
 import type { GuardrailRule } from '@provon/guardrails/types';
-import {
-  normalizeDiagnosticRuleConfiguration,
-  type DiagnosticRule,
-} from '@provon/diagnostics/rules/definitions';
-import {
-  canonicalToDiagnosticRule,
-  diagnosticRuleToCanonical,
-  DIAGNOSIS_OWNER,
-} from '@provon/diagnostics/rules/projection';
+import { normalizeCheckRuleConfiguration, type CheckRule } from '@provon/checks/rules/definitions';
+import { checkRuleToCanonical, CHECKS_OWNER } from '@provon/checks/rules/projection';
 import {
   canonicalToMemoryRule,
   memoryRuleToCanonical,
@@ -24,9 +17,10 @@ import {
 } from '@provon/memory/projection';
 import { normalizeMemoryRuleConfiguration } from '@provon/memory';
 import { RULE_CAPABILITIES } from './capabilities.js';
+import { projectBuiltinCheckRule } from './check-rule-store-adapter.js';
 import type {
   ParsedGuardrailRulePatch,
-  ParsedDiagnosisRulePatch,
+  ParsedCheckRulePatch,
   ParsedMemoryRulePatch,
 } from './inputs.js';
 
@@ -103,26 +97,24 @@ export async function applyGuardrailPatch(
     : null;
 }
 
-export async function applyDiagnosisPatch(
+export async function applyCheckPatch(
   store: RuleStore,
   projectId: string,
   ruleId: string,
-  patch: ParsedDiagnosisRulePatch,
-): Promise<{ revision: number; rule: DiagnosticRule } | null> {
-  const current = await store.getRule(projectId, ruleId);
-  if (!current || current.owner !== DIAGNOSIS_OWNER) return null;
-
-  const existing = canonicalToDiagnosticRule(current.rule);
+  patch: ParsedCheckRulePatch,
+): Promise<{ revision: number; rule: CheckRule } | null> {
+  const existing = projectBuiltinCheckRule(await store.getRule(projectId, ruleId));
+  if (!existing) return null;
   const configuration = patch.configuration
-    ? normalizeDiagnosticRuleConfiguration({
+    ? normalizeCheckRuleConfiguration({
         ...existing.configuration,
         ...patch.configuration,
-      } as DiagnosticRule['configuration'])
+      } as CheckRule['configuration'])
     : existing.configuration;
   const status = patch.status ?? existing.status;
 
-  const canonical = diagnosticRuleToCanonical({
-    id: current.rule.id,
+  const canonical = checkRuleToCanonical({
+    id: existing.id,
     key: existing.key,
     status,
     configuration,
@@ -132,9 +124,8 @@ export async function applyDiagnosisPatch(
   const updated = await store.updateRule(projectId, ruleId, canonical, {
     ...(patch.expectedRevision !== undefined ? { expectedRevision: patch.expectedRevision } : {}),
   });
-  return updated
-    ? { revision: updated.revision, rule: canonicalToDiagnosticRule(updated.rule) }
-    : null;
+  const rule = projectBuiltinCheckRule(updated);
+  return updated && rule ? { revision: updated.revision, rule } : null;
 }
 
 export async function applyMemoryPatch(
@@ -186,7 +177,7 @@ function handler<TPatch>(
 
 export const RULE_FAMILY_HANDLERS: readonly RuleFamilyHandler[] = [
   handler(GUARDRAILS_OWNER, (entry) => canonicalToGuardrailRule(entry.rule), applyGuardrailPatch),
-  handler(DIAGNOSIS_OWNER, (entry) => canonicalToDiagnosticRule(entry.rule), applyDiagnosisPatch),
+  handler(CHECKS_OWNER, projectBuiltinCheckRule, applyCheckPatch),
   handler(MEMORY_OWNER, (entry) => canonicalToMemoryRule(entry.rule), applyMemoryPatch),
 ];
 

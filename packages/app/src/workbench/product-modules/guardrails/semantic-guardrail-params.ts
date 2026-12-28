@@ -1,3 +1,5 @@
+import { AUTO_ROUTER_MODEL, normalizeAutoModelRef } from '$lib/gateway/provider-catalog';
+
 /**
  * Draft model for the structured multi-policy semantic guardrail editor.
  *
@@ -30,7 +32,7 @@ export function createSemanticPolicyDraft(
   return {
     id: '',
     action: 'block',
-    model: '',
+    model: AUTO_ROUTER_MODEL,
     policy: '',
     directions: ['input', 'output'],
     categoriesText: '',
@@ -42,13 +44,10 @@ export function createSemanticPolicyDraft(
 
 /**
  * Hydrate drafts from the saved `policies[]` plugin config. A policy without a
- * saved model shows the project's default decision model instead.
+ * saved model shows Auto Router (`auto`) in the picker.
  */
-export function hydrateSemanticPolicyDrafts(
-  saved: unknown,
-  defaultCheckerModel = '',
-): SemanticPolicyDraft[] {
-  if (!Array.isArray(saved)) return [createSemanticPolicyDraft({ model: defaultCheckerModel })];
+export function hydrateSemanticPolicyDrafts(saved: unknown): SemanticPolicyDraft[] {
+  if (!Array.isArray(saved)) return [createSemanticPolicyDraft()];
   const drafts = saved
     .filter(
       (entry): entry is Record<string, unknown> =>
@@ -58,8 +57,7 @@ export function hydrateSemanticPolicyDrafts(
       createSemanticPolicyDraft({
         id: typeof entry.id === 'string' ? entry.id : '',
         action: entry.action === 'audit' ? 'audit' : 'block',
-        model:
-          typeof entry.model === 'string' && entry.model.trim() ? entry.model : defaultCheckerModel,
+        model: normalizeAutoModelRef(typeof entry.model === 'string' ? entry.model : undefined),
         policy: typeof entry.policy === 'string' ? entry.policy : '',
         directions: normalizeDirections(entry.directions),
         categoriesText: Array.isArray(entry.categories)
@@ -75,7 +73,7 @@ export function hydrateSemanticPolicyDrafts(
         onCheckerError: entry.onCheckerError === 'open' ? 'open' : 'closed',
       }),
     );
-  return drafts.length > 0 ? drafts : [createSemanticPolicyDraft({ model: defaultCheckerModel })];
+  return drafts.length > 0 ? drafts : [createSemanticPolicyDraft()];
 }
 
 function normalizeDirections(value: unknown): SemanticDirection[] {
@@ -115,7 +113,7 @@ export function serializeSemanticPolicyDrafts(
   return drafts.map((draft) => ({
     id: draft.id.trim(),
     action: draft.action,
-    model: draft.model.trim(),
+    model: normalizeAutoModelRef(draft.model),
     policy: draft.policy.trim(),
     directions: [...draft.directions],
     categories: splitCategories(draft.categoriesText),
@@ -125,8 +123,8 @@ export function serializeSemanticPolicyDrafts(
 }
 
 /**
- * A policy is submittable when its required fields are filled in. The checker
- * model may stay empty: the runtime then uses the project's decision model.
+ * A policy is submittable when its required fields are filled in. An unset
+ * checker model routes through Auto Router.
  */
 export function isSemanticPolicyComplete(draft: SemanticPolicyDraft): boolean {
   return Boolean(draft.id.trim() && draft.policy.trim());

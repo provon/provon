@@ -9,12 +9,12 @@
  *   (d) closed observations carry none of the retired detection-phase fields.
  */
 import {
-  builtinDiagnosticCatalog,
-  diagnosticDetectors,
-} from '../../packages/diagnostics/src/detectors/catalog.ts';
-import { CUE_MARKERS } from '../../packages/diagnostics/src/detectors/cue.ts';
-import type { DiagnosticDetector } from '../../packages/diagnostics/src/detectors/detector.ts';
-import type { Observation } from '../../packages/diagnostics/src/detectors/observation.ts';
+  builtinCheckCatalog,
+  checkDetectors,
+} from '../../packages/checks/src/detectors/catalog.ts';
+import { CUE_MARKERS } from '../../packages/checks/src/detectors/cue.ts';
+import type { CheckDetector } from '../../packages/checks/src/detectors/detector.ts';
+import type { Observation } from '../../packages/checks/src/detectors/observation.ts';
 
 const REVIEW_ONLY_TYPES = new Set([
   'retrieval-insufficient',
@@ -46,8 +46,8 @@ const FORBIDDEN_OBSERVATION_KEYS = [
 ] as const;
 
 const errors: string[] = [];
-const catalogRuleSignalTypes = new Set<string>(builtinDiagnosticCatalog.ruleSignalTypes());
-const catalogReviewOnlyTypes = new Set<string>(builtinDiagnosticCatalog.reviewDiscoverableTypes());
+const catalogRuleSignalTypes = new Set<string>(builtinCheckCatalog.ruleSignalTypes());
+const catalogReviewOnlyTypes = new Set<string>(builtinCheckCatalog.reviewDiscoverableTypes());
 
 for (const reviewOnly of REVIEW_ONLY_TYPES) {
   if (!catalogReviewOnlyTypes.has(reviewOnly)) {
@@ -59,13 +59,13 @@ for (const reviewOnly of REVIEW_ONLY_TYPES) {
 
 const detectorFindingTypes = new Map<string, string[]>();
 const seenKeys = new Set<string>();
-for (const detector of diagnosticDetectors) {
+for (const detector of checkDetectors) {
   if (seenKeys.has(detector.key)) errors.push(`duplicate detector key '${detector.key}'`);
   seenKeys.add(detector.key);
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(detector.key)) {
     errors.push(`detector key '${detector.key}' is not kebab-case`);
   }
-  if (!builtinDiagnosticCatalog.has(detector.findingType)) {
+  if (!builtinCheckCatalog.has(detector.findingType)) {
     errors.push(`detector '${detector.key}' closes unknown finding type '${detector.findingType}'`);
   }
   if (REVIEW_ONLY_TYPES.has(detector.findingType)) {
@@ -95,7 +95,7 @@ for (const actual of actualMarkers) {
   }
 }
 
-for (const detector of diagnosticDetectors) {
+for (const detector of checkDetectors) {
   for (const observation of probeDetector(detector)) {
     for (const key of FORBIDDEN_OBSERVATION_KEYS) {
       if (key in observation) {
@@ -107,7 +107,7 @@ for (const detector of diagnosticDetectors) {
   }
 }
 
-function probeDetector(detector: DiagnosticDetector): Observation[] {
+function probeDetector(detector: CheckDetector): Observation[] {
   const emptyContext = {
     trajectory: { conversationId: 'check', events: [] } as never,
     ledger: { facts: {} } as never,
@@ -127,7 +127,7 @@ if (errors.length > 0) {
   process.exitCode = 1;
 } else {
   console.error(
-    `detector architecture guard OK: ${diagnosticDetectors.length} detectors across ` +
+    `detector architecture guard OK: ${checkDetectors.length} detectors across ` +
       `${detectorFindingTypes.size} rule-signal types, ${actualMarkers.size} frozen cue markers, ` +
       `${catalogReviewOnlyTypes.size} review-only types, 0 retired detection-phase fields leaked.`,
   );

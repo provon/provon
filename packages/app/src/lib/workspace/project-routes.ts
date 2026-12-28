@@ -7,6 +7,8 @@ export type ProjectRoutePath =
   | '/memories'
   | `/memories/${string}`
   | '/rules'
+  | '/tasks'
+  | `/tasks/${string}`
   | '/mcp'
   | `/mcp/${string}`
   | '/sessions'
@@ -24,6 +26,8 @@ export interface ProjectRouteOptions {
 }
 
 export const workspaceProjectRoutes = {
+  home: (projectId: string, options?: ProjectRouteOptions): string =>
+    projectRouteInternal(projectId, '', options),
   apiKeys: (projectId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, '/api-keys', options),
   dashboard: (projectId: string, options?: ProjectRouteOptions): string =>
@@ -43,12 +47,16 @@ export const workspaceProjectRoutes = {
     projectRouteInternal(projectId, `/memories/${routeSegment(memoryId)}`, options),
   rules: (
     projectId: string,
-    options?: ProjectRouteOptions & { family?: 'guardrails' | 'diagnostics' | 'memories' },
+    options?: ProjectRouteOptions & { family?: 'guardrails' | 'checks' | 'memories' },
   ): string =>
     projectRouteInternal(projectId, '/rules', {
       ...options,
       search: mergeRulesFamilySearch(options?.search, options?.family),
     }),
+  tasks: (projectId: string, options?: ProjectRouteOptions): string =>
+    projectRouteInternal(projectId, '/tasks', options),
+  task: (projectId: string, taskId: string, options?: ProjectRouteOptions): string =>
+    projectRouteInternal(projectId, `/tasks/${routeSegment(taskId)}`, options),
   mcp: (projectId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, '/mcp', options),
   mcpDetail: (projectId: string, mcpId: string, options?: ProjectRouteOptions): string =>
@@ -109,7 +117,7 @@ export function projectRoute(
 
 export function projectRouteInternal(
   projectId: string,
-  path: `/${string}`,
+  path: '' | `/${string}`,
   options: ProjectRouteOptions = {},
 ): string {
   const normalizedSearch = normalizeSearch(options.search);
@@ -143,7 +151,7 @@ function mergeFamilySearch(
 
 function mergeRulesFamilySearch(
   search: URLSearchParams | string | undefined,
-  family: 'guardrails' | 'diagnostics' | 'memories' | undefined,
+  family: 'guardrails' | 'checks' | 'memories' | undefined,
 ): URLSearchParams | string | undefined {
   if (!family) return search;
   const params = new URLSearchParams();
@@ -164,7 +172,7 @@ export function projectRouteOrFallback(
 }
 
 export function defaultProjectRoute(project: { slug: string }): string {
-  return workspaceProjectRoutes.dashboard(project.slug);
+  return workspaceProjectRoutes.home(project.slug);
 }
 
 function routeSegment(value: string | number): string {

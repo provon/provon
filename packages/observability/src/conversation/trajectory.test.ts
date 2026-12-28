@@ -56,7 +56,7 @@ describe('conversationTrajectoriesFromSpans', () => {
     expect(event?.genAi.tool.callArguments).toEqual({ order_id: 'AB-123' });
     expect(event?.status).toBe('error');
   });
-  it('projects OTel spans into the conversation fact shape used by diagnostics', () => {
+  it('projects OTel spans into the conversation fact shape used by checks', () => {
     const spans = [
       normalizeTelemetrySpan({
         trace_id: 'trace-1',

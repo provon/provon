@@ -6,8 +6,8 @@
   import type {
     FindingFilterCounts,
     FindingTrackerCounts,
-  } from '@provon/diagnostics/findings/store';
-  import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
+  } from '@provon/checks/findings/store';
+  import type { FindingWorkItemProvider } from '@provon/checks/work-items';
   import type { ProjectConnectorRecord } from '@provon/connectors/types';
   import type { WebhookEndpoint } from '$lib/api/webhooks';
   import ExternalLink from '@lucide/svelte/icons/external-link';

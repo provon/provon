@@ -3,12 +3,12 @@
 > Provon is the decision layer for AI agents: synchronous allow/deny/ask decisions for model
 > calls and tool actions via Agent Hooks, the SDKs (TypeScript/Python/Go), or the
 > DeepSeek Harness plugin. Decisions and sessions become causal Traces; recurring failures cluster
-> into reviewable Findings; settled conversations yield cited Memories that are injected into the
-> next session or searched through MCP. Self-host on Node.js or Cloudflare.
+> into reviewable Findings; settled conversations yield cited Memories in one shared project library
+> that is injected into the next session. Self-host on Node.js or Cloudflare.
 
 ## Get Started
 
-- [Documentation home](./README.md): goal-based map to connect, guard, trace, diagnose, remember, and self-host.
+- [Documentation home](./README.md): goal-based map to connect, guard, trace, check, remember, and self-host.
 - [What Provon does](./get-started/index.md): the enforce → learn → improve loop, three rule families, and integration boundaries.
 - [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Sessions, Findings, and Memory.
 - [Workbench onboarding](./get-started/workbench-onboarding.md): the built-in Workspace, Connect, and Rule flow.
@@ -24,12 +24,12 @@
 - [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `guard.decide`/`GuardSession`, `memories`, `traces`, host failure/ask policies, decisions, errors, timeouts.
 - [Python SDK](./connect/python-sdk.md): install `provon`, sync and async clients, `guard.decide`/`GuardSession`, `memories`, `traces`, host failure/ask policies, errors, timeouts.
 - [Go SDK](./connect/go-sdk.md): install the Go module, `client.Guard.Decide`/`GuardSession`, `Memories`, `Traces`, host failure/ask policies, contexts, errors, timeouts.
-- [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and file-first MEMORY.md memory with DB sync.
+- [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and session-start shared project-memory injection.
 - [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio access to traces, Findings, and rules; opt-in write tools.
 
 ## Guardrails
 
-> Guardrails, diagnosis, and memory rules share the unified Rules surface (`/rules`) and the
+> Guardrails, checks, and memory rules share the unified Rules surface (`/rules`) and the
 > `/v1/projects/:projectId/rules` API. These pages cover guardrail detection, tuning, and contracts.
 
 - [Guardrails overview](./guardrails/index.md): insertion points, actions, layered evaluation order, and the first rule.
@@ -45,7 +45,7 @@
 - [Tracing overview](./tracing/index.md): evidence captured per run and where it flows.
 - [Trace model](./tracing/trace-model.md): conversations, traces, spans, identity, and causality.
 - [Explore traces](./tracing/explore.md): Workbench investigation workflow.
-- [Diagnosis-ready tracing](./tracing/best-practices.md): evidence quality for reliable diagnosis.
+- [Check-ready tracing](./tracing/best-practices.md): evidence quality for reliable checks.
 - [Multi-agent tracing](./tracing/multi-agent.md): participants, handoffs, and distributed context.
 - [Production tracing](./tracing/production.md): sampling, batching, privacy, and retention.
 - [Telemetry architecture](./tracing/telemetry-architecture.md): intake boundaries, accepted signals, storage, and downstream analysis.
@@ -53,18 +53,23 @@
 - [Claude Code native telemetry](./tracing/claude-code.md): native Claude Code trace export.
 - [Codex native telemetry](./tracing/codex.md): native Codex trace export.
 
+## Checks
+
+- [Checks](./checks/index.md): evidence requirements, automatic and on-demand runs, and a worked example.
+- [Check rules](./checks/rules.md): built-in rules, thresholds, overrides, review policy, and publication funnel.
+- [Checks troubleshooting](./checks/troubleshooting.md): missing Findings, noisy rules, and skipped or failed runs.
+
 ## Findings
 
-- [Findings](./findings/index.md): signals, candidates, Findings, occurrences, review states, and evidence.
-- [Diagnostic rules](./findings/rules.md): built-in rules, thresholds, overrides, review policy, and Rules API.
+- [Findings](./findings/index.md): clusters, leads, occurrences, review states, and evidence.
 - [Repair handoff](./findings/repair-handoff.md): GitHub/GitLab/Linear/Jira work items and resolution sync.
-- [Findings troubleshooting](./findings/troubleshooting.md): missing findings, false positives, and handoff errors.
+- [Findings troubleshooting](./findings/troubleshooting.md): repair handoff failures, tracker sync, and regressions.
 
 ## Memory
 
-- [Memory](./memory/index.md): rule-driven durable facts from settled conversations — kinds, citations, lifecycle, boundaries.
-- [Memory rules](./memory/rules.md): five built-in rules, configuration fields/defaults, gating, and Rules PATCH API.
-- [Memory injection](./memory/injection.md): two-layer baseline + per-turn recall for Claude Code/Cursor hooks and the DSH file loop; modes off/inject.
+- [Memory](./memory/index.md): rule-driven durable facts from settled conversations — kinds, citations, pinned top layer, archive+create reconciliation, boundaries.
+- [Memory rules](./memory/rules.md): single memory policy, focus points, extraction model, and Rules PATCH API.
+- [Memory injection](./memory/injection.md): one shared session-start context block for hooks and DSH; pinned-first order; modes off/inject.
 
 ## Self-Hosting
 
@@ -85,7 +90,7 @@
 - [API keys CLI](./cli/api-keys.md): project keys, capabilities, and usage policies.
 - [Workspace CLI](./cli/workspace.md): organizations, projects, members, invitations.
 - [Trace commands](./cli/traces.md): query, inspect, summarize, and export traces.
-- [Local diagnosis](./cli/diagnose.md): diagnose local evidence without persistence.
+- [Local check](./cli/check.md): run check rules on local evidence without persistence.
 - [Findings commands](./cli/findings.md): review, hand off, sync, and manage Findings.
 - [Connectors CLI](./cli/connectors.md): project connector management.
 
@@ -99,7 +104,8 @@
 - [Trace Read API](./api/traces.md): traces, spans, conversations, users, attachments.
 - [Telemetry Read API](./api/telemetry.md): logs and metrics hot projections.
 - [Tracing attributes](./api/tracing-attributes.md): normalized OTel and GenAI evidence fields.
-- [Findings API](./api/findings.md): rules, runs, findings, dry-run, backfills, handoff.
+- [Checks API](./api/checks.md): rules, on-demand runs, dry-run previews, and backfills.
+- [Findings API](./api/findings.md): issue clusters, review, resolution, and handoff.
 - [Memory API](./api/memories.md): list, context, get, revise, and delete project memories.
 - [Dashboards API](./api/dashboards.md): dashboard definitions and streaming queries.
 - [Model Pricing API](./api/model-pricing.md): price matching, tiers, units, overrides.

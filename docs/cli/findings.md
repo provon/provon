@@ -1,13 +1,13 @@
 ---
-description: List, inspect, review, and hand off diagnostic Findings with provon findings — work items, diagnostic runs, and rule administration.
+description: List, inspect, review, and hand off check Findings with provon findings — work items, check runs, and rule administration.
 updated: 2026-12-19
 ---
 
 # Findings
 
 `provon findings` works with **persisted** Findings: filter and inspect evidence, record review
-decisions, create external work items, query diagnostic runs, and manage diagnostic Rules. For
-offline analysis of a local file, use [`provon diagnose`](./diagnose.md).
+decisions, create external work items, query check runs, and manage check rules. For
+offline analysis of a local file, use [`provon check`](./check.md).
 
 ```mermaid
 stateDiagram-v2
@@ -22,8 +22,8 @@ stateDiagram-v2
   HandedOff --> Retried: handoffs retry
 ```
 
-Read commands need `diagnostics:read`; review, handoff, runs, and backfills need
-`diagnostics:write`; Rule writes need `rules:write`.
+Read commands need `checks:read`; review, handoff, runs, and backfills need
+`checks:write`; Rule writes need `rules:write`.
 
 ## List and inspect
 
@@ -94,7 +94,7 @@ provon findings handoffs retry <finding-id> <handoff-id>
 provon findings handoffs abandon <finding-id> <handoff-id>
 ```
 
-## Diagnostic runs
+## Check runs
 
 ```bash
 provon findings discover                                   # latest conversation
@@ -106,14 +106,14 @@ provon findings run <conversation-id> --revision <revision>
 `discover` and `analyze` enqueue work and return a `revision`; `run` fetches that revision.
 `--last-activity-at` defaults to now (milliseconds).
 
-## Diagnostic Rules
+## Check rules
 
 ```bash
 provon findings rules list
 provon findings rules get <rule-id>
 provon findings rules enable <rule-id>
 provon findings rules disable <rule-id>
-provon findings rules configure <rule-id> '{"minDiagnosticConfidence":0.6}'
+provon findings rules configure <rule-id> '{"minCheckConfidence":0.6}'
 provon findings rules backfill <rule-id> \
   --start 1755216000000 --end 1755302400000 --max-conversations 1000
 ```
@@ -125,13 +125,13 @@ provon findings rules backfill <rule-id> \
 | `configure <id> <json>` | JSON **object** merged server-side; invalid JSON fails `findings.invalid_json` |
 | `backfill <id>`         | Required `--start` and `--end` (ms); optional `--max-conversations`            |
 
-The graphical Rules surface is **Rules → Diagnostics**; see the [Findings guide](../findings/index.md).
+The graphical Rules surface is **Rules → Checks**; see the [Findings guide](../findings/index.md).
 
 ## Troubleshooting
 
 | Symptom / code                         | Cause                                  | Fix                                             |
 | -------------------------------------- | -------------------------------------- | ----------------------------------------------- |
-| `403` on update/handoff/backfill       | Missing `diagnostics:write`            | Use a write-capable key or browser session      |
+| `403` on update/handoff/backfill       | Missing `checks:write`                 | Use a write-capable key or browser session      |
 | `findings.conflicting_update`          | Both status flags in one call          | Split into two updates                          |
 | `findings.dismissal_reason_required`   | Dismiss without reason                 | Add `--dismissal-reason`                        |
 | `findings.unexpected_dismissal_reason` | Reason without dismissed status        | Use together with `--review-status dismissed`   |
@@ -143,7 +143,7 @@ The graphical Rules surface is **Rules → Diagnostics**; see the [Findings guid
 ## Next
 
 <CardGrid columns="3">
-  <Card title="Diagnose locally" icon="stethoscope" href="./diagnose.md" desc="Run the same rules over a local trace bundle."/>
+  <Card title="Check locally" icon="stethoscope" href="./check.md" desc="Run the same rules over a local trace bundle."/>
   <Card title="Connectors" icon="plug" href="./connectors.md" desc="Configure tracker connections for handoff."/>
   <Card title="Findings guide" icon="book-open" href="../findings/index.md" desc="Clustering, review, and repair workflow."/>
 </CardGrid>

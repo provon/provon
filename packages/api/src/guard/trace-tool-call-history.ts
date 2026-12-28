@@ -37,7 +37,7 @@ const TRACE_USER_SOURCE = 'unknown' as const;
 /**
  * Reads the durable trace-backed conversation window for an incremental eval.
  *
- * The trajectory evidence is span-derived and sampled for diagnostics, so the
+ * The trajectory evidence is span-derived and sampled for checks, so the
  * mapped window is a best-effort recent context: gaps and window cuts set
  * `transcriptTruncated`. Every read failure degrades to `null` (delta-only)
  * instead of breaking the synchronous guard decision.

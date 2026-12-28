@@ -9,8 +9,8 @@ import type {
 import type { MetaDatabaseConnection } from '../host-adapters/meta-database.js';
 import type { WarehouseUsageRecorder } from '../bindings/warehouse-usage-recorder.js';
 import type { MeteredUsageLedger } from '@provon/metering-store/usage/ledger';
-import type { DiagnosticRuleEnqueuer } from '../diagnostics/diagnostic-rule-service.js';
-import type { FindingWorkItemSyncService } from '@provon/diagnostics/work-items';
+import type { CheckRuleEnqueuer } from '../checks/check-rule-service.js';
+import type { FindingWorkItemSyncService } from '@provon/checks/work-items';
 import type { IngestQueue } from '@provon/observability/ingest/queue';
 import type { TraceSummaryMaterializationQueue } from '@provon/observability/trace-summary/materialization';
 import type { ObservabilityServices } from '../host-adapters/observability-adapters.js';
@@ -40,7 +40,7 @@ export interface ApiHostAssembly extends ApiAssembly {
   };
   /** Reconciles provider work-item state with Finding remediation and verification state. */
   findingWorkItemSyncService?: FindingWorkItemSyncService;
-  diagnosticRuleService?: DiagnosticRuleEnqueuer;
+  checkRuleService?: CheckRuleEnqueuer;
   /** Read-only neutral workspace projections available to host consumers. */
   workspaceReadModel?: {
     systemWorkspaceCatalog: SystemWorkspaceCatalog;
@@ -73,7 +73,7 @@ export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHo
     observability,
     gatewayManagement,
     analysisStores,
-    diagnosticRuleService,
+    checkRuleService,
     configuredAuthResolver,
     platformServicesOptions,
     platformServices,
@@ -127,7 +127,7 @@ export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHo
     ...(analysisStores.findingWorkItemSyncService
       ? { findingWorkItemSyncService: analysisStores.findingWorkItemSyncService }
       : {}),
-    ...(diagnosticRuleService ? { diagnosticRuleService } : {}),
+    ...(checkRuleService ? { checkRuleService } : {}),
     ...(webhookService ? { webhookDeliveryProcessor: webhookService } : {}),
     ...(workspaceReadModel ? { workspaceReadModel } : {}),
     ...(platformServicesOptions?.metaDatabase

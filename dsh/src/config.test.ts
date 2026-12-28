@@ -16,7 +16,6 @@ const base: Config = {
   spoolDir: '',
   workbenchUrl: '',
   memoryMode: 'inject',
-  memoryFile: 'MEMORY.md',
 };
 
 describe('resolveConfig', () => {
@@ -72,6 +71,5 @@ describe('resolveConfig', () => {
     ).toBe('inject');
     expect(resolveConfig({ ...base, memoryMode: 'inject' }, {}).memoryMode).toBe('inject');
     expect(resolveConfig({ ...base, memoryMode: 'off' }, {}).memoryMode).toBe('off');
-    expect(resolveConfig({ ...base, memoryFile: '  ' }, {}).memoryFile).toBe('MEMORY.md');
   });
 });

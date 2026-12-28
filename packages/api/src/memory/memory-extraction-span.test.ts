@@ -12,10 +12,7 @@ function result(overrides: Partial<MemoryConversationResult> = {}): MemoryConver
   return {
     conversationId: 'conv_1',
     focusPoints: 13,
-    screeningModel: 'cheap-model',
-    extractionModel: null,
-    screened: true,
-    relevant: true,
+    extractionModel: 'cheap-model',
     candidates: 4,
     published: 2,
     created: 1,
@@ -27,7 +24,7 @@ function result(overrides: Partial<MemoryConversationResult> = {}): MemoryConver
 }
 
 describe('memory extraction span', () => {
-  it('captures the screening structure as provon.memory attributes', () => {
+  it('captures the extraction outcome as provon.memory attributes', () => {
     const span = buildMemoryExtractionSpan({
       conversationId: 'conv_1',
       traceId: 'trace-1',
@@ -48,38 +45,24 @@ describe('memory extraction span', () => {
     expect(span.attributes['provon.analysis.job.kind']).toBe('memory_extraction');
     expect(span.attributes['provon.analysis.status']).toBe('completed');
     expect(span.attributes['provon.memory.focus_points']).toBe(13);
-    expect(span.attributes['provon.memory.screening_model']).toBe('cheap-model');
-    // Null model refs (project default) are omitted by the compact attribute convention.
-    expect(span.attributes['provon.memory.extraction_model']).toBeUndefined();
-    expect(span.attributes['provon.memory.relevant']).toBe(true);
+    expect(span.attributes['provon.memory.extraction_model']).toBe('cheap-model');
     expect(span.attributes['provon.memory.published']).toBe(2);
   });
 
-  it('records an irrelevant screening outcome as completed with filtered_irrelevant reason', () => {
+  it('omits null model refs through the compact attribute convention', () => {
     const span = buildMemoryExtractionSpan({
-      conversationId: 'conv_2',
-      traceId: 'trace-2',
+      conversationId: 'conv_1',
+      traceId: 'trace-1',
       parentSpanId: null,
-      result: result({
-        relevant: false,
-        published: 0,
-        skipped: ['filtered_irrelevant'],
-      }),
-      startedAt: 1,
-      finishedAt: 2,
+      result: result({ extractionModel: null }),
+      startedAt: 1000,
+      finishedAt: 1500,
     });
-
-    expect(memoryExtractionRunStatus(result({ skipped: ['filtered_irrelevant'] }))).toBe(
-      'completed',
-    );
-    expect(span.attributes['provon.analysis.status']).toBe('completed');
-    expect(span.attributes['provon.analysis.skip_reason']).toBe('filtered_irrelevant');
-    expect(span.attributes['provon.memory.relevant']).toBe(false);
-    expect(span.attributes['provon.memory.extraction_attempted']).toBe(false);
+    expect(span.attributes['provon.memory.extraction_model']).toBeUndefined();
   });
 
   it('maps a missing model/evidence precondition to skipped', () => {
-    const skipped = result({ screened: false, relevant: true, skipped: ['model_not_configured'] });
+    const skipped = result({ skipped: ['model_not_configured'] });
     expect(memoryExtractionRunStatus(skipped)).toBe('skipped');
     const span = buildMemoryExtractionSpan({
       conversationId: 'c',

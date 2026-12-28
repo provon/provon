@@ -52,7 +52,7 @@ export const SEED_TABLE_INSERT_ORDER = [
   'project_integrations',
   'rules',
   'rule_family_settings',
-  'diagnostic_backfills',
+  'check_backfills',
   'findings',
   'finding_conversations',
   'finding_observation_relations',

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMetaDb } from '../db/meta-db.js';
-import { DrizzleDiagnosticBackfillStore } from './backfill-store.js';
+import { DrizzleCheckBackfillStore } from './backfill-store.js';
 
 const projectId = 'project-1';
 
@@ -42,13 +42,13 @@ function queuedInput(id: string, overrides: { ruleId?: string; createdAt?: numbe
   };
 }
 
-describe('DrizzleDiagnosticBackfillStore', () => {
+describe('DrizzleCheckBackfillStore', () => {
   let testClient: Awaited<ReturnType<typeof setupMetaDb>>;
-  let store: DrizzleDiagnosticBackfillStore;
+  let store: DrizzleCheckBackfillStore;
 
   beforeEach(async () => {
     testClient = await setupMetaDb();
-    store = new DrizzleDiagnosticBackfillStore(testClient.db);
+    store = new DrizzleCheckBackfillStore(testClient.db);
   });
 
   afterEach(() => {

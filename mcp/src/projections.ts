@@ -3,7 +3,7 @@ import type {
   ConversationSummaryRow,
   ConversationTrajectoryPageRow,
   ConversationTrajectoryTurnRow,
-  DiagnosticRuleRow,
+  CheckRuleRow,
   FindingCausalRelationRow,
   FindingHandoffRow,
   FindingListItemRow,
@@ -261,7 +261,7 @@ export interface FindingToolDetail extends FindingToolSummary {
   regressedAt: number | null;
 }
 
-export interface DiagnosticRuleToolSummary {
+export interface CheckRuleToolSummary {
   id: string;
   key: string;
   name: string;
@@ -513,8 +513,8 @@ export function projectFindingSummary(row: FindingListItemRow): FindingToolSumma
     title: row.title,
     summary: row.summary,
     severity: row.severity,
-    score: row.diagnosticScore,
-    confidence: row.diagnosticConfidence,
+    score: row.checkScore,
+    confidence: row.checkConfidence,
     categoryKey: row.categoryKey,
     categoryLabel: row.categoryLabel,
     stage: row.stage,
@@ -557,10 +557,10 @@ export function projectFindingDetail(row: FindingRow): FindingToolDetail {
   };
 }
 
-export function projectDiagnosticRule(
-  row: DiagnosticRuleRow,
+export function projectCheckRule(
+  row: CheckRuleRow,
   includeConfiguration = false,
-): DiagnosticRuleToolSummary {
+): CheckRuleToolSummary {
   return {
     id: row.id,
     key: row.key,

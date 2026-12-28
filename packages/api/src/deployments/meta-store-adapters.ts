@@ -24,13 +24,14 @@ import { createDrizzleProjectConnectorsStore } from '@provon/meta-store/connecto
 import type { MetaDb } from '@provon/meta-store/db/meta-db';
 import { createDrizzleModelPricingStore } from '@provon/meta-store/model-pricing/model-pricing-store';
 import { DrizzlePlaygroundStore } from '@provon/meta-store/playground/playground-store';
+import { DrizzleTaskStore } from '@provon/meta-store/tasks/task-store';
 import { createDrizzleAccountSettingsStore } from '@provon/meta-store/users/account-settings';
 import { createDrizzleUserStore } from '@provon/meta-store/users/user-store';
 import type { RuleStore } from '@provon/rules';
 import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
 import { DrizzleFindingStore } from '@provon/meta-store/findings/finding-store';
 import { DrizzleFindingWorkItemStore } from '@provon/meta-store/findings/finding-work-item-store';
-import { DrizzleDiagnosticBackfillStore } from '@provon/meta-store/findings/backfill-store';
+import { DrizzleCheckBackfillStore } from '@provon/meta-store/findings/backfill-store';
 import { createDrizzleOrganizationSettingsStore } from '@provon/meta-store/workspace/organization-settings';
 import { createDrizzleProjectSettingsStore } from '@provon/meta-store/workspace/project-settings';
 import {
@@ -46,15 +47,15 @@ import {
   invalidateGatewayRuntimeCacheScope,
   type GatewayRuntimeCacheScope,
 } from '../gateway/runtime/cache.js';
-import { FindingHandoffService } from '@provon/diagnostics/work-items';
-import { FindingWorkItemSyncService } from '@provon/diagnostics/work-items';
-import { RuleBackedDiagnosticRuleStore } from '../rules/diagnostic-rule-store-adapter.js';
+import { FindingHandoffService } from '@provon/checks/work-items';
+import { FindingWorkItemSyncService } from '@provon/checks/work-items';
+import { RuleBackedCheckRuleStore } from '../rules/check-rule-store-adapter.js';
 import { createRuleBackedToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import { createProviderModelDiscoveryAdapter } from './provider-model-discovery-adapter.js';
-import { GitHubFindingWorkItemAdapter } from '../diagnostics/issue-trackers/github.js';
-import { GitLabFindingWorkItemAdapter } from '../diagnostics/issue-trackers/gitlab.js';
-import { LinearFindingWorkItemAdapter } from '../diagnostics/issue-trackers/linear.js';
-import { JiraFindingWorkItemAdapter } from '../diagnostics/issue-trackers/jira.js';
+import { GitHubFindingWorkItemAdapter } from '../checks/issue-trackers/github.js';
+import { GitLabFindingWorkItemAdapter } from '../checks/issue-trackers/gitlab.js';
+import { LinearFindingWorkItemAdapter } from '../checks/issue-trackers/linear.js';
+import { JiraFindingWorkItemAdapter } from '../checks/issue-trackers/jira.js';
 import type { ApiAssemblyAdapters } from '../host-adapters/assembly-adapters.js';
 
 export interface CreateMetaStoreApiAssemblyAdaptersOptions {
@@ -183,10 +184,10 @@ export function createMetaStoreApiAssemblyAdapters(
     createAnalysisStores: (input) => {
       const { metaDb } = input;
       const ruleStore = ruleStoreFor(metaDb as MetaDb);
-      const diagnosticRuleStore = new RuleBackedDiagnosticRuleStore(ruleStore);
+      const checkRuleStore = new RuleBackedCheckRuleStore(ruleStore);
       const findingStore = new DrizzleFindingStore(metaDb as MetaDb, input.findingChangeObserver);
       const findingWorkItemStore = new DrizzleFindingWorkItemStore(metaDb as MetaDb);
-      const diagnosticBackfillStore = new DrizzleDiagnosticBackfillStore(metaDb as MetaDb);
+      const checkBackfillStore = new DrizzleCheckBackfillStore(metaDb as MetaDb);
       const projectConnectorsStore = createDrizzleProjectConnectorsStore({
         db: metaDb as MetaDb,
       });
@@ -218,14 +219,15 @@ export function createMetaStoreApiAssemblyAdapters(
         projectConnectorsStore,
         findingStore,
         findingWorkItemStore,
-        diagnosticBackfillStore,
-        diagnosticRuleStore,
+        checkBackfillStore,
+        checkRuleStore,
         ruleStore: invalidatingRuleStoreFor(metaDb as MetaDb),
         findingHandoffService,
         findingWorkItemSyncService,
         actorWorkspaceStore: new DrizzleWorkspaceStore(metaDb as MetaDb),
         systemWorkspaceCatalog: new DrizzleSystemWorkspaceCatalog(metaDb as MetaDb),
         playgroundStore: new DrizzlePlaygroundStore(metaDb as MetaDb),
+        taskStore: new DrizzleTaskStore(metaDb as MetaDb),
       };
     },
     createObservabilityServices: options.createObservabilityServices,

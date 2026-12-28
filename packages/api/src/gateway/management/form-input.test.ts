@@ -34,7 +34,7 @@ describe('Gateway workspace input', () => {
   });
 
   it.each([undefined, null, {}, { traceCapture: {} }, { traceCapture: { mode: 'invalid' } }])(
-    'defaults absent or invalid JSON capture settings to filtered with no diagnostic filters: %j',
+    'defaults absent or invalid JSON capture settings to filtered with no check filters: %j',
     (input) => {
       expect(normalizeGatewayObservabilityFromJson(input)).toEqual({
         traceCapture: {

@@ -52,8 +52,6 @@ const TRACE_EVENTS: readonly HookEventSpec[] = [
   { event: 'SessionEnd', timeout: 30 },
 ];
 
-const MEMORY_RECALL_EVENT: HookEventSpec = { event: 'UserPromptSubmit', timeout: 10 };
-
 function kimiHomeDir(): string {
   const configured = process.env.KIMI_CODE_HOME?.trim();
   return configured && path.isAbsolute(configured)
@@ -259,13 +257,6 @@ export function installKimiHooks(
         event: spec.event,
         command: invoke(spec.event),
         timeout: spec.timeout,
-      });
-    }
-    if (opts.memoryMode === 'inject') {
-      additions.push({
-        event: MEMORY_RECALL_EVENT.event,
-        command: invoke(MEMORY_RECALL_EVENT.event),
-        timeout: MEMORY_RECALL_EVENT.timeout,
       });
     }
   }

@@ -22,6 +22,15 @@ export type {
 
 export const EMPTY_GATEWAY_PROVIDER_CATALOG: GatewayProviderCatalog = { providers: [] };
 
+/** Gateway route value for Auto Router; the picker option with source `auto-router`. */
+export const AUTO_ROUTER_MODEL = 'auto';
+
+/** Normalizes a stored checker model ref: empty or `auto` means Auto Router. */
+export function normalizeAutoModelRef(value: string | null | undefined): string {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.toLowerCase() !== AUTO_ROUTER_MODEL ? trimmed : AUTO_ROUTER_MODEL;
+}
+
 export function normalizeGatewayProviderKey(
   catalog: GatewayProviderCatalog,
   provider: string,

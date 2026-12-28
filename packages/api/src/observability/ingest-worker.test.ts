@@ -109,7 +109,7 @@ describe('IngestWorker', () => {
           scopeSpans: [
             {
               // A customer-chosen scope name is not a trustworthy usage-attribution signal.
-              scope: { name: 'provon.diagnostics' },
+              scope: { name: 'provon.checks' },
               spans: [
                 {
                   spanId: 'missing-trace-id',

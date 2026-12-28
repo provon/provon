@@ -334,12 +334,11 @@ export type MemoryKind =
   | 'environment_fact'
   | 'workflow';
 
-export type MemoryStatus = 'active' | 'invalid';
+export type MemoryStatus = 'active' | 'archived';
 
 export interface MemoryCitation {
   conversationId: string;
   traceId?: string;
-  spanId?: string;
   evidenceRef?: string;
   excerpt?: string;
 }
@@ -347,25 +346,18 @@ export interface MemoryCitation {
 export interface MemoryRecord {
   id: string;
   projectId: string;
-  ruleId: string;
   kind: MemoryKind;
   status: MemoryStatus;
   content: string;
   title?: string;
   topics: string[];
-  confidence: number;
   fingerprint: string;
   citations: MemoryCitation[];
   createdAt: number;
   updatedAt: number;
-  revision: number;
 }
 
-export type MemoryLayer = 'baseline' | 'recall';
-
 export interface MemoryContextRequest {
-  layer?: MemoryLayer;
-  query?: string;
   limit?: number;
 }
 
@@ -377,38 +369,19 @@ export interface MemoryListRequest {
   offset?: number;
 }
 
-export interface MemorySearchRequest {
-  kind?: MemoryKind;
-  query?: string;
-  limit?: number;
-}
-
-export interface MemorySyncEntry {
-  id?: string;
+export interface MemoryCreateRequest {
   kind: MemoryKind;
   content: string;
+  title?: string | null;
   topics?: string[];
-  confidence?: number;
-  source?: string;
-}
-
-export interface MemorySyncRequest {
-  entries: MemorySyncEntry[];
-}
-
-export interface MemorySyncResult {
-  created: number;
-  updated: number;
-  upserted: number;
-  synced: Array<{ id: string; fingerprint: string }>;
-  tombstonedFingerprints: string[];
-  conflictedFingerprints: string[];
 }
 
 export interface MemoryUpdateRequest {
+  kind?: MemoryKind;
   content?: string;
   title?: string | null;
   status?: MemoryStatus;
+  topics?: string[];
 }
 
 export interface MemoryDeleteResult {
@@ -676,11 +649,8 @@ export interface MemoriesApi {
   /** GET /v1/memories */
   list(request?: MemoryListRequest, options?: ProjectRequestOptions): Promise<MemoryList>;
 
-  /** GET /v1/memories/search */
-  search(request?: MemorySearchRequest, options?: ProjectRequestOptions): Promise<MemoryList>;
-
-  /** POST /v1/memories/sync */
-  sync(request: MemorySyncRequest, options?: ProjectRequestOptions): Promise<MemorySyncResult>;
+  /** POST /v1/memories */
+  create(request: MemoryCreateRequest, options?: ProjectRequestOptions): Promise<MemoryRecord>;
 
   /** GET /v1/memories/:memoryId */
   get(memoryId: string, options?: ProjectRequestOptions): Promise<MemoryRecord>;

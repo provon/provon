@@ -1,7 +1,6 @@
 """Project memory route family (/v1/memories...)."""
 
-from collections.abc import Mapping, Sequence
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from .errors import ProvonError
 from .http import AsyncHttpTransport, HttpTransport, encode_path_segment
@@ -13,7 +12,6 @@ from .parse import (
     require_bool,
     require_enum,
     require_field,
-    require_int,
     require_nullable_string,
     require_number,
     require_string,
@@ -25,9 +23,6 @@ from .types import (
     MemoryDeleteResult,
     MemoryList,
     MemoryRecord,
-    MemorySyncEntry,
-    MemorySyncResult,
-    MemorySynced,
 )
 
 MEMORY_KINDS = (
@@ -37,8 +32,7 @@ MEMORY_KINDS = (
     "environment_fact",
     "workflow",
 )
-MEMORY_STATUSES = ("active", "invalid")
-MEMORY_LAYERS = ("baseline", "recall")
+MEMORY_STATUSES = ("active", "archived")
 MEMORY_CONTEXT_TIMEOUT = 4.0
 MAX_QUERY_CHARS = 200
 
@@ -108,12 +102,22 @@ def _validate_offset(offset: Optional[int]) -> Optional[int]:
     return offset
 
 
+def _validate_topics(topics: Any) -> Optional[List[str]]:
+    if topics is None:
+        return None
+    if isinstance(topics, (str, bytes)) or not isinstance(topics, Sequence):
+        raise _invalid_request("topics must be an array of strings.")
+    for item in topics:
+        if not isinstance(item, str):
+            raise _invalid_request("topics must be an array of strings.")
+    return list(topics)
+
+
 def _parse_citation(value: Any, path: str) -> MemoryCitation:
     record = expect_record(value, path)
     return MemoryCitation(
         conversation_id=require_string(record, "conversationId", path),
         trace_id=optional_string(record, "traceId", path),
-        span_id=optional_string(record, "spanId", path),
         evidence_ref=optional_string(record, "evidenceRef", path),
         excerpt=optional_string(record, "excerpt", path),
     )
@@ -132,18 +136,15 @@ def _parse_memory_record(value: Any, path: str) -> MemoryRecord:
     return MemoryRecord(
         id=require_string(record, "id", path),
         project_id=require_string(record, "projectId", path),
-        rule_id=require_string(record, "ruleId", path),
         kind=require_enum(record, "kind", path, MEMORY_KINDS),
         status=require_enum(record, "status", path, MEMORY_STATUSES),
         content=require_string(record, "content", path),
         title=title,
         topics=require_string_array(record, "topics", path),
-        confidence=require_number(record, "confidence", path),
         fingerprint=require_string(record, "fingerprint", path),
         citations=citations,
         created_at=require_number(record, "createdAt", path),
         updated_at=require_number(record, "updatedAt", path),
-        revision=require_number(record, "revision", path),
     )
 
 
@@ -175,57 +176,60 @@ def _parse_memory_envelope(payload: Any) -> MemoryRecord:
     return _parse_memory_record(memory_value, "response.memory")
 
 
-def _parse_sync_result(payload: Any) -> MemorySyncResult:
-    record = expect_record(payload, "response")
-    synced_items = require_array(record, "synced", "response")
-    synced: List[MemorySynced] = []
-    for index, item in enumerate(synced_items):
-        item_path = f"response.synced[{index}]"
-        item_record = expect_record(item, item_path)
-        synced.append(
-            MemorySynced(
-                id=require_string(item_record, "id", item_path),
-                fingerprint=require_string(item_record, "fingerprint", item_path),
-            )
-        )
-    return MemorySyncResult(
-        created=require_int(record, "created", "response"),
-        updated=require_int(record, "updated", "response"),
-        upserted=require_int(record, "upserted", "response"),
-        synced=synced,
-        tombstoned_fingerprints=require_string_array(
-            record, "tombstonedFingerprints", "response"
-        ),
-        conflicted_fingerprints=require_string_array(
-            record, "conflictedFingerprints", "response"
-        ),
-    )
-
-
-def _sync_entry_to_wire(entry: Any) -> Any:
-    if isinstance(entry, MemorySyncEntry):
-        record: Dict[str, Any] = {"kind": entry.kind, "content": entry.content}
-        if entry.id is not None:
-            record["id"] = entry.id
-        if entry.topics is not None:
-            record["topics"] = list(entry.topics)
-        if entry.confidence is not None:
-            record["confidence"] = entry.confidence
-        if entry.source is not None:
-            record["source"] = entry.source
-        return record
-    if isinstance(entry, Mapping):
-        return dict(entry)
-    raise _invalid_request("entries must be an array.")
-
-
-def _build_sync_body(entries: Any) -> Dict[str, Any]:
-    if isinstance(entries, (str, bytes, Mapping)) or not isinstance(entries, Sequence):
-        raise _invalid_request("entries must be an array.")
-    converted = [_sync_entry_to_wire(entry) for entry in entries]
-    normalized = normalize_json({"entries": converted}, "sync request")
+def _build_create_body(
+    kind: Any,
+    content: Any,
+    title: Any,
+    topics: Any,
+) -> Dict[str, Any]:
+    parsed_kind = _validate_kind(kind)
+    if parsed_kind is None:
+        raise _invalid_request("kind is required.")
+    if not isinstance(content, str):
+        raise _invalid_request("content must be a string.")
+    body: Dict[str, Any] = {"kind": parsed_kind, "content": content}
+    if title is not None:
+        body["title"] = title
+    parsed_topics = _validate_topics(topics)
+    if parsed_topics is not None:
+        body["topics"] = parsed_topics
+    normalized = normalize_json(body, "memory create")
     if not isinstance(normalized, Mapping):
-        raise _invalid_request("sync request must be an object.")
+        raise _invalid_request("memory create must be an object.")
+    return dict(normalized)
+
+
+def _build_update_body(
+    kind: Any,
+    content: Any,
+    title: Any,
+    status: Any,
+    topics: Any,
+) -> Dict[str, Any]:
+    patch: Dict[str, Any] = {}
+    if kind is not UNSET:
+        parsed_kind = _validate_kind(kind)
+        if parsed_kind is None:
+            raise _invalid_request("kind is required.")
+        patch["kind"] = parsed_kind
+    if content is not UNSET:
+        if not isinstance(content, str):
+            raise _invalid_request("content must be a string.")
+        patch["content"] = content
+    if title is not UNSET:
+        if title is not None and not isinstance(title, str):
+            raise _invalid_request("title must be a string or null.")
+        patch["title"] = title
+    if status is not UNSET:
+        if not isinstance(status, str) or status not in MEMORY_STATUSES:
+            raise _invalid_request("status must be 'active' or 'archived'.")
+        patch["status"] = status
+    if topics is not UNSET:
+        parsed_topics = _validate_topics(topics)
+        patch["topics"] = parsed_topics if parsed_topics is not None else []
+    normalized = normalize_json(patch, "memory update")
+    if not isinstance(normalized, Mapping):
+        raise _invalid_request("memory update must be an object.")
     return dict(normalized)
 
 
@@ -238,27 +242,16 @@ class MemoriesAPI:
     def context(
         self,
         *,
-        layer: str = "recall",
-        query: Optional[str] = None,
         limit: Optional[int] = None,
         project_id: Optional[str] = None,
         timeout: Optional[float] = None,
         headers: Optional[Mapping[str, str]] = None,
     ) -> MemoryContext:
         resolved_project_id = _validate_project_id(project_id)
-        if layer not in MEMORY_LAYERS:
-            raise _invalid_request("layer must be 'baseline' or 'recall'.")
-        parsed_query = _optional_query(query)
-        if limit is not None:
-            parsed_limit: Optional[int] = _validate_limit(limit)
-        elif layer == "recall":
-            parsed_limit = 8
-        else:
-            parsed_limit = None
         response = self._transport.request_json(
             method="GET",
             path=_memories_path(resolved_project_id, "/context"),
-            query={"layer": layer, "q": parsed_query, "limit": parsed_limit},
+            query={"limit": _validate_limit(limit)},
             headers=headers,
             timeout=timeout,
             default_timeout=MEMORY_CONTEXT_TIMEOUT,
@@ -279,10 +272,8 @@ class MemoriesAPI:
     ) -> MemoryList:
         resolved_project_id = _validate_project_id(project_id)
         parsed_kind = _validate_kind(kind)
-        if status is not None and status not in ("active", "invalid", "all"):
-            raise _invalid_request("status must be 'active', 'invalid' or 'all'.")
-        parsed_limit = _validate_limit(limit)
-        parsed_offset = _validate_offset(offset)
+        if status is not None and status not in ("active", "archived", "all"):
+            raise _invalid_request("status must be 'active', 'archived' or 'all'.")
         response = self._transport.request_json(
             method="GET",
             path=_memories_path(resolved_project_id, ""),
@@ -290,56 +281,35 @@ class MemoriesAPI:
                 "kind": parsed_kind,
                 "status": status,
                 "q": _optional_query(query),
-                "limit": parsed_limit,
-                "offset": parsed_offset,
-            },
-            headers=headers,
-            timeout=timeout,
-        )
-        return _parse_memory_list(response)
-
-    def search(
-        self,
-        *,
-        kind: Optional[str] = None,
-        query: Optional[str] = None,
-        limit: Optional[int] = None,
-        project_id: Optional[str] = None,
-        timeout: Optional[float] = None,
-        headers: Optional[Mapping[str, str]] = None,
-    ) -> MemoryList:
-        resolved_project_id = _validate_project_id(project_id)
-        response = self._transport.request_json(
-            method="GET",
-            path=_memories_path(resolved_project_id, "/search"),
-            query={
-                "kind": _validate_kind(kind),
-                "q": _optional_query(query),
                 "limit": _validate_limit(limit),
+                "offset": _validate_offset(offset),
             },
             headers=headers,
             timeout=timeout,
         )
         return _parse_memory_list(response)
 
-    def sync(
+    def create(
         self,
-        entries: Sequence[Any],
         *,
+        kind: str,
+        content: str,
+        title: Optional[str] = None,
+        topics: Optional[Sequence[str]] = None,
         project_id: Optional[str] = None,
         timeout: Optional[float] = None,
         headers: Optional[Mapping[str, str]] = None,
-    ) -> MemorySyncResult:
+    ) -> MemoryRecord:
         resolved_project_id = _validate_project_id(project_id)
-        body = _build_sync_body(entries)
+        body = _build_create_body(kind, content, title, topics)
         response = self._transport.request_json(
             method="POST",
-            path=_memories_path(resolved_project_id, "/sync"),
+            path=_memories_path(resolved_project_id, ""),
             json_body=body,
             headers=headers,
             timeout=timeout,
         )
-        return _parse_sync_result(response)
+        return _parse_memory_envelope(response)
 
     def get(
         self,
@@ -363,35 +333,22 @@ class MemoriesAPI:
         self,
         memory_id: str,
         *,
+        kind: Any = UNSET,
         content: Any = UNSET,
         title: Any = UNSET,
         status: Any = UNSET,
+        topics: Any = UNSET,
         project_id: Optional[str] = None,
         timeout: Optional[float] = None,
         headers: Optional[Mapping[str, str]] = None,
     ) -> MemoryRecord:
         resolved_project_id = _validate_project_id(project_id)
         parsed_id = _require_memory_id(memory_id)
-        patch: Dict[str, Any] = {}
-        if content is not UNSET:
-            if not isinstance(content, str):
-                raise _invalid_request("content must be a string.")
-            patch["content"] = content
-        if title is not UNSET:
-            if title is not None and not isinstance(title, str):
-                raise _invalid_request("title must be a string or null.")
-            patch["title"] = title
-        if status is not UNSET:
-            if not isinstance(status, str) or status not in MEMORY_STATUSES:
-                raise _invalid_request("status must be 'active' or 'invalid'.")
-            patch["status"] = status
-        normalized = normalize_json(patch, "memory update")
-        if not isinstance(normalized, Mapping):
-            raise _invalid_request("memory update must be an object.")
+        body = _build_update_body(kind, content, title, status, topics)
         response = self._transport.request_json(
             method="PATCH",
             path=_memories_path(resolved_project_id, f"/{encode_path_segment(parsed_id)}"),
-            json_body=dict(normalized),
+            json_body=body,
             headers=headers,
             timeout=timeout,
         )
@@ -426,27 +383,16 @@ class AsyncMemoriesAPI:
     async def context(
         self,
         *,
-        layer: str = "recall",
-        query: Optional[str] = None,
         limit: Optional[int] = None,
         project_id: Optional[str] = None,
         timeout: Optional[float] = None,
         headers: Optional[Mapping[str, str]] = None,
     ) -> MemoryContext:
         resolved_project_id = _validate_project_id(project_id)
-        if layer not in MEMORY_LAYERS:
-            raise _invalid_request("layer must be 'baseline' or 'recall'.")
-        parsed_query = _optional_query(query)
-        if limit is not None:
-            parsed_limit: Optional[int] = _validate_limit(limit)
-        elif layer == "recall":
-            parsed_limit = 8
-        else:
-            parsed_limit = None
         response = await self._transport.request_json(
             method="GET",
             path=_memories_path(resolved_project_id, "/context"),
-            query={"layer": layer, "q": parsed_query, "limit": parsed_limit},
+            query={"limit": _validate_limit(limit)},
             headers=headers,
             timeout=timeout,
             default_timeout=MEMORY_CONTEXT_TIMEOUT,
@@ -467,8 +413,8 @@ class AsyncMemoriesAPI:
     ) -> MemoryList:
         resolved_project_id = _validate_project_id(project_id)
         parsed_kind = _validate_kind(kind)
-        if status is not None and status not in ("active", "invalid", "all"):
-            raise _invalid_request("status must be 'active', 'invalid' or 'all'.")
+        if status is not None and status not in ("active", "archived", "all"):
+            raise _invalid_request("status must be 'active', 'archived' or 'all'.")
         response = await self._transport.request_json(
             method="GET",
             path=_memories_path(resolved_project_id, ""),
@@ -484,48 +430,27 @@ class AsyncMemoriesAPI:
         )
         return _parse_memory_list(response)
 
-    async def search(
+    async def create(
         self,
         *,
-        kind: Optional[str] = None,
-        query: Optional[str] = None,
-        limit: Optional[int] = None,
+        kind: str,
+        content: str,
+        title: Optional[str] = None,
+        topics: Optional[Sequence[str]] = None,
         project_id: Optional[str] = None,
         timeout: Optional[float] = None,
         headers: Optional[Mapping[str, str]] = None,
-    ) -> MemoryList:
+    ) -> MemoryRecord:
         resolved_project_id = _validate_project_id(project_id)
-        response = await self._transport.request_json(
-            method="GET",
-            path=_memories_path(resolved_project_id, "/search"),
-            query={
-                "kind": _validate_kind(kind),
-                "q": _optional_query(query),
-                "limit": _validate_limit(limit),
-            },
-            headers=headers,
-            timeout=timeout,
-        )
-        return _parse_memory_list(response)
-
-    async def sync(
-        self,
-        entries: Sequence[Any],
-        *,
-        project_id: Optional[str] = None,
-        timeout: Optional[float] = None,
-        headers: Optional[Mapping[str, str]] = None,
-    ) -> MemorySyncResult:
-        resolved_project_id = _validate_project_id(project_id)
-        body = _build_sync_body(entries)
+        body = _build_create_body(kind, content, title, topics)
         response = await self._transport.request_json(
             method="POST",
-            path=_memories_path(resolved_project_id, "/sync"),
+            path=_memories_path(resolved_project_id, ""),
             json_body=body,
             headers=headers,
             timeout=timeout,
         )
-        return _parse_sync_result(response)
+        return _parse_memory_envelope(response)
 
     async def get(
         self,
@@ -549,35 +474,22 @@ class AsyncMemoriesAPI:
         self,
         memory_id: str,
         *,
+        kind: Any = UNSET,
         content: Any = UNSET,
         title: Any = UNSET,
         status: Any = UNSET,
+        topics: Any = UNSET,
         project_id: Optional[str] = None,
         timeout: Optional[float] = None,
         headers: Optional[Mapping[str, str]] = None,
     ) -> MemoryRecord:
         resolved_project_id = _validate_project_id(project_id)
         parsed_id = _require_memory_id(memory_id)
-        patch: Dict[str, Any] = {}
-        if content is not UNSET:
-            if not isinstance(content, str):
-                raise _invalid_request("content must be a string.")
-            patch["content"] = content
-        if title is not UNSET:
-            if title is not None and not isinstance(title, str):
-                raise _invalid_request("title must be a string or null.")
-            patch["title"] = title
-        if status is not UNSET:
-            if not isinstance(status, str) or status not in MEMORY_STATUSES:
-                raise _invalid_request("status must be 'active' or 'invalid'.")
-            patch["status"] = status
-        normalized = normalize_json(patch, "memory update")
-        if not isinstance(normalized, Mapping):
-            raise _invalid_request("memory update must be an object.")
+        body = _build_update_body(kind, content, title, status, topics)
         response = await self._transport.request_json(
             method="PATCH",
             path=_memories_path(resolved_project_id, f"/{encode_path_segment(parsed_id)}"),
-            json_body=dict(normalized),
+            json_body=body,
             headers=headers,
             timeout=timeout,
         )

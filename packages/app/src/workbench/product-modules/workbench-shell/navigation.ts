@@ -3,6 +3,7 @@ import Brain from '@lucide/svelte/icons/brain';
 import KeyRound from '@lucide/svelte/icons/key-round';
 import Layers from '@lucide/svelte/icons/layers';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+import ListTodo from '@lucide/svelte/icons/list-todo';
 import Settings from '@lucide/svelte/icons/settings';
 import ScrollText from '@lucide/svelte/icons/scroll-text';
 import Sparkles from '@lucide/svelte/icons/sparkles';
@@ -35,6 +36,15 @@ export function createWorkspaceNavigation({
       href: projectHref('/dashboard'),
       icon: LayoutDashboard,
       match: (pathname: string) => pathname.startsWith('/dashboard'),
+    },
+    {
+      id: 'tasks',
+      label: 'Tasks',
+      breadcrumbLabel: 'Tasks',
+      href: projectHref('/tasks'),
+      icon: ListTodo,
+      description: 'Dispatch tasks to agents on your computers and follow their runs.',
+      match: (pathname: string) => pathname.startsWith('/tasks'),
     },
     {
       id: 'rules',

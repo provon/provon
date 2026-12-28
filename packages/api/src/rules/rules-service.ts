@@ -9,13 +9,14 @@ import {
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
-import type { DiagnosticRule } from '@provon/diagnostics/rules/definitions';
-import { canonicalToDiagnosticRule, DIAGNOSIS_OWNER } from '@provon/diagnostics/rules/projection';
+import type { CheckRule } from '@provon/checks/rules/definitions';
+import { CHECKS_OWNER } from '@provon/checks/rules/projection';
+import { projectBuiltinCheckRule } from './check-rule-store-adapter.js';
 import { canonicalToMemoryRule, MEMORY_OWNER } from '@provon/memory/projection';
 import type { MemoryRule, MemoryRuleConfiguration } from '@provon/memory';
 import { buildBuiltinRuleSet, provisionProjectRules } from './builtin-rules.js';
 import {
-  applyDiagnosisPatch,
+  applyCheckPatch,
   applyGuardrailPatch,
   applyMemoryPatch,
   assertCanonicalRule as assertCanonicalValid,
@@ -27,8 +28,8 @@ export interface RulesDocument {
     settings: GuardrailConfig;
     rules: GuardrailRule[];
   };
-  diagnosis: {
-    rules: DiagnosticRule[];
+  checks: {
+    rules: CheckRule[];
   };
   memory: {
     rules: MemoryRule[];
@@ -42,7 +43,7 @@ export interface GuardrailRulePatch {
   expectedRevision?: number;
 }
 
-export interface DiagnosisRulePatch {
+export interface CheckRulePatch {
   status?: 'enabled' | 'disabled';
   configuration?: Record<string, unknown>;
   expectedRevision?: number;
@@ -60,9 +61,9 @@ export class RulesService {
   /** Provisions built-ins on first open and returns both family views. */
   async getDocument(projectId: string): Promise<RulesDocument> {
     await provisionProjectRules(this.store, projectId);
-    const [guardrails, diagnosis, memory, family] = await Promise.all([
+    const [guardrails, checks, memory, family] = await Promise.all([
       this.store.listRules(projectId, { owner: GUARDRAILS_OWNER }),
-      this.store.listRules(projectId, { owner: DIAGNOSIS_OWNER }),
+      this.store.listRules(projectId, { owner: CHECKS_OWNER }),
       this.store.listRules(projectId, { owner: MEMORY_OWNER }),
       this.store.getFamilySettings(projectId, GUARDRAILS_OWNER),
     ]);
@@ -73,8 +74,8 @@ export class RulesService {
           : familySettingsToGuardrailConfig({}),
         rules: guardrails.map((entry) => canonicalToGuardrailRule(entry.rule)),
       },
-      diagnosis: {
-        rules: diagnosis.map((entry) => canonicalToDiagnosticRule(entry.rule)),
+      checks: {
+        rules: checks.map(projectBuiltinCheckRule).filter((rule) => rule !== null),
       },
       memory: {
         rules: memory.map((entry) => canonicalToMemoryRule(entry.rule)),
@@ -86,10 +87,12 @@ export class RulesService {
     const entry = await this.store.getRule(projectId, ruleId);
     if (!entry) return null;
     const handler = ruleFamilyHandler(entry.owner);
+    const rule = handler ? handler.project(entry) : entry.rule;
+    if (rule === null) return null;
     return {
       owner: entry.owner,
       revision: entry.revision,
-      rule: handler ? handler.project(entry) : entry.rule,
+      rule,
     };
   }
 
@@ -113,12 +116,12 @@ export class RulesService {
     return applyGuardrailPatch(this.store, projectId, ruleId, patch);
   }
 
-  async patchDiagnosisRule(
+  async patchCheckRule(
     projectId: string,
     ruleId: string,
-    patch: DiagnosisRulePatch,
-  ): Promise<{ revision: number; rule: DiagnosticRule } | null> {
-    return applyDiagnosisPatch(this.store, projectId, ruleId, patch);
+    patch: CheckRulePatch,
+  ): Promise<{ revision: number; rule: CheckRule } | null> {
+    return applyCheckPatch(this.store, projectId, ruleId, patch);
   }
 
   async patchMemoryRule(
@@ -174,16 +177,16 @@ export class RulesService {
     return this.getDocument(projectId);
   }
 
-  async putDiagnosisSettings(
+  async putCheckSettings(
     projectId: string,
     settings: { scheduling?: Record<string, unknown> },
   ): Promise<{ scheduling?: Record<string, unknown> }> {
-    const current = (await this.store.getFamilySettings(projectId, DIAGNOSIS_OWNER)) ?? {};
+    const current = (await this.store.getFamilySettings(projectId, CHECKS_OWNER)) ?? {};
     const next = {
       ...current,
       ...(settings.scheduling !== undefined ? { scheduling: settings.scheduling } : {}),
     };
-    await this.store.putFamilySettings(projectId, DIAGNOSIS_OWNER, next);
+    await this.store.putFamilySettings(projectId, CHECKS_OWNER, next);
     return { scheduling: next.scheduling };
   }
 

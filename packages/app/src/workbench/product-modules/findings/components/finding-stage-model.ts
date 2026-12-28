@@ -1,5 +1,5 @@
-import type { FindingStage } from '@provon/diagnostics/taxonomy/finding-types';
-import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
+import type { FindingStage } from '@provon/checks/taxonomy/finding-types';
+import type { FindingListItemWithWorkItem as Finding } from '@provon/checks/findings/views';
 
 /** Human-facing labels for each agent-loop stage. */
 export const findingStageLabels: Record<FindingStage, string> = {

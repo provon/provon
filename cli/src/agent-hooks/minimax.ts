@@ -103,8 +103,6 @@ const MINIMAX_TRACE_EVENTS: readonly MinimaxHookEvent[] = [
   { name: 'SessionEnd', timeout: 10 },
 ];
 
-const MINIMAX_MEMORY_RECALL: MinimaxHookEvent = { name: 'UserPromptSubmit', timeout: 10 };
-
 export function installMinimaxHooks(
   opts: MinimaxInstallOptions,
   component: HookComponent,
@@ -124,10 +122,6 @@ export function installMinimaxHooks(
     for (const event of MINIMAX_TRACE_EVENTS) {
       additions[event.name] = [minimaxEntry(event, invoke(event.name))];
     }
-    additions[MINIMAX_MEMORY_RECALL.name] =
-      opts.memoryMode === 'inject'
-        ? [minimaxEntry(MINIMAX_MEMORY_RECALL, invoke(MINIMAX_MEMORY_RECALL.name))]
-        : [];
   }
 
   const merged = mergeHookEvents(existingEvents, additions, componentReplacePredicate(component));

@@ -3,7 +3,7 @@ import { presentUpdateState, updateFailureKind } from './update-presentation.js'
 import type { UpdateState } from './update-state.js';
 
 describe('presentUpdateState', () => {
-  it('exposes phase, version and floored percent without raw diagnostics', () => {
+  it('exposes phase, version and floored percent without raw checks', () => {
     const state: UpdateState = {
       phase: 'downloading',
       version: '0.2.0',

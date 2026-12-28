@@ -51,6 +51,18 @@ describe('desktopHostFrom', () => {
     expect(legacy?.prepareSignOut).toBeUndefined();
     expect(legacy?.agentConnections).toBeUndefined();
     expect(legacy?.onAgentConnectionsChanged).toBeUndefined();
+    expect(legacy?.sourceFolders).toBeUndefined();
+  });
+
+  it('normalizes the native source-folder picker', async () => {
+    const host = desktopHostFrom({
+      openAgentManager: () => undefined,
+      sourceFolders: { pick: async () => ['/workspace/project', '', 7, ' /workspace/dun-1 '] },
+    });
+    await expect(host?.sourceFolders?.pick()).resolves.toEqual([
+      '/workspace/project',
+      '/workspace/dun-1',
+    ]);
   });
 
   it('normalizes local agent connections and change notifications from the bridge', async () => {

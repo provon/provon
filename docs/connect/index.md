@@ -28,7 +28,7 @@ flowchart TD
   <Card title="SDK" icon="plug" href="./sdks.md" desc="TypeScript, Python, and Go SDKs. Guard decisions from your own runtime."/>
   <Card title="DSH plugin" icon="cpu" href="./dsh.md" desc="In-process decisions and one trace per DeepSeek Harness turn."/>
   <Card title="OpenTelemetry" icon="route" href="../tracing/opentelemetry.md" desc="Passive evidence ingestion. Observes, never blocks."/>
-  <Card title="MCP server" icon="book-open" href="./mcp-server.md" desc="Read traces, Findings, and memories from any MCP client."/>
+  <Card title="MCP server" icon="book-open" href="./mcp-server.md" desc="Read traces, Findings, and rules from any MCP client."/>
 </CardGrid>
 
 All blocking paths need a project and a project API key with `guard:invoke` (the default project
@@ -47,14 +47,14 @@ key and walks through the same choice.
 
 ## How the blocking paths differ
 
-|                      | Agent Hooks                            | SDK                                                                   | DSH plugin                  |
-| -------------------- | -------------------------------------- | --------------------------------------------------------------------- | --------------------------- |
-| Enforcement point    | Host `PreToolUse` event                | Your code around the action                                           | In-process cordis hook      |
-| Setup                | `provon hook install`                  | Install an SDK                                                        | `provon plugin install dsh` |
-| Conversation context | Delta entries + server trace window    | `GuardSession` (cursor + delta)                                       | Full in-process context     |
-| Trace capture        | Bundled evidence hooks                 | Decision spans recorded by guard; send OTLP for full session evidence | One trace per turn          |
-| Memory injection     | Session-start context (Claude, Cursor) | Fetch `/memories/context` yourself                                    | Built-in `agent/pre-step`   |
-| Fail mode            | `open` (default) or `closed`           | Client timeout / your policy                                          | `observe` / `protect`       |
+|                      | Agent Hooks                              | SDK                                                                   | DSH plugin                  |
+| -------------------- | ---------------------------------------- | --------------------------------------------------------------------- | --------------------------- |
+| Enforcement point    | Host `PreToolUse` event                  | Your code around the action                                           | In-process cordis hook      |
+| Setup                | `provon hook install`                    | Install an SDK                                                        | `provon plugin install dsh` |
+| Conversation context | Delta entries + server trace window      | `GuardSession` (cursor + delta)                                       | Full in-process context     |
+| Trace capture        | Bundled evidence hooks                   | Decision spans recorded by guard; send OTLP for full session evidence | One trace per turn          |
+| Memory injection     | Session-start context on supported hosts | Fetch `/memories/context` yourself                                    | Built-in `agent/pre-step`   |
+| Fail mode            | `open` (default) or `closed`             | Client timeout / your policy                                          | `observe` / `protect`       |
 
 > [!NOTE]
 > Model-backed checks (semantic policies, content review, decision models) run server-side with the

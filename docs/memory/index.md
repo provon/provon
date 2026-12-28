@@ -1,40 +1,41 @@
 ---
-description: How Provon remembers durable project facts from settled conversations — extraction, citations, review, and injection into later agent sessions.
-updated: 2026-12-19
+description: How Provon remembers durable project facts from settled conversations — extraction, citations, team curation, and session-start injection.
+updated: 2026-12-27
 ---
 
 # Memory
 
-Memory is Provon's **durable context layer**. After a conversation settles, rule-driven
-extraction turns verified statements into project-scoped memories — conventions, decisions,
-preferences, environment facts, and workflows — that later agent sessions can retrieve.
+Memory is Provon's **team-native durable context layer**. Every project has one shared memory
+library: after a conversation settles, rule-driven extraction turns verified statements into
+project-scoped memories — conventions, decisions, preferences, environment facts, and workflows —
+that teammates and their agents all read. An offline **memory reconciliation** pass aligns that
+library with newer conversation evidence. People can also add, edit, pin, archive, and delete
+memories directly in the Memory library or through the API.
 
 ```mermaid
 flowchart LR
-  T["Settled traces"] --> R["Memory rules"]
+  T["Settled conversations"] --> R["Memory rule"]
   R --> X["Extractor model"]
-  X --> C{"Confidence + citation"}
-  C -->|"passes"| M["Memory store"]
+  X --> C{"Citation + confidence gate"}
+  C -->|"passes"| M["Shared project memory"]
   C -->|"rejected"| T
+  P["Teammates · Workbench / API"] --> M
   M --> UI["Memory library review"]
-  M <-->|"fingerprint sync"| F["MEMORY.md<br/>DSH workspace"]
-  F --> CTX["Frozen session snapshot"]
-  M --> CTX2["Hook /memories/context"]
-  CTX --> N["Next dsh session"]
-  CTX2 --> N2["Hook session"]
+  M --> EP["GET /memories/context"]
+  EP --> N["Next agent session"]
 ```
 
 ## What a memory is
 
-One memory is a concise, self-contained statement an agent can act on next session, with:
+One memory is a concise, self-contained statement an agent can act on next session, shared with
+the whole project, with:
 
-| Field               | Purpose                                                |
-| ------------------- | ------------------------------------------------------ |
-| `kind`              | One of five closed categories (below)                  |
-| `content` / `title` | The statement and an optional short title              |
-| `topics`            | Search tags                                            |
-| `confidence`        | Extractor confidence; default publish threshold `0.6`  |
-| `citations`         | Grounding back to conversation / trace / span excerpts |
+| Field               | Purpose                                           |
+| ------------------- | ------------------------------------------------- |
+| `kind`              | One of five closed categories (below)             |
+| `content` / `title` | The statement and an optional short title         |
+| `topics`            | Search tags                                       |
+| `citations`         | Where it came from: conversation link and excerpt |
 
 Memories are **derived data, never instructions**, and **never feed the synchronous guard
 decision**. They only influence what an agent knows in later sessions.
@@ -49,46 +50,69 @@ decision**. They only influence what an agent knows in later sessions.
 | `environment_fact`      | Runtimes/versions, local ports and services, setup steps            |
 | `workflow`              | Repeatable release, deploy, and troubleshooting procedures          |
 
-The single [memory policy](./rules.md) is driven by your focus points; the
-extractor classifies each statement into one of these kinds and cannot emit a
-kind outside the closed set.
+The single [memory policy](./rules.md) is driven by your focus points; the extractor classifies
+each statement into one of these kinds and cannot emit a kind outside the closed set.
 
 ## Lifecycle
 
 ```mermaid
 stateDiagram-v2
-  [*] --> present: extracted + cited
-  present --> present: same fingerprint re-observed (merge)
-  present --> present: edited (fingerprint recomputed)
-  present --> [*]: forgotten (hard delete + tombstone)
+  [*] --> active: extracted with citation, or added by a teammate
+  active --> active: same statement re-observed (citations merged)
+  active --> active: edited (fingerprint recomputed)
+  active --> archived: archived (kept for review, excluded from context)
+  archived --> active: restored, or a teammate adds it again
+  active --> [*]: deleted for everyone
+  archived --> [*]: deleted for everyone
 ```
 
 A `(project, fingerprint)` is the unique natural key of a statement, so repeated extraction of the
-same fact merges into the same row (content, confidence, and citations are updated) and is safe to
-replay. Editing a statement recomputes its fingerprint. There is no soft "inactive" state: a memory
-is either present or forgotten. Forgetting hard-removes the row and writes a fingerprint tombstone, so
-the exact wording cannot be revived by later extraction or file sync; reword the statement to keep
-a related fact. Every stored memory is returned by context and search.
+same fact merges into the same row (citations and tags are merged) and is safe to replay. Editing a
+statement recomputes its fingerprint. `archived` memories stay in the library for review but are
+excluded from retrieval and context; extraction never revives an archived statement automatically.
+
+## Who writes memory
+
+- **Automatic extraction.** After a conversation settles, one extractor call proposes statements
+  that match the project's focus points; each must carry a grounded citation and clear the
+  confidence floor. The result is published to the shared library.
+- **People.** Team members add, edit, archive, restore, and delete memories in the Workbench or
+  through the API. Adding a statement that already exists returns the existing row; adding an
+  archived statement restores it.
+- **Answers.** When a teammate answers a question an agent asked, the answer is written back as a
+  cited memory so the same question does not need a person twice.
+- **Reconciliation.** An offline pass reads the active library plus conversations settled in the
+  evidence window (default: the last 24 hours, or an explicit `sinceMs`), then the model proposes
+  only two ops: `create` a grounded missing or corrected statement, or `archive` an active memory
+  as `duplicate` (with `duplicateOf`), `superseded`, or `wrong` (with citation support). Code
+  validates the snapshot, pinned protection, grounding, stale revisions and per-run caps before
+  anything writes. Corrections are `archive` + `create`; there is no in-place rewrite and no
+  delete. Archive is reversible from the Memory library; reconciliation never runs automatically
+  unless a caller invokes it. Plan with the API or `provon memory reconcile` first (dry-run by
+  default); pass `apply` / `--apply` to write.
+
+Content that looks like a credential is rejected on every write path — extraction and API writes
+alike — so secrets are never stored as memory.
 
 ## Where memories come from and go
 
 <CardGrid columns="3">
-  <Card title="Configure extraction" icon="shield-check" href="./rules.md" desc="One Memory policy under Rules → Memory: many focus points plus a cheap screening model."/>
-  <Card title="Review and edit" icon="book-open" href="../api/memories.md" desc="Memory library in Workbench; list, edit, and delete via the REST API."/>
-  <Card title="Inject into agents" icon="terminal" href="./injection.md" desc="DSH MEMORY.md sync/snapshot or session-start hooks."/>
+  <Card title="Configure extraction" icon="shield-check" href="./rules.md" desc="One Memory policy under Rules → Memory: focus points plus an optional extraction model."/>
+  <Card title="Curate the library" icon="book-open" href="../api/memories.md" desc="Review, add, edit, archive and delete memories in Workbench or via the REST API."/>
+  <Card title="Inject into agents" icon="terminal" href="./injection.md" desc="Session-start context from the shared store for DSH and session-start hooks."/>
 </CardGrid>
 
-Extraction runs asynchronously after trace summaries settle, alongside diagnosis and guardrail
+Extraction runs asynchronously after trace summaries settle, alongside check and guardrail
 findings. It needs a model configured in **Settings → Models**; projects without a usable
 extraction model simply produce no memories.
 
 > [!WARNING]
-> Memory is project-scoped in the current version — there is no per-user or per-organization memory
-> axis. Treat extracted content as potentially sensitive: review it in the Memory library and forget
-> transient facts when they are no longer true.
+> Memory is project-scoped: every member of the project sees the same library. Treat extracted
+> content as potentially sensitive: review it in the Memory library and delete or archive transient
+> facts when they are no longer true.
 
 ## Next steps
 
 1. Configure focus points and enable [memory extraction](./rules.md).
 2. Choose how agents receive context in [injection](./injection.md).
-3. Automate review with the [Memory API](../api/memories.md).
+3. Add or curate memories with the [Memory API](../api/memories.md).

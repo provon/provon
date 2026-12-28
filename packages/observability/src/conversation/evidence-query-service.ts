@@ -1,4 +1,4 @@
-/** Read-only conversation evidence queries used by diagnostic scheduling. */
+/** Read-only conversation evidence queries used by check scheduling. */
 
 import type { ConversationTrajectoryEvidence } from './trajectory.js';
 
@@ -6,7 +6,7 @@ import type { ConversationTrajectoryEvidence } from './trajectory.js';
 export interface ConversationEvidenceQueryWindow {
   startMs: number;
   endMs: number;
-  /** Optional conversation subset. Conversation diagnoses use this as their primary scope. */
+  /** Optional conversation subset. Conversation checks use this as their primary scope. */
   conversationIds?: readonly string[];
 }
 
@@ -50,7 +50,7 @@ export interface ConversationActivityPage {
 }
 
 /**
- * Read-only conversation evidence access used by diagnostic scheduling and execution.
+ * Read-only conversation evidence access used by check scheduling and execution.
  */
 export interface ConversationEvidenceQueryService {
   conversationRefsForTraces(

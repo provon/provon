@@ -58,7 +58,6 @@ interface ClaudeFormatHost {
   target: AgentCatalogTarget;
   settingsPath(projectDir?: string, configDir?: string): string;
   traceEvents: readonly ClaudeFormatEvent[];
-  memoryRecall?: ClaudeFormatEvent;
 }
 
 function homeDir(): string {
@@ -120,14 +119,6 @@ function installClaudeFormatHooks(
     for (const event of host.traceEvents) {
       additions[event.name] = [hookEntry(event, invoke(hookToken(event.name)))];
     }
-    // Per-turn memory recall is a memory feature: register UserPromptSubmit only
-    // in inject mode. An empty entry list on the off path still goes through the
-    // merge so a previously installed recall command is pruned on mode switch.
-    if (host.memoryRecall) {
-      const recall = host.memoryRecall;
-      additions[recall.name] =
-        opts.memoryMode === 'inject' ? [hookEntry(recall, invoke(hookToken(recall.name)))] : [];
-    }
   }
 
   const mergedHooks = mergeHookEvents(
@@ -135,12 +126,6 @@ function installClaudeFormatHooks(
     additions,
     isComponentCommand(component, host.target),
   );
-  // A mode switch to memory off prunes our recall command; drop the now-empty
-  // event key so the settings file keeps no stale `UserPromptSubmit: []`.
-  if (host.memoryRecall) {
-    const recallEntries = mergedHooks[host.memoryRecall.name];
-    if (recallEntries && recallEntries.length === 0) delete mergedHooks[host.memoryRecall.name];
-  }
   settings.hooks = mergedHooks;
   const configBackup = writeJsonAndTouch(settingsPath, settings);
 
@@ -203,7 +188,6 @@ const CODEBUDDY_HOST: ClaudeFormatHost = {
     { name: 'SessionStart', timeout: 10, matcher: '*' },
     { name: 'SessionEnd', timeout: 30, matcher: '*' },
   ],
-  memoryRecall: { name: 'UserPromptSubmit', timeout: 10, matcher: '*' },
 };
 
 export function installCodebuddyHooks(
@@ -251,7 +235,6 @@ const QWEN_HOST: ClaudeFormatHost = {
     { name: 'SessionStart', timeout: 10 },
     { name: 'SessionEnd', timeout: 30 },
   ],
-  memoryRecall: { name: 'UserPromptSubmit', timeout: 10 },
 };
 
 export function installQwenHooks(
@@ -290,7 +273,6 @@ const QODER_HOST: ClaudeFormatHost = {
     { name: 'SessionStart', timeout: 10 },
     { name: 'SessionEnd', timeout: 30 },
   ],
-  memoryRecall: { name: 'UserPromptSubmit', timeout: 10 },
 };
 
 export function installQoderHooks(
@@ -324,7 +306,6 @@ const TRAE_HOST: ClaudeFormatHost = {
     { name: 'Stop', timeout: 30 },
     { name: 'SessionStart', timeout: 10 },
   ],
-  memoryRecall: { name: 'UserPromptSubmit', timeout: 10 },
 };
 
 export function installTraeHooks(
@@ -363,7 +344,6 @@ const WORKBUDDY_HOST: ClaudeFormatHost = {
     { name: 'SessionStart', timeout: 10 },
     { name: 'SessionEnd', timeout: 30 },
   ],
-  memoryRecall: { name: 'UserPromptSubmit', timeout: 10 },
 };
 
 export function installWorkbuddyHooks(

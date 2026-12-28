@@ -23,7 +23,7 @@
       "path": "../connectors"
     },
     {
-      "path": "../diagnostics"
+      "path": "../checks"
     },
     {
       "path": "../gateway"

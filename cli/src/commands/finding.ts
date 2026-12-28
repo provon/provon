@@ -4,7 +4,7 @@ import {
   FINDING_WORK_ITEM_PROVIDERS,
   type FindingWorkItem,
   type FindingWorkItemProvider,
-} from '@provon/diagnostics/work-items';
+} from '@provon/checks/work-items';
 import {
   FINDING_DISMISSAL_REASONS,
   FINDING_RESOLUTION_STATUSES,
@@ -12,7 +12,7 @@ import {
   type FindingDismissalReason,
   type FindingResolutionStatus,
   type FindingReviewStatus,
-} from '@provon/diagnostics/types';
+} from '@provon/checks/types';
 import { CliCommandInputError } from '../cli-errors.js';
 import { type CliRuntime } from '../cli-runtime.js';
 import { configureCommandIo, runApiAction } from '../command-action.js';
@@ -59,13 +59,13 @@ interface FindingHandoffOptions {
 
 export function registerFindingCommands(program: Command, runtime: CliRuntime): void {
   const findings = new Command('findings').description(
-    'Inspect, review, and hand off diagnostic findings.',
+    'Inspect, review, and hand off check findings.',
   );
   configureCommandIo(findings, runtime);
 
   const listCommand = findings
     .command('list')
-    .description('List diagnostic findings for the current project.')
+    .description('List check findings for the current project.')
     .option(
       '--review-status <status>',
       'review status: unreviewed, confirmed, or dismissed',
@@ -81,11 +81,11 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
     .option('--tracker <list>', 'comma-separated tracker filter')
     .option('--queue <queue>', 'finding queue filter')
     .option('--search <text>', 'search title, summary, and evidence text')
-    .option('--min-score <score>', 'minimum diagnostic score from 0 to 1', parseDiagnosticScore)
+    .option('--min-score <score>', 'minimum check score from 0 to 1', parseCheckScore)
     .option(
       '--min-confidence <confidence>',
       'minimum Finding confidence from 0 to 1',
-      parseDiagnosticScore,
+      parseCheckScore,
     )
     .option(
       '--last-seen-after <timestamp>',
@@ -110,7 +110,7 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
         tracker: options.tracker,
         queue: options.queue,
         search: options.search,
-        minDiagnosticScore: options.minScore,
+        minCheckScore: options.minScore,
         minConfidence: options.minConfidence,
         lastSeenAfter: options.lastSeenAfter,
         lastSeenBefore: options.lastSeenBefore,
@@ -123,7 +123,7 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
 
   const getCommand = findings
     .command('get')
-    .description('Fetch one diagnostic finding with its evidence and work item.')
+    .description('Fetch one check finding with its evidence and work item.')
     .argument('<finding-id>', 'finding id');
   getCommand.action((findingId: string) =>
     runApiAction(runtime, getCommand, async (client) => {
@@ -328,7 +328,7 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
 
   const discoverCommand = findings
     .command('discover')
-    .description('Submit diagnostics for the most recent project conversation.');
+    .description('Submit checks for the most recent project conversation.');
   discoverCommand.action(() =>
     runApiAction(runtime, discoverCommand, async (client) => {
       client.requireProjectId();
@@ -338,19 +338,19 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
 
   const runCommand = findings
     .command('run')
-    .description('Query a submitted diagnostic run.')
+    .description('Query a submitted check run.')
     .argument('<conversation-id>', 'conversation id')
     .requiredOption('--revision <revision>', 'revision returned by discover or analyze');
   runCommand.action((conversationId: string, options: { revision: string }) =>
     runApiAction(runtime, runCommand, async (client) => {
       client.requireProjectId();
-      writeSuccess(runtime, await client.getDiagnosticRun(conversationId, options.revision));
+      writeSuccess(runtime, await client.getCheckRun(conversationId, options.revision));
     }),
   );
 
   const analyzeCommand = findings
     .command('analyze')
-    .description('Enqueue diagnostic analysis for a specific conversation.')
+    .description('Enqueue check analysis for a specific conversation.')
     .argument('<conversation-id>', 'conversation id')
     .option('--last-activity-at <ms>', 'last activity timestamp', parseTimestamp)
     .option('--trace-id <id>', 'trace id; repeat for multiple', collectTraceId, []);
@@ -362,42 +362,40 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
         lastActivityAt: options.lastActivityAt ?? Date.now(),
       };
       if (options.traceIds.length > 0) body.traceIds = options.traceIds;
-      writeSuccess(runtime, await client.enqueueDiagnosticAnalysisForConversation<unknown>(body));
+      writeSuccess(runtime, await client.enqueueCheckAnalysisForConversation<unknown>(body));
     }),
   );
 
-  const rulesCommand = findings.command('rules').description('Manage diagnostic rules.');
+  const rulesCommand = findings.command('rules').description('Manage check rules.');
   configureCommandIo(rulesCommand, runtime);
 
   const getRule = rulesCommand
     .command('get')
-    .description('Fetch one diagnostic rule.')
+    .description('Fetch one check rule.')
     .argument('<rule-id>', 'rule id');
   getRule.action((ruleId: string) =>
     runApiAction(runtime, getRule, async (client) => {
       client.requireProjectId();
-      writeSuccess(runtime, await client.getDiagnosticRule<unknown>(ruleId));
+      writeSuccess(runtime, await client.getCheckRule<unknown>(ruleId));
     }),
   );
 
-  const listRules = rulesCommand
-    .command('list')
-    .description('List diagnostic rules for the project.');
+  const listRules = rulesCommand.command('list').description('List check rules for the project.');
   listRules.action(() =>
     runApiAction(runtime, listRules, async (client) => {
       client.requireProjectId();
-      writeSuccess(runtime, await client.listDiagnosticRules<unknown>());
+      writeSuccess(runtime, await client.listCheckRules<unknown>());
     }),
   );
 
   const enableRule = rulesCommand
     .command('enable')
-    .description('Enable a diagnostic rule.')
+    .description('Enable a check rule.')
     .argument('<rule-id>', 'rule id');
   enableRule.action((ruleId: string) =>
     runApiAction(runtime, enableRule, async (client) => {
       client.requireProjectId();
-      const result = await client.updateDiagnosticRule<{ rule: unknown }>(ruleId, {
+      const result = await client.updateCheckRule<{ rule: unknown }>(ruleId, {
         status: 'enabled',
       });
       writeSuccess(runtime, result.rule ?? result);
@@ -406,12 +404,12 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
 
   const disableRule = rulesCommand
     .command('disable')
-    .description('Disable a diagnostic rule.')
+    .description('Disable a check rule.')
     .argument('<rule-id>', 'rule id');
   disableRule.action((ruleId: string) =>
     runApiAction(runtime, disableRule, async (client) => {
       client.requireProjectId();
-      const result = await client.updateDiagnosticRule<{ rule: unknown }>(ruleId, {
+      const result = await client.updateCheckRule<{ rule: unknown }>(ruleId, {
         status: 'disabled',
       });
       writeSuccess(runtime, result.rule ?? result);
@@ -420,14 +418,14 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
 
   const configureRule = rulesCommand
     .command('configure')
-    .description('Update diagnostic rule configuration JSON.')
+    .description('Update check rule configuration JSON.')
     .argument('<rule-id>', 'rule id')
     .argument('<configuration-json>', 'JSON configuration object');
   configureRule.action((ruleId: string, configurationJson: string) =>
     runApiAction(runtime, configureRule, async (client) => {
       client.requireProjectId();
       const configuration = parseJsonObject(configurationJson, 'configuration');
-      const result = await client.updateDiagnosticRule<{ rule: unknown }>(ruleId, {
+      const result = await client.updateCheckRule<{ rule: unknown }>(ruleId, {
         configuration,
       });
       writeSuccess(runtime, result.rule ?? result);
@@ -436,7 +434,7 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
 
   const backfillRule = rulesCommand
     .command('backfill')
-    .description('Run a diagnostic rule over historical conversations.')
+    .description('Run a check rule over historical conversations.')
     .argument('<rule-id>', 'rule id')
     .requiredOption('--start <ms>', 'start timestamp', parseTimestamp)
     .requiredOption('--end <ms>', 'end timestamp', parseTimestamp)
@@ -449,7 +447,7 @@ export function registerFindingCommands(program: Command, runtime: CliRuntime): 
         endMs: options.end,
       };
       if (options.maxConversations !== undefined) body.maxConversations = options.maxConversations;
-      writeSuccess(runtime, await client.enqueueDiagnosticRuleBackfill<unknown>(ruleId, body));
+      writeSuccess(runtime, await client.enqueueCheckRuleBackfill<unknown>(ruleId, body));
     }),
   );
 
@@ -509,7 +507,7 @@ function parseWorkItemProvider(value: string): FindingWorkItemProvider {
   throw new InvalidArgumentError(`expected one of: ${FINDING_WORK_ITEM_PROVIDERS.join(', ')}`);
 }
 
-function parseDiagnosticScore(value: string): number {
+function parseCheckScore(value: string): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
     throw new InvalidArgumentError('expected a number from 0 to 1');

@@ -12,13 +12,12 @@ import {
 function makeRule(overrides: Partial<MemoryRule['configuration']> = {}): MemoryRule {
   return {
     id: 'mem_1',
-    key: 'memory_extraction',
+    key: 'memory',
     name: 'Memory extraction',
     description: 'desc',
     status: 'enabled',
     configuration: {
       focusPoints: ['coding style'],
-      screeningModel: null,
       extractionModel: null,
       ...overrides,
     },
@@ -26,10 +25,14 @@ function makeRule(overrides: Partial<MemoryRule['configuration']> = {}): MemoryR
 }
 
 describe('memory rule draft', () => {
-  it('maps null model refs to empty automatic strings', () => {
-    const draft = createMemoryRuleDraft(makeRule());
-    expect(draft.screeningModel).toBe('');
-    expect(draft.extractionModel).toBe('');
+  it('maps an unpinned model ref to the Auto Router option value', () => {
+    expect(createMemoryRuleDraft(makeRule()).extractionModel).toBe('auto');
+    expect(createMemoryRuleDraft(makeRule({ extractionModel: 'auto' })).extractionModel).toBe(
+      'auto',
+    );
+    expect(createMemoryRuleDraft(makeRule({ extractionModel: 'model-x' })).extractionModel).toBe(
+      'model-x',
+    );
   });
 
   it('normalizes whitespace, de-duplicates case-insensitively and caps length', () => {
@@ -53,23 +56,22 @@ describe('memory rule draft', () => {
     expect(points).toHaveLength(MAX_FOCUS_POINTS);
   });
 
-  it('converts blank model strings back to null', () => {
-    const config = memoryConfigurationFromDraft({
-      focusPoints: ['a'],
-      screeningModel: '   ',
-      extractionModel: 'model-x',
-    });
-    expect(config.screeningModel).toBeNull();
-    expect(config.extractionModel).toBe('model-x');
+  it('converts blank or Auto model values back to null', () => {
+    expect(
+      memoryConfigurationFromDraft({ focusPoints: ['a'], extractionModel: '   ' }).extractionModel,
+    ).toBeNull();
+    expect(
+      memoryConfigurationFromDraft({ focusPoints: ['a'], extractionModel: 'auto' }).extractionModel,
+    ).toBeNull();
+    expect(
+      memoryConfigurationFromDraft({ focusPoints: ['a'], extractionModel: 'model-x' })
+        .extractionModel,
+    ).toBe('model-x');
   });
 
   it('requires at least one focus point', () => {
-    expect(
-      validateMemoryDraft({ focusPoints: [], screeningModel: '', extractionModel: '' }),
-    ).not.toBeNull();
-    expect(
-      validateMemoryDraft({ focusPoints: ['a'], screeningModel: '', extractionModel: '' }),
-    ).toBeNull();
+    expect(validateMemoryDraft({ focusPoints: [], extractionModel: 'auto' })).not.toBeNull();
+    expect(validateMemoryDraft({ focusPoints: ['a'], extractionModel: 'auto' })).toBeNull();
   });
 
   it('detects dirty focus points and model refs', () => {
@@ -80,16 +82,24 @@ describe('memory rule draft', () => {
     const changedFocus = { ...clean, focusPoints: ['coding style', 'new habit'] };
     expect(isMemoryDraftDirty(rule, changedFocus)).toBe(true);
 
-    const changedModel = { ...clean, screeningModel: 'cheap' };
+    const changedModel = { ...clean, extractionModel: 'strong' };
     expect(isMemoryDraftDirty(rule, changedModel)).toBe(true);
   });
 
-  it('treats whitespace-only differences as clean but preserves casing', () => {
+  it('treats Auto, blank and whitespace-only differences as clean but preserves casing', () => {
     const rule = makeRule({ focusPoints: ['React conventions'] });
+    expect(
+      isMemoryDraftDirty(rule, { focusPoints: ['React conventions'], extractionModel: 'auto' }),
+    ).toBe(false);
+    expect(
+      isMemoryDraftDirty(rule, { focusPoints: ['React conventions'], extractionModel: 'AUTO' }),
+    ).toBe(false);
+    expect(
+      isMemoryDraftDirty(rule, { focusPoints: ['React conventions'], extractionModel: '' }),
+    ).toBe(false);
     const whitespaceDraft = {
       focusPoints: ['  React   conventions '],
-      screeningModel: '',
-      extractionModel: '',
+      extractionModel: 'auto',
     };
     expect(isMemoryDraftDirty(rule, whitespaceDraft)).toBe(false);
 
@@ -97,8 +107,7 @@ describe('memory rule draft', () => {
     // so a casing-only rewrite is still a persisted text change.
     const casingDraft = {
       focusPoints: ['react conventions'],
-      screeningModel: '',
-      extractionModel: '',
+      extractionModel: 'auto',
     };
     expect(isMemoryDraftDirty(rule, casingDraft)).toBe(true);
   });

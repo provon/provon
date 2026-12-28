@@ -41,7 +41,7 @@ export function registerPluginCommands(program: Command, runtime: CliRuntime): v
     .option('--fail-mode <open|closed>', 'decision when the API cannot answer')
     .option(
       '--memory-mode <off|inject>',
-      'memory delivery: inject the workspace MEMORY.md with DB sync, or off',
+      'memory delivery: inject the shared project memory context at session start, or off',
       'inject',
     )
     .action(

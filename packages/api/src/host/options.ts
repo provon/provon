@@ -1,7 +1,7 @@
 import type { WarehouseUsageRecorder } from '../bindings/warehouse-usage-recorder.js';
 import type { MeteredUsageLedger } from '@provon/metering-store/usage/ledger';
 import type { AuthEmailDeliveryAdapter } from '@provon/auth/email-tokens/delivery';
-import type { DiagnosticTaskDispatcher } from '@provon/api/diagnostics/tasks';
+import type { CheckTaskDispatcher } from '@provon/api/checks/tasks';
 import type { SqlExecutor } from '@provon/meta-store/sql/executor';
 import type { BlobStore } from '@provon/observability/blob-store';
 import type { GatewayBaseUrlPolicy } from '@provon/gateway/providers/base-url-policy';
@@ -23,7 +23,7 @@ import type { GatewayConnectionTester } from '../gateway/management/provider-key
 import type { ApiAssemblyAdapters } from '../host-adapters/assembly-adapters.js';
 import type { MetaDatabase } from '../host-adapters/meta-database.js';
 import type { OperationPolicy, WorkspaceLifecycleHooks } from '../session/operation-policy.js';
-import type { DiagnosisCreditsGate } from '../diagnostics/diagnostic-rule-service.js';
+import type { CheckCreditsGate } from '../checks/check-rule-service.js';
 import type { WebhookHostnameResolver } from '../webhooks/url.js';
 
 export interface CreateApiHostAssemblyOptions {
@@ -78,14 +78,14 @@ export interface CreateApiHostAssemblyOptions {
   modelInvoker?: GatewayModelClient;
   gatewayExecutionClient?: GatewayExecutionClient;
   gatewayConnectionTester?: GatewayConnectionTester;
-  conversationDiagnosticTaskDispatcher?: DiagnosticTaskDispatcher;
+  conversationCheckTaskDispatcher?: CheckTaskDispatcher;
   /**
-   * Optional neutral pre-admission gate for diagnosis (finding-analysis) runs.
-   * Absent means the community default: every diagnosis run is admitted and no
+   * Optional neutral pre-admission gate for check (finding-analysis) runs.
+   * Absent means the community default: every check run is admitted and no
    * capacity accounting occurs. The gate carries no plan, balance or entitlement
    * model; private compositions inject their own implementation.
    */
-  diagnosisCreditsGate?: DiagnosisCreditsGate;
+  checkCreditsGate?: CheckCreditsGate;
   createGatewayRuntime?: GatewayRuntimeServicesFactory;
   managedProvider?: ManagedProviderProject;
   /**

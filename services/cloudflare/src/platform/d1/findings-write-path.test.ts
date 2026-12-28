@@ -5,7 +5,7 @@ import type {
   FindingStore,
   RecordFindingAnalysisInput,
   UpsertFindingInput,
-} from '@provon/diagnostics/findings/store';
+} from '@provon/checks/findings/store';
 import { createMetaStoreApiAssemblyAdapters } from '@provon/api/deployments/meta-store-adapters';
 import { createWorkerMetaDb } from './meta-db.js';
 
@@ -53,12 +53,12 @@ function findingInput(overrides: Partial<UpsertFindingInput> = {}): UpsertFindin
     summary: 'Repeated successful tool calls.',
     rootCauseSummary: 'Missing stop condition.',
     suggestedFix: 'Stop after success.',
-    diagnosticAnchor: null,
+    checkAnchor: null,
     evidenceRefs: [
       { kind: 'trace', ref: uniq('eref'), title: null, summary: null, url: null, metadata: {} },
     ],
     evidenceWindow: { startMs: NOW - MIN, endMs: NOW },
-    metadata: { source: 'diagnostics' },
+    metadata: { source: 'checks' },
     categoryKey: 'runtime-interruption',
     admissionSource: 'deterministic',
     analysisRevision: uniq('revision'),
@@ -248,7 +248,7 @@ describe('B) concurrent writes to one cluster keep both conversations/detections
   });
 });
 
-describe('C) older detection does not overwrite newer diagnosis content', () => {
+describe('C) older detection does not overwrite newer check content', () => {
   it('keeps the newer title/score and the first-inserted persisted id', async () => {
     const projectId = await seedProject();
     const store = directStore();
@@ -258,7 +258,7 @@ describe('C) older detection does not overwrite newer diagnosis content', () => 
       projectId,
       findingInput({
         clusterFingerprint: cluster,
-        title: 'Newer diagnosis',
+        title: 'Newer check',
         score: 0.95,
         detectedAt: NOW,
         evidenceThroughMs: NOW,
@@ -272,7 +272,7 @@ describe('C) older detection does not overwrite newer diagnosis content', () => 
       findingInput({
         clusterFingerprint: cluster,
         id: uniq('finding-late'), // fresh id must NOT replace the persisted one
-        title: 'Older diagnosis',
+        title: 'Older check',
         score: 0.1,
         detectedAt: NOW - 10 * MIN,
         evidenceThroughMs: NOW - 10 * MIN,
@@ -282,7 +282,7 @@ describe('C) older detection does not overwrite newer diagnosis content', () => 
 
     expect(older.id).toBe(newer.id); // persisted id stable
     const stored = await store.getFinding(projectId, newer.id);
-    expect(stored?.title).toBe('Newer diagnosis'); // newer content wins
+    expect(stored?.title).toBe('Newer check'); // newer content wins
     expect(stored?.score).toBe(0.95);
     expect(stored?.firstSeenAt).toBe(NOW - 10 * MIN);
     expect(stored?.lastSeenAt).toBe(NOW);

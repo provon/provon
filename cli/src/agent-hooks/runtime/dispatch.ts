@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { agentCatalogEntry } from '@provon/agent-catalog';
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
 import {
@@ -30,12 +31,7 @@ import { acquireTraceFlushLock } from './trace-flush-lock.js';
 import { tracePolicyForEvent, compactHookEvent } from '../hook-event-phase.js';
 import { memoryInjectionEnabled } from '../memory-mode.js';
 import { fetchMemoryContext } from './memory-context.js';
-import {
-  extractMemoryContextQuery,
-  memoryContextEventKind,
-  memoryContextHost,
-  renderMemoryContextOutput,
-} from './memory-context-output.js';
+import { isSessionStartEvent, renderMemoryContextOutput } from './memory-context-output.js';
 import { normalizeOpencodeMessages } from './opencode-payload.js';
 import { findKimiWireFile } from './kimi-session-files.js';
 import { findPiSessionFile } from './pi-session-files.js';
@@ -46,6 +42,7 @@ import {
   withActiveTraceTarget,
   type ResolvedTraceTarget,
 } from './identity.js';
+import { captureAskToolAnswerFromHook } from './question-answers.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -826,6 +823,7 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
   // ignored, so skip it there to avoid a duplicate fetch.
   if (process.env[DETACH_MARK] !== '1') {
     await maybeInjectMemoryContext({ targets, source, hookName, payload });
+    await captureAskToolAnswerFromHook({ targets, source, hookName, payload });
   }
 
   // Ordinary evidence hooks must not sit on the ingest round-trip. A compaction
@@ -903,10 +901,10 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
 }
 
 /**
- * Best-effort automatic memory injection for hosts with a verified
- * additional-context stdout contract (Claude Code and Cursor). Other hosts read
- * the file-first MEMORY.md loop or the Memory REST API. Never throws: a memory
- * outage must not affect trace capture or the agent.
+ * Best-effort session-start memory injection for hosts whose catalog entry
+ * accepts the additional-context stdout reply. Other hosts read project
+ * memories through the Memory REST API. Never throws: a memory outage must not
+ * affect trace capture or the agent.
  */
 async function maybeInjectMemoryContext(input: {
   targets: readonly ResolvedTraceTarget[];
@@ -915,19 +913,13 @@ async function maybeInjectMemoryContext(input: {
   payload: any;
 }): Promise<void> {
   try {
-    const eventKind = memoryContextEventKind(compactHookEvent(input.hookName));
-    if (!eventKind) return;
-    const host = memoryContextHost(input.source);
-    if (!host) return;
+    if (!isSessionStartEvent(compactHookEvent(input.hookName))) return;
+    if (agentCatalogEntry(input.source)?.capabilities.memoryContextOutput !== true) return;
     const target = input.targets.find((candidate) => memoryInjectionEnabled(candidate.memoryMode));
     if (!target) return;
-    const query = extractMemoryContextQuery(input.payload);
-    // Session start delivers the stable core (baseline); each prompt delivers
-    // query-ranked recall. Both render through the same server injection contract.
-    const layer = eventKind === 'session_start' ? 'baseline' : 'recall';
-    const context = await fetchMemoryContext(target, query, 4_000, layer);
+    const context = await fetchMemoryContext(target, 4_000);
     if (!context) return;
-    const output = renderMemoryContextOutput(host, eventKind, context);
+    const output = renderMemoryContextOutput(context);
     if (!output) return;
     await new Promise<void>((resolve) => {
       process.stdout.write(output, () => resolve());

@@ -1,14 +1,10 @@
 /**
  * How an installed integration consumes project memories.
  *
- * - off:    no memory read path is configured. The per-turn recall event is
- *           not registered, and reinstalling with `off` prunes any Provon
- *           recall event left by a previous `inject` install.
- * - inject: the hook runtime injects a bounded memory context at session start
- *           (baseline) and on each prompt for hosts that support an
- *           additional-context contract (Claude Code `UserPromptSubmit` and
- *           Cursor `beforeSubmitPrompt`). The context is the database
- *           projection of the file-first MEMORY.md loop.
+ * - off:    no memory context is configured.
+ * - inject: the hook runtime injects the project's shared memory context once
+ *           at session start for hosts that support an additional-context
+ *           contract.
  */
 export type MemoryIntegrationMode = 'off' | 'inject';
 

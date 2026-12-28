@@ -64,6 +64,23 @@ if (isLocalShellPath('/browser-sign-in')) {
       return () => ipcRenderer.removeListener('provon:agents:connections-changed', listener);
     },
     agentManager,
+    taskRunner: {
+      start: async () => {
+        const result = await ipcRenderer.invoke('provon:runner:start');
+        if (!result || result.ok !== true) {
+          throw new Error((result && result.error) || 'Unable to start the local task runner.');
+        }
+      },
+    },
+    sourceFolders: {
+      pick: async () => {
+        const result = await ipcRenderer.invoke('provon:source-folders:pick');
+        if (!result || result.ok !== true) {
+          throw new Error((result && result.error) || 'Unable to open the folder picker.');
+        }
+        return Array.isArray(result.paths) ? result.paths : [];
+      },
+    },
     signInWithProvider: async (
       providerId: string,
       callbackUrl?: string,

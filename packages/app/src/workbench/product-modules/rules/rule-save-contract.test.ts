@@ -9,7 +9,7 @@ const read = (name: string): string => readFileSync(resolve(here, name), 'utf8')
 const workspace = read('./RulesWorkspace.svelte');
 const ruleCard = read('./RuleCard.svelte');
 const saveFoot = read('./RuleSaveFoot.svelte');
-const diagnosisController = read('./diagnosis/diagnosis-rules-controller.svelte.ts');
+const checkController = read('./check/check-rules-controller.svelte.ts');
 const guardrailController = read('./guardrails/guardrail-rules-controller.svelte.ts');
 
 describe('unified per-card save contract', () => {
@@ -27,9 +27,9 @@ describe('unified per-card save contract', () => {
     expect(workspace).toContain('saveState={dc.saveStates[rule.id]}');
     expect(workspace).toContain('onRevert={() => gc.revertRule(def.rule)}');
     expect(workspace).toContain('onRevert={() => dc.revertRule(rule.id)}');
-    expect(diagnosisController).toContain('revertRule');
+    expect(checkController).toContain('revertRule');
     expect(guardrailController).toContain('revertRule');
-    expect(diagnosisController).toContain('saveStates');
+    expect(checkController).toContain('saveStates');
     expect(guardrailController).toContain('saveStates');
   });
 
@@ -38,7 +38,7 @@ describe('unified per-card save contract', () => {
     expect(workspace).not.toContain('Revert changes');
     expect(workspace).not.toContain('revertChanges');
     expect(workspace).not.toContain('dc.savePhase');
-    expect(diagnosisController).not.toContain('revertChanges');
-    expect(diagnosisController).not.toContain('savePhase');
+    expect(checkController).not.toContain('revertChanges');
+    expect(checkController).not.toContain('savePhase');
   });
 });

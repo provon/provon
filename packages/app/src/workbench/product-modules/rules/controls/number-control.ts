@@ -1,7 +1,7 @@
 /**
  * Small numeric helpers shared by the rule-card numeric controls
  * (stepper, quota presets, stepped slider). All rule thresholds are whole
- * numbers on the guardrail wire; diagnostic ratios are unit floats handled
+ * numbers on the guardrail wire; check ratios are unit floats handled
  * by their own rounding in the editor.
  */
 

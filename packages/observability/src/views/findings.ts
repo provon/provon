@@ -1,13 +1,13 @@
 import type { ObservabilityViewDeclaration } from './metadata.js';
 
 /**
- * Diagnostic Findings view. Data-source neutral: this declaration only names
- * the fields and facets a Findings widget can query; the diagnostics domain
+ * Check Findings view. Data-source neutral: this declaration only names
+ * the fields and facets a Findings widget can query; the checks domain
  * supplies the rows through its own query service.
  */
 export const FINDINGS_OBSERVABILITY_VIEW = {
   id: 'findings',
-  label: 'Diagnostic Findings',
+  label: 'Check Findings',
   metrics: {
     open_findings: {
       id: 'open_findings',

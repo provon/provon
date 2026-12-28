@@ -4,17 +4,48 @@
 // cordis bundle (see ../../../dsh). It guards `tools/pre-execute` and projects
 // committed session events into complete turn traces inside the host process,
 // with native ask support, spool/retry and a stable conversation identity.
-// This module only detects an existing dsh home / profiles for install gates
-// and the plugin installer; installation and removal drive the official
-// `dsh plugin` CLI through dsh-plugin.ts.
+// This module owns dsh home detection and the credential refs one-shot runs
+// inherit from the user's dsh setup; installation and removal drive the
+// official `dsh plugin` CLI through dsh-plugin.ts.
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parse } from 'yaml';
 
 /** dsh home dir — $DSH_HOME when set, else ~/.dsh. */
-export function dshHome(): string {
+export function dshHome(env?: NodeJS.ProcessEnv): string {
+  if (env) {
+    return env.DSH_HOME?.trim() || path.join(env.HOME?.trim() || os.homedir(), '.dsh');
+  }
   return process.env.DSH_HOME?.trim() || path.join(os.homedir(), '.dsh');
+}
+
+/**
+ * Environment refs stored by dsh's credentials service. dsh headless runs use
+ * launch-time credentials instead of the interactive credentials store, so
+ * the runner hands these refs to the child process; an explicitly exported
+ * environment variable still takes precedence.
+ */
+export function dshCredentialRefs(env?: NodeJS.ProcessEnv): Record<string, string> {
+  const file = path.join(dshHome(env), '.credentials.yaml');
+  try {
+    const stat = fs.statSync(file);
+    if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) return {};
+    const document = parse(fs.readFileSync(file, 'utf8')) as unknown;
+    if (!document || typeof document !== 'object' || Array.isArray(document)) return {};
+    const { version, refs } = document as { version?: unknown; refs?: unknown };
+    if (version !== 1 || !refs || typeof refs !== 'object' || Array.isArray(refs)) return {};
+    const values: Record<string, string> = {};
+    for (const [key, value] of Object.entries(refs as Record<string, unknown>)) {
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === 'string' && value) {
+        values[key] = value;
+      }
+    }
+    return values;
+  } catch {
+    return {};
+  }
 }
 
 /**

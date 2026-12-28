@@ -4,7 +4,7 @@ import { projects } from './tenancy.js';
 
 /**
  * Unified rule statements for every rule family (synchronous enforcement and
- * asynchronous diagnosis, and future families). Ownership is an open label on
+ * asynchronous check, and future families). Ownership is an open label on
  * the row; the neutral {@link Rule} carries no domain discriminator. The full
  * statement lives in `rule_json`; `enabled` is a queryable mirror of
  * `rule_json.enabled` and `rule_key` is the stable built-in semantic key.
@@ -38,7 +38,7 @@ export const rules = sqliteTable(
 
 /**
  * Family-wide settings keyed by project and open owner. One document per family
- * (for example the enforcement mode/evidence policy or diagnosis scheduling).
+ * (for example the enforcement mode/evidence policy or check scheduling).
  */
 export const ruleFamilySettings = sqliteTable(
   'rule_family_settings',

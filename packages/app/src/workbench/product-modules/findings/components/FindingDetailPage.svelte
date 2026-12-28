@@ -10,7 +10,7 @@
     retryFindingHandoff,
     syncFindingWorkItem,
     updateFinding,
-  } from '$lib/api/diagnostics';
+  } from '$lib/api/checks';
   import { ApiError } from '$lib/api/errors';
   import { toast } from 'svelte-sonner';
   import TraceDetailDrawer from '../../observability/components/traces/TraceDetailDrawer.svelte';
@@ -20,10 +20,10 @@
   import { findingHandoffProviders } from './finding-handoff-providers';
   import { listProjectConnectors } from '$lib/api/project-connectors';
   import { conversationTraceStub } from '$lib/observability/conversation-trace-stub';
-  import type { FindingWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
+  import type { FindingWithWorkItem as Finding } from '@provon/checks/findings/views';
   import type { ProjectConnectorRecord } from '@provon/connectors/types';
-  import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
-  import type { FindingDismissalReason } from '@provon/diagnostics/types';
+  import type { FindingWorkItemProvider } from '@provon/checks/work-items';
+  import type { FindingDismissalReason } from '@provon/checks/types';
   import type { TraceListItem } from '$lib/api/observability-read-model';
   import type { IssueTrackerKind } from './issue-tracker-setup';
 

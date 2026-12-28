@@ -1,7 +1,7 @@
 // `provon hook install|uninstall` orchestration. It selects coding agents with
 // the shared `--agent <id>` vocabulary and installs the ONE Agent Hook
 // integration: synchronous tool-call decisions plus the session evidence
-// capture that supplies diagnostics. Both event sets always move together;
+// capture that supplies checks. Both event sets always move together;
 // uninstall removes the whole integrated hook set.
 //
 // DeepSeek Harness is not a hook target: it uses the in-process @provon/dsh

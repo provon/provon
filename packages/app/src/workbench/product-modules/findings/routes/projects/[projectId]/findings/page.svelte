@@ -5,7 +5,7 @@
   import {
     abandonFindingHandoff,
     startFindingHandoff,
-    enqueueDiagnosticRuleBackfill,
+    enqueueCheckRuleBackfill,
     getFinding,
     getFindingFilterCounts,
     getFindingStats,
@@ -14,7 +14,7 @@
     retryFindingHandoff,
     syncFindingWorkItem,
     updateFinding,
-  } from '$lib/api/diagnostics';
+  } from '$lib/api/checks';
   import { getRulesDocument } from '$lib/api/rules';
   import { listProjectConnectors } from '$lib/api/project-connectors';
   import { ApiError } from '$lib/api/errors';
@@ -83,20 +83,20 @@
   import { formatDate } from '$lib/utils/format';
   import type { load } from './page';
   import type { Component } from 'svelte';
-  import type { DiagnosticRule } from '@provon/diagnostics/rules/definitions';
-  import type { FindingStage } from '@provon/diagnostics/taxonomy/finding-types';
-  import type { FindingDismissalReason, FindingSeverity } from '@provon/diagnostics/types';
+  import type { CheckRule } from '@provon/checks/rules/definitions';
+  import type { FindingStage } from '@provon/checks/taxonomy/finding-types';
+  import type { FindingDismissalReason, FindingSeverity } from '@provon/checks/types';
   import {
     getLatestFindingConversationOccurrence,
     getFindingOccurrenceLastDetectedAt,
-  } from '@provon/diagnostics/findings/occurrences';
-  import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
-  import type { FindingFilterCounts, FindingTracker } from '@provon/diagnostics/findings/store';
-  import type { FindingStats } from '@provon/diagnostics/findings/stats';
+  } from '@provon/checks/findings/occurrences';
+  import type { FindingWorkItemProvider } from '@provon/checks/work-items';
+  import type { FindingFilterCounts, FindingTracker } from '@provon/checks/findings/store';
+  import type { FindingStats } from '@provon/checks/findings/stats';
   import type {
     FindingListItemWithWorkItem as Finding,
     FindingWithWorkItem as FindingDetail,
-  } from '@provon/diagnostics/findings/views';
+  } from '@provon/checks/findings/views';
   import type { ProjectConnectorRecord } from '@provon/connectors/types';
   import {
     defaultTimeRange,
@@ -242,11 +242,11 @@
   let selectedFindingError = $state<string | null>(null);
   let findingFilterCounts = $state<FindingFilterCounts | null>(untrack(() => data.initialFindingFilterCounts ?? null));
   let findingFilterCountsError = $state<string | null>(untrack(() => data.initialFindingFilterCountsError ?? null));
-  let diagnosticRules = $state<DiagnosticRule[]>(
-    untrack(() => [...(data.initialDiagnosticRules ?? [])]),
+  let checkRules = $state<CheckRule[]>(
+    untrack(() => [...(data.initialCheckRules ?? [])]),
   );
-  let diagnosticControlsError = $state<string | null>(
-    untrack(() => data.initialDiagnosticControlsError ?? null),
+  let checkControlsError = $state<string | null>(
+    untrack(() => data.initialCheckControlsError ?? null),
   );
   let loadingMore = $state(false);
   let refreshingFindings = $state(false);
@@ -258,7 +258,7 @@
   let webhookFormOpen = $state(false);
   let webhookFormEndpoint = $state<WebhookEndpoint | null>(null);
   let lastTrackerAuthSignature = $state('');
-  let diagnosticControlsProjectId = $state<string | null>(null);
+  let checkControlsProjectId = $state<string | null>(null);
   let queuingInitialScan = $state(false);
 
   // UI state
@@ -298,8 +298,8 @@
   // Guards server-backed filter results against out-of-order responses.
   let findingsRequestId = 0;
   let findingsEffectInitialized = false;
-  // Same ordering guard for the diagnostic controls loaded per project.
-  let diagnosticControlsRequestId = 0;
+  // Same ordering guard for the check controls loaded per project.
+  let checkControlsRequestId = 0;
 
   const connectedHandoffProviders = $derived(
     handoffProviders.filter((provider) =>
@@ -365,9 +365,9 @@
       includeDateRange: false,
     }),
   );
-  const enabledDiagnosticRules = $derived(diagnosticRules.filter((rule) => rule.status === 'enabled'));
+  const enabledCheckRules = $derived(checkRules.filter((rule) => rule.status === 'enabled'));
   const configureRulesHref = $derived(
-    workspaceProjectRoutes.rules(data.projectId, { family: 'diagnostics' }),
+    workspaceProjectRoutes.rules(data.projectId, { family: 'checks' }),
   );
   const hasSearchOrFacetFilters = $derived(Boolean(searchText.trim()) || activeFilterCount > 0);
 
@@ -520,8 +520,8 @@
     findingsError = data.findingsError;
     findingStats = data.initialFindingStats ?? null;
     findingStatsError = data.initialFindingStatsError ?? null;
-    diagnosticRules = [...(data.initialDiagnosticRules ?? [])];
-    diagnosticControlsError = data.initialDiagnosticControlsError ?? null;
+    checkRules = [...(data.initialCheckRules ?? [])];
+    checkControlsError = data.initialCheckControlsError ?? null;
     dateRange = data.initialDateRange ?? defaultTimeRange;
     selectedQueue = data.initialQueue ?? 'active';
     searchText = data.initialSearchText ?? '';
@@ -536,26 +536,26 @@
 
   $effect(() => {
     const projectId = data.projectId;
-    if (diagnosticControlsProjectId === projectId) return;
-    diagnosticControlsProjectId = projectId;
-    void loadDiagnosticControls(projectId);
+    if (checkControlsProjectId === projectId) return;
+    checkControlsProjectId = projectId;
+    void loadCheckControls(projectId);
   });
 
-  async function loadDiagnosticControls(projectId: string): Promise<void> {
-    const requestId = ++diagnosticControlsRequestId;
+  async function loadCheckControls(projectId: string): Promise<void> {
+    const requestId = ++checkControlsRequestId;
     const client = apiClient.withProject(projectId);
     const [rulesResult, nextConnectors] = await Promise.all([
       getRulesDocument(client).then(
-        (document) => ({ rules: document.diagnosis.rules, failed: false as const }),
-        () => ({ rules: [] as DiagnosticRule[], failed: true as const }),
+        (document) => ({ rules: document.checks.rules, failed: false as const }),
+        () => ({ rules: [] as CheckRule[], failed: true as const }),
       ),
       listProjectConnectors(client).catch(() => []),
     ]);
     // A newer project switch superseded this in-flight load; do not let its
     // late response overwrite the current project's controls.
-    if (requestId !== diagnosticControlsRequestId || data.projectId !== projectId) return;
-    diagnosticRules = rulesResult.rules;
-    diagnosticControlsError = rulesResult.failed ? 'Diagnostic controls are unavailable.' : null;
+    if (requestId !== checkControlsRequestId || data.projectId !== projectId) return;
+    checkRules = rulesResult.rules;
+    checkControlsError = rulesResult.failed ? 'Check controls are unavailable.' : null;
     connectors = nextConnectors;
   }
 
@@ -714,14 +714,14 @@
   }
 
   async function queueInitialScan(): Promise<void> {
-    if (queuingInitialScan || enabledDiagnosticRules.length === 0) return;
+    if (queuingInitialScan || enabledCheckRules.length === 0) return;
     queuingInitialScan = true;
     const endMs = Date.now();
     const startMs = endMs - 24 * 60 * 60 * 1000;
     try {
       const results = await Promise.allSettled(
-        enabledDiagnosticRules.map((rule) =>
-          enqueueDiagnosticRuleBackfill(apiClient.withProject(data.projectId), rule.id, {
+        enabledCheckRules.map((rule) =>
+          enqueueCheckRuleBackfill(apiClient.withProject(data.projectId), rule.id, {
             startMs,
             endMs,
             maxConversations: 10_000,
@@ -735,7 +735,7 @@
           description: `Scanning the last 24 hours with ${queued} enabled rule${queued === 1 ? '' : 's'}.`,
         });
       }
-      if (failed > 0) toast.error(`${failed} diagnostic rule${failed === 1 ? '' : 's'} could not be queued.`);
+      if (failed > 0) toast.error(`${failed} check rule${failed === 1 ? '' : 's'} could not be queued.`);
     } finally {
       queuingInitialScan = false;
     }
@@ -1227,17 +1227,17 @@
       {#snippet empty()}
         {#if findingsError && findings.length === 0}
           <EmptyState variant="error" title="Findings are unavailable" description={findingsError} />
-        {:else if diagnosticControlsError}
+        {:else if checkControlsError}
           <EmptyState
             variant="error"
-            title="Diagnostic controls are unavailable"
-            description={diagnosticControlsError}
+            title="Check controls are unavailable"
+            description={checkControlsError}
           />
-        {:else if enabledDiagnosticRules.length === 0}
+        {:else if enabledCheckRules.length === 0}
           <EmptyState
             illustration="findings"
-            title="No diagnostic rules are enabled"
-            description="Configure rules and enable at least one failure family. Automatic diagnosis runs while any rule is on."
+            title="No check rules are enabled"
+            description="Configure rules and enable at least one failure family. Automatic check runs while any rule is on."
           >
             {#snippet actions()}
               <Button variant="outline" size="sm" href={configureRulesHref}>Configure rules</Button>

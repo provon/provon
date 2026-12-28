@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { defaultProjectRoute, workspaceProjectRoutes } from './project-routes';
 
 describe('workspace project routes', () => {
-  it('uses Dashboard as the project entry route', () => {
-    expect(defaultProjectRoute({ slug: 'project-slug' })).toBe('/projects/project-slug/dashboard');
+  it('uses the project home route as the project entry', () => {
+    expect(defaultProjectRoute({ slug: 'project-slug' })).toBe('/projects/project-slug');
+  });
+
+  it('builds the project home route without a trailing path segment', () => {
+    expect(workspaceProjectRoutes.home('project_1')).toBe('/projects/project_1');
+    expect(workspaceProjectRoutes.home('project_1', { search: 'finding=finding_1' })).toBe(
+      '/projects/project_1?finding=finding_1',
+    );
   });
 
   it('uses the project dashboard path for the default dashboard', () => {
@@ -16,6 +23,13 @@ describe('workspace project routes', () => {
         search: 'range=24h',
       }),
     ).toBe('/projects/project_1/dashboard/dash%3Alegacy?range=24h');
+  });
+
+  it('routes dispatched tasks under the project tasks collection', () => {
+    expect(workspaceProjectRoutes.tasks('project_1')).toBe('/projects/project_1/tasks');
+    expect(workspaceProjectRoutes.task('project_1', 'attk:1')).toBe(
+      '/projects/project_1/tasks/attk%3A1',
+    );
   });
 
   it('builds nested resource paths without identity query parameters', () => {
@@ -31,8 +45,8 @@ describe('workspace project routes', () => {
   });
 
   it('encodes the Rules family filter with product-facing query values', () => {
-    expect(workspaceProjectRoutes.rules('project_1', { family: 'diagnostics' })).toBe(
-      '/projects/project_1/rules?family=diagnostics',
+    expect(workspaceProjectRoutes.rules('project_1', { family: 'checks' })).toBe(
+      '/projects/project_1/rules?family=checks',
     );
     expect(workspaceProjectRoutes.rules('project_1', { family: 'guardrails' })).toBe(
       '/projects/project_1/rules?family=guardrails',
@@ -40,8 +54,8 @@ describe('workspace project routes', () => {
     expect(
       workspaceProjectRoutes.rules('project_1', {
         search: 'q=grounding',
-        family: 'diagnostics',
+        family: 'checks',
       }),
-    ).toBe('/projects/project_1/rules?q=grounding&family=diagnostics');
+    ).toBe('/projects/project_1/rules?q=grounding&family=checks');
   });
 });

@@ -27,7 +27,7 @@ flowchart LR
 | Connect Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](./connect/agent-hooks.md)                                                                                              |
 | Guard my own runtime from code                      | [SDK](./connect/sdks.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
 | Use DeepSeek Harness                                | [DSH plugin](./connect/dsh.md)                                                                                                       |
-| Let an agent query traces and memories              | [MCP server](./connect/mcp-server.md)                                                                                                |
+| Let an agent query traces and findings              | [MCP server](./connect/mcp-server.md)                                                                                                |
 | Self-host on Node or Cloudflare                     | [Self-hosting](./self-hosting/index.md) · [Install](./get-started/install.md)                                                        |
 
 ## Choose an integration
@@ -41,13 +41,13 @@ They differ only in where the decision is enforced.
 | [SDK](./connect/sdks.md)                     | Yes — in your runtime        | Your own app, service, or script                         |
 | [DSH plugin](./connect/dsh.md)               | Yes — in process             | DeepSeek Harness profiles                                |
 | [OTLP ingestion](./tracing/opentelemetry.md) | No — observe only            | Existing instrumentation, evidence-only                  |
-| [MCP server](./connect/mcp-server.md)        | No — read/investigate        | Agents that inspect traces, findings, memories           |
+| [MCP server](./connect/mcp-server.md)        | No — read/investigate        | Agents that inspect traces, findings, and rules          |
 
 ## Configure and operate
 
 - **Rules** — one unified surface at **Rules** (`/rules`) with three families:
   [Guardrails](./guardrails/index.md) (synchronous actions),
-  [Diagnosis](./findings/rules.md) (failure clustering), and
+  [Checks](./checks/index.md) (analysis of recorded runs), and
   [Memory](./memory/index.md) (what the project remembers).
 - **Guardrails** — [overview](./guardrails/index.md) · [rule catalog](./guardrails/rules.md) ·
   [sensitive data](./guardrails/sensitive-data.md) · [prompt safety](./guardrails/prompt-safety.md) ·
@@ -56,8 +56,9 @@ They differ only in where the decision is enforced.
   [testing](./guardrails/testing-and-observability.md)
 - **Traces** — [overview](./tracing/index.md) · [trace model](./tracing/trace-model.md) ·
   [explore](./tracing/explore.md) · [OpenTelemetry](./tracing/opentelemetry.md)
-- **Findings** — [overview](./findings/index.md) · [diagnostic rules](./findings/rules.md) ·
-  [repair handoff](./findings/repair-handoff.md)
+- **Checks** — [overview](./checks/index.md) · [rule catalog](./checks/rules.md) ·
+  [troubleshooting](./checks/troubleshooting.md) · [Checks API](./api/checks.md)
+- **Findings** — [overview](./findings/index.md) · [repair handoff](./findings/repair-handoff.md)
 - **Memory** — [overview](./memory/index.md) · [memory rules](./memory/rules.md) ·
   [agent injection](./memory/injection.md) · [Memory API](./api/memories.md)
 - **CLI** — [overview](./cli/index.md) · [hook setup](./cli/install-hooks.md) ·
@@ -70,7 +71,8 @@ They differ only in where the decision is enforced.
 
 ## When something goes wrong
 
-Start with the [setup troubleshooting](./get-started/troubleshooting.md), the
+Start with the [setup troubleshooting](./get-started/troubleshooting.md),
+[Checks troubleshooting](./checks/troubleshooting.md),
 [Findings troubleshooting](./findings/troubleshooting.md), or the
 [guardrail testing guide](./guardrails/testing-and-observability.md).
 

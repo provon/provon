@@ -3,8 +3,8 @@
   import * as Tooltip from '$lib/components/ui/tooltip';
   import { findingActionState } from './finding-actions';
   import { findingObservationRoleBadge } from './finding-causal-model';
-  import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
-  import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
+  import type { FindingListItemWithWorkItem as Finding } from '@provon/checks/findings/views';
+  import type { FindingWorkItemProvider } from '@provon/checks/work-items';
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import BadgeCheck from '@lucide/svelte/icons/badge-check';
   import Check from '@lucide/svelte/icons/check';
@@ -130,7 +130,7 @@
       class="flex min-w-0 flex-1 items-center gap-3 overflow-hidden text-micro text-muted-foreground tabular-nums"
     >
       <span class="shrink-0 whitespace-nowrap">
-        {Math.round(finding.diagnosticConfidence * 100)}% confidence
+        {Math.round(finding.checkConfidence * 100)}% confidence
       </span>
     </div>
 

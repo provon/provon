@@ -1,15 +1,14 @@
 import os from 'node:os';
 import path from 'node:path';
 import Schema from '@deepseek-ai/schemastery';
-import { MEMORY_DOCUMENT_FILENAME } from '@provon/memory';
 import { normalizeApiOrigin, resolveOtelOrigin } from './endpoints.js';
 
 export type ProtectionMode = 'observe' | 'protect';
 export type TraceContent = 'full' | 'summary';
 export type GuardFailMode = 'open' | 'closed';
 /**
- * Memory delivery. `inject` loads and reconciles the workspace MEMORY.md and
- * enables baseline + per-turn recall; `off` disables all memory injection.
+ * Memory delivery. `inject` injects the project's shared memory context into
+ * the session system prompt; `off` disables memory injection.
  */
 export type MemoryMode = 'off' | 'inject';
 
@@ -33,7 +32,7 @@ export interface Config {
   mode: ProtectionMode;
   guardEnabled: boolean;
   traceEnabled: boolean;
-  /** `summary` omits message text and tool arguments/results from spans, reducing content-based diagnosis coverage. */
+  /** `summary` omits message text and tool arguments/results from spans, reducing content-based check coverage. */
   traceContent: TraceContent;
   /** Behavior when the decision API cannot be reached in protect mode. */
   guardFailMode: GuardFailMode;
@@ -43,10 +42,8 @@ export interface Config {
   spoolDir?: string;
   /** Workbench origin used for session links; defaults to `apiOrigin`. */
   workbenchUrl?: string;
-  /** Memory delivery: file-first MEMORY.md baseline + per-turn recall, or off. */
+  /** Memory delivery: shared project memory context injected at session start, or off. */
   memoryMode: MemoryMode;
-  /** Workspace memory document relative to the session cwd or an absolute path. */
-  memoryFile: string;
 }
 
 export const Config: Schema<Config> = Schema.object({
@@ -70,7 +67,7 @@ export const Config: Schema<Config> = Schema.object({
   traceEnabled: Schema.boolean().default(true),
   traceContent: Schema.union(['full', 'summary'] as const)
     .description(
-      'full includes message text and tool input/output; summary omits content and reduces argument/content diagnosis coverage.',
+      'full includes message text and tool input/output; summary omits content and reduces argument/content check coverage.',
     )
     .default('full'),
   guardFailMode: Schema.union(['open', 'closed'] as const)
@@ -81,11 +78,8 @@ export const Config: Schema<Config> = Schema.object({
   spoolDir: Schema.string().description('Offline trace queue; defaults to $DSH_HOME/provon/spool.'),
   workbenchUrl: Schema.string().description('Workbench origin for session links.'),
   memoryMode: Schema.union(['off', 'inject'] as const)
-    .description('Memory delivery: inject the workspace MEMORY.md snapshot (with DB sync), or off.')
+    .description('Memory delivery: inject the project memory context at session start, or off.')
     .default('inject'),
-  memoryFile: Schema.string()
-    .description('Memory document path; relative to the session workspace, or absolute.')
-    .default(MEMORY_DOCUMENT_FILENAME),
 });
 
 /** Config with environment fallbacks and derived paths applied. */
@@ -116,7 +110,6 @@ export function resolveConfig(
     traceContent: config.traceContent === 'summary' ? 'summary' : 'full',
     guardFailMode: config.guardFailMode === 'closed' ? 'closed' : 'open',
     memoryMode: normalizeMemoryMode(config.memoryMode),
-    memoryFile: config.memoryFile?.trim() || MEMORY_DOCUMENT_FILENAME,
     spoolDir: config.spoolDir?.trim() || path.join(dshHome(env), 'provon', 'spool'),
     workbenchUrl: config.workbenchUrl?.trim() || apiOrigin,
   };

@@ -27,10 +27,7 @@ export interface GuardrailDecisionRequest {
 export type GuardrailDecisionAnswerProjection = 'guardrail-verdict' | 'named-answers';
 
 export interface GuardrailModelRequest {
-  /**
-   * Gateway model route. An empty value resolves to the project's default
-   * decision model, so model-backed rules use the decision model by default.
-   */
+  /** Gateway model route. An empty value routes through Auto Router (`auto`). */
   model: string;
   messages: readonly { role: 'system' | 'user' | 'assistant'; content: string }[];
   /**
@@ -47,18 +44,13 @@ export interface GuardrailModelRequest {
 }
 export type InvokeGuardrailModel = (input: GuardrailModelRequest) => Promise<string>;
 
+const AUTO_ROUTER_MODEL = 'auto';
+
 /**
- * Resolves the project's default checker model. Model-backed rules that do not
- * name a model fall back to it, which is the project's decision model.
+ * Effective checker route: an unset model routes through Auto Router. The
+ * guardrail domain never resolves a project-level "default model".
  */
-export async function defaultCheckerModel(services: {
-  resolveDefaultModel?: () => Promise<string | null>;
-}): Promise<string | null> {
-  if (!services.resolveDefaultModel) return null;
-  try {
-    const model = await services.resolveDefaultModel();
-    return model?.trim() || null;
-  } catch {
-    return null;
-  }
+export function effectiveCheckerModel(model: string | null | undefined): string {
+  const trimmed = model?.trim();
+  return trimmed ? trimmed : AUTO_ROUTER_MODEL;
 }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DiagnosisStageCounters } from '../../packages/diagnostics/src/diagnosis/telemetry.ts';
+import type { CheckStageCounters } from '../../packages/checks/src/check/telemetry.ts';
 import type { AtdSubmissionEntry } from './submission-export.js';
 import type { BenchmarkScoreLike } from './scorer-client.js';
 import { buildLayeredReport } from './layered-report.js';
 
-function funnel(): DiagnosisStageCounters {
+function funnel(): CheckStageCounters {
   return {
     profile: 'rule-signals',
     candidate: { ruleCount: 9, modelDiscoveredCount: 1, mergedCount: 10 },

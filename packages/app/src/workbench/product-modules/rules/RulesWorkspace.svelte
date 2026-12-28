@@ -20,7 +20,7 @@
   import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
   import type { GuardrailStats } from '@provon/observability/guardrails/query-service';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
-  import type { DiagnosticRule } from '@provon/diagnostics/rules/definitions';
+  import type { CheckRule } from '@provon/checks/rules/definitions';
   import type { MemoryRule } from '@provon/memory';
   import { guardrailRules, type GuardrailAction, type GuardrailRuleId } from '../guardrails/guardrail-rules';
   import { ruleActionChoices, ruleActionLabel } from '../guardrails/guardrail-rule-state';
@@ -46,27 +46,27 @@
   import GuardrailMenuItems from './guardrails/GuardrailMenuItems.svelte';
   import GuardrailBulkDialog from './guardrails/GuardrailBulkDialog.svelte';
   import GuardrailOverlays from './guardrails/GuardrailOverlays.svelte';
-  import { createDiagnosisController } from './diagnosis/diagnosis-rules-controller.svelte';
-  import DiagnosticRuleEditor from './diagnosis/DiagnosticRuleEditor.svelte';
-  import DiagnosisTestPanel from './diagnosis/DiagnosisTestPanel.svelte';
+  import { createCheckController } from './check/check-rules-controller.svelte';
+  import CheckRuleEditor from './check/CheckRuleEditor.svelte';
+  import CheckTestPanel from './check/CheckTestPanel.svelte';
   import { createMemoryRulesController } from './memory/memory-rules-controller.svelte';
   import MemoryRuleEditor from './memory/MemoryRuleEditor.svelte';
   import ResizableDetailDrawer from '$lib/components/shell/ResizableDetailDrawer.svelte';
-  import { draftKeywords } from './diagnosis/rule-config-draft';
+  import { draftKeywords } from './check/rule-config-draft';
 
   interface RulesWorkspaceData {
     projectId: string;
     projectSlug: string;
     rulesDocument: {
       guardrails: { settings: GuardrailConfig; rules: GuardrailRule[] };
-      diagnosis: { rules: DiagnosticRule[] };
+      checks: { rules: CheckRule[] };
       memory: { rules: MemoryRule[] };
     };
     initialHitStats: GuardrailStats | null;
     initialHitsError: string | null;
     modelOptions: GatewayModelOption[];
+    memoryModelOptions: GatewayModelOption[];
     modelSelectionLoaded: boolean;
-    defaultCheckerModel: string;
     reviewModelOptions: GatewayModelOption[];
   }
 
@@ -82,14 +82,13 @@
       initialHitsError: data.initialHitsError,
       modelOptions: data.modelOptions,
       modelSelectionLoaded: data.modelSelectionLoaded,
-      defaultCheckerModel: data.defaultCheckerModel,
     }),
   );
 
   const dc = untrack(() =>
-    createDiagnosisController(
+    createCheckController(
       data.projectId,
-      data.rulesDocument.diagnosis.rules,
+      data.rulesDocument.checks.rules,
       data.reviewModelOptions,
     ),
   );
@@ -103,10 +102,10 @@
   );
   let query = $state('');
   let addOpen = $state(false);
-  let diagnosisRemoveTarget = $state<DiagnosticRule | null>(null);
-  let diagnosisTestRule = $state<DiagnosticRule | null>(null);
+  let checkRemoveTarget = $state<CheckRule | null>(null);
+  let checkTestRule = $state<CheckRule | null>(null);
   let backfillOpen = $state(false);
-  let backfillTarget = $state<DiagnosticRule | null>(null);
+  let backfillTarget = $state<CheckRule | null>(null);
   // Every card mounts collapsed by default; only a rule just added this
   // session opens to reveal its editor. A reload drops this set.
   let justAdded = $state<Set<string>>(new Set());
@@ -149,7 +148,7 @@
 
   const addedCounts = $derived({
     guardrails: roster.filter((entry) => entry.family === 'guardrails' && isAdded(entry)).length,
-    diagnosis: roster.filter((entry) => entry.family === 'diagnosis' && isAdded(entry)).length,
+    checks: roster.filter((entry) => entry.family === 'checks' && isAdded(entry)).length,
     memory: roster.filter((entry) => entry.family === 'memory' && isAdded(entry)).length,
   });
 
@@ -175,11 +174,11 @@
     {
       value: 'all',
       label: 'All',
-      count: addedCounts.guardrails + addedCounts.diagnosis + addedCounts.memory,
+      count: addedCounts.guardrails + addedCounts.checks + addedCounts.memory,
       icon: LayoutGrid,
     },
     { value: 'guardrails', label: 'Guardrails', count: addedCounts.guardrails, icon: RULE_FAMILY_ICONS.guardrails },
-    { value: 'diagnosis', label: 'Diagnostics', count: addedCounts.diagnosis, icon: RULE_FAMILY_ICONS.diagnosis },
+    { value: 'checks', label: 'Checks', count: addedCounts.checks, icon: RULE_FAMILY_ICONS.checks },
     { value: 'memory', label: 'Memory', count: addedCounts.memory, icon: RULE_FAMILY_ICONS.memory },
   ]);
 
@@ -224,7 +223,7 @@
     gc.openImport();
   }
 
-  async function handleBackfill(rule: DiagnosticRule): Promise<void> {
+  async function handleBackfill(rule: CheckRule): Promise<void> {
     const ready = await dc.prepareBackfill(rule);
     if (ready) {
       backfillTarget = ready;
@@ -236,9 +235,9 @@
     return dc.submitBackfill(input, backfillTarget);
   }
 
-  function confirmDiagnosisRemove(): void {
-    const target = diagnosisRemoveTarget;
-    diagnosisRemoveTarget = null;
+  function confirmCheckRemove(): void {
+    const target = checkRemoveTarget;
+    checkRemoveTarget = null;
     if (target) void dc.removeRule(target);
   }
 </script>
@@ -258,7 +257,7 @@
           selectedId={family}
           onSelect={(id) =>
             selectFamily(
-              id === 'guardrails' || id === 'diagnosis' || id === 'memory' ? id : 'all',
+              id === 'guardrails' || id === 'checks' || id === 'memory' ? id : 'all',
             )
           }
           label="Filter rules by type"
@@ -286,7 +285,7 @@
     <div class="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-border/70 bg-card/50 p-8">
       <p class="text-body font-medium text-foreground">No rules here yet</p>
       <p class="max-w-md text-label text-muted-foreground">
-        Add guardrails to block or redact risky actions while the agent runs, or diagnostics to
+        Add guardrails to block or redact risky actions while the agent runs, or checks to
         review finished runs and surface findings.
       </p>
       <Button variant="outline" size="sm" onclick={() => (addOpen = true)}>
@@ -490,10 +489,9 @@
                     <MemoryRuleEditor
                       rule={mc.rule}
                       draft={mc.editor}
-                      modelOptions={data.modelOptions}
+                      modelOptions={data.memoryModelOptions}
                       saving={mc.savingIds.has(mc.rule.id)}
                       onFocusPointsChange={mc.setFocusPoints}
-                      onScreeningModelChange={mc.setScreeningModel}
                       onExtractionModelChange={mc.setExtractionModel}
                     />
                   </RuleCard>
@@ -506,31 +504,31 @@
                   keywordCount === 0
                     ? 'All conversations'
                     : `${keywordCount} keyword${keywordCount === 1 ? '' : 's'}`}
-                {@const diagnosisStatus = deriveRuleStatus({
-                  family: 'diagnosis',
+                {@const checkStatus = deriveRuleStatus({
+                  family: 'checks',
                   enabled: editor?.enabled ?? false,
                 })}
                 {#if rule && editor}
                   <RuleCard
                     title={rule.name}
-                    family="diagnosis"
+                    family="checks"
                     subtitle={`${rule.categoryKeys.length} detection type${rule.categoryKeys.length === 1 ? '' : 's'} · ${scopeSummary}`}
                     enabled={editor.enabled}
                     switchLabel={`${editor.enabled ? 'Disable' : 'Enable'} ${rule.name}`}
                     saving={dc.savingRuleIds.has(rule.id)}
-                    statusTone={diagnosisStatus.tone}
+                    statusTone={checkStatus.tone}
                     initialExpanded={justAdded.has(entry.uid)}
-                    bodyId={`diagnostic-card-${rule.id}`}
+                    bodyId={`check-card-${rule.id}`}
                     onEnabledChange={(enabled) => dc.handleEnabledChange(rule.id, enabled)}
                     saveState={dc.saveStates[rule.id]}
                     onRevert={() => dc.revertRule(rule.id)}
                     onRetry={() => dc.retryRule()}
-                    onTest={() => (diagnosisTestRule = rule)}
+                    onTest={() => (checkTestRule = rule)}
                     testLabel={`Test ${rule.name}`}
-                    testActive={diagnosisTestRule?.id === rule.id}
+                    testActive={checkTestRule?.id === rule.id}
                   >
                     {#snippet status()}
-                      <RuleStatusBadge status={diagnosisStatus} />
+                      <RuleStatusBadge status={checkStatus} />
                     {/snippet}
                     {#snippet chips()}
                       {#if dc.saveStates[rule.id]?.phase === 'error'}
@@ -565,12 +563,12 @@
                       <DropdownMenu.Separator />
                       <DropdownMenu.Item
                         class="cursor-pointer text-label text-destructive"
-                        onclick={() => (diagnosisRemoveTarget = rule)}
+                        onclick={() => (checkRemoveTarget = rule)}
                       >
                         Remove
                       </DropdownMenu.Item>
                     {/snippet}
-                    <DiagnosticRuleEditor
+                    <CheckRuleEditor
                       {rule}
                       {editor}
                       modelOptions={dc.modelOptions}
@@ -600,19 +598,19 @@
 
 <GuardrailOverlays c={gc} />
 
-{#if diagnosisTestRule}
+{#if checkTestRule}
   <ResizableDetailDrawer
-    onClose={() => (diagnosisTestRule = null)}
+    onClose={() => (checkTestRule = null)}
     hideCloseButton
     initialFocus="content"
     initialWidth={440}
     minWidth={380}
-    resizeHandleLabel="Resize diagnostic test panel"
+    resizeHandleLabel="Resize check test panel"
   >
-    <DiagnosisTestPanel
+    <CheckTestPanel
       projectId={data.projectId}
-      rule={diagnosisTestRule}
-      onClose={() => (diagnosisTestRule = null)}
+      rule={checkTestRule}
+      onClose={() => (checkTestRule = null)}
     />
   </ResizableDetailDrawer>
 {/if}
@@ -627,22 +625,22 @@
 />
 
 <AlertDialog.Root
-  open={diagnosisRemoveTarget !== null}
+  open={checkRemoveTarget !== null}
   onOpenChange={(open) => {
-    if (!open) diagnosisRemoveTarget = null;
+    if (!open) checkRemoveTarget = null;
   }}
 >
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Remove “{diagnosisRemoveTarget?.name}”?</AlertDialog.Title>
+      <AlertDialog.Title>Remove “{checkRemoveTarget?.name}”?</AlertDialog.Title>
       <AlertDialog.Description>
-        Its configuration will be reset to the shipped defaults and the family will stop diagnosing.
+        Its configuration will be reset to the shipped defaults and the family will stop checking.
         Match history stays in traces.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <Button variant="destructive" onclick={confirmDiagnosisRemove}>Remove</Button>
+      <Button variant="destructive" onclick={confirmCheckRemove}>Remove</Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

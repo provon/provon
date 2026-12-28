@@ -13,7 +13,7 @@ export class UpdatePreparationError extends Error {
 }
 
 /**
- * Classifies a download failure. Structured diagnostics, including filesystem
+ * Classifies a download failure. Structured checks, including filesystem
  * paths, stay in technicalDetails for explicit inspection instead of summaries.
  */
 export function downloadFailureDetails(

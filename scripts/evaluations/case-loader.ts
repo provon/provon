@@ -1,16 +1,16 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
-import { createDetectorEnvironment } from '../../packages/diagnostics/src/detectors/detector-environment.ts';
+import { createDetectorEnvironment } from '../../packages/checks/src/detectors/detector-environment.ts';
 import { firstString, isRecord, stableId } from './record-helpers.js';
 import { normalizeAtdEvent, type AtdTask, type AtdTranscript } from './trajectory-projection.js';
-import type { OutcomeFieldMapping } from '../../packages/diagnostics/src/facts/ledger.ts';
+import type { OutcomeFieldMapping } from '../../packages/checks/src/facts/ledger.ts';
 
 /**
  * Schema-level outcome-status mappings for the ATD evaluation runner.
  *
  * These are injected by the evaluation composition root — not baked into the
- * diagnostics facts layer. They declare how reader operations expose entity
+ * checks facts layer. They declare how reader operations expose entity
  * status fields for contradiction detection. No case/source/gold IDs.
  */
 const atdOutcomeStatusMappings: readonly OutcomeFieldMapping[] = [
@@ -23,7 +23,7 @@ const atdOutcomeStatusMappings: readonly OutcomeFieldMapping[] = [
 ];
 
 /**
- * Task kind a benchmark case carries diagnosis annotations for. Copied here (no
+ * Task kind a benchmark case carries check annotations for. Copied here (no
  * cross-repo import) so this shared loader stays self-contained.
  */
 export type BenchmarkTaskKind = 'diagnosis';
@@ -43,7 +43,7 @@ const ANNOTATION_FILES: readonly { kind: BenchmarkTaskKind; file: string }[] = [
 /**
  * Load every present `annotations/<task>.json` for one case. Returns an empty
  * object when no annotations directory exists. This is task-neutral: it does
- * not assume diagnosis always exists and does no task-specific projection.
+ * not assume check always exists and does no task-specific projection.
  */
 export function loadCaseAnnotations(caseDir: string): CaseAnnotations {
   const annotationsDir = join(caseDir, 'annotations');
@@ -102,7 +102,7 @@ export function loadAtdTranscripts(caseDir: string): AtdTranscript[] {
 
 export function createAtdDetectorEnvironment(): ReturnType<typeof createDetectorEnvironment> {
   // Deliberately bare, format-faithful environment. Benchmark/GUI narration
-  // vocabulary is observation text and must not leak into core diagnostics.
+  // vocabulary is observation text and must not leak into core checks.
   // Outcome-status mappings are injected here by the evaluation composition root.
   return createDetectorEnvironment({
     toolBehavior: {

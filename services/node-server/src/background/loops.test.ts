@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startIngestCleanupLoop, startTraceSummaryMaterializationLoop } from './telemetry.js';
-import { startDiagnosticsLoop, startFindingWorkItemSyncLoop } from './analysis.js';
-import { createDiagnosticBackfillTask } from '@provon/api/diagnostics/tasks';
+import { startChecksLoop, startFindingWorkItemSyncLoop } from './analysis.js';
+import { createCheckBackfillTask } from '@provon/api/checks/tasks';
 import type { IngestQueue } from '@provon/observability/ingest/queue';
-import type { LibsqlDiagnosticsQueue } from '../platform/libsql/queues/diagnostics.js';
+import type { LibsqlChecksQueue } from '../platform/libsql/queues/checks.js';
 import type {
   TraceSummaryMaterializationJob,
   TraceSummaryMaterializationQueue,
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 describe('Node telemetry summary materialization conversation analysis', () => {
-  it('enqueues diagnostic rule runs after trace summaries refresh', async () => {
+  it('enqueues check rule runs after trace summaries refresh', async () => {
     const queue = new StaticSummaryQueue([
       summaryJob(['trace_1']),
       summaryJob(['trace_1', 'trace_2']),
@@ -32,7 +32,7 @@ describe('Node telemetry summary materialization conversation analysis', () => {
       {
         traceStore: { materializeSummariesForTraceIds } as unknown as TraceStore,
         traceSummaryMaterializationQueue: queue,
-        diagnosticRuleService: { enqueueAutomaticRunsForTraces },
+        checkRuleService: { enqueueAutomaticRunsForTraces },
       },
       traceSummaryMaterializationConfig(),
     );
@@ -59,7 +59,7 @@ describe('Node telemetry summary materialization conversation analysis', () => {
       {
         traceStore: { materializeSummariesForTraceIds } as unknown as TraceStore,
         traceSummaryMaterializationQueue: queue,
-        diagnosticRuleService: { enqueueAutomaticRunsForTraces },
+        checkRuleService: { enqueueAutomaticRunsForTraces },
       },
       traceSummaryMaterializationConfig(),
     );
@@ -75,7 +75,7 @@ describe('Node telemetry summary materialization conversation analysis', () => {
     ]);
   });
 
-  it('enqueues diagnostic rule runs when it is the only analysis pipeline', async () => {
+  it('enqueues check rule runs when it is the only analysis pipeline', async () => {
     const queue = new StaticSummaryQueue([summaryJob(['trace_1', 'trace_2'])]);
     const materializeSummariesForTraceIds = vi.fn(async () => undefined);
     const enqueueAutomaticRunsForTraces = vi.fn(async () => ({
@@ -87,7 +87,7 @@ describe('Node telemetry summary materialization conversation analysis', () => {
       {
         traceStore: { materializeSummariesForTraceIds } as unknown as TraceStore,
         traceSummaryMaterializationQueue: queue,
-        diagnosticRuleService: { enqueueAutomaticRunsForTraces },
+        checkRuleService: { enqueueAutomaticRunsForTraces },
       },
       traceSummaryMaterializationConfig(),
     );
@@ -155,18 +155,18 @@ describe('Node ingest cleanup direct queue', () => {
   });
 });
 
-describe('Node diagnostics direct service', () => {
-  it('does not claim jobs without a diagnostic service', () => {
+describe('Node checks direct service', () => {
+  it('does not claim jobs without a check service', () => {
     const claim = vi.fn();
-    const queue = { claim } as unknown as LibsqlDiagnosticsQueue;
+    const queue = { claim } as unknown as LibsqlChecksQueue;
     expect(
-      startDiagnosticsLoop(undefined, queue, { intervalMs: 1_000, batchSize: 1, lockMs: 60_000 }),
+      startChecksLoop(undefined, queue, { intervalMs: 1_000, batchSize: 1, lockMs: 60_000 }),
     ).toBeNull();
     expect(claim).not.toHaveBeenCalled();
   });
 
   it('dispatches and acknowledges jobs using the injected service', async () => {
-    const job = createDiagnosticBackfillTask({
+    const job = createCheckBackfillTask({
       backfillId: 'backfill_1',
       projectId: 'project_1',
       ruleId: 'rule_1',
@@ -193,7 +193,7 @@ describe('Node diagnostics direct service', () => {
         expect(this).toBe(service);
       }),
     };
-    const loop = startDiagnosticsLoop(service, queue as unknown as LibsqlDiagnosticsQueue, {
+    const loop = startChecksLoop(service, queue as unknown as LibsqlChecksQueue, {
       intervalMs: 1_000,
       batchSize: 1,
       lockMs: 60_000,

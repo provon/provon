@@ -30,6 +30,33 @@ describe('semantic input review', () => {
       ['audit', true],
     ]);
   });
+  it('routes a policy without a model through Auto Router', async () => {
+    const checks = prepareChecks({
+      posture: 'enforce',
+      direction: 'input',
+      rule: {
+        id: 'provon.guard.semantic',
+        enabled: true,
+        config: {
+          policies: [policy('auto-policy', { model: '' })],
+          caching: false,
+        },
+      },
+    });
+    const invokeModel = vi.fn(async () => '{"verdict":"allow"}');
+    for (const check of checks) {
+      await check.check(
+        {
+          direction: 'input',
+          body: { messages: [{ role: 'user', content: 'hello' }] },
+          bodyText: 'hello',
+          endpoint: 'chat-completions',
+        },
+        { invokeModel, resolveContextWindow: async () => null, now: Date.now },
+      );
+    }
+    expect(invokeModel).toHaveBeenCalledWith(expect.objectContaining({ model: 'auto' }));
+  });
   it('retains fail-open evidence before a later policy blocks', async () => {
     const checks = prepareChecks({
       posture: 'enforce',

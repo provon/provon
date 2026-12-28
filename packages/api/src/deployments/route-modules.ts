@@ -9,13 +9,15 @@ import type { PlaygroundRoutesOptions } from '../playground/routes.js';
 import type { TelemetryRoutesOptions } from '../observability/telemetry/routes.js';
 import type { TraceRoutesOptions } from '../observability/traces/routes.js';
 import type { WorkspaceRoutesOptions } from './routes/workspace.js';
-import type { DiagnosticsRoutesOptions } from '../diagnostics/routes.js';
+import type { ChecksRoutesOptions } from '../checks/routes.js';
 import type { RulesRoutesOptions } from '../rules/routes.js';
 import type { McpManagementRoutesOptions } from '../mcp/management/routes.js';
 import type { McpProxyRoutesOptions } from '../mcp/proxy/routes.js';
 import type { GuardRoutesOptions } from '../guard/guard-routes.js';
 import type { WebhookRoutesOptions } from '../webhooks/routes.js';
 import type { MemoryRoutesOptions } from '../memory/memory-routes.js';
+import type { QuestionRoutesOptions } from '../questions/routes.js';
+import type { TaskRoutesOptions } from '../tasks/routes.js';
 
 /**
  * Route-module contracts shared by every deployable API composition.
@@ -38,7 +40,7 @@ export interface ApiRouteModules {
   gatewayManagement?: GatewayManagementRoutesOptions;
   gatewayProxy?: GatewayServiceRoutesOptions;
   workspace?: WorkspaceRoutesOptions;
-  diagnostics?: DiagnosticsRoutesOptions;
+  checks?: ChecksRoutesOptions;
   rules?: RulesRoutesOptions;
   playground?: PlaygroundRoutesOptions;
   /** Project-scoped MCP management routes. Mounted by both Node and Worker. */
@@ -55,6 +57,10 @@ export interface ApiRouteModules {
   webhooks?: WebhookRoutesOptions;
   /** Project-scoped durable memories: retrieval, injection context, forgetting. */
   memory?: MemoryRoutesOptions;
+  /** Project-scoped agent runtimes and dispatched tasks. */
+  tasks?: TaskRoutesOptions;
+  /** Project-scoped questions agents ask their team, evidence-backed answers and overrides. */
+  questions?: QuestionRoutesOptions;
 }
 
 export type ApiRouteCapability = keyof ApiRouteModules;

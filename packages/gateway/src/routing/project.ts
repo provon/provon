@@ -2,6 +2,7 @@ import { GatewayLoadBalancer } from './load-balance.js';
 import { planGatewayUpstreams } from './planner.js';
 import { gatewayModelBindingSupports } from './targets.js';
 import { gatewayRequestCapabilityRequirements } from '../providers/capabilities.js';
+import { gatewayAutoRouterEnabled } from '../settings/schema.js';
 import { matchGatewayModelPolicyRule, expandGatewayModelPolicyRule } from './model-policy.js';
 import type { GatewayProviderKeyRuntimeTargetProjection } from '../providers/keys.js';
 import type {
@@ -24,11 +25,11 @@ export function createGatewaySnapshotRoutingResolver(
     )
       return [];
     if (isAutoRouterReference(input.reference.raw)) {
-      if (!snapshot.config.autoRouter?.enabled) return [];
+      if (!gatewayAutoRouterEnabled(snapshot.config)) return [];
       return resolveGatewayAutoRouterTargets({
         ...input,
         targets: snapshot.targets,
-        config: snapshot.config.autoRouter,
+        config: snapshot.config.autoRouter ?? { enabled: true },
         loadBalancer,
       });
     }

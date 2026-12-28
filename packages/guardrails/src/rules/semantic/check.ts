@@ -10,7 +10,7 @@ import type { SemanticPolicy } from './types.js';
 import type { GuardrailCheck, GuardrailCheckPreparation } from '../../check-types.js';
 import { segmentBufferLimits } from '../../output-buffering.js';
 import { guardrailBufferFailure } from '../../decision.js';
-import { defaultCheckerModel } from '../../model-call.js';
+import { effectiveCheckerModel } from '../../model-call.js';
 import { wildcardMatch } from '../../wildcard-match.js';
 import type { GuardrailSample } from '../../check-types.js';
 
@@ -69,8 +69,8 @@ export function prepareChecks(input: GuardrailCheckPreparation): GuardrailCheck[
         // Preparation has no sample, so tool scoping runs here before model
         // resolution: a non-matching tool call never triggers a checker call.
         if (!policyAppliesToToolCalls(policy, sample)) return { status: 'checked', decisions: [] };
-        const model = policy.model || (await defaultCheckerModel(services)) || '';
-        if (services.dryRun && (!services.invokeModel || !model))
+        const model = effectiveCheckerModel(policy.model);
+        if (services.dryRun && !services.invokeModel)
           return { status: 'not_evaluated', reason: 'missing_model' };
         const effectivePolicy = model === policy.model ? policy : { ...policy, model };
         const started = services.now();

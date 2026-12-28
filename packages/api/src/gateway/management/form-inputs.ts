@@ -151,7 +151,7 @@ export function normalizeGatewayObservabilityFromJson(
 ): NonNullable<GatewayIntegrationConfig['observability']> {
   const input = isRecord(value) ? value : {};
   // One canonical normalizer for both the JSON route and persisted settings:
-  // it keeps the master mode and generic diagnostic filters only. Guardrail
+  // it keeps the master mode and generic check filters only. Guardrail
   // evidence arrives through the guardrails profile, not this slice.
   return { traceCapture: normalizeGatewayTraceCaptureConfig(input.traceCapture) };
 }

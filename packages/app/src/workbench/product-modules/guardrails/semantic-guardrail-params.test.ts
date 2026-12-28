@@ -112,13 +112,14 @@ describe('semantic guardrail policy drafts', () => {
     expect(hasSemanticGuardrailConfig([])).toBe(false);
   });
 
-  it('fills an omitted model with the default decision model', () => {
-    const [draft] = hydrateSemanticPolicyDrafts(
-      [{ id: 'p', action: 'block', policy: 'text' }],
-      'subq/subq-snap-latest',
-    );
-    expect(draft?.model).toBe('subq/subq-snap-latest');
-    expect(createSemanticPolicyDraft({ id: 'p2' }).model).toBe('');
+  it('hydrates an omitted model to Auto Router and keeps explicit models', () => {
+    const [omitted, explicit] = hydrateSemanticPolicyDrafts([
+      { id: 'p', action: 'block', policy: 'text' },
+      { id: 'p2', action: 'block', model: 'subq/subq-snap-latest', policy: 'text' },
+    ]);
+    expect(omitted?.model).toBe('auto');
+    expect(explicit?.model).toBe('subq/subq-snap-latest');
+    expect(createSemanticPolicyDraft({ id: 'p3' }).model).toBe('auto');
   });
 
   it('flags duplicate non-empty ids', () => {

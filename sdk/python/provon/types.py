@@ -250,7 +250,6 @@ class GuardSessionRecord:
 class MemoryCitation:
     conversation_id: str
     trace_id: Optional[str] = None
-    span_id: Optional[str] = None
     evidence_ref: Optional[str] = None
     excerpt: Optional[str] = None
 
@@ -259,17 +258,14 @@ class MemoryCitation:
 class MemoryRecord:
     id: str
     project_id: str
-    rule_id: str
     kind: str
     status: str
     content: str
     topics: List[str]
-    confidence: Number
     fingerprint: str
     citations: List[MemoryCitation]
     created_at: Number
     updated_at: Number
-    revision: Number
     title: Optional[str] = None
 
 
@@ -282,32 +278,6 @@ class MemoryContext:
 @dataclass
 class MemoryList:
     memories: List[MemoryRecord]
-
-
-@dataclass
-class MemorySyncEntry:
-    kind: str
-    content: str
-    id: Optional[str] = None
-    topics: Optional[Sequence[str]] = None
-    confidence: Optional[Number] = None
-    source: Optional[str] = None
-
-
-@dataclass
-class MemorySynced:
-    id: str
-    fingerprint: str
-
-
-@dataclass
-class MemorySyncResult:
-    created: int
-    updated: int
-    upserted: int
-    synced: List[MemorySynced]
-    tombstoned_fingerprints: List[str]
-    conflicted_fingerprints: List[str]
 
 
 @dataclass

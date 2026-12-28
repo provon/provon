@@ -217,7 +217,7 @@ describe('release configuration rendering', () => {
   it('component dependencies are ordered and unknown target rejected', () => {
     const result = order(g, ['api']).map((x) => x.id);
     expect(result.indexOf('gateway')).toBeLessThan(result.indexOf('api'));
-    expect(result.indexOf('diagnostics')).toBeLessThan(result.indexOf('api'));
+    expect(result.indexOf('checks')).toBeLessThan(result.indexOf('api'));
     expect(() => order(g, ['not-real'])).toThrow(/unknown/);
   });
 

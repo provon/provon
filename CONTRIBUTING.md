@@ -18,7 +18,7 @@ Provon is organized as a pnpm workspace monorepo with explicit boundaries.
 - Domain packages such as `@provon/auth`, `@provon/tenancy`, `@provon/observability`, and `@provon/gateway` own their request/response shapes and policies, including their own identifier minting and derivation; there is no common domain kernel.
 - `@provon/meta-store` — relational metadata database for users, sessions, API keys, organizations, projects, memberships, provider keys, usage policies, pricing records, integrations, and auth helpers.
 - `@provon/telemetry-schema` — OpenTelemetry and GenAI schema/types used by ingest, storage, UI, tests, and seed data.
-- `@provon/agent-catalog` — coding-agent catalog (ids, hook targets, source tokens, labels, icons) shared by the CLI, guardrails, Workbench, and desktop.
+- `@provon/agent-catalog` — coding-agent catalog (ids, hook targets, source tokens, labels, icons, hook capabilities, headless launch profiles) shared by the CLI, guardrails, Workbench, and desktop.
 - `@provon/telemetry-store` — DuckDB telemetry persistence, query services, and retention helpers through an injected query executor.
 - `@provon/api` — server-side API: Hono app, auth/session handling, API keys, Gateway, OTLP ingest, model provider routes, management services, and backend adapter wiring.
 - `@provon/app` — Workbench UI source. It owns product UI, page data loading, feature view-models, browser-side API clients, and route composition, but no adapter or deployment build.
@@ -92,7 +92,7 @@ pnpm dev:pages              # run the Workbench Pages Host with Vite
 pnpm preview:pages          # preview the built Pages deployment against the local API Worker
 pnpm dev:worker:api         # preview the management API Worker
 pnpm dev:worker:telemetry-pipeline   # preview the telemetry pipeline Worker
-pnpm dev:worker:diagnostics # preview the conversation analysis Worker
+pnpm dev:worker:checks # preview the conversation analysis Worker
 pnpm dev:worker:maintenance # preview the scheduled maintenance Worker
 pnpm dev:worker:otel        # preview the split OTel Worker
 pnpm dev:worker:gateway     # preview the split Gateway Worker
@@ -115,7 +115,7 @@ cp services/cloudflare/wrangler.api.example.toml services/cloudflare/wrangler.ap
 cp services/cloudflare/wrangler.otel.example.toml services/cloudflare/wrangler.otel.toml
 cp services/cloudflare/wrangler.gateway.example.toml services/cloudflare/wrangler.gateway.toml
 cp services/cloudflare/wrangler.telemetry-pipeline.example.toml services/cloudflare/wrangler.telemetry-pipeline.toml
-cp services/cloudflare/wrangler.diagnostics.example.toml services/cloudflare/wrangler.diagnostics.toml
+cp services/cloudflare/wrangler.checks.example.toml services/cloudflare/wrangler.checks.toml
 cp services/cloudflare/wrangler.maintenance.example.toml services/cloudflare/wrangler.maintenance.toml
 cp .dev.vars.example .dev.vars
 ```

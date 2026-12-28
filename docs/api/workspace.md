@@ -1,5 +1,5 @@
 ---
-description: Workspace API reference — organizations, projects, project API keys and usage policies, Gateway model settings, the unified Rules document (guardrails, diagnosis, memory), integrations, and setup routes.
+description: Workspace API reference — organizations, projects, project API keys and usage policies, Gateway model settings, the unified Rules document (guardrails, checks, memory), integrations, and setup routes.
 updated: 2026-12-19
 ---
 
@@ -141,7 +141,9 @@ curl -X POST "$PROVON_API_URL/projects/$PROJECT_ID/api-keys" \
 ## Gateway settings
 
 Gateway settings own the Gateway slices: provider keys, model policies, auto-router, and
-observability. Guardrails/diagnosis/memory **Rules** live in the unified Rules store below.
+observability. Guardrails/checks/memory **Rules** live in the unified Rules store below.
+Auto Router (`model: "auto"`) is enabled unless a project stores `autoRouter.enabled: false`;
+it is ready to route as soon as at least one chat-capable model is configured.
 
 | Method   | Path                                                 | Purpose                                                                                 |
 | -------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -153,7 +155,7 @@ observability. Guardrails/diagnosis/memory **Rules** live in the unified Rules s
 | `GET`    | `/v1/projects/:projectId/gateway/guardrails`         | Guardrail profile (`rules`, `parallelChecks`, `evidenceCapture`, `onEvaluationFailure`) |
 | `PUT`    | `/v1/projects/:projectId/gateway/guardrails`         | Replace the whole profile; returns the updated profile                                  |
 | `POST`   | `/v1/projects/:projectId/gateway/guardrails/dry-run` | Test rules without saving                                                               |
-| `POST`   | `/v1/projects/:projectId/gateway/observability`      | Observability slice (`traceCapture.mode`, diagnostic filters)                           |
+| `POST`   | `/v1/projects/:projectId/gateway/observability`      | Observability slice (`traceCapture.mode`, check filters)                                |
 | `POST`   | `/v1/projects/:projectId/gateway/pause`              | Pause Gateway for the project                                                           |
 | `POST`   | `/v1/projects/:projectId/gateway/resume`             | Resume Gateway                                                                          |
 
@@ -171,17 +173,17 @@ preview fields `endpoint` (`chat-completions` · `responses` · `messages`), `re
 
 ## Unified Rules
 
-All rule configuration — synchronous enforcement, asynchronous diagnosis, and memory extraction — is
+All rule configuration — synchronous enforcement, asynchronous checks, and memory extraction — is
 stored in the unified `rules` / `rule_family_settings` tables. Auth: key with `rules:read` /
 `rules:write`, or session with `project:read` / `project:update`.
 
 | Method  | Path                                                       | Purpose                                                                                         |
 | ------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `GET`   | `/v1/projects/:projectId/rules`                            | Full document: `{ guardrails: { settings, rules }, diagnosis: { rules }, memory: { rules } }`   |
+| `GET`   | `/v1/projects/:projectId/rules`                            | Full document: `{ guardrails: { settings, rules }, checks: { rules }, memory: { rules } }`      |
 | `GET`   | `/v1/projects/:projectId/rules/:ruleId`                    | One view `{ owner, revision, rule }`                                                            |
 | `PATCH` | `/v1/projects/:projectId/rules/:ruleId`                    | Update one rule; parser selected by stored `owner`                                              |
 | `PUT`   | `/v1/projects/:projectId/rules/family-settings/guardrails` | Replace the guardrails `GuardrailConfig` (failure policy, capture toggles, `parallelChecks`, …) |
-| `PUT`   | `/v1/projects/:projectId/rules/family-settings/diagnosis`  | Replace diagnosis settings (currently `scheduling`)                                             |
+| `PUT`   | `/v1/projects/:projectId/rules/family-settings/checks`     | Replace check settings (currently `scheduling`)                                                 |
 | `POST`  | `/v1/projects/:projectId/rules/reset`                      | Restore every built-in rule and family setting to defaults                                      |
 
 `GET /rules` provisions the built-in catalog on first open and returns three partitions:
@@ -192,9 +194,9 @@ stored in the unified `rules` / `rule_family_settings` tables. Auth: key with `r
     "settings": { "evidenceCapture": {} },
     "rules": [{ "id": "provon.guard.pii", "enabled": true, "config": {} }]
   },
-  "diagnosis": {
+  "checks": {
     "rules": [
-      { "id": "dgrl_…", "key": "runtime-reliability", "status": "enabled", "configuration": {} }
+      { "id": "ckrl_…", "key": "runtime-reliability", "status": "enabled", "configuration": {} }
     ]
   },
   "memory": { "rules": [{ "id": "memr_…", "status": "enabled", "configuration": {} }] }
@@ -209,11 +211,12 @@ Every PATCH accepts an optional integer `expectedRevision` for optimistic concur
 | Owner        | Accepted body fields                                                                       | Notes                                                                         |
 | ------------ | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | `guardrails` | `enabled` (boolean), `priority` (integer or `null`), `config` (object), `expectedRevision` | At least one of the three config fields required                              |
-| `diagnosis`  | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | `configuration` merges over stored config and is normalized                   |
+| `checks`     | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | `configuration` merges over stored config and is normalized                   |
 | `memory`     | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | Memory rule settings; records are managed via the [Memory API](./memories.md) |
 
-Diagnosis `configuration` keys: `keywords` (string[]), `minSignalScore` /
-`minDiagnosticConfidence` (0–1), `reviewModel` (string/null), `reviewerDiscoveryPolicy`,
+Check rule `configuration` keys: `keywords` (string[]), `minSignalScore` /
+`minCheckConfidence` (0–1), `reviewModel` (string/null; null routes through Auto Router),
+`reviewerDiscoveryPolicy`,
 `signalOverrides` (`{ <category>: { enabled?, severity? } }`), `lexicon` (`locales`,
 `disableBuiltinIds`, `extraTables`), and `detectorSettings` (empty object only in this build).
 
@@ -222,8 +225,7 @@ Memory `configuration` keys:
 | Key               | Shape                                                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `focusPoints`     | string array of what is worth remembering (up to 200 entries, each ≤ 200 chars); empty falls back to recommended defaults |
-| `screeningModel`  | cheap relevance-model ref, or `null` to use the project default decision model                                            |
-| `extractionModel` | extraction-model ref, or `null` to use the project default decision model                                                 |
+| `extractionModel` | extraction-model ref, or `null` to route through Auto Router                                                              |
 
 The five memory kinds (`user_preference`, `project_convention`, `architecture_decision`,
 `environment_fact`, `workflow`) are the extractor's output vocabulary, not configuration keys.
@@ -237,14 +239,14 @@ There is no `family-settings/memory` PUT; memory settings are per-rule PATCH onl
 Errors: unknown rule → `404 RULE_NOT_FOUND`; invalid body → `400 INVALID_RULE_REQUEST`; stale
 revision → `409 RULE_REVISION_CONFLICT`; unknown family owner on PUT → `404 UNKNOWN_RULE_FAMILY`.
 
-### Read-only diagnostics routes
+### Checks routes
 
-- `GET /v1/projects/:projectId/diagnostics/rules` and `GET .../diagnostics/rules/:ruleId` —
-  `diagnostics:read`.
-- `POST .../diagnostics/rules/:ruleId/backfill-requests` and
-  `POST /v1/projects/:projectId/diagnostics/analysis-runs` — `diagnostics:write`.
+- `GET /v1/projects/:projectId/checks/rules` and `GET .../checks/rules/:ruleId` —
+  `checks:read`.
+- `POST .../checks/rules/:ruleId/backfill-requests` and
+  `POST /v1/projects/:projectId/checks/analysis-runs` — `checks:write`.
 
-See [Findings API](./findings.md).
+See the [Checks API](./checks.md).
 
 ## Integrations
 
@@ -306,5 +308,5 @@ Workspace errors use the common envelope:
 
 - [Authentication](./authentication.md) · [API overview](./index.md)
 - [Guardrail Evaluation](./guardrail-evaluation.md) · [Memory API](./memories.md) ·
-  [Findings API](./findings.md) · [Model Pricing](./model-pricing.md)
+  [Checks API](./checks.md) · [Findings API](./findings.md) · [Model Pricing](./model-pricing.md)
 - [Memory rules](../memory/rules.md) · [Playground API](./playground.md)

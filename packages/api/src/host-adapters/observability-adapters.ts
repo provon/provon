@@ -28,9 +28,9 @@ export interface ObservabilityServices {
   dashboardQueryService: DashboardQueryService;
   telemetryUsageQueryService?: TelemetryUsageQueryService;
   /**
-   * Tenant-routed conversation evidence queries for diagnosis.
+   * Tenant-routed conversation evidence queries for check.
    * Optional so deployments that have not wired telemetry still serve persisted
-   * Findings while diagnosis execution is unavailable.
+   * Findings while check execution is unavailable.
    */
   conversationEvidenceQueryService?: ConversationEvidenceQueryService;
   /** Analysis run history projected from `conversation_analysis_run` spans. */
@@ -39,7 +39,7 @@ export interface ObservabilityServices {
 
 /**
  * The subset of {@link ObservabilityServices} a standalone Worker deployment needs.
- * Diagnosis-only collaborators are excluded because standalone deployments never run analysis.
+ * Check-only collaborators are excluded because standalone deployments never run analysis.
  */
 export type StandaloneObservabilityServices = Omit<
   ObservabilityServices,

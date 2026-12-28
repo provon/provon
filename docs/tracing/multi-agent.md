@@ -127,7 +127,7 @@ ignored negative result, failed handoff, and false success.
 
 - [ ] Independent runs have own traces; related traces share one conversation id; every agent span has a behavior-based `agent.id`.
 - [ ] No parent id crosses traces; handoff goals/results retained; tool spans nested and attempts distinct.
-- [ ] Final answer attributable to one participant; no unrelated goals merged; diagnosis doesn't depend on span links.
+- [ ] Final answer attributable to one participant; no unrelated goals merged; check doesn't depend on span links.
 
 ## Next
 

@@ -47,6 +47,7 @@ describe('OpenAI Models API projection', () => {
     const list = buildOpenAIModelList({
       providerRegistry: registry,
       runtimeSnapshot: runtimeSnapshot({
+        config: { providers: [], autoRouter: { enabled: false } },
         targets: [
           target({
             provider: 'provider-alias',

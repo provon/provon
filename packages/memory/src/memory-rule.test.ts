@@ -21,7 +21,6 @@ describe('memory policy definition', () => {
     const b = defaultMemoryRuleConfiguration();
     a.focusPoints.push('mutated');
     expect(b.focusPoints).not.toContain('mutated');
-    expect(a.screeningModel).toBeNull();
     expect(a.extractionModel).toBeNull();
   });
 });
@@ -43,17 +42,15 @@ describe('normalizeMemoryRuleConfiguration', () => {
     expect(long.focusPoints[0]).toHaveLength(200);
   });
 
-  it('normalizes model refs and drops removed expert fields', () => {
+  it('normalizes the model ref and drops removed config fields', () => {
     const config = normalizeMemoryRuleConfiguration(
       JSON.parse(
-        '{"screeningModel":"  cheap-model ","extractionModel":"","keywords":["x"],"kinds":["workflow"],"ttlDays":30}',
+        '{"screeningModel":"  cheap-model ","extractionModel":" strong-model ","keywords":["x"]}',
       ),
     );
-    expect(config.screeningModel).toBe('cheap-model');
-    expect(config.extractionModel).toBeNull();
+    expect(config.extractionModel).toBe('strong-model');
+    expect('screeningModel' in config).toBe(false);
     expect('keywords' in config).toBe(false);
-    expect('kinds' in config).toBe(false);
-    expect('ttlDays' in config).toBe(false);
   });
 
   it('fills recommended focus points when the resolved list is empty', () => {

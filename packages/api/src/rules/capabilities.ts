@@ -1,5 +1,5 @@
 import type { RuleCapability } from '@provon/rules';
-import { DIAGNOSIS_BINDING_ID, DIAGNOSIS_OWNER } from '@provon/diagnostics/rules/projection';
+import { CHECKS_BINDING_ID, CHECKS_OWNER } from '@provon/checks/rules/projection';
 import { GUARDRAILS_BINDING_ID, GUARDRAILS_OWNER } from '@provon/guardrails/rule-projection';
 import { MEMORY_BINDING_ID, MEMORY_OWNER, MEMORY_TARGET } from '@provon/memory/projection';
 
@@ -24,8 +24,8 @@ export const RULE_CAPABILITIES: readonly RuleCapability[] = [
     ],
   },
   {
-    bindingId: DIAGNOSIS_BINDING_ID,
-    owner: DIAGNOSIS_OWNER,
+    bindingId: CHECKS_BINDING_ID,
+    owner: CHECKS_OWNER,
     synchronous: false,
     triggers: ['conversation_settled', 'backfill'],
     actions: [

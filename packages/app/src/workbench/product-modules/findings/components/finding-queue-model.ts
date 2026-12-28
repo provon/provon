@@ -1,5 +1,5 @@
-import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
-import type { FindingFilterCounts, FindingQueue } from '@provon/diagnostics/findings/store';
+import type { FindingListItemWithWorkItem as Finding } from '@provon/checks/findings/views';
+import type { FindingFilterCounts, FindingQueue } from '@provon/checks/findings/store';
 
 /**
  * Simplified user-facing finding views. The detailed review lifecycle

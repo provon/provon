@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   ConversationSpanForestRow,
   ConversationSummaryRow,
-  DiagnosticRuleRow,
+  CheckRuleRow,
   FindingRow,
   GuardrailProfileRow,
   TraceOverviewRow,
@@ -14,7 +14,7 @@ import {
   normalizeTraceStatus,
   projectConversationDetail,
   projectConversationSummary,
-  projectDiagnosticRule,
+  projectCheckRule,
   projectFindingDetail,
   projectFindingSummary,
   projectGuardrailProfile,
@@ -135,8 +135,8 @@ function findingRow(): FindingRow {
     title: 'Missing verification',
     summary: 'The agent answered without checking the order.',
     severity: 'high',
-    diagnosticScore: 0.9,
-    diagnosticConfidence: 0.8,
+    checkScore: 0.9,
+    checkConfidence: 0.8,
     categoryKey: 'missing-verification',
     categoryLabel: 'Missing verification',
     stage: 'verification',
@@ -389,9 +389,9 @@ describe('Finding projections', () => {
   });
 });
 
-describe('diagnostic rule projection', () => {
+describe('check rule projection', () => {
   it('omits rule configuration', () => {
-    const rule: DiagnosticRuleRow = {
+    const rule: CheckRuleRow = {
       id: 'rule_1',
       key: 'runtime-reliability',
       name: 'Runtime reliability',
@@ -400,7 +400,7 @@ describe('diagnostic rule projection', () => {
       categoryKeys: ['runtime-interruption'],
     };
 
-    expect(projectDiagnosticRule(rule)).toEqual(rule);
+    expect(projectCheckRule(rule)).toEqual(rule);
   });
 });
 

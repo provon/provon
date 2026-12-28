@@ -194,7 +194,7 @@ describe('compileWidgetSql', () => {
     );
 
     expect(compiled.sql).toContain(
-      "COUNT(DISTINCT conversation_id) FILTER (WHERE (status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM 'provon.diagnostics')",
+      "COUNT(DISTINCT conversation_id) FILTER (WHERE (status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM 'provon.checks')",
     );
   });
 
@@ -218,7 +218,7 @@ describe('compileWidgetSql', () => {
     );
 
     expect(compiled.sql).toContain(
-      "COUNT(DISTINCT conversation_id) FILTER (WHERE (status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM 'provon.diagnostics') AS metric_value",
+      "COUNT(DISTINCT conversation_id) FILTER (WHERE (status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM 'provon.checks') AS metric_value",
     );
     expect(compiled.sql).toContain('conversation_id');
     expect(compiled.sql).toContain('HAVING metric_value > 0');

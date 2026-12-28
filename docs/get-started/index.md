@@ -31,12 +31,12 @@ flowchart TB
 
 <CardGrid columns="3">
   <Card title="Guard" icon="shield-check" href="../guardrails/index.md" desc="Synchronous allow / deny / ask on tool calls and model requests. Deterministic rules need no model key."/>
-  <Card title="Diagnose" icon="stethoscope" href="../findings/index.md" desc="Cluster recurring failures from settled traces into reviewable Findings with cited evidence."/>
+  <Card title="Check" icon="stethoscope" href="../checks/index.md" desc="Run checks on recorded evidence to surface problems your team can act on."/>
   <Card title="Remember" icon="database" href="../memory/index.md" desc="Extract durable conventions, decisions, and preferences, then inject them into later sessions."/>
 </CardGrid>
 
 All three are configured on the same **Rules** surface (`/rules`) and stored as one rule document
-with three owners: `guardrails`, `diagnosis`, `memory`.
+with three owners: `guardrails`, `checks`, `memory`.
 
 ## Where Provon sits
 
@@ -60,8 +60,8 @@ with three owners: `guardrails`, `diagnosis`, `memory`.
   <Step title="Enforce and capture">
     A matching call is denied before it runs; every decision is recorded as a trace span.
   </Step>
-  <Step title="Diagnose and remember">
-    After a conversation settles, diagnostic rules cluster repeated problems into Findings and
+  <Step title="Check and remember">
+    After a conversation settles, check rules cluster repeated problems into Findings and
     memory rules extract durable facts.
   </Step>
   <Step title="Repair and review">
@@ -81,7 +81,7 @@ with three owners: `guardrails`, `diagnosis`, `memory`.
 > completed the user's goal; application authorization and tool execution remain your
 > responsibility. OTLP and transcript uploads observe only — they cannot stop a call.
 
-Provon does **not** edit your repository, apply patches, or treat model-generated diagnosis as
+Provon does **not** edit your repository, apply patches, or treat model-generated checks as
 ground truth. Every Finding and memory carries a citation back to the evidence that produced it,
 and your team owns the change.
 

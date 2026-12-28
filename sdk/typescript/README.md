@@ -274,18 +274,20 @@ or per session for restarts and multiple processes.
 `provon.memories` mirrors the memory routes:
 
 ```ts
-const baseline = await provon.memories.context({ layer: 'baseline' });
-const recall = await provon.memories.context({ layer: 'recall', query: userPrompt });
-if (recall.context) injectAdditionalContext(recall.context);
+const context = await provon.memories.context({ limit: 40 });
+if (context.context) injectAdditionalContext(context.context);
 
-const { memories } = await provon.memories.list({ kind: 'workflow', status: 'active' });
-await provon.memories.update(memories[0]!.id, { status: 'invalid' });
+const created = await provon.memories.create({
+  kind: 'workflow',
+  content: 'Run pnpm release after CI is green.',
+});
+await provon.memories.update(created.id, { status: 'archived' });
 ```
 
-Methods: `context`, `list`, `search`, `sync`, `get`, `update`, `delete`. `context`
-defaults to `layer: 'recall'`, `limit: 8` for recall, truncates `query` to 200
-characters, and defaults the request timeout to 4000ms (a per-call `timeoutMs`
-overrides it). Pass `{ projectId }` in options for the project-qualified route.
+Methods: `context`, `list`, `create`, `get`, `update`, `delete`. `context`
+accepts an optional `limit` and defaults the request timeout to 4000ms (a
+per-call `timeoutMs` overrides it). Pass `{ projectId }` in options for the
+project-qualified route.
 API and transport errors reject with `ProvonError`; responses are strictly
 validated.
 

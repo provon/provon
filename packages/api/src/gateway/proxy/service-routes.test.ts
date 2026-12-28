@@ -1231,7 +1231,6 @@ describe('createGatewayServiceRoutes', () => {
       modelInvoker: {
         chat: checkerChat,
         decide: checkerChat,
-        resolveDefaultDecisionModel: async () => null,
       } as never,
       projectRuntimeResolver: runtimeResolver([testUsagePolicy('pol_tpm', 'tokens')], {
         observability: {
@@ -1328,7 +1327,6 @@ describe('createGatewayServiceRoutes', () => {
         modelInvoker: {
           chat: checkerChat,
           decide: checkerChat,
-          resolveDefaultDecisionModel: async () => null,
         } as never,
         projectRuntimeResolver: parallelChecksSnapshot(plugins),
         runBackgroundTask: (task) => void task,
@@ -1447,7 +1445,6 @@ describe('createGatewayServiceRoutes', () => {
         modelInvoker: {
           chat: checkerChat,
           decide: checkerChat,
-          resolveDefaultDecisionModel: async () => null,
         } as never,
         projectRuntimeResolver: runtimeResolver([], {
           observability: { ...captureAllGatewayTraces(), guardrails: {} },

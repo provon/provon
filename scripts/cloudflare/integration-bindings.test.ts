@@ -13,7 +13,7 @@ const components = [
   'gateway',
   'mcp',
   'telemetry-pipeline',
-  'diagnostics',
+  'checks',
   'maintenance',
   'telemetry-warehouse',
 ];
@@ -23,7 +23,7 @@ const bindings = [
   'PROVON_TEST_GATEWAY',
   'PROVON_TEST_MCP',
   'PROVON_TEST_TELEMETRY_PIPELINE',
-  'PROVON_TEST_DIAGNOSTICS',
+  'PROVON_TEST_CHECKS',
   'PROVON_TEST_MAINTENANCE',
   'PROVON_TEST_TELEMETRY',
 ];

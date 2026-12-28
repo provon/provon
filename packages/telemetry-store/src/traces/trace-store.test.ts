@@ -79,7 +79,7 @@ describe('DuckDBTraceStore', () => {
     expect(sql).toContain('trace_id IN (');
     expect(sql).toContain('parent_span_id IS NULL OR parent_span_id =');
     expect(sql).toContain('scope_name IS DISTINCT FROM');
-    expect(queries[0]!.params).toContain('provon.diagnostics');
+    expect(queries[0]!.params).toContain('provon.checks');
     // Each trace id binds once in the dedupe scope and once in the outer filter.
     const params = queries[0]!.params as unknown[];
     expect(params.filter((p) => p === 'trace_1')).toHaveLength(2);

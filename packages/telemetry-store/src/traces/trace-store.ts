@@ -15,7 +15,7 @@ import type {
   TraceSpanListOptions,
 } from '@provon/observability/trace/store';
 import type { TraceRangeBounds } from '@provon/observability/trace-summary/query-service';
-import { DIAGNOSTIC_ANALYSIS_SCOPE } from './analysis-scope.js';
+import { CHECK_ANALYSIS_SCOPE } from './analysis-scope.js';
 import {
   clampLimit,
   duckDbIdentifier,
@@ -538,7 +538,7 @@ export class DuckDBTraceStore implements TraceStore {
           ids.map((traceId) => sql`${traceId}`),
           sql`, `,
         )})
-        AND (scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE})
+        AND (scope_name IS DISTINCT FROM ${CHECK_ANALYSIS_SCOPE})
       GROUP BY trace_id
     `);
     for (const row of rows) {
@@ -724,7 +724,7 @@ export class DuckDBTraceStore implements TraceStore {
       sql`
         ${ctes}
         SELECT count(*) AS span_count,
-               sum(CASE WHEN upper(status) = 'ERROR' AND scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE} THEN 1 ELSE 0 END) AS error_span_count,
+               sum(CASE WHEN upper(status) = 'ERROR' AND scope_name IS DISTINCT FROM ${CHECK_ANALYSIS_SCOPE} THEN 1 ELSE 0 END) AS error_span_count,
                min(start_ms) AS start_ms,
                max(end_ms) AS end_ms,
                sum(total_cost_usd) AS total_cost_usd

@@ -4,7 +4,7 @@ import type { GuardrailFailureDecision } from '../../types.js';
 export interface ActionAuthorizationSettings {
   /** Configured audit/block action; `audit` never changes the host decision. */
   action: 'audit' | 'block';
-  /** Checker model; empty means the project's default decision model. */
+  /** Checker model; empty routes through Auto Router. */
   model: string | null;
   /** `p_deny` at or above this value denies. */
   denyAt: number;

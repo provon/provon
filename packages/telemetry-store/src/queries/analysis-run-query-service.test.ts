@@ -87,7 +87,7 @@ describe('DuckDBAnalysisRunQueryService', () => {
     expect(sql).toContain('$."attributes"."provon.analysis.target.ids"');
     expect(queries[0]?.params).toEqual([
       'project-1',
-      'provon.diagnostics',
+      'provon.checks',
       'conversation_analysis_run',
       'knowledge.extraction',
       'completed',
@@ -97,7 +97,7 @@ describe('DuckDBAnalysisRunQueryService', () => {
     ]);
   });
 
-  it('binds an exact diagnostic job id as a SQL parameter, not text interpolation', async () => {
+  it('binds an exact check job id as a SQL parameter, not text interpolation', async () => {
     const queries: CompiledSqlQuery[] = [];
     const executor: TelemetryQueryExecutor = {
       async execute(query) {
@@ -106,7 +106,7 @@ describe('DuckDBAnalysisRunQueryService', () => {
       },
     };
     await createDuckDBAnalysisRunQueryService({ executor }).listAnalysisRuns('project', {
-      jobKind: 'diagnostic.rule',
+      jobKind: 'check.rule',
       jobId: "job' OR 1=1 --",
       limit: 1,
     });
@@ -115,7 +115,7 @@ describe('DuckDBAnalysisRunQueryService', () => {
     expect(queries[0]!.params).toContain("job' OR 1=1 --");
   });
 
-  it('pages full R2 diagnostic payloads without JSON scalar limits and keeps counts before status filtering', async () => {
+  it('pages full R2 check payloads without JSON scalar limits and keeps counts before status filtering', async () => {
     const queries: CompiledSqlQuery[] = [];
     const row = (spanId: string, status: string, target = 'goal-1') => ({
       trace_id: 'trace-1',
@@ -159,7 +159,7 @@ describe('DuckDBAnalysisRunQueryService', () => {
     expect(queries).toHaveLength(2);
     const text = queries.map((query) => query.sql).join('\n');
     expect(text).not.toMatch(/json_as_text|json_extract|OFFSET/);
-    expect(queries[0]?.params).toContain('provon.diagnostics');
+    expect(queries[0]?.params).toContain('provon.checks');
     expect(queries[0]?.params).toContain(200);
     expect(queries[1]?.params).toContain('span-800');
   });

@@ -1,4 +1,5 @@
 import type { GatewaySystemTopology } from '@provon/gateway/settings/system-topology';
+import { gatewayAutoRouterEnabled } from '@provon/gateway/settings/schema';
 import { guardrailDescriptor } from '@provon/guardrails/catalog';
 import type { GatewayProjectRuntimeSnapshot } from '@provon/gateway/routing/types';
 import type { GatewayCapabilityMatrix } from '@provon/gateway/providers/capabilities';
@@ -41,7 +42,7 @@ export function projectGatewaySystemTopology(
     guardrailsActive: (snapshot?.plugins ?? []).some(
       (plugin) => plugin.enabled !== false && guardrailDescriptor(plugin.id) !== null,
     ),
-    autoRouterEnabled: snapshot?.config.autoRouter?.enabled === true,
+    autoRouterEnabled: snapshot ? gatewayAutoRouterEnabled(snapshot.config) : false,
     modelPolicyCount: snapshot?.config.modelPolicies?.length ?? 0,
     configuredProviderCount: configured.size,
     readyProviderCount: ready.size,

@@ -1,8 +1,8 @@
 # Provon MCP
 
 A standalone MCP server, read-only by default, that lets coding agents investigate one Provon
-project: traces, conversations, diagnostic Findings, and guardrail configuration. An opt-in write
-mode can additionally review or hand off Findings and enqueue diagnosis work.
+project: traces, conversations, check Findings, and guardrail configuration. An opt-in write
+mode can additionally review or hand off Findings and enqueue check work.
 
 This is not the Provon MCP gateway. The gateway governs tools your agents call; this server is a
 client of the Provon API, so an agent can investigate what happened in a project without a custom
@@ -24,11 +24,11 @@ integration.
 | `get_trajectory_content`      | Full input/output messages for up to 64 trajectory steps in one batch               |
 | `list_observed_users`         | Application users with trace, conversation, error, token, and cost rollups          |
 | `get_observed_user`           | One observed application user                                                       |
-| `list_findings`               | Current diagnostic Findings with stage, repair handoff/work-item state, and filters |
+| `list_findings`               | Current check Findings with stage, repair handoff/work-item state, and filters      |
 | `get_finding`                 | One Finding with evidence, occurrence history, review history, and causal relations |
 | `get_finding_counts`          | Finding facet counts by queue, severity, stage, and tracker                         |
 | `get_finding_stats`           | Bucketed Finding volume, including high-severity counts                             |
-| `list_diagnostic_rules`       | Diagnostic rule catalog with enabled state and covered category keys                |
+| `list_check_rules`            | Check rule catalog with enabled state and covered category keys                     |
 | `get_guardrails`              | Guardrail mode, parallel-check setting, and the rule summary                        |
 | `get_guardrail_stats`         | Per-guardrail hit and affected-trace counts for a time window                       |
 
@@ -46,7 +46,7 @@ longer than `content_limit` (default 20,000 characters) and report `truncated`.
 `search_traces`, `get_trace_stats`, and `list_conversations` accept a structured `filters` array for
 columns such as `guardrail_rules`, `provider`, `agent`, `workflow`, `userId`, `conversationId`, and
 numeric duration/cost/token thresholds. Supported columns are listed in each tool description.
-`include_details` on `get_guardrails` and `list_diagnostic_rules` returns rule parameters and
+`include_details` on `get_guardrails` and `list_check_rules` returns rule parameters and
 configuration on request.
 
 Status values are normalized to the filter vocabulary (`ok`, `error`, `unknown`). Trace summaries
@@ -57,18 +57,18 @@ hint to reduce `span_limit`, `trace_limit`, or the page size.
 
 ## Write tools (opt-in)
 
-Set `PROVON_MCP_ENABLE_WRITES=true` and use a key that includes `diagnostics:write` to register:
+Set `PROVON_MCP_ENABLE_WRITES=true` and use a key that includes `checks:write` to register:
 
-| Tool                         | What it does                                                      |
-| ---------------------------- | ----------------------------------------------------------------- |
-| `review_finding`             | Confirm or dismiss a Finding (a dismissal reason is required)     |
-| `resolve_finding`            | Mark a Finding resolved or unresolved                             |
-| `handoff_finding`            | Create a GitHub, GitLab, Linear, or Jira work item from a Finding |
-| `sync_finding_work_item`     | Refresh one external work item and its Finding state              |
-| `run_conversation_diagnosis` | Enqueue an on-demand diagnosis run for one conversation           |
-| `request_rule_backfill`      | Enqueue a historical backfill for one diagnostic rule             |
+| Tool                     | What it does                                                      |
+| ------------------------ | ----------------------------------------------------------------- |
+| `review_finding`         | Confirm or dismiss a Finding (a dismissal reason is required)     |
+| `resolve_finding`        | Mark a Finding resolved or unresolved                             |
+| `handoff_finding`        | Create a GitHub, GitLab, Linear, or Jira work item from a Finding |
+| `sync_finding_work_item` | Refresh one external work item and its Finding state              |
+| `run_conversation_check` | Enqueue an on-demand check run for one conversation               |
+| `request_rule_backfill`  | Enqueue a historical backfill for one check rule                  |
 
-The default project API key does not include `diagnostics:write`. The write tools are annotated
+The default project API key does not include `checks:write`. The write tools are annotated
 as mutating (`readOnlyHint: false`); `handoff_finding` and `sync_finding_work_item` also declare
 `openWorldHint: true`.
 
@@ -78,11 +78,11 @@ as mutating (`readOnlyHint: false`); `handoff_finding` and `sync_finding_work_it
 - A Provon project API key with the capabilities for the tools you use:
   - `telemetry:read` for traces, spans, conversations, observed users, trace stats, and
     guardrail stats.
-  - `diagnostics:read` for Findings, Finding counts/stats, and diagnostic rules.
+  - `checks:read` for Findings, Finding counts/stats, and check rules.
   - `guard:invoke` (or `gateway:manage`) for `get_guardrails`.
   - `workspace:read` for automatic project discovery and `get_project`.
     Default project API keys include all of these.
-  - `diagnostics:write` only when the optional write tools are enabled.
+  - `checks:write` only when the optional write tools are enabled.
 - The project id is optional. A project-scoped key resolves its single project automatically.
 
 ## Configuration
@@ -93,7 +93,7 @@ as mutating (`readOnlyHint: false`); `handoff_finding` and `sync_finding_work_it
 | `PROVON_API_KEY`           | yes      | —                        | Project API key.                                                                                           |
 | `PROVON_PROJECT_ID`        | no       | discovered               | Project id. A project-scoped key resolves its single project; set only if the key can reach more than one. |
 | `PROVON_MCP_TIMEOUT_MS`    | no       | `30000`                  | Per-request timeout in milliseconds.                                                                       |
-| `PROVON_MCP_ENABLE_WRITES` | no       | `false`                  | Register the optional write tools. Requires a key with `diagnostics:write`.                                |
+| `PROVON_MCP_ENABLE_WRITES` | no       | `false`                  | Register the optional write tools. Requires a key with `checks:write`.                                     |
 
 ## Connect a coding agent
 
@@ -149,7 +149,7 @@ stderr.
   reads use `GET`; `get_trajectory_content` uses the API's batch read endpoint
   (`POST /trajectory/content`) because full step messages are addressed by a request body.
   Write tools exist only when `PROVON_MCP_ENABLE_WRITES` is enabled and the key carries
-  `diagnostics:write`.
+  `checks:write`.
 - The API key is read from the environment and is never written to stdout, logs, or tool output.
 - The key is project-scoped; it cannot read another project's traces or Findings.
 - Do not commit the key. Prefer the client's secret/environment mechanism over inline values.

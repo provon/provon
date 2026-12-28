@@ -32,36 +32,36 @@ flowchart TD
 ## Project API keys
 
 Use keys for OTLP ingest, trace/log/metric/conversation reads, guard decisions, memory access,
-diagnostics, model settings discovery, and CLI commands such as `provon traces`. Every key carries an
+checks, model settings discovery, and CLI commands such as `provon traces`. Every key carries an
 explicit capability set; grant only what the workload needs.
 
-| Capability            | Default | Typical use                                                       |
-| --------------------- | ------- | ----------------------------------------------------------------- |
-| `telemetry:ingest`    | Yes     | OTLP exporters and agent-hook uploads                             |
-| `telemetry:read`      | Yes     | Trace, log, metric, conversation, and observed-user queries       |
-| `guard:invoke`        | Yes     | Synchronous guard decisions; guardrail profile/dry-run reads      |
-| `rules:read`          | Yes     | Read the unified Rules document (guardrails + diagnosis + memory) |
-| `memory:read`         | Yes     | Memory list, bounded context, and record reads                    |
-| `gateway:invoke`      | Yes     | LLM Gateway proxy and real-time model invocations                 |
-| `model-pricing:read`  | Yes     | Resolved model prices and match checks                            |
-| `diagnostics:read`    | Yes     | Finding, diagnostic Rule, and settings inspection                 |
-| `workspace:read`      | Yes     | Organization/project discovery and model-settings reads           |
-| `rules:write`         | No      | Create, update, reset, or configure Rules                         |
-| `memory:write`        | Yes     | Upsert (`/sync`), revise, and delete memories                     |
-| `gateway:manage`      | No      | Provider key and model mapping writes (Settings → Models)         |
-| `model-pricing:write` | No      | Project price overrides                                           |
-| `diagnostics:write`   | No      | Runs, backfills, review updates, repair handoff                   |
-| `workspace:write`     | No      | Supported project configuration writes                            |
-| `models:manage`       | No      | Playground canvas, Agent column, and Execution writes             |
-| `mcp:invoke`          | No      | MCP proxy tool invocation                                         |
-| `mcp:manage`          | No      | MCP server/tool catalog and access-policy management              |
+| Capability            | Default | Typical use                                                    |
+| --------------------- | ------- | -------------------------------------------------------------- |
+| `telemetry:ingest`    | Yes     | OTLP exporters and agent-hook uploads                          |
+| `telemetry:read`      | Yes     | Trace, log, metric, conversation, and observed-user queries    |
+| `guard:invoke`        | Yes     | Synchronous guard decisions; guardrail profile/dry-run reads   |
+| `rules:read`          | Yes     | Read the unified Rules document (guardrails + checks + memory) |
+| `memory:read`         | Yes     | Memory list, bounded context, and record reads                 |
+| `gateway:invoke`      | Yes     | LLM Gateway proxy and real-time model invocations              |
+| `model-pricing:read`  | Yes     | Resolved model prices and match checks                         |
+| `checks:read`         | Yes     | Finding, check rule, and settings inspection                   |
+| `workspace:read`      | Yes     | Organization/project discovery and model-settings reads        |
+| `rules:write`         | No      | Create, update, reset, or configure Rules                      |
+| `memory:write`        | Yes     | Add, revise, and delete memories                               |
+| `gateway:manage`      | No      | Provider key and model mapping writes (Settings → Models)      |
+| `model-pricing:write` | No      | Project price overrides                                        |
+| `checks:write`        | No      | Runs, backfills, review updates, repair handoff                |
+| `workspace:write`     | No      | Supported project configuration writes                         |
+| `models:manage`       | No      | Playground canvas, Agent column, and Execution writes          |
+| `mcp:invoke`          | No      | MCP proxy tool invocation                                      |
+| `mcp:manage`          | No      | MCP server/tool catalog and access-policy management           |
 
 When a key is created without `capabilities`, the deployer grants exactly the ten default
-capabilities: `telemetry:ingest`, `telemetry:read`, `diagnostics:read`, `rules:read`,
+capabilities: `telemetry:ingest`, `telemetry:read`, `checks:read`, `rules:read`,
 `memory:read`, `memory:write`, `gateway:invoke`, `guard:invoke`, `model-pricing:read`, and
-`workspace:read`. `memory:write` is included so the file-first `MEMORY.md` sync can upsert entries
-with the default project key; create an explicit read-only key set to remove it. Every other
-capability — including `rules:write` and `diagnostics:write` — must be requested explicitly. An
+`workspace:read`. `memory:write` is included so the default project key can add, edit and delete
+memories; create an explicit read-only key set to remove it. Every other
+capability — including `rules:write` and `checks:write` — must be requested explicitly. An
 unknown capability string is rejected at key creation.
 
 > [!WARNING]

@@ -35,10 +35,10 @@ const document = {
     settings: {},
     rules: [{ id: 'provon.guard.pii', enabled: false, config: { action: 'transform' } }],
   },
-  diagnosis: {
+  checks: {
     rules: [
       {
-        id: 'dgrl_runtime',
+        id: 'ckrl_runtime',
         key: 'runtime-reliability',
         name: 'Runtime reliability',
         description: '',
@@ -47,7 +47,7 @@ const document = {
         configuration: {
           keywords: [],
           minSignalScore: 0.25,
-          minDiagnosticConfidence: 0.5,
+          minCheckConfidence: 0.5,
           reviewerDiscoveryPolicy: 'candidates_only',
           reviewModel: null,
         },
@@ -64,7 +64,6 @@ const document = {
         status: 'disabled',
         configuration: {
           focusPoints: ['build and test commands'],
-          screeningModel: null,
           extractionModel: null,
         },
       },
@@ -79,7 +78,7 @@ describe('unified rules client', () => {
 
     await expect(getRulesDocument(client)).resolves.toEqual(document);
     await expect(listRules(client, 'guardrails')).resolves.toEqual(document.guardrails.rules);
-    await expect(listRules(client, 'diagnosis')).resolves.toEqual(document.diagnosis.rules);
+    await expect(listRules(client, 'checks')).resolves.toEqual(document.checks.rules);
     await expect(listRules(client, 'memory')).resolves.toEqual(document.memory.rules);
     await expect(listRules(client)).resolves.toEqual(document);
     expect(calls.map((call) => call.url)).toEqual([

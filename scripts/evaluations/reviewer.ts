@@ -2,9 +2,8 @@ import type { GatewayUpstreamResolver } from '@provon/gateway/routing/types';
 // Model reviewer + gateway runtime are imported lazily (dynamic import) so a
 // mock-only run never pulls the heavy gateway module graph. These type-only
 // imports are erased at runtime.
-import type { ModelSignalReviewer } from '../../packages/api/src/diagnostics/model-signal-reviewer.ts';
 import type { GatewayModelInvoker } from '../../packages/api/src/gateway/runtime/model-invoker.ts';
-import type { SignalReviewer } from '../../packages/diagnostics/src/review/schema.ts';
+import type { SignalReviewer } from '../../packages/checks/src/review/schema.ts';
 import { TieredSignalReviewer } from './tiered-reviewer.js';
 import { args } from './args.js';
 
@@ -25,20 +24,22 @@ export async function createModelSignalReviewer(apiKey: string): Promise<SignalR
 async function createReviewerForModel(
   modelInvoker: GatewayModelInvoker,
   model: string,
-): Promise<ModelSignalReviewer> {
+): Promise<SignalReviewer<string>> {
   // Lazy: only reached when a real model review backend is selected. This keeps
   // the gateway module graph out of mock-mode and no-key runs.
   const { ModelSignalReviewer: ModelSignalReviewerImpl } =
-    await import('../../packages/api/src/diagnostics/model-signal-reviewer.ts');
-  return new ModelSignalReviewerImpl({
+    await import('../../packages/api/src/checks/model-signal-reviewer.ts');
+  const reviewer = new ModelSignalReviewerImpl({
     modelInvoker,
-    defaultModel: model,
     temperature: 0,
     maxTokens: args.reviewMaxTokens,
     projectOrganizations: {
       resolveOrganizationId: async () => BENCHMARK_ORGANIZATION_ID,
     },
   });
+  return {
+    evaluate: (input, projectId) => reviewer.evaluate({ ...input, model }, projectId),
+  };
 }
 
 async function createGatewayReviewInvoker(apiKey: string): Promise<GatewayModelInvoker> {

@@ -25,7 +25,7 @@ flowchart LR
 | Workbench        | Configuration, trace investigation, Findings, operations                 | Built Workbench served by the Node process         | Pages project (`provon-demo-app` in templates)                  |
 | Control API      | Identity, orgs, projects, keys, provider settings, Rules, connectors     | Same Node process                                  | API Worker (`provon-demo-api`)                                  |
 | Model and ingest | Routing, policy, guardrails, provider calls; OTLP acceptance and staging | Same Node process                                  | Gateway, OTLP, and MCP Workers                                  |
-| Background       | Decoding, summaries, diagnostics, retention, work-item sync              | In-process loops and SQLite queues                 | Pipeline, diagnostics, maintenance Workers on Queues and cron   |
+| Background       | Decoding, summaries, checks, retention, work-item sync                   | In-process loops and SQLite queues                 | Pipeline, checks, maintenance Workers on Queues and cron        |
 | Storage          | Metadata, usage facts, telemetry, blobs, queue/runtime state             | libSQL/SQLite files, DuckDB file, filesystem blobs | D1, metering D1, R2, KV, Basin Catalog, Queues, Durable Objects |
 
 Planes are ownership boundaries, not mandatory processes. Node co-locates them in one process;
@@ -70,7 +70,7 @@ flowchart TB
   OTLPW --> Q1["Ingest / summary queues"]
   APIW --> Q2["Gateway / MCP service bindings"]
   Q1 --> Pipe["Pipeline Worker"]
-  Q1 --> Diag["Diagnostics Worker"]
+  Q1 --> Diag["Checks Worker"]
   Cron["Cron trigger"] --> Maint["Maintenance Worker"]
   Pipe --> WH["Warehouse Worker + Container"]
   Diag --> WH
@@ -86,7 +86,7 @@ flowchart TB
 | MCP Worker                   | Streamable-HTTP MCP ingress and hosted tool state                              | Meta D1, runtime-state DO; Gateway and warehouse service bindings                                          |
 | OTLP Worker                  | Auth, validation, staging, queueing                                            | Meta D1, blob R2, ingest and summary producers                                                             |
 | Pipeline Worker              | Consumers for ingest, gateway-telemetry, summaries                             | Meta + metering D1, blob R2, queues and DLQs, coordinator DO, warehouse binding                            |
-| Diagnostics Worker           | Queued diagnosis execution and coordinator state                               | Meta + metering D1, blob R2, diagnostics queue, coordinator DO, Gateway binding                            |
+| Checks Worker                | Queued check execution and coordinator state                                   | Meta + metering D1, blob R2, checks queue, coordinator DO, Gateway binding                                 |
 | Maintenance Worker           | Cron housekeeping: retention, metadata maintenance, webhook and work-item sync | Meta + metering D1, blob R2, two cron triggers                                                             |
 | Warehouse Worker + Container | Deterministic shard writes, Iceberg append and retention                       | Catalog coordinates, bounded Container pool, executor DO                                                   |
 
@@ -100,14 +100,14 @@ Internal Worker-to-Worker traffic uses Service Bindings, never public routes.
 
 ```mermaid
 flowchart LR
-  Review["Guard review or diagnostic run"] --> Policy["Load routing and guardrail policy"]
+  Review["Guard review or check run"] --> Policy["Load routing and guardrail policy"]
   Policy --> Decrypt["Decrypt provider credential"]
   Decrypt --> Provider["Model provider (external)"]
   Provider --> Response["Provider-compatible response"]
   Response --> Evidence["Queue trace evidence"]
 ```
 
-The call starts inside Provon from an SDK or hook guard decision, or a diagnostic run;
+The call starts inside Provon from an SDK or hook guard decision, or a check run;
 provider credentials stay server-side. Prompts and responses leave the deployment when the
 selected provider is external — hosting privately does not make an external model private.
 
@@ -120,7 +120,7 @@ flowchart LR
   Stage --> Queue["Queue ingest job"]
   Queue --> Decode["Decode and normalize"]
   Decode --> Write["Write spans/logs/metrics"]
-  Write --> Summarize["Summaries and diagnostic Rules"]
+  Write --> Summarize["Summaries and check rules"]
 ```
 
 Acceptance and visibility are asynchronous. A `2xx` proves the payload was accepted and queued;
@@ -139,7 +139,7 @@ actions and OAuth handshakes make outbound requests to the configured external s
 | Metadata         | Users, projects, keys, Rules, Findings, settings, encrypted secrets             | libSQL/SQLite file                 | Meta D1                                  |
 | Usage aggregates | `usage_fact_daily` / `usage_fact_period` accumulators and `usage_fact_receipts` | Separate libSQL file               | Separate metering D1                     |
 | Raw usage facts  | Per-record `usage_facts` (the five meters), rebuild source of truth             | DuckDB file                        | Warehouse Container / Basin Iceberg      |
-| Telemetry        | Spans, logs, metrics, summaries, diagnostic evidence                            | DuckDB file                        | Basin Catalog / Iceberg; Basin SQL reads |
+| Telemetry        | Spans, logs, metrics, summaries, check evidence                                 | DuckDB file                        | Basin Catalog / Iceberg; Basin SQL reads |
 | Blobs            | OTLP staging, attachments, staged Gateway payloads                              | Local filesystem directory         | Blob R2 bucket                           |
 | Runtime state    | Queued jobs, summary work, Gateway usage/target state, leases                   | Persistent files and SQLite queues | Queues, KV, Durable Objects              |
 
@@ -164,7 +164,7 @@ Required inbound paths depend on enabled features:
 | API client    | `/v1/*` routes allowed by its project key, including Guard decisions |
 
 On Node these share one public origin behind a reverse proxy. On Cloudflare they split across
-Pages, API, and OTLP origins; pipeline, diagnostics, maintenance, and warehouse are reached only
+Pages, API, and OTLP origins; pipeline, checks, maintenance, and warehouse are reached only
 through Service Bindings, queues, or triggers.
 
 Outbound may include model providers, identity providers, Connector OAuth/APIs, package
@@ -179,7 +179,7 @@ private network is not automatically air-gapped.
 | Model provider unavailable   | Model call fails or follows retry/fallback policy          |
 | Telemetry writer delayed     | Accepted evidence stays queued; visibility lags            |
 | Metadata unavailable         | Sign-in, project lookup, policy, and most control ops fail |
-| Background execution stopped | Projection, summaries, diagnostics, retention, sync lag    |
+| Background execution stopped | Projection, summaries, checks, retention, sync lag         |
 | Blob storage unavailable     | New staging ingest and attachment operations fail          |
 
 `/healthz` reports runtime liveness and version, not dependency or end-to-end evidence checks;

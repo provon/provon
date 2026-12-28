@@ -19,7 +19,7 @@ describe('findings page loader', () => {
           byCategoryFamily: { runtime: 2 },
         });
       }
-      if (url.includes('/diagnostics/rules')) return Response.json({ rules: [] });
+      if (url.includes('/checks/rules')) return Response.json({ rules: [] });
       return Response.json({ findings: [], pagination: { limit: 50, nextCursor: null } });
     });
     const fetch = fetchMock as unknown as typeof globalThis.fetch;
@@ -86,7 +86,7 @@ describe('findings page loader', () => {
           bySeverity: {},
           byCategoryFamily: {},
         });
-      if (value.includes('/diagnostics/rules')) return Response.json({ rules: [] });
+      if (value.includes('/checks/rules')) return Response.json({ rules: [] });
       return Response.json({ findings: [], pagination: { limit: 50, nextCursor: null } });
     });
     const fetch = fetchMock as unknown as typeof globalThis.fetch;
@@ -127,7 +127,7 @@ describe('findings page loader', () => {
           byCategoryFamily: {},
         });
       }
-      if (value.includes('/diagnostics/rules')) return Response.json({ rules: [] });
+      if (value.includes('/checks/rules')) return Response.json({ rules: [] });
       return Response.json({ findings: [], pagination: { limit: 50, nextCursor: null } });
     });
     const fetch = fetchMock as unknown as typeof globalThis.fetch;
@@ -173,7 +173,7 @@ describe('findings page loader', () => {
           byStage: {},
           byTracker: {},
         });
-      if (value.includes('/diagnostics/rules')) return Response.json({ rules: [] });
+      if (value.includes('/checks/rules')) return Response.json({ rules: [] });
       return Response.json({ findings: [], pagination: { limit: 50, nextCursor: null } });
     });
     const url = new URL(
@@ -190,7 +190,7 @@ describe('findings page loader', () => {
     expect(result.initialTrackers).toEqual(['github', 'none']);
     const findingRequests = fetchMock.mock.calls
       .map(([request]) => new URL(String(request), url.origin))
-      .filter((requestUrl) => requestUrl.pathname.includes('/diagnostics/findings'));
+      .filter((requestUrl) => requestUrl.pathname.includes('/checks/findings'));
     expect(findingRequests).toHaveLength(3);
     for (const requestUrl of findingRequests) {
       expect(requestUrl.searchParams.get('tracker')).toBe('github,none');
@@ -209,7 +209,7 @@ describe('findings page loader', () => {
           bySeverity: { high: 1 },
           byCategoryFamily: {},
         });
-      if (url.includes('/diagnostics/rules')) return Response.json({ rules: [] });
+      if (url.includes('/checks/rules')) return Response.json({ rules: [] });
       return Response.json({
         findings: [{ id: 'fnd-1' }],
         pagination: { limit: 50, nextCursor: null },
@@ -240,7 +240,7 @@ describe('findings page loader', () => {
           bySeverity: {},
           byCategoryFamily: {},
         });
-      if (value.includes('/diagnostics/rules')) return Response.json({ rules: [] });
+      if (value.includes('/checks/rules')) return Response.json({ rules: [] });
       return Response.json({ findings: [], pagination: { limit: 50, nextCursor: null } });
     });
     const fetch = fetchMock as unknown as typeof globalThis.fetch;
@@ -281,7 +281,7 @@ describe('findings page loader', () => {
           bySeverity: {},
           byCategoryFamily: {},
         });
-      if (value.includes('/diagnostics/rules')) return Response.json({ rules: [] });
+      if (value.includes('/checks/rules')) return Response.json({ rules: [] });
       return Response.json({ findings: [], pagination: { limit: 50, nextCursor: null } });
     });
     const fetch = fetchMock as unknown as typeof globalThis.fetch;

@@ -91,10 +91,10 @@ Skipped targets and their reasons appear in the `skipped` array and warnings.
 
 ## Decision and memory flags
 
-| Flag            | Values           | Default  | Meaning                                                                                                                                                                                                                                              |
-| --------------- | ---------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--fail-mode`   | `open`, `closed` | `open`   | `open` allows on API outage and records the failure; `closed` denies. Missing key and `401`/`403` always deny.                                                                                                                                       |
-| `--memory-mode` | `off`, `inject`  | `inject` | `inject` bakes session-start baseline context plus per-prompt recall (Claude-style `UserPromptSubmit` / Cursor `beforeSubmitPrompt`) from the DB projection of the `MEMORY.md` loop; `off` registers no memory path and prunes a prior recall event. |
+| Flag            | Values           | Default  | Meaning                                                                                                                                                              |
+| --------------- | ---------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--fail-mode`   | `open`, `closed` | `open`   | `open` allows on API outage and records the failure; `closed` denies. Missing key and `401`/`403` always deny.                                                       |
+| `--memory-mode` | `off`, `inject`  | `inject` | `inject` bakes the project memory context fetched at session start (`SessionStart` / Cursor `sessionStart`) into the hook config; `off` registers no memory context. |
 
 ```bash
 provon hook install --fail-mode closed --memory-mode inject
@@ -174,5 +174,5 @@ letting the CLI guess. For dsh use `provon plugin uninstall dsh`.
 <CardGrid columns="3">
   <Card title="Agent hooks guide" icon="plug" href="../connect/agent-hooks.md" desc="Events, decision semantics, fail modes, and host support."/>
   <Card title="Authenticate" icon="key" href="./authentication.md" desc="Profiles, keys, and resolution order."/>
-  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Baseline + per-turn recall for Claude/Cursor, and the file-first DSH loop."/>
+  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Session-start project memory context for hooks and the DSH plugin."/>
 </CardGrid>

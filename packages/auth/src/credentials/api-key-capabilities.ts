@@ -10,8 +10,8 @@
 export const ALL_API_KEY_CAPABILITIES = [
   'telemetry:ingest',
   'telemetry:read',
-  'diagnostics:read',
-  'diagnostics:write',
+  'checks:read',
+  'checks:write',
   'rules:read',
   'rules:write',
   'memory:read',
@@ -26,6 +26,9 @@ export const ALL_API_KEY_CAPABILITIES = [
   'workspace:read',
   'workspace:write',
   'models:manage',
+  'tasks:read',
+  'tasks:write',
+  'tasks:run',
 ] as const;
 
 export type ApiKeyCapability = (typeof ALL_API_KEY_CAPABILITIES)[number];
@@ -34,12 +37,12 @@ export type ApiKeyCapability = (typeof ALL_API_KEY_CAPABILITIES)[number];
 export const DEFAULT_PROJECT_API_KEY_CAPABILITIES = [
   'telemetry:ingest',
   'telemetry:read',
-  'diagnostics:read',
+  'checks:read',
   'rules:read',
   'memory:read',
-  // The file-first MEMORY.md loop syncs workspace entries into the store, so
-  // the default project key may upsert memories. Keys that should be read-only
-  // can still be created with an explicit capability set.
+  // The default project key may add and curate shared project memories.
+  // Keys that should be read-only can still be created with an explicit
+  // capability set.
   'memory:write',
   'gateway:invoke',
   'guard:invoke',

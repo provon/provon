@@ -9,7 +9,7 @@
  * long as it took someone to notice the container class was typed as `never`.
  */
 import type { IngestDeadLetterJob, IngestJob } from '@provon/observability/ingest/queue';
-import type { DiagnosticTask } from '@provon/api/diagnostics/tasks';
+import type { CheckTask } from '@provon/api/checks/tasks';
 import type { CloudflareQueueBinding } from './platform/queues/queue-message.js';
 import type {
   CloudflareTraceSummaryMaterializationDeadLetterRecord,
@@ -21,7 +21,7 @@ import type { CloudflareKvNamespaceBinding } from './platform/kv-cache.js';
 import type { GatewayRuntimeBinding } from '@provon/api/gateway/runtime/internal-api';
 import type { McpRuntimeBinding } from '@provon/api/mcp/runtime/internal-api';
 import type { GatewayTelemetryQueueMessage } from '@provon/gateway/telemetry/queue';
-import type { DiagnosticsCoordinatorNamespace } from './platform/diagnostic-tasks.js';
+import type { ChecksCoordinatorNamespace } from './platform/check-tasks.js';
 import type { McpRuntimeStateDurableObject } from './mcp/state/runtime-state-do.js';
 import type { TelemetryWarehouseExecutorFetchBinding } from './telemetry/warehouse/executor.js';
 import type { TelemetryWarehouseExecutorContainer } from './telemetry-warehouse/container.js';
@@ -93,7 +93,7 @@ export interface ApiEnv
   PROVON_WORKBENCH_ORIGINS: string;
   PROVON_APP_URL: string;
   PROVON_GATEWAY_RUNTIME: GatewayRuntimeBinding;
-  PROVON_DIAGNOSTICS_COORDINATOR: DiagnosticsCoordinatorNamespace;
+  PROVON_CHECKS_COORDINATOR: ChecksCoordinatorNamespace;
   /** MCP data-plane Worker (streamable-HTTP ingress, federation, tool gateway). */
   PROVON_MCP: McpRuntimeBinding;
   /**
@@ -146,7 +146,7 @@ export interface GatewayEnv extends AuthBindings {
 /**
  * `provon-telemetry-pipeline` — consumers of `provon-ingest`,
  * `provon-gateway-telemetry` and `provon-telemetry-summary`, plus the downstream
- * analysis producer that dispatches diagnostic rule runs once trace summaries
+ * analysis producer that dispatches check rule runs once trace summaries
  * become visible.
  */
 export interface TelemetryPipelineEnv
@@ -162,10 +162,10 @@ export interface TelemetryPipelineEnv
   PROVON_TELEMETRY_SUMMARY_DLQ?: CloudflareQueueBinding<CloudflareTraceSummaryMaterializationDeadLetterRecord>;
   /** Optional deployed DLQ binding; absent falls back to the R2 exhaustion manifest sink. */
   PROVON_GATEWAY_TELEMETRY_DLQ?: CloudflareQueueBinding<GatewayTelemetryExhaustionRecord>;
-  PROVON_DIAGNOSTICS_COORDINATOR: DiagnosticsCoordinatorNamespace;
+  PROVON_CHECKS_COORDINATOR: ChecksCoordinatorNamespace;
   /**
    * Optional Gateway service binding used by inline post-materialization model
-   * work (memory extraction). Absent deploys keep trace/diagnostic/guardrail
+   * work (memory extraction). Absent deploys keep trace/check/guardrail
    * materialization without model calls; the memory recorder stays unwired.
    */
   PROVON_GATEWAY_RUNTIME?: GatewayRuntimeBinding;
@@ -176,16 +176,16 @@ export interface TelemetryPipelineEnv
 }
 
 /**
- * `provon-diagnostics` — owns the `provon-diagnostics`
- * queue consumer/producer and the `DiagnosticsCoordinatorDurableObject`.
+ * `provon-checks` — owns the `provon-checks`
+ * queue consumer/producer and the `ChecksCoordinatorDurableObject`.
  */
-export interface DiagnosticsEnv extends AuthBindings, TelemetryQueryBindings {
+export interface ChecksEnv extends AuthBindings, TelemetryQueryBindings {
   PROVON_BLOB_BUCKET: R2Bucket;
   PROVON_META_DB: D1Database;
   PROVON_METERING_DB: D1Database;
   PROVON_VERSION: string;
-  PROVON_DIAGNOSTICS_QUEUE: CloudflareQueueBinding<DiagnosticTask>;
-  PROVON_DIAGNOSTICS_COORDINATOR: DiagnosticsCoordinatorNamespace;
+  PROVON_CHECKS_QUEUE: CloudflareQueueBinding<CheckTask>;
+  PROVON_CHECKS_COORDINATOR: ChecksCoordinatorNamespace;
   PROVON_GATEWAY_RUNTIME: GatewayRuntimeBinding;
 }
 

@@ -3,7 +3,7 @@ import type { OTelSpan } from '@provon/telemetry-schema';
 import type { GuardrailDecisionRequest } from '@provon/guardrails/model-call';
 
 /**
- * Gateway-backed chat port used by analysis-side features (diagnostics) to
+ * Gateway-backed chat port used by analysis-side features (checks) to
  * invoke a model without depending on the Gateway runtime implementation.
  */
 export interface GatewayModelMessage {
@@ -61,7 +61,7 @@ export interface GatewayModelDecisionInput extends GatewayModelChatInput {
 
 /**
  * Result of a checker call. When a decision model served it, `answers` carries
- * the provider's named answers verbatim so each caller (guardrails, diagnostics)
+ * the provider's named answers verbatim so each caller (guardrails, checks)
  * can project them onto its own decision contract.
  */
 export interface GatewayModelDecisionResult extends GatewayModelChatResult {
@@ -72,10 +72,8 @@ export interface GatewayModelClient {
   chat(input: GatewayModelChatInput): Promise<GatewayModelChatResult>;
   /**
    * Invokes the configured guardrail checker. Decision models answer the typed
-   * `decision` questions; text models use `messages`. An empty model selects
-   * the project's default decision model.
+   * `decision` questions; text models use `messages`. An empty model routes
+   * through Auto Router.
    */
   decide(input: GatewayModelDecisionInput): Promise<GatewayModelDecisionResult>;
-  /** The project's default checker model: its first ready decision model. */
-  resolveDefaultDecisionModel(requestContext: RequestContext): Promise<string | null>;
 }

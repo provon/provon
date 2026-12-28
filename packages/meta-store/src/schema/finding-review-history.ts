@@ -1,5 +1,5 @@
 import { foreignKey, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { FindingDismissalReason, FindingReviewStatus } from '@provon/diagnostics/types';
+import type { FindingDismissalReason, FindingReviewStatus } from '@provon/checks/types';
 import { findings } from './findings.js';
 
 export const findingReviewHistory = sqliteTable(

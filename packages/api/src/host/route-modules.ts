@@ -10,7 +10,16 @@ import { TraceBackedToolCallHistoryReader } from '../guard/trace-tool-call-histo
 import { commitGatewayTelemetryRecords } from '../gateway/telemetry-commit.js';
 import { RulesService } from '../rules/rules-service.js';
 import { MemoryService } from '../memory/memory-service.js';
+import { GatewayMemoryModel } from '../memory/gateway-memory-model.js';
+import { MemoryReconciliationExecutor } from '../memory/memory-reconciliation.js';
+import { TraceStoreMemoryReconciliationSpanSink } from '../memory/memory-reconciliation-span.js';
 import { DrizzleMemoryStore } from '@provon/meta-store/memory/memory-store';
+import { DrizzleQuestionStore } from '@provon/meta-store/questions/question-store';
+import { QuestionService } from '../questions/question-service.js';
+import { createQuestionMemorySource } from '../questions/memory-question-source.js';
+import { GatewayQuestionModel } from '../questions/question-model.js';
+import { createTaskQuestionResponder } from '../questions/task-questions.js';
+import { TaskError, TaskService } from '../tasks/task-service.js';
 import type { MetaDb } from '@provon/meta-store/db/meta-db';
 import type { OTelSpan } from '@provon/telemetry-schema';
 
@@ -24,7 +33,7 @@ export function createApiHostRouteModules(
     gatewayManagement,
     gatewayRuntime,
     analysisStores,
-    diagnosticRuleService,
+    checkRuleService,
     projectActivationStore,
     platformServices,
     cookieSessionAuthResolver,
@@ -87,6 +96,97 @@ export function createApiHostRouteModules(
     ? new MemoryService(new DrizzleMemoryStore(opts.metaDb as MetaDb))
     : undefined;
 
+  const questionMemory = memoryService ? createQuestionMemorySource(memoryService) : undefined;
+  const questionOrganizations = resources.workspaceReadModel?.projectOrganizations;
+  const questionModel =
+    resources.modelInvoker && questionOrganizations
+      ? new GatewayQuestionModel({
+          modelClient: resources.modelInvoker,
+          projectOrganizations: questionOrganizations,
+        })
+      : undefined;
+  const memoryReconciler =
+    memoryService &&
+    analysisStores.ruleStore &&
+    observability.conversationEvidenceQueryService &&
+    resources.modelInvoker &&
+    questionOrganizations
+      ? new MemoryReconciliationExecutor({
+          ruleStore: analysisStores.ruleStore,
+          memoryService,
+          evidence: observability.conversationEvidenceQueryService,
+          model: new GatewayMemoryModel({
+            modelClient: resources.modelInvoker,
+            projectOrganizations: questionOrganizations,
+          }),
+          spanSink: new TraceStoreMemoryReconciliationSpanSink(observability.traceStore),
+        })
+      : undefined;
+  let taskService: TaskService | undefined;
+  const questionService = opts.metaDb
+    ? new QuestionService({
+        store: new DrizzleQuestionStore(opts.metaDb as MetaDb),
+        ...(questionMemory ? { memory: questionMemory } : {}),
+        ...(questionModel ? { model: questionModel } : {}),
+        onHumanAnswer: async (question) => {
+          const taskStore = analysisStores.taskStore;
+          const taskId = question.origin_ref.task_id;
+          const taskQuestionId = question.origin_ref.task_question_id;
+          if (
+            question.origin !== 'task' ||
+            !taskId ||
+            !taskQuestionId ||
+            !question.answer ||
+            !taskStore
+          ) {
+            return;
+          }
+          const actor = {
+            type: question.answered_by_type ?? 'provon',
+            id: question.answered_by_id ?? '',
+          };
+          if (taskService) {
+            try {
+              // Answering an open task question from the ledger resumes the task
+              // like the task route does; the ledger already holds the answer,
+              // so skip the write-back to avoid looping.
+              await taskService.answerQuestion(
+                question.project_id,
+                taskId,
+                taskQuestionId,
+                actor,
+                question.answer.text,
+                { notifyQuestionResponder: false },
+              );
+              return;
+            } catch (error) {
+              if (!(error instanceof TaskError)) throw error;
+            }
+          }
+          // An already-answered task question keeps only its correction record.
+          await taskStore.updateQuestionAnswer({
+            projectId: question.project_id,
+            taskId,
+            questionId: taskQuestionId,
+            answer: question.answer.text,
+            answeredByType: actor.type,
+            answeredById: actor.id,
+            answeredAt: question.answered_at ?? Date.now(),
+          });
+        },
+      })
+    : undefined;
+
+  const taskQuestionResponder = questionService
+    ? createTaskQuestionResponder(questionService)
+    : undefined;
+  if (analysisStores.taskStore) {
+    taskService = new TaskService({
+      store: analysisStores.taskStore,
+      ...(taskQuestionResponder ? { questionResponder: taskQuestionResponder } : {}),
+    });
+  }
+
   const writeGuardrailModelReviewTrace = async (input: {
     organizationId: string;
     projectId: string;
@@ -115,7 +215,7 @@ export function createApiHostRouteModules(
     });
   };
 
-  // The same conversation evidence port that backs diagnostic scheduling;
+  // The same conversation evidence port that backs check scheduling;
   // Node (DuckDB) and Cloudflare (Basin) both provide it. Deployments without
   // the query service keep the eval delta-only path.
   const toolCallHistoryReader = observability.conversationEvidenceQueryService
@@ -207,11 +307,11 @@ export function createApiHostRouteModules(
       : {}),
     ...(analysisStores.findingStore && analysisStores.findingWorkItemStore
       ? {
-          diagnostics: {
+          checks: {
             authResolver: routeAuthResolver,
             findingStore: analysisStores.findingStore,
             findingWorkItemStore: analysisStores.findingWorkItemStore,
-            ...(diagnosticRuleService ? { ruleService: diagnosticRuleService } : {}),
+            ...(checkRuleService ? { ruleService: checkRuleService } : {}),
             ...(analysisStores.findingHandoffService
               ? { findingHandoffService: analysisStores.findingHandoffService }
               : {}),
@@ -234,6 +334,24 @@ export function createApiHostRouteModules(
           memory: {
             authResolver: routeAuthResolver,
             service: memoryService,
+            ...(memoryReconciler ? { reconciler: memoryReconciler } : {}),
+          },
+        }
+      : {}),
+    ...(analysisStores.taskStore && taskService
+      ? {
+          tasks: {
+            authResolver: routeAuthResolver,
+            store: analysisStores.taskStore,
+            service: taskService,
+          },
+        }
+      : {}),
+    ...(questionService
+      ? {
+          questions: {
+            authResolver: routeAuthResolver,
+            service: questionService,
           },
         }
       : {}),

@@ -116,8 +116,6 @@ const ZCODE_TRACE_EVENTS: readonly ZcodeHookEvent[] = [
   { name: 'SessionStart', timeout: 10 },
 ];
 
-const ZCODE_MEMORY_RECALL: ZcodeHookEvent = { name: 'UserPromptSubmit', timeout: 10 };
-
 export function installZcodeHooks(
   opts: ZcodeInstallOptions,
   component: HookComponent,
@@ -137,10 +135,6 @@ export function installZcodeHooks(
     for (const event of ZCODE_TRACE_EVENTS) {
       additions[event.name] = [zodEntry(event, invoke(event.name))];
     }
-    additions[ZCODE_MEMORY_RECALL.name] =
-      opts.memoryMode === 'inject'
-        ? [zodEntry(ZCODE_MEMORY_RECALL, invoke(ZCODE_MEMORY_RECALL.name))]
-        : [];
   }
 
   const merged = mergeHookEvents(existingEvents, additions, componentReplacePredicate(component));

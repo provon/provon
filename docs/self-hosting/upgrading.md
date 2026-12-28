@@ -57,7 +57,7 @@ flowchart LR
 4. Start **one** new container or process with the target image/version against the same data.
 5. Wait for startup migrations to complete.
 6. Verify: `GET /healthz`, sign-in, API-key creation, OTLP ingest, Guard decision and trace
-   visibility, a diagnostic Rule run, and Connector actions if enabled.
+   visibility, a check rule run, and Connector actions if enabled.
 7. Resume traffic only after all checks pass.
 8. Retain the previous image until the release is accepted.
 
@@ -111,7 +111,7 @@ When deploying this change to an environment already running the pipeline:
 2. Flush pending usage out of the commercial wallet durable object before new code starts
    writing markers (private SaaS only; OSS deployments skip this step).
 3. Bind the telemetry warehouse executor (`PROVON_TELEMETRY_WAREHOUSE_EXECUTOR`) on every worker
-   that records usage (API, telemetry pipeline, diagnostics, maintenance, and the gateway
+   that records usage (API, telemetry pipeline, checks, maintenance, and the gateway
    durable object on SaaS). The raw append fails closed when the binding is absent.
 4. Apply the fresh metering baseline and the warehouse `usage_facts` table together with the new
    code. After cutover, aggregates are rebuilt on demand from the raw table rather than from any

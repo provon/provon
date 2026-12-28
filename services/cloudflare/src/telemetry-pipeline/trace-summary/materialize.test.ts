@@ -149,7 +149,7 @@ describe('drainTraceSummaryMaterialization', () => {
     expect(queue.nacked).toEqual([]);
   });
 
-  it('enqueues diagnostic rule runs after Worker summary materialization succeeds', async () => {
+  it('enqueues check rule runs after Worker summary materialization succeeds', async () => {
     const queue = new InMemorySummaryMaterializationQueue([
       summaryJob('trace_1'),
       summaryJob('trace_2'),
@@ -163,7 +163,7 @@ describe('drainTraceSummaryMaterialization', () => {
       stores: {},
       traceSummaryMaterializationQueue: queue,
       traceSummaryMaterialization: materialization,
-      diagnosticRuleEnqueuer: { enqueueAutomaticRunsForTraces },
+      checkRuleEnqueuer: { enqueueAutomaticRunsForTraces },
     } as unknown as TelemetryPipelineRuntime;
 
     await drainTraceSummaryMaterialization(
@@ -180,7 +180,7 @@ describe('drainTraceSummaryMaterialization', () => {
     expect(queue.nacked).toEqual([]);
   });
 
-  it('keeps summary jobs ackable when diagnostic rule enqueue fails', async () => {
+  it('keeps summary jobs ackable when check rule enqueue fails', async () => {
     const queue = new InMemorySummaryMaterializationQueue([summaryJob('trace_1')]);
     const { materialization } = summaryMaterialization();
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -188,7 +188,7 @@ describe('drainTraceSummaryMaterialization', () => {
       stores: {},
       traceSummaryMaterializationQueue: queue,
       traceSummaryMaterialization: materialization,
-      diagnosticRuleEnqueuer: {
+      checkRuleEnqueuer: {
         enqueueAutomaticRunsForTraces: vi.fn(async () => {
           throw new Error('enqueue failed');
         }),
@@ -199,7 +199,7 @@ describe('drainTraceSummaryMaterialization', () => {
 
     expect(queue.acked.flatMap((job) => job.traceIds)).toEqual(['trace_1']);
     expect(queue.nacked).toEqual([]);
-    expect(error).toHaveBeenCalledWith('[diagnostic-rules] run enqueue failed', expect.any(Error));
+    expect(error).toHaveBeenCalledWith('[check-rules] run enqueue failed', expect.any(Error));
     error.mockRestore();
   });
 

@@ -5,7 +5,7 @@ import { ProvonApiError } from './client.js';
 import type {
   ConversationSpanForestRow,
   ConversationTrajectoryPageRow,
-  DiagnosticRuleRow,
+  CheckRuleRow,
   FindingRow,
   FindingStatsRow,
   GuardrailStatsRow,
@@ -70,8 +70,8 @@ const finding: FindingRow = {
   title: 'Missing verification',
   summary: 'Answered without checking the order.',
   severity: 'high',
-  diagnosticScore: 0.9,
-  diagnosticConfidence: 0.8,
+  checkScore: 0.9,
+  checkConfidence: 0.8,
   categoryKey: 'missing-verification',
   categoryLabel: 'Missing verification',
   stage: 'verification',
@@ -124,14 +124,14 @@ const stats: TraceStatsRow = {
   issue_counts: { all: 0, errors: 0, guardrails: 0 },
 };
 
-const rule: DiagnosticRuleRow = {
+const rule: CheckRuleRow = {
   id: 'rule_1',
   key: 'runtime-reliability',
   name: 'Runtime reliability',
   description: 'Detect interruptions.',
   status: 'enabled',
   categoryKeys: ['runtime-interruption'],
-  configuration: { keywords: ['crash'], minDiagnosticConfidence: 0.25 },
+  configuration: { keywords: ['crash'], minCheckConfidence: 0.25 },
 };
 
 const trajectory: ConversationTrajectoryPageRow = {
@@ -302,9 +302,9 @@ function fakeClient() {
     updateFinding: vi.fn(async () => finding),
     createFindingHandoff: vi.fn(async () => finding),
     syncFindingWorkItem: vi.fn(async () => ({ outcome: 'updated', finding })),
-    runConversationDiagnosis: vi.fn(async () => ({ enqueued: 1 })),
+    runConversationCheck: vi.fn(async () => ({ enqueued: 1 })),
     requestRuleBackfill: vi.fn(async () => ({ enqueued: 2 })),
-    listDiagnosticRules: vi.fn(async () => [rule]),
+    listCheckRules: vi.fn(async () => [rule]),
     getGuardrails: vi.fn(async () => ({
       schema: 'provon.guardrails/v1',
       mode: 'audit',
@@ -361,7 +361,7 @@ describe('createProvonMcpServer', () => {
       'get_finding',
       'get_finding_counts',
       'get_finding_stats',
-      'list_diagnostic_rules',
+      'list_check_rules',
       'get_guardrails',
       'get_guardrail_stats',
       'get_project',
@@ -381,7 +381,7 @@ describe('createProvonMcpServer', () => {
       'resolve_finding',
       'handoff_finding',
       'sync_finding_work_item',
-      'run_conversation_diagnosis',
+      'run_conversation_check',
       'request_rule_backfill',
     ];
     expect(writeNames.every((name) => byName.has(name))).toBe(true);
@@ -440,11 +440,11 @@ describe('createProvonMcpServer', () => {
     expect(clientImpl.syncFindingWorkItem).toHaveBeenCalledWith('fnd_1', 'wi_1');
 
     const run = await client.callTool({
-      name: 'run_conversation_diagnosis',
+      name: 'run_conversation_check',
       arguments: { conversation_id: 'cnv_1', last_activity_at: 100, trace_ids: ['trc_1'] },
     });
     expect(run.isError).toBe(false);
-    expect(clientImpl.runConversationDiagnosis).toHaveBeenCalledWith({
+    expect(clientImpl.runConversationCheck).toHaveBeenCalledWith({
       conversationId: 'cnv_1',
       lastActivityAt: 100,
       traceIds: ['trc_1'],
@@ -609,7 +609,7 @@ describe('createProvonMcpServer', () => {
     expect(missing.isError).toBe(true);
   });
 
-  it('returns Finding counts and the diagnostic rule catalog', async () => {
+  it('returns Finding counts and the check rule catalog', async () => {
     const client = await connect();
     const counts = await client.callTool({ name: 'get_finding_counts', arguments: {} });
     expect(counts.isError).toBe(false);
@@ -617,7 +617,7 @@ describe('createProvonMcpServer', () => {
       counts: { byQueue: { active: 1 } },
     });
 
-    const rules = await client.callTool({ name: 'list_diagnostic_rules', arguments: {} });
+    const rules = await client.callTool({ name: 'list_check_rules', arguments: {} });
     const structured = rules.structuredContent as { rules: Array<{ key: string }> };
     expect(structured.rules).toEqual([expect.objectContaining({ key: 'runtime-reliability' })]);
   });
@@ -765,7 +765,7 @@ describe('createProvonMcpServer', () => {
   it('includes rule and guardrail details only when requested', async () => {
     const client = await connect();
     const summary = await client.callTool({
-      name: 'list_diagnostic_rules',
+      name: 'list_check_rules',
       arguments: {},
     });
     const summaryRules = summary.structuredContent as {
@@ -774,7 +774,7 @@ describe('createProvonMcpServer', () => {
     expect(summaryRules.rules[0]?.configuration).toBeUndefined();
 
     const detailed = await client.callTool({
-      name: 'list_diagnostic_rules',
+      name: 'list_check_rules',
       arguments: { include_details: true },
     });
     const detailedRules = detailed.structuredContent as {
@@ -782,7 +782,7 @@ describe('createProvonMcpServer', () => {
     };
     expect(detailedRules.rules[0]?.configuration).toEqual({
       keywords: ['crash'],
-      minDiagnosticConfidence: 0.25,
+      minCheckConfidence: 0.25,
     });
 
     const guardrails = await client.callTool({

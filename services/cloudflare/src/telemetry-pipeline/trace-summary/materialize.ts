@@ -26,7 +26,7 @@ export async function drainTraceSummaryMaterialization(
   const lockMs = positiveInteger(env.PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_LOCK_MS, 60_000);
   const settledAnalysisBus = new SettledAnalysisBus(
     createSettledAnalysisHandlers({
-      diagnosticRuleEnqueuer: runtime.diagnosticRuleEnqueuer,
+      checkRuleEnqueuer: runtime.checkRuleEnqueuer,
       guardrailFindingRecorder: runtime.guardrailFindingRecorder,
       memoryExtractionRecorder: runtime.memoryExtractionRecorder,
     }),

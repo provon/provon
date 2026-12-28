@@ -39,10 +39,10 @@ const LAYERS: readonly (readonly string[])[] = [
   // Runtime substrate and orchestration capabilities built on telemetry/substrate.
   // Gateway composes provider routing and pipeline policy; capability domains
   // such as guardrails are inverted behind ports and composed by the API layer.
-  ['gateway', 'tenancy', 'playground'],
-  // Product capability domains: guardrail detection/decisions and diagnosis
+  ['gateway', 'tenancy', 'playground', 'tasks'],
+  // Product capability domains: guardrail detection/decisions and check
   // semantics consuming observed evidence.
-  ['guardrails', 'diagnostics', 'memory'],
+  ['guardrails', 'checks', 'memory', 'questions'],
   // Persistence adapters implementing ports declared by the domains above.
   ['meta-store', 'metering-store', 'telemetry-store'],
   // HTTP API and composition root.

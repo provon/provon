@@ -1,12 +1,7 @@
 import type { Context } from './dsh-types.js';
 import type { Config } from './config.js';
 import { errorMessage } from './content.js';
-import {
-  MEMORY_CONTEXT_NAME,
-  MEMORY_CONTEXT_ORDER,
-  MEMORY_RECALL_CONTEXT_NAME,
-  MEMORY_RECALL_CONTEXT_ORDER,
-} from './memory-session-context.js';
+import { MEMORY_CONTEXT_NAME, MEMORY_CONTEXT_ORDER } from './memory-session-context.js';
 import { ProvonRuntime } from './runtime.js';
 import { registerStatusCommand } from './status.js';
 
@@ -26,9 +21,8 @@ export function apply(ctx: Context, config: Config): void {
     if (runtime.config.guardEnabled) {
       ctx.on('tools/pre-execute', (exec, next) => runtime.guard.handle(exec, next));
     }
-    // Memory commands resolve the workspace cwd from session events even when
-    // both guard and trace are off, so memory injection alone keeps the
-    // session/event subscription alive for cwd capture.
+    // Session events stay subscribed whenever any feature is enabled so cwd,
+    // trace projection, and session cleanup share one lifecycle.
     if (
       runtime.config.guardEnabled ||
       runtime.config.traceEnabled ||
@@ -70,12 +64,10 @@ export function apply(ctx: Context, config: Config): void {
 }
 
 /**
- * Wire the two-layer memory delivery into the host's dynamic context. The
- * `agent/pre-step` waterfall freezes the stable baseline before request
- * admission re-evaluates the `systemPrompt.context()` providers, and computes
- * the query-ranked recall block for the current turn. The baseline is registered
- * before recall so the stable prefix stays cacheable; the dynamic recall block
- * follows it.
+ * Wire session-start memory delivery into the host's dynamic context. The
+ * `agent/pre-step` waterfall freezes the server-rendered project memory block
+ * once per session before request admission re-evaluates the
+ * `systemPrompt.context()` provider, so the stable prefix stays cacheable.
  *
  * Profile plugins mount concurrently, so the `systemPrompt` service can become
  * active after this plugin applies. A Cordis injected child fiber keeps this
@@ -95,15 +87,7 @@ function registerMemoryInjection(ctx: Context, runtime: ProvonRuntime): void {
         name: MEMORY_CONTEXT_NAME,
         order: MEMORY_CONTEXT_ORDER,
         interpolate: false,
-        text: (assembly) => runtime.memoryContext.baselineTextFor(assembly?.session?.id),
-      }),
-    );
-    scope.effect(() =>
-      systemPrompt.context({
-        name: MEMORY_RECALL_CONTEXT_NAME,
-        order: MEMORY_RECALL_CONTEXT_ORDER,
-        interpolate: false,
-        text: (assembly) => runtime.memoryContext.recallTextFor(assembly?.session?.id),
+        text: (assembly) => runtime.memoryContext.textFor(assembly?.session?.id),
       }),
     );
 

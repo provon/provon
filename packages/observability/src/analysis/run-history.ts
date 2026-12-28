@@ -1,7 +1,7 @@
 /**
- * Neutral read model for diagnostics run history.
+ * Neutral read model for checks run history.
  *
- * Every analysis run (knowledge extraction, diagnostic rule, dataset
+ * Every analysis run (knowledge extraction, check rule, dataset
  * collection...) emits one `conversation_analysis_run` span; this contract
  * projects those spans into a domain-neutral run record so workbenches can
  * show run history without any analysis-domain package owning the query.

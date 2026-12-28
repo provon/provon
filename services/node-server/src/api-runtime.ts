@@ -1,9 +1,9 @@
 import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
 import { createRuleBackedToolCheckPolicySource } from '@provon/api/mcp/tool-check-settings';
-import { createDiagnosticsServices } from '@provon/api/diagnostics/services';
-import { createGatewayDiagnosticModelReadinessResolver } from '@provon/api/diagnostics/model-readiness';
-import { cacheDiagnosticModelReadinessResolver } from '@provon/api/diagnostics/model-readiness-cache';
-import type { DiagnosticRuleService } from '@provon/api/diagnostics/diagnostic-rule-service';
+import { createChecksServices } from '@provon/api/checks/services';
+import { createGatewayCheckModelReadinessResolver } from '@provon/api/checks/model-readiness';
+import { cacheCheckModelReadinessResolver } from '@provon/api/checks/model-readiness-cache';
+import type { CheckRuleService } from '@provon/api/checks/check-rule-service';
 import { MemoryService } from '@provon/api/memory/memory-service';
 import { MemoryExtractionExecutor } from '@provon/api/memory/memory-extraction';
 import {
@@ -52,7 +52,7 @@ export interface CreateApiRuntimeOptions {
 
 export interface ApiRuntime {
   readonly runtime: ApiHostAssembly & {
-    diagnosticRuleProcessor?: DiagnosticRuleService;
+    checkRuleProcessor?: CheckRuleService;
     /** Trace-driven memory extraction recorder used by the materialization loop. */
     memoryExtractionRecorder?: MemoryExtractionRecorder;
     /** On-demand aggregate rebuild from the raw DuckDB warehouse (manual only). */
@@ -143,10 +143,9 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
       (await lookup(hostname, { all: true })).map((entry) => entry.address),
     trustedBrowserOrigins: parseWorkbenchOrigins(opts.authEnv.PROVON_WORKBENCH_ORIGINS),
     gatewayConnectionTester: testGatewayProviderConnection,
-    ...(opts.resources.stateBackends.conversationDiagnosticTasks
+    ...(opts.resources.stateBackends.conversationCheckTasks
       ? {
-          conversationDiagnosticTaskDispatcher:
-            opts.resources.stateBackends.conversationDiagnosticTasks,
+          conversationCheckTaskDispatcher: opts.resources.stateBackends.conversationCheckTasks,
         }
       : {}),
     mcpStores,
@@ -168,11 +167,12 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
     throw new Error('API assembly did not provide Node control stores.');
   }
 
-  // Mirrors the Cloudflare composition: the reviewer's auto→default-decision-model
-  // fallback needs the same readiness probe the dashboard already reports.
+  // Mirrors the Cloudflare composition: the reviewer resolves each project's
+  // review route (Auto Router unless a Rule pins one) through the same readiness
+  // probe the dashboard already reports.
   const projectOrganizations = runtime.workspaceReadModel!.projectOrganizations;
-  const analysisModelReadiness = cacheDiagnosticModelReadinessResolver(
-    createGatewayDiagnosticModelReadinessResolver({
+  const analysisModelReadiness = cacheCheckModelReadinessResolver(
+    createGatewayCheckModelReadinessResolver({
       projectOrganizations,
       ...(runtime.gatewayManagement.gatewayProjectRuntimeResolver
         ? { projectRuntimeResolver: runtime.gatewayManagement.gatewayProjectRuntimeResolver }
@@ -206,17 +206,17 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
   return {
     runtime: {
       ...runtime,
-      diagnosticRuleProcessor: createDiagnosticsServices({
+      checkRuleProcessor: createChecksServices({
         traceStore: runtime.observability.traceStore,
         usageRecorder,
         analysisStores,
         projectOrganizations,
         conversationEvidenceQueryService: runtime.observability.conversationEvidenceQueryService,
-        jobDispatcher: opts.resources.stateBackends.conversationDiagnosticTasks,
+        jobDispatcher: opts.resources.stateBackends.conversationCheckTasks,
         blobStore: opts.resources.blobStore,
         modelInvoker: gatewayRuntime?.modelInvoker,
         modelReadiness: analysisModelReadiness,
-      }).diagnosticRuleService,
+      }).checkRuleService,
       ...(memoryExtractionRecorder ? { memoryExtractionRecorder } : {}),
       usageAggregateRebuilder,
     },

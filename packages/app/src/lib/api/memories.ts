@@ -1,6 +1,6 @@
 /**
- * Memory library API client. Memories are project-scoped derived records
- * produced by rule-driven extraction; this module mirrors the
+ * Memory library API client. Memories are project-scoped shared records
+ * produced by extraction and team curation; this module mirrors the
  * `/v1/projects/:projectId/memories` routes in `@provon/api`.
  */
 import type { MemoryKind, MemoryRecord, MemoryStatus } from '@provon/memory';
@@ -24,15 +24,18 @@ export interface MemoryResponse {
   memory: MemoryRecord;
 }
 
-export interface MemoryContextResponse {
-  memories: MemoryRecord[];
-  context: string | null;
+export interface CreateMemoryInput {
+  kind: MemoryKind;
+  content: string;
+  title?: string | null;
 }
 
 export interface UpdateMemoryInput {
+  kind?: MemoryKind;
   title?: string | null;
   content?: string;
   status?: MemoryStatus;
+  pinned?: boolean;
 }
 
 /** The management endpoint caps a page at 200 rows. */
@@ -82,6 +85,10 @@ export function getMemory(client: ApiClient, memoryId: string): Promise<MemoryRe
   return client
     .get<MemoryResponse>(`/memories/${encodeURIComponent(memoryId)}`)
     .then((response) => response.memory);
+}
+
+export function createMemory(client: ApiClient, input: CreateMemoryInput): Promise<MemoryRecord> {
+  return client.post<MemoryResponse>('/memories', input).then((response) => response.memory);
 }
 
 export function updateMemory(

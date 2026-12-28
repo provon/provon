@@ -1,9 +1,6 @@
-import { hashPersistedFindingId } from '@provon/diagnostics/identities';
-import {
-  FINDING_CLUSTER_FINGERPRINT_VERSION,
-  type FindingSeverity,
-} from '@provon/diagnostics/types';
-import type { FindingCommandStore } from '@provon/diagnostics/findings/store';
+import { hashPersistedFindingId } from '@provon/checks/identities';
+import { FINDING_CLUSTER_FINGERPRINT_VERSION, type FindingSeverity } from '@provon/checks/types';
+import type { FindingCommandStore } from '@provon/checks/findings/store';
 import { GUARDRAILS_OWNER } from '@provon/guardrails/rule-projection';
 import type { RuleStore } from '@provon/rules';
 import type { OTelSpan } from '@provon/telemetry-schema';
@@ -26,7 +23,7 @@ import type {
  * policy is enforced once after trace materialization rather than per
  * integration. The decision is an already-executed closed enforcement fact,
  * so Findings are admitted `deterministic` without the model review gate that
- * governs diagnostic candidates.
+ * governs check candidates.
  */
 
 export interface GuardrailMatchSpanReader {
@@ -53,7 +50,7 @@ export interface FindingRulePolicy {
 
 /**
  * Load the guardrail rules that own Findings for this project: every enabled
- * guardrail rule publishes its structured matches. The diagnostic pipeline
+ * guardrail rule publishes its structured matches. The check pipeline
  * uses the same set so it never double-reports a trace the guardrail
  * dimension owns.
  */
@@ -75,7 +72,7 @@ export async function loadGuardrailFindingPolicies(
 /**
  * Trace ids that contain at least one structured match from a finding-owned
  * guardrail rule. These traces are owned by the guardrail recording dimension;
- * the diagnostic safety detector must not emit a second Finding for them.
+ * the check safety detector must not emit a second Finding for them.
  */
 export async function collectGuardrailOwnedTraceIds(input: {
   ruleStore: RuleStore;
@@ -198,7 +195,7 @@ export class GuardrailFindingRecorder {
           summary: summarize(fact, policy.label),
           rootCauseSummary: null,
           suggestedFix: null,
-          diagnosticAnchor: location,
+          checkAnchor: location,
           evidenceRefs,
           evidenceWindow,
           metadata: {

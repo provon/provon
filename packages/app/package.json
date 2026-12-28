@@ -51,17 +51,20 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@provon/agent-catalog": "workspace:*",
+    "@provon/tasks": "workspace:*",
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
-    "@provon/agent-catalog": "workspace:*",
     "@provon/connectors": "workspace:*",
-    "@provon/diagnostics": "workspace:*",
+    "@provon/checks": "workspace:*",
     "@provon/gateway": "workspace:*",
-    "@provon/model-pricing": "workspace:*",
+    "@provon/guardrails": "workspace:*",
     "@provon/mcp": "workspace:*",
     "@provon/memory": "workspace:*",
+    "@provon/model-pricing": "workspace:*",
     "@provon/observability": "workspace:*",
     "@provon/playground": "workspace:*",
+    "@provon/questions": "workspace:*",
     "@provon/telemetry-schema": "workspace:*",
     "hast-util-sanitize": "^5.0.2",
     "rehype-raw": "^7.0.0",
@@ -70,8 +73,7 @@
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
-    "unified": "^11.0.5",
-    "@provon/guardrails": "workspace:*"
+    "unified": "^11.0.5"
   },
   "devDependencies": {
     "@internationalized/date": "^3.12.0",

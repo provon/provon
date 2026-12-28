@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ExternalFindingWorkItemSnapshot } from '@provon/diagnostics/work-items';
+import type { ExternalFindingWorkItemSnapshot } from '@provon/checks/work-items';
 import { createClient, type Client } from '@libsql/client';
 import { migrate } from 'drizzle-orm/libsql/migrator';
 import { randomUUID } from 'node:crypto';
@@ -53,7 +53,7 @@ describe('DrizzleFindingWorkItemStore', () => {
       summary: null,
       rootCauseSummary: null,
       suggestedFix: null,
-      diagnosticAnchor: null,
+      checkAnchor: null,
       evidenceRefs: [],
       evidenceWindow: { startMs: 1, endMs: 2 },
       metadata: {},

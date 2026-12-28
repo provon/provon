@@ -5,7 +5,7 @@
  * same round already produced. This module owns the outcome accounting that
  * makes that true: every selected case is classified as exactly one of
  *   - succeeded: the case produced a submission;
- *   - failed:    the case threw while loading/projecting/diagnosing; the error
+ *   - failed:    the case threw while loading/projecting/checking; the error
  *                is recorded verbatim and the loop continues;
  *   - skipped:   the case was selected but deliberately not attempted (a generic
  *                precondition, never a case-id/source special-case).

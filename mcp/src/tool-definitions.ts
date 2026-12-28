@@ -545,7 +545,7 @@ export const LIST_FINDINGS_TOOL: ProvonToolDefinition = {
   name: 'list_findings',
   title: 'List Findings',
   description:
-    'List and search current diagnostic Findings in this project, including stage and repair ' +
+    'List and search current check Findings in this project, including stage and repair ' +
     'handoff/work-item state. Pass the returned nextCursor to continue when present. Read-only.',
   inputSchema: {
     type: 'object',
@@ -566,7 +566,7 @@ export const GET_FINDING_TOOL: ProvonToolDefinition = {
   name: 'get_finding',
   title: 'Get Finding',
   description:
-    'Return one diagnostic Finding with its evidence, conversation occurrence history, review ' +
+    'Return one check Finding with its evidence, conversation occurrence history, review ' +
     'history, causal relations, and repair handoff/work-item state. Read-only.',
   inputSchema: {
     type: 'object',
@@ -591,11 +591,11 @@ export const GET_FINDING_COUNTS_TOOL: ProvonToolDefinition = {
   } as JsonSchemaType,
 };
 
-export const LIST_DIAGNOSTIC_RULES_TOOL: ProvonToolDefinition = {
-  name: 'list_diagnostic_rules',
-  title: 'List diagnostic rules',
+export const LIST_CHECK_RULES_TOOL: ProvonToolDefinition = {
+  name: 'list_check_rules',
+  title: 'List check rules',
   description:
-    'List the project diagnostic rule catalog with enabled state and covered category keys. ' +
+    'List the project check rule catalog with enabled state and covered category keys. ' +
     'Set include_details to return thresholds, keywords, and review configuration. Read-only.',
   inputSchema: {
     type: 'object',
@@ -634,7 +634,7 @@ export const REVIEW_FINDING_TOOL: ProvonToolDefinition = {
   title: 'Review Finding',
   description:
     'Confirm or dismiss one Finding. Dismissing requires a dismissal_reason. Requires a key with ' +
-    'diagnostics:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
+    'checks:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
   readOnly: false,
   destructive: true,
   inputSchema: {
@@ -657,7 +657,7 @@ export const RESOLVE_FINDING_TOOL: ProvonToolDefinition = {
   name: 'resolve_finding',
   title: 'Resolve Finding',
   description:
-    'Mark one Finding resolved or unresolved. Requires a key with diagnostics:write; only ' +
+    'Mark one Finding resolved or unresolved. Requires a key with checks:write; only ' +
     'registered when PROVON_MCP_ENABLE_WRITES is enabled.',
   readOnly: false,
   destructive: true,
@@ -677,7 +677,7 @@ export const HANDOFF_FINDING_TOOL: ProvonToolDefinition = {
   title: 'Hand off Finding',
   description:
     'Create an issue-tracker work item for one Finding. Requires a configured connector and a ' +
-    'key with diagnostics:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
+    'key with checks:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
   readOnly: false,
   destructive: false,
   openWorld: true,
@@ -701,7 +701,7 @@ export const SYNC_FINDING_WORK_ITEM_TOOL: ProvonToolDefinition = {
   name: 'sync_finding_work_item',
   title: 'Sync Finding work item',
   description:
-    'Refresh the external work item state for one Finding. Requires a key with diagnostics:write; ' +
+    'Refresh the external work item state for one Finding. Requires a key with checks:write; ' +
     'only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
   readOnly: false,
   destructive: false,
@@ -718,12 +718,12 @@ export const SYNC_FINDING_WORK_ITEM_TOOL: ProvonToolDefinition = {
   } as JsonSchemaType,
 };
 
-export const RUN_CONVERSATION_DIAGNOSIS_TOOL: ProvonToolDefinition = {
-  name: 'run_conversation_diagnosis',
-  title: 'Run conversation diagnosis',
+export const RUN_CONVERSATION_CHECK_TOOL: ProvonToolDefinition = {
+  name: 'run_conversation_check',
+  title: 'Run conversation check',
   description:
-    'Enqueue an on-demand diagnosis run for one conversation. Requires a key with ' +
-    'diagnostics:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
+    'Enqueue an on-demand check run for one conversation. Requires a key with ' +
+    'checks:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
   readOnly: false,
   destructive: false,
   inputSchema: {
@@ -733,7 +733,7 @@ export const RUN_CONVERSATION_DIAGNOSIS_TOOL: ProvonToolDefinition = {
       last_activity_at: {
         type: 'integer',
         minimum: 0,
-        description: 'Epoch milliseconds of the conversation activity to diagnose.',
+        description: 'Epoch milliseconds of the conversation activity to check.',
       },
       trace_ids: {
         type: 'array',
@@ -751,8 +751,8 @@ export const REQUEST_RULE_BACKFILL_TOOL: ProvonToolDefinition = {
   name: 'request_rule_backfill',
   title: 'Request rule backfill',
   description:
-    'Enqueue a historical backfill for one diagnostic rule. Requires a key with ' +
-    'diagnostics:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
+    'Enqueue a historical backfill for one check rule. Requires a key with ' +
+    'checks:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
   readOnly: false,
   destructive: false,
   idempotent: true,
@@ -779,7 +779,7 @@ export const PROVON_WRITE_TOOLS: readonly ProvonToolDefinition[] = [
   RESOLVE_FINDING_TOOL,
   HANDOFF_FINDING_TOOL,
   SYNC_FINDING_WORK_ITEM_TOOL,
-  RUN_CONVERSATION_DIAGNOSIS_TOOL,
+  RUN_CONVERSATION_CHECK_TOOL,
   REQUEST_RULE_BACKFILL_TOOL,
 ];
 
@@ -799,7 +799,7 @@ export const PROVON_TOOLS: readonly ProvonToolDefinition[] = [
   GET_FINDING_TOOL,
   GET_FINDING_COUNTS_TOOL,
   GET_FINDING_STATS_TOOL,
-  LIST_DIAGNOSTIC_RULES_TOOL,
+  LIST_CHECK_RULES_TOOL,
   GET_GUARDRAILS_TOOL,
   GET_GUARDRAIL_STATS_TOOL,
   GET_PROJECT_TOOL,

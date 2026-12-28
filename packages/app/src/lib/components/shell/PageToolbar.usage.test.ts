@@ -176,12 +176,12 @@ describe('PageToolbar reusable page toolbar', () => {
       expect(toolbarSource).toContain('toolbar-bar');
     });
 
-    it('links Findings rule configuration to the unified Rules diagnostics filter', () => {
+    it('links Findings rule configuration to the unified Rules checks filter', () => {
       expect(findingsPageSource).toContain(
-        "workspaceProjectRoutes.rules(data.projectId, { family: 'diagnostics' })",
+        "workspaceProjectRoutes.rules(data.projectId, { family: 'checks' })",
       );
       expect(findingsPageSource).toContain('Configure rules');
-      expect(findingsPageSource).not.toContain('DiagnosticRulesDrawer');
+      expect(findingsPageSource).not.toContain('CheckRulesDrawer');
       const trackersSource = readFileSync(
         resolve(productModulesDir, 'findings/components/IssueTrackerPopover.svelte'),
         'utf8',

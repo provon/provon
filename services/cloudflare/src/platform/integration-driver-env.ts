@@ -9,7 +9,7 @@ export interface IntegrationDriverWorkerEnv {
   PROVON_TEST_GATEWAY: Fetcher;
   PROVON_TEST_MCP: Fetcher;
   PROVON_TEST_TELEMETRY_PIPELINE: Fetcher;
-  PROVON_TEST_DIAGNOSTICS: Fetcher;
+  PROVON_TEST_CHECKS: Fetcher;
   PROVON_TEST_MAINTENANCE: Fetcher;
   PROVON_TEST_TELEMETRY: Fetcher;
 }

@@ -13,7 +13,7 @@ the vocabulary; each concept links to its detailed guide.
 ```mermaid
 flowchart LR
   P["Project"] --> K["API keys"]
-  P --> R["Rules<br/>guardrails · diagnosis · memory"]
+  P --> R["Rules<br/>guardrails · checks · memory"]
   C["Conversation"] --> T1["Trace"]
   C --> T2["Trace"]
   T1 --> S["Spans: model · tool · guard decision"]
@@ -47,11 +47,11 @@ See [Agent hooks](../connect/agent-hooks.md), the [SDKs](../connect/sdks.md), an
 A **Rule** is a typed statement: when it triggers, what it matches, how it is evaluated, and what
 action it produces. The same rule kernel backs three families, all managed in **Rules**:
 
-| Family                         | Timing                                   | Produces                    | Guide                                    |
-| ------------------------------ | ---------------------------------------- | --------------------------- | ---------------------------------------- |
-| Guardrails (enforcement point) | Synchronous, before the action           | allow / deny / ask / redact | [Guardrails](../guardrails/index.md)     |
-| Diagnosis                      | Asynchronous, after traces settle        | Candidates → Findings       | [Diagnostic rules](../findings/rules.md) |
-| Memory                         | Asynchronous, after conversations settle | Durable memory records      | [Memory rules](../memory/rules.md)       |
+| Family                         | Timing                                   | Produces                    | Guide                                |
+| ------------------------------ | ---------------------------------------- | --------------------------- | ------------------------------------ |
+| Guardrails (enforcement point) | Synchronous, before the action           | allow / deny / ask / redact | [Guardrails](../guardrails/index.md) |
+| Checks                         | Asynchronous, after traces settle        | Candidates → Findings       | [Checks](../checks/index.md)         |
+| Memory                         | Asynchronous, after conversations settle | Durable memory records      | [Memory rules](../memory/rules.md)   |
 
 ## Trace
 
@@ -68,11 +68,12 @@ conversation may produce none. See [Findings](../findings/index.md).
 
 ## Memory
 
-A **Memory** is a durable, project-scoped fact extracted from settled conversations: a convention,
-preference, architecture decision, environment fact, or workflow. Memories are **derived data, not
-instructions**, never feed the synchronous guard decision, and can be edited or forgotten in the
-Memory library. They reach later sessions through the file-first `MEMORY.md` loop in the DSH plugin
-(with automatic database sync) or Claude Code/Cursor hook injection. See [Memory](../memory/index.md).
+A **Memory** is a durable, project-scoped fact extracted from settled conversations — or added by
+a teammate — such as a convention, preference, architecture decision, environment fact, or
+workflow. Every member of the project shares the same Memory library. Memories are **derived data,
+not instructions**, never feed the synchronous guard decision, and can be edited, archived, or
+deleted in the Memory library. They reach later sessions as one bounded session-start context block
+through the DSH plugin or session-start hook injection. See [Memory](../memory/index.md).
 
 ## Evidence and provenance
 

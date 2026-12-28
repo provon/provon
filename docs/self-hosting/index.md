@@ -5,7 +5,7 @@ updated: 2026-12-19
 
 # Self-host Provon
 
-Run Provon on infrastructure you control: the Workbench, API, OTLP ingest, diagnostics, and
+Run Provon on infrastructure you control: the Workbench, API, OTLP ingest, checks, and
 background jobs ship as one product. Metadata, trace evidence, and stored credentials stay in
 your own stores — no hosted Provon management service is required to run the instance.
 
@@ -49,7 +49,7 @@ flowchart LR
   subgraph CF["Cloudflare · split"]
     direction TB
     CW["Pages + API/OTLP/Gateway/MCP Workers"] --> CS["D1 · R2 · KV · Queues"]
-    CQ["Pipeline · Diagnostics · Maintenance"] --> CB["Basin Iceberg + warehouse Container"]
+    CQ["Pipeline · Checks · Maintenance"] --> CB["Basin Iceberg + warehouse Container"]
   end
   Owner["You own TLS, secrets, backups, upgrades"] --> Node
   Owner --> CF
@@ -111,7 +111,7 @@ For a product walkthrough first, use the [Quickstart](../get-started/quickstart.
 - Metadata, usage aggregates, telemetry, blobs, and runtime state are on durable storage.
 - A backup and restore have been exercised end to end.
 - Payload capture and retention match the data classification.
-- Sign-in, project API keys, OTLP, diagnostics, and repair handoff are verified separately.
+- Sign-in, project API keys, OTLP, checks, and repair handoff are verified separately.
 - Queue and background-job failures are monitored and alerted.
 - The previous application version and a rollback procedure are available.
 

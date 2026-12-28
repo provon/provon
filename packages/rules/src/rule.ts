@@ -128,7 +128,7 @@ export interface EnforceAction {
 
 export interface RecordAction {
   verb: 'record';
-  /** Neutral recording sink identifier, for example telemetry or check_record. */
+  /** Neutral recording sink identifier, for example telemetry or audit. */
   target: string;
 }
 

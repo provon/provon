@@ -72,27 +72,27 @@ Re-running is idempotent: Provon-owned entries are replaced; other tools' hooks 
 
 ## Events installed
 
-| Tool               | Decision event (synchronous)                         | Evidence triggers                                                                                                                                                         |
-| ------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code        | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `UserPromptSubmit` (memory recall), `SessionEnd`                                                     |
-| Codex              | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`                                                                          |
-| Cursor             | `preToolUse`                                         | `postToolUse`, `postToolUseFailure`, `stop`, `subagentStop`, `preCompact`, `sessionStart`, `beforeSubmitPrompt` (memory recall), `sessionEnd`                             |
-| OpenCode           | `tool.execute.before`                                | `tool.execute.after`, `session.idle`, compaction event                                                                                                                    |
-| Pi                 | `tool_call`                                          | `tool_result`, `tool_execution_end`, `turn_end`, `agent_settled`, `session_shutdown`                                                                                      |
-| CodeBuddy          | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `UserPromptSubmit` (memory recall), `SessionEnd`                                                     |
-| Factory Droid      | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `SessionEnd`                                                                                         |
-| Qwen Code          | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `UserPromptSubmit` (memory recall), `SessionEnd`                |
-| Qoder              | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `UserPromptSubmit` (memory recall), `SessionEnd`                |
-| Antigravity        | `PreToolUse`                                         | `PostToolUse`, `SessionStart`, `Stop`                                                                                                                                     |
-| GitHub Copilot CLI | `preToolUse`                                         | `postToolUse`, `postToolUseFailure`, `agentStop`, `subagentStop`, `preCompact`, `sessionStart`, `sessionEnd`                                                              |
-| Oh-My-Pi           | `tool_call`                                          | `tool_result`, `tool_execution_end`, `turn_end`, `agent_settled`, `session_shutdown`                                                                                      |
-| Hermes Agent       | `pre_tool_call`                                      | `pre_llm_call`, `post_llm_call` (full conversation history in the payload)                                                                                                |
-| Kimi Code CLI      | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `StopFailure`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `UserPromptSubmit` (memory recall), `SessionEnd` |
-| ZCode              | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `SessionStart`, `UserPromptSubmit` (memory recall)                                                                           |
-| MiniMax Code       | `PreToolUse`                                         | `SessionStart`, `UserPromptSubmit` (memory recall), `PostToolUse`, `SubagentStop`, `Stop`, `PreCompact`, `PostCompact`, `SessionEnd`                                      |
-| TRAE / TRAE CN     | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SessionStart`, `UserPromptSubmit` (memory recall)                                                                                                 |
-| WorkBuddy          | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `UserPromptSubmit` (memory recall), `SessionEnd`                |
-| dsh                | Use the [DSH plugin](./dsh.md) (`tools/pre-execute`) | Plugin session events                                                                                                                                                     |
+| Tool               | Decision event (synchronous)                         | Evidence triggers                                                                                                                     |
+| ------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code        | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `SessionEnd`                                                     |
+| Codex              | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`                                      |
+| Cursor             | `preToolUse`                                         | `postToolUse`, `postToolUseFailure`, `stop`, `subagentStop`, `preCompact`, `sessionStart`, `sessionEnd`                               |
+| OpenCode           | `tool.execute.before`                                | `tool.execute.after`, `session.idle`, compaction event                                                                                |
+| Pi                 | `tool_call`                                          | `tool_result`, `tool_execution_end`, `turn_end`, `agent_settled`, `session_shutdown`                                                  |
+| CodeBuddy          | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `SessionEnd`                                                     |
+| Factory Droid      | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`, `SessionEnd`                                                     |
+| Qwen Code          | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`                |
+| Qoder              | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`                |
+| Antigravity        | `PreToolUse`                                         | `PostToolUse`, `SessionStart`, `Stop`                                                                                                 |
+| GitHub Copilot CLI | `preToolUse`                                         | `postToolUse`, `postToolUseFailure`, `agentStop`, `subagentStop`, `preCompact`, `sessionStart`, `sessionEnd`                          |
+| Oh-My-Pi           | `tool_call`                                          | `tool_result`, `tool_execution_end`, `turn_end`, `agent_settled`, `session_shutdown`                                                  |
+| Hermes Agent       | `pre_tool_call`                                      | `pre_llm_call`, `post_llm_call` (full conversation history in the payload)                                                            |
+| Kimi Code CLI      | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `StopFailure`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd` |
+| ZCode              | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `SessionStart`                                                                           |
+| MiniMax Code       | `PreToolUse`                                         | `SessionStart`, `PostToolUse`, `SubagentStop`, `Stop`, `PreCompact`, `PostCompact`, `SessionEnd`                                      |
+| TRAE / TRAE CN     | `PreToolUse`                                         | `PostToolUse`, `Stop`, `SessionStart`                                                                                                 |
+| WorkBuddy          | `PreToolUse`                                         | `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`                |
+| dsh                | Use the [DSH plugin](./dsh.md) (`tools/pre-execute`) | Plugin session events                                                                                                                 |
 
 > [!NOTE]
 > dsh is supported only through the native [DeepSeek Harness plugin](./dsh.md)
@@ -141,21 +141,19 @@ install time, so a minimal GUI `PATH` does not need a global `provon`.
 ## Memory injection
 
 With the default `--memory-mode inject`, Claude Code, CodeBuddy, Droid, Qwen Code, Qoder, Kimi
-Code, ZCode, MiniMax Code, TRAE, WorkBuddy, and Cursor attach bounded project memory through
-`hookSpecificOutput.additionalContext` on two events:
-a stable baseline at session start (`SessionStart` / `sessionStart`) and a query-ranked recall
-block on every prompt (`UserPromptSubmit` / `beforeSubmitPrompt`; Droid uses session start only).
-Both are projected from the same store the DSH `MEMORY.md` loop syncs, and the per-turn recall
-excludes memories already in the baseline:
+Code, ZCode, MiniMax Code, TRAE, WorkBuddy, and Cursor attach the shared project memory through
+`hookSpecificOutput.additionalContext` on the session-start event (`SessionStart` /
+`sessionStart`). The hook fetches `GET /memories/context` once and freezes the bounded block for
+the session:
 
 ```bash
-provon hook install --memory-mode inject   # session baseline + per-prompt recall (default)
-provon hook install --memory-mode off       # no memory context; removes the recall event
+provon hook install --memory-mode inject   # session-start memory context (default)
+provon hook install --memory-mode off       # no memory context
 ```
 
 Injection is best-effort with a 4-second timeout and never affects guarding. Codex, OpenCode, Pi,
 Oh-My-Pi, Antigravity, Copilot CLI, and Hermes have no verified stdout context contract for the
-injected shape; they can read `MEMORY.md` or the Memory REST API. Qwen Code and Qoder project hooks require
+injected shape; they can call the Memory REST API. Qwen Code and Qoder project hooks require
 approving the project hook configuration or trusting the folder before they run.
 Full host matrix and modes: [Memory injection](../memory/injection.md).
 

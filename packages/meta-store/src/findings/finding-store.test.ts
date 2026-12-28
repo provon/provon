@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UpsertFindingInput } from '@provon/diagnostics/findings/store';
+import type { UpsertFindingInput } from '@provon/checks/findings/store';
 import { createClient, type Client } from '@libsql/client';
 import { migrate } from 'drizzle-orm/libsql/migrator';
 import { randomUUID } from 'node:crypto';
@@ -58,7 +58,7 @@ describe('DrizzleFindingStore', () => {
 
   afterEach(() => teardownMetaDb(testClient.client, testClient.dbPath));
 
-  it('upserts the latest diagnosis while preserving review state', async () => {
+  it('upserts the latest check while preserving review state', async () => {
     const created = await store.upsertFinding(projectId, findingInput());
     expect(created).toMatchObject({
       id: 'finding-1',
@@ -70,7 +70,7 @@ describe('DrizzleFindingStore', () => {
     const updated = await store.upsertFinding(
       projectId,
       findingInput({
-        title: 'Newer diagnosis',
+        title: 'Newer check',
         score: 0.95,
         detectedAt: 4_000,
         evidenceThroughMs: 4_000,
@@ -79,7 +79,7 @@ describe('DrizzleFindingStore', () => {
     );
     expect(updated).toMatchObject({
       reviewStatus: 'confirmed',
-      title: 'Newer diagnosis',
+      title: 'Newer check',
       score: 0.95,
       analysisRevision: 'revision-2',
       firstSeenAt: 2_000,
@@ -293,7 +293,7 @@ describe('DrizzleFindingStore', () => {
     ]);
     expect(firstPage.items[0]).not.toHaveProperty('evidenceRefs');
     expect(firstPage.items[0]).not.toHaveProperty('metadata');
-    expect(firstPage.items[0]).not.toHaveProperty('diagnosticAnchor');
+    expect(firstPage.items[0]).not.toHaveProperty('checkAnchor');
     expect(firstPage.items[0]).not.toHaveProperty('evidenceWindow');
     expect(firstPage.nextCursor).toEqual({
       regressionPriority: 0,
@@ -1459,12 +1459,12 @@ function findingInput(overrides: Partial<UpsertFindingInput> = {}): UpsertFindin
     summary: 'Repeated successful tool calls.',
     rootCauseSummary: 'Missing stop condition.',
     suggestedFix: 'Stop after success.',
-    diagnosticAnchor: null,
+    checkAnchor: null,
     evidenceRefs: [
       { kind: 'trace', ref: 'trace-1', title: null, summary: null, url: null, metadata: {} },
     ],
     evidenceWindow: { startMs: 1_000, endMs: 2_000 },
-    metadata: { source: 'diagnostics' },
+    metadata: { source: 'checks' },
     categoryKey: 'runtime-interruption',
     admissionSource: 'deterministic',
     analysisRevision: 'revision-1',

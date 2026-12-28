@@ -218,16 +218,8 @@ const (
 type MemoryStatus string
 
 const (
-	MemoryStatusActive  MemoryStatus = "active"
-	MemoryStatusInvalid MemoryStatus = "invalid"
-)
-
-// MemoryLayer selects the bounded memory context layer.
-type MemoryLayer string
-
-const (
-	MemoryLayerBaseline MemoryLayer = "baseline"
-	MemoryLayerRecall   MemoryLayer = "recall"
+	MemoryStatusActive   MemoryStatus = "active"
+	MemoryStatusArchived MemoryStatus = "archived"
 )
 
 // TraceSearchType selects the trace-list search field.
@@ -542,33 +534,27 @@ type GuardSessionStore interface {
 type MemoryCitation struct {
 	ConversationID string `json:"conversationId"`
 	TraceID        string `json:"traceId,omitempty"`
-	SpanID         string `json:"spanId,omitempty"`
 	EvidenceRef    string `json:"evidenceRef,omitempty"`
 	Excerpt        string `json:"excerpt,omitempty"`
 }
 
-// MemoryRecord is a project-scoped durable memory.
+// MemoryRecord is a project-scoped durable memory shared with the team.
 type MemoryRecord struct {
 	ID          string           `json:"id"`
 	ProjectID   string           `json:"projectId"`
-	RuleID      string           `json:"ruleId"`
 	Kind        MemoryKind       `json:"kind"`
 	Status      MemoryStatus     `json:"status"`
 	Content     string           `json:"content"`
 	Title       string           `json:"title,omitempty"`
 	Topics      []string         `json:"topics"`
-	Confidence  float64          `json:"confidence"`
 	Fingerprint string           `json:"fingerprint"`
 	Citations   []MemoryCitation `json:"citations"`
 	CreatedAt   int64            `json:"createdAt"`
 	UpdatedAt   int64            `json:"updatedAt"`
-	Revision    int64            `json:"revision"`
 }
 
-// MemoryContextRequest selects a bounded memory context layer.
+// MemoryContextRequest bounds the project memory context block.
 type MemoryContextRequest struct {
-	Layer MemoryLayer
-	Query string
 	Limit *int
 }
 
@@ -581,26 +567,12 @@ type MemoryListRequest struct {
 	Offset *int
 }
 
-// MemorySearchRequest searches project memories.
-type MemorySearchRequest struct {
-	Kind  MemoryKind
-	Query string
-	Limit *int
-}
-
-// MemorySyncEntry is one memory upsert in a sync request.
-type MemorySyncEntry struct {
-	ID         string     `json:"id,omitempty"`
-	Kind       MemoryKind `json:"kind"`
-	Content    string     `json:"content"`
-	Topics     []string   `json:"topics,omitempty"`
-	Confidence *float64   `json:"confidence,omitempty"`
-	Source     string     `json:"source,omitempty"`
-}
-
-// MemorySyncRequest is the body of POST /v1/memories/sync.
-type MemorySyncRequest struct {
-	Entries []MemorySyncEntry
+// MemoryCreateRequest adds a statement to the shared project memory library.
+type MemoryCreateRequest struct {
+	Kind    MemoryKind
+	Content string
+	Title   *string
+	Topics  []string
 }
 
 // OptionalString distinguishes an omitted update field from an explicit null.
@@ -621,25 +593,11 @@ func NullString() OptionalString {
 
 // MemoryUpdateRequest patches a memory record.
 type MemoryUpdateRequest struct {
+	Kind    MemoryKind
 	Content *string
 	Title   OptionalString
 	Status  MemoryStatus
-}
-
-// MemorySynced is one entry of a sync result.
-type MemorySynced struct {
-	ID          string `json:"id"`
-	Fingerprint string `json:"fingerprint"`
-}
-
-// MemorySyncResult is returned by POST /v1/memories/sync.
-type MemorySyncResult struct {
-	Created                int
-	Updated                int
-	Upserted               int
-	Synced                 []MemorySynced
-	TombstonedFingerprints []string
-	ConflictedFingerprints []string
+	Topics  *[]string
 }
 
 // MemoryContext is the bounded project memory block for injection.

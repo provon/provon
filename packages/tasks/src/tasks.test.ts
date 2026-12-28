@@ -1,0 +1,467 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AGENT_TASK_MAX_ATTEMPTS,
+  AGENT_TASK_STAGES,
+  AGENT_TASK_STATUS_GROUPS,
+  AGENT_TASK_STATUS_GROUP_STAGES,
+  TASK_RUNNER_LIVENESS_TTL_MS,
+  agentTaskStatusGroup,
+  applyAgentTaskAccepted,
+  applyAgentTaskCanceled,
+  applyAgentTaskEnqueued,
+  applyAgentTaskQuestionAsked,
+  applyAgentTaskRunCancelAck,
+  applyAgentTaskRunCancelRequest,
+  applyAgentTaskRunClaim,
+  applyAgentTaskRunComplete,
+  applyAgentTaskRunCompleted,
+  applyAgentTaskRunDispatched,
+  applyAgentTaskRunFailed,
+  applyAgentTaskRunFailure,
+  applyAgentTaskRunStart,
+  applyAgentTaskRunStarted,
+  applyAgentTaskRunCancelled,
+  agentTaskRunSessionId,
+  buildAgentTaskRunPrompt,
+  canClaimAgentTaskRun,
+  isAgentTaskClosed,
+  isAgentTaskStatusGroup,
+  isTaskRunnerOnline,
+  normalizeAgentTaskContextRefs,
+  normalizeTaskSourceFolders,
+  parseTaskChanges,
+  primaryTaskSourceFolder,
+  reclaimExpiredAgentTaskRun,
+  taskSourceFolderLabel,
+  validateAgentTaskSelection,
+  type AgentTask,
+  type AgentTaskComment,
+  type AgentTaskQuestion,
+  type AgentTaskRun,
+  type TaskRunner,
+} from './tasks.js';
+
+function runner(overrides: Partial<TaskRunner> = {}): TaskRunner {
+  return {
+    id: 'atrt_1',
+    project_id: 'project-1',
+    device_id: 'device-1',
+    device_name: 'macbook',
+    agent: 'claude',
+    agent_version: '1.0.0',
+    status: 'online',
+    capabilities: {
+      models: [{ id: 'sonnet', label: 'Sonnet', reasoning_efforts: ['low', 'high'] }],
+    },
+    max_concurrent_tasks: 1,
+    wake_seq: 0,
+    last_seen_at: 1_000,
+    created_at: 1_000,
+    updated_at: 1_000,
+    ...overrides,
+  };
+}
+
+function task(overrides: Partial<AgentTask> = {}): AgentTask {
+  return {
+    id: 'attk_1',
+    project_id: 'project-1',
+    prompt: 'Fix the failing test',
+    context_refs: [],
+    source_folders: [{ path: '/workspace/project', primary: true }],
+    stage: 'planned',
+    wait_note: null,
+    created_by_type: 'user',
+    created_by_id: 'user-1',
+    accepted_at: null,
+    accepted_by_type: null,
+    accepted_by_id: null,
+    created_at: 1_000,
+    updated_at: 1_000,
+    ...overrides,
+  };
+}
+
+function run(overrides: Partial<AgentTaskRun> = {}): AgentTaskRun {
+  return {
+    id: 'atrn_1',
+    project_id: 'project-1',
+    task_id: 'attk_1',
+    runner_id: 'atrt_1',
+    agent: 'claude',
+    model: 'sonnet',
+    reasoning_effort: 'high',
+    prompt: 'Fix the failing test',
+    resume_session_id: null,
+    status: 'queued',
+    attempts: 0,
+    max_attempts: AGENT_TASK_MAX_ATTEMPTS,
+    lease_expires_at: null,
+    cancel_requested_at: null,
+    dispatched_at: null,
+    started_at: null,
+    completed_at: null,
+    failure_reason: null,
+    result: null,
+    created_at: 1_000,
+    updated_at: 1_000,
+    ...overrides,
+  };
+}
+
+describe('task deliverables', () => {
+  it('validates and totals workspace changes from a run result', () => {
+    const changes = parseTaskChanges({
+      cwd: '/tmp/workspace',
+      files: [
+        { path: 'src/a.ts', added: 3, deleted: 1, diff: '@@ -1 +1 @@\n-a\n+b' },
+        { path: 'image.png', added: 0, deleted: 0, binary: true },
+      ],
+    });
+    expect(changes).toEqual({
+      cwd: '/tmp/workspace',
+      files: [
+        { path: 'src/a.ts', added: 3, deleted: 1, diff: '@@ -1 +1 @@\n-a\n+b' },
+        { path: 'image.png', added: 0, deleted: 0, binary: true },
+      ],
+      total: 2,
+      added: 3,
+      deleted: 1,
+    });
+    expect(
+      parseTaskChanges({ cwd: '/tmp', files: [{ path: '', added: 0, deleted: 0 }] }),
+    ).toBeNull();
+    expect(
+      parseTaskChanges({ cwd: '/tmp', files: [{ path: 'a', added: -1, deleted: 0 }] }),
+    ).toBeNull();
+    expect(parseTaskChanges(null)).toBeNull();
+  });
+});
+
+describe('task runner liveness', () => {
+  it('treats a runner as online only while its heartbeat is fresh', () => {
+    const online = runner({ last_seen_at: 10_000 });
+    expect(isTaskRunnerOnline(online, 10_000 + TASK_RUNNER_LIVENESS_TTL_MS)).toBe(true);
+    expect(isTaskRunnerOnline(online, 10_001 + TASK_RUNNER_LIVENESS_TTL_MS)).toBe(false);
+    expect(isTaskRunnerOnline(runner({ status: 'offline' }), 10_000)).toBe(false);
+  });
+});
+
+describe('claim eligibility', () => {
+  it('requires queued work, the bound runner, liveness, and free capacity', () => {
+    const now = 20_000;
+    const online = runner({ last_seen_at: now });
+    expect(canClaimAgentTaskRun({ run: run(), runner: online, activeRunCount: 0, now })).toBe(true);
+    expect(canClaimAgentTaskRun({ run: run(), runner: online, activeRunCount: 1, now })).toBe(
+      false,
+    );
+    expect(
+      canClaimAgentTaskRun({
+        run: run({ status: 'dispatched' }),
+        runner: online,
+        activeRunCount: 0,
+        now,
+      }),
+    ).toBe(false);
+    expect(
+      canClaimAgentTaskRun({
+        run: run({ runner_id: 'atrt_other' }),
+        runner: online,
+        activeRunCount: 0,
+        now,
+      }),
+    ).toBe(false);
+    expect(
+      canClaimAgentTaskRun({
+        run: run(),
+        runner: runner({ last_seen_at: now - TASK_RUNNER_LIVENESS_TTL_MS - 1 }),
+        activeRunCount: 0,
+        now,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('task run state machine', () => {
+  it('moves queued -> dispatched -> running -> completed', () => {
+    const claimed = applyAgentTaskRunClaim(run(), 2_000, 60_000);
+    expect(claimed).toMatchObject({
+      status: 'dispatched',
+      attempts: 1,
+      dispatched_at: 2_000,
+      lease_expires_at: 62_000,
+    });
+    const running = applyAgentTaskRunStart(claimed, 3_000);
+    expect(running).toMatchObject({ status: 'running', started_at: 3_000, lease_expires_at: null });
+    const completed = applyAgentTaskRunComplete(running, 4_000, { session_id: 'session-1' });
+    expect(completed).toMatchObject({
+      status: 'completed',
+      completed_at: 4_000,
+      result: { session_id: 'session-1' },
+    });
+  });
+
+  it('requeues an expired lease while attempts remain and fails after the last attempt', () => {
+    const expired = run({
+      status: 'dispatched',
+      attempts: 1,
+      lease_expires_at: 5_000,
+      dispatched_at: 1_000,
+    });
+    expect(reclaimExpiredAgentTaskRun(expired, 4_999)).toBeNull();
+    expect(reclaimExpiredAgentTaskRun(expired, 5_000)).toMatchObject({
+      status: 'queued',
+      attempts: 1,
+      lease_expires_at: null,
+      dispatched_at: null,
+    });
+    const exhausted = run({
+      status: 'dispatched',
+      attempts: AGENT_TASK_MAX_ATTEMPTS,
+      lease_expires_at: 5_000,
+    });
+    expect(reclaimExpiredAgentTaskRun(exhausted, 5_000)).toMatchObject({
+      status: 'failed',
+      failure_reason: 'lease_expired',
+      completed_at: 5_000,
+    });
+    expect(reclaimExpiredAgentTaskRun(run({ status: 'running' }), 9_999)).toBeNull();
+  });
+
+  it('cancels queued runs immediately and defers running ones until acknowledged', () => {
+    expect(applyAgentTaskRunCancelRequest(run(), 2_000)).toMatchObject({
+      status: 'cancelled',
+      cancel_requested_at: 2_000,
+      completed_at: 2_000,
+    });
+    const running = run({ status: 'running', started_at: 1_500 });
+    const requested = applyAgentTaskRunCancelRequest(running, 2_000);
+    expect(requested).toMatchObject({ status: 'running', cancel_requested_at: 2_000 });
+    expect(applyAgentTaskRunCancelAck(requested, 2_500)).toMatchObject({
+      status: 'cancelled',
+      completed_at: 2_500,
+    });
+    const terminal = run({ status: 'completed', completed_at: 1_800 });
+    expect(applyAgentTaskRunCancelRequest(terminal, 2_000)).toBe(terminal);
+  });
+
+  it('records the failure reason and message', () => {
+    const failed = applyAgentTaskRunFailure(
+      run({ status: 'running' }),
+      3_000,
+      'agent_error',
+      'boom',
+    );
+    expect(failed).toMatchObject({
+      status: 'failed',
+      failure_reason: 'agent_error',
+      completed_at: 3_000,
+      result: { error: 'boom' },
+    });
+  });
+});
+
+describe('task stage transitions', () => {
+  it('moves a task from planned through working, review, and accepted', () => {
+    const dispatched = applyAgentTaskRunDispatched(task(), 2_000);
+    expect(dispatched).toMatchObject({ stage: 'working', wait_note: null });
+    const started = applyAgentTaskRunStarted(dispatched, 3_000);
+    expect(started.stage).toBe('working');
+    const review = applyAgentTaskRunCompleted(started, 4_000);
+    expect(review).toMatchObject({ stage: 'review', wait_note: null });
+    const accepted = applyAgentTaskAccepted(review, 'user', 'user-1', 5_000);
+    expect(accepted).toMatchObject({
+      stage: 'accepted',
+      accepted_at: 5_000,
+      accepted_by_type: 'user',
+      accepted_by_id: 'user-1',
+    });
+    expect(applyAgentTaskAccepted(started, 'user', 'user-1', 5_000)).toBeNull();
+    expect(isAgentTaskClosed('accepted')).toBe(true);
+    expect(isAgentTaskClosed('review')).toBe(false);
+  });
+
+  it('asks the team for a decision and resumes when enqueued again', () => {
+    const working = applyAgentTaskRunDispatched(task(), 2_000);
+    const failed = applyAgentTaskRunFailed(working, 3_000);
+    expect(failed).toMatchObject({ stage: 'needs_you', wait_note: null });
+    const waiting = applyAgentTaskEnqueued(failed, {
+      waitNote: 'Waiting for macbook to come online.',
+      now: 4_000,
+    });
+    expect(waiting).toMatchObject({
+      stage: 'waiting',
+      wait_note: 'Waiting for macbook to come online.',
+    });
+    const planned = applyAgentTaskEnqueued(failed, { waitNote: null, now: 4_000 });
+    expect(planned).toMatchObject({ stage: 'planned', wait_note: null });
+
+    const asked = applyAgentTaskQuestionAsked(working, 3_500);
+    expect(asked).toMatchObject({ stage: 'needs_you', wait_note: null });
+  });
+
+  it('closes a task when canceled or its run is canceled, without reopening closed tasks', () => {
+    expect(applyAgentTaskCanceled(task({ stage: 'review' }), 3_000)).toMatchObject({
+      stage: 'canceled',
+      wait_note: null,
+    });
+    expect(applyAgentTaskRunCancelled(task({ stage: 'working' }), 3_000).stage).toBe('canceled');
+    const accepted = task({ stage: 'accepted', accepted_at: 1_000 });
+    expect(applyAgentTaskCanceled(accepted, 3_000)).toBe(accepted);
+  });
+
+  it('keeps the team thread in the prompt for follow-up runs', () => {
+    const comments: AgentTaskComment[] = [
+      {
+        id: 'atcm_1',
+        task_id: 'attk_1',
+        kind: 'comment',
+        author_type: 'user',
+        author_id: 'user-2',
+        body: 'The failure is timezone-specific.',
+        created_at: 2_000,
+      },
+      {
+        id: 'atcm_2',
+        task_id: 'attk_1',
+        kind: 'rejection',
+        author_type: 'user',
+        author_id: 'user-1',
+        body: 'Add a regression test.',
+        created_at: 5_000,
+      },
+    ];
+    const questions: AgentTaskQuestion[] = [
+      {
+        id: 'atqu_1',
+        task_id: 'attk_1',
+        run_id: 'atrn_1',
+        text: 'Which timezone should I reproduce with?',
+        status: 'answered',
+        asked_by_type: 'runner',
+        asked_by_id: 'atrt_1',
+        asked_at: 3_000,
+        answer: 'UTC+8',
+        answered_by_type: 'user',
+        answered_by_id: 'user-2',
+        answered_at: 4_000,
+      },
+    ];
+    expect(buildAgentTaskRunPrompt({ prompt: 'Fix it', comments: [], questions: [] })).toBe(
+      'Fix it',
+    );
+    const prompt = buildAgentTaskRunPrompt({ prompt: 'Fix it', comments, questions });
+    expect(prompt).toBe(
+      [
+        'Fix it',
+        '',
+        'Follow-up from the team (oldest first):',
+        '- Team comment: The failure is timezone-specific.',
+        '- Question: Which timezone should I reproduce with?',
+        '- Team answer: UTC+8',
+        '- Requested changes: Add a regression test.',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('run session ids', () => {
+  it('reads a trimmed session id from the run result', () => {
+    expect(agentTaskRunSessionId(run({ result: { session_id: ' sess-9 ' } }))).toBe('sess-9');
+    expect(agentTaskRunSessionId(run({ result: { session_id: '' } }))).toBeNull();
+    expect(agentTaskRunSessionId(run({ result: { text: 'done' } }))).toBeNull();
+    expect(agentTaskRunSessionId(null)).toBeNull();
+  });
+});
+
+describe('task input normalization', () => {
+  it('keeps valid context refs, de-duplicates, and drops invalid entries', () => {
+    expect(
+      normalizeAgentTaskContextRefs([
+        { kind: 'session', id: 'sess-1', label: 'Login trace' },
+        { kind: 'session', id: 'sess-1' },
+        { kind: 'finding', id: '  find-1 ' },
+        { kind: 'unknown', id: 'x' },
+        { kind: 'session', id: '' },
+        null,
+      ]),
+    ).toEqual([
+      { kind: 'session', id: 'sess-1', label: 'Login trace' },
+      { kind: 'finding', id: 'find-1' },
+    ]);
+    expect(normalizeAgentTaskContextRefs('nope')).toEqual([]);
+  });
+
+  it('normalizes source folders with exactly one primary folder', () => {
+    expect(
+      normalizeTaskSourceFolders([
+        { path: ' /workspace/project ', primary: false },
+        { path: '/workspace/dun-1', primary: true },
+      ]),
+    ).toEqual([
+      { path: '/workspace/project', primary: false },
+      { path: '/workspace/dun-1', primary: true },
+    ]);
+    expect(normalizeTaskSourceFolders([{ path: '/workspace/project' }])).toEqual([
+      { path: '/workspace/project', primary: true },
+    ]);
+    expect(
+      normalizeTaskSourceFolders([
+        { path: '/a', primary: true },
+        { path: '/b', primary: true },
+      ]),
+    ).toBeNull();
+    expect(normalizeTaskSourceFolders([{ path: '/a' }, { path: '/a' }])).toBeNull();
+    expect(normalizeTaskSourceFolders([])).toBeNull();
+    expect(normalizeTaskSourceFolders([{ path: '   ' }])).toBeNull();
+    expect(normalizeTaskSourceFolders('nope')).toBeNull();
+    expect(
+      primaryTaskSourceFolder([
+        { path: '/a', primary: false },
+        { path: '/b', primary: true },
+      ]),
+    ).toEqual({ path: '/b', primary: true });
+    expect(primaryTaskSourceFolder([{ path: '/a', primary: false }])).toEqual({
+      path: '/a',
+      primary: false,
+    });
+    expect(taskSourceFolderLabel('/workspace/project/')).toBe('project');
+    expect(taskSourceFolderLabel('/')).toBe('/');
+  });
+
+  it('validates the model and reasoning effort against runner capabilities', () => {
+    const rt = runner();
+    expect(validateAgentTaskSelection(rt, { model: null, reasoningEffort: null })).toBeNull();
+    expect(validateAgentTaskSelection(rt, { model: 'sonnet', reasoningEffort: 'high' })).toBeNull();
+    expect(
+      validateAgentTaskSelection(rt, { model: 'sonnet', reasoningEffort: 'extreme' }),
+    ).toContain('not supported');
+    expect(validateAgentTaskSelection(rt, { model: 'other', reasoningEffort: null })).toContain(
+      'not offered',
+    );
+    expect(validateAgentTaskSelection(rt, { model: null, reasoningEffort: 'high' })).toContain(
+      'requires a model',
+    );
+  });
+});
+
+describe('task status groups', () => {
+  it('rolls every stage into exactly one coarse status group', () => {
+    const grouped = AGENT_TASK_STATUS_GROUPS.flatMap(
+      (group) => AGENT_TASK_STATUS_GROUP_STAGES[group],
+    );
+    expect([...grouped].sort()).toEqual([...AGENT_TASK_STAGES].sort());
+    for (const stage of AGENT_TASK_STAGES) {
+      const group = agentTaskStatusGroup(stage);
+      expect(AGENT_TASK_STATUS_GROUP_STAGES[group]).toContain(stage);
+    }
+    expect(agentTaskStatusGroup('planned')).toBe('queued');
+    expect(agentTaskStatusGroup('waiting')).toBe('queued');
+    expect(agentTaskStatusGroup('working')).toBe('in_progress');
+    expect(agentTaskStatusGroup('accepted')).toBe('closed');
+    expect(agentTaskStatusGroup('canceled')).toBe('closed');
+    expect(isAgentTaskStatusGroup('in_progress')).toBe(true);
+    expect(isAgentTaskStatusGroup('working')).toBe(false);
+    expect(isAgentTaskStatusGroup(null)).toBe(false);
+  });
+});

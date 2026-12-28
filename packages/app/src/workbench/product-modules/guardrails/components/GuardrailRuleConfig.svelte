@@ -146,7 +146,7 @@
           id={`${rule.rule}-${field.key}`}
           value={String(state.params[field.key] ?? '')}
           options={modelOptions}
-          placeholder="Default decision model"
+          placeholder="Auto"
           onValueChange={(value) => {
             state.params[field.key] = value;
             onSave();

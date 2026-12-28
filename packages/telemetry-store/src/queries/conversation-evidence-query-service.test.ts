@@ -238,7 +238,7 @@ describe('DuckDBConversationEvidenceQueryService', () => {
     expect(compiled).toContain('anchor_priority');
     expect(compiled).toContain('ordered.step_index BETWEEN a.step_index');
     expect(compiled).toContain('reverse_step_index');
-    expect(compiled).toContain('diagnostic_sample_rank');
+    expect(compiled).toContain('check_sample_rank');
     expect(queries[0].params).toContain('conv-a');
   });
 

@@ -2,28 +2,28 @@ import type { FindingsDb } from '../db/scopes.js';
 import { assertJsonByteSize } from '../db/json-size.js';
 import { and, desc, eq, gte, inArray, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
-import { upsertFindingConversationOccurrence } from '@provon/diagnostics/findings/occurrences';
-import type { FindingConversationOccurrence } from '@provon/diagnostics/findings/occurrences';
-import type { Finding, FindingListItem } from '@provon/diagnostics/findings/finding';
+import { upsertFindingConversationOccurrence } from '@provon/checks/findings/occurrences';
+import type { FindingConversationOccurrence } from '@provon/checks/findings/occurrences';
+import type { Finding, FindingListItem } from '@provon/checks/findings/finding';
 import {
   findingStage,
   findingRegressionPriority,
   severityRank,
-} from '@provon/diagnostics/findings/ranking';
-import { BUILTIN_FINDING_TYPE_SET } from '@provon/diagnostics/taxonomy/catalog';
+} from '@provon/checks/findings/ranking';
+import { BUILTIN_FINDING_TYPE_SET } from '@provon/checks/taxonomy/catalog';
 import {
   HIGH_FINDING_SEVERITIES,
   normalizeFindingStatsBucketMs,
   type FindingStats,
   type GetFindingStatsOptions,
-} from '@provon/diagnostics/findings/stats';
+} from '@provon/checks/findings/stats';
 import type {
   FindingObservationRelation,
   FindingDismissalReason,
   FindingResolutionStatus,
   FindingReviewHistoryEntry,
   FindingReviewStatus,
-} from '@provon/diagnostics/types';
+} from '@provon/checks/types';
 import type {
   FindingFilterCounts,
   FindingFilters,
@@ -36,11 +36,8 @@ import type {
   RecordFindingAnalysisInput,
   UpsertFindingInput,
   UpdateFindingInput,
-} from '@provon/diagnostics/findings/store';
-import {
-  hashFindingReviewHistoryId,
-  hashFindingCausalRelationId,
-} from '@provon/diagnostics/identities';
+} from '@provon/checks/findings/store';
+import { hashFindingReviewHistoryId, hashFindingCausalRelationId } from '@provon/checks/identities';
 
 import {
   findings,
@@ -222,7 +219,7 @@ export class DrizzleFindingStore implements FindingStore {
           resolutionStatus: 'unresolved',
           firstSeenAt: input.detectedAt,
           lastSeenAt: input.detectedAt,
-          diagnosticAnchorJson: input.diagnosticAnchor,
+          checkAnchorJson: input.checkAnchor,
           evidenceWindowJson: input.evidenceWindow,
           analysisRevision: input.analysisRevision,
           evidenceSnapshotRevision: input.evidenceSnapshotRevision,
@@ -362,7 +359,7 @@ export class DrizzleFindingStore implements FindingStore {
                 severity: input.severity,
                 severityRank: severityRank(input.severity),
                 score: input.score,
-                diagnosticAnchorJson: input.diagnosticAnchor,
+                checkAnchorJson: input.checkAnchor,
                 evidenceWindowJson: input.evidenceWindow,
                 analysisRevision: input.analysisRevision,
                 evidenceSnapshotRevision: input.evidenceSnapshotRevision,
@@ -1410,7 +1407,7 @@ function findingFromRow(
     firstSeenAt: row.firstSeenAt,
     lastSeenAt: row.lastSeenAt,
     conversationOccurrences,
-    diagnosticAnchor: row.diagnosticAnchorJson,
+    checkAnchor: row.checkAnchorJson,
     evidenceWindow: row.evidenceWindowJson,
     analysisRevision: row.analysisRevision,
     evidenceSnapshotRevision: row.evidenceSnapshotRevision,

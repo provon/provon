@@ -2,7 +2,11 @@
 // by the guard and trace hook commands. Each command owns a HookComponent; the
 // per-target installers keep guard and trace entries independent.
 
-import { AGENT_CATALOG, type AgentCatalogTarget } from '@provon/agent-catalog';
+import {
+  AGENT_CATALOG,
+  agentCatalogEntryByTarget,
+  type AgentCatalogTarget,
+} from '@provon/agent-catalog';
 import type { HookComponent, HookConfigOptions, UninstallResult } from './merge.js';
 import { installAntigravityHooks, uninstallAntigravityHooks } from './antigravity.js';
 import { installClaudeHooks, uninstallClaudeHooks } from './claude.js';
@@ -62,12 +66,12 @@ export const HOOK_AGENT_IDS = Object.keys(HOOK_AGENT_TARGETS);
 export const DSH_AGENT_ID = AGENT_CATALOG.find((entry) => entry.integration === 'plugin')!.id;
 
 export function hookAgentId(target: TargetName): string {
-  return AGENT_CATALOG.find((entry) => entry.target === target)?.id ?? target;
+  return agentCatalogEntryByTarget(target)?.id ?? target;
 }
 
-/** These hosts only read global settings, even inside a project. */
+/** Hosts that read hook configuration from the project directory; others are global-only or plugin-managed. */
 export function hasProjectHookConfig(target: TargetName): boolean {
-  return target !== 'hermes' && target !== 'kimi' && target !== 'dsh';
+  return agentCatalogEntryByTarget(target)?.capabilities.hookConfig === 'project';
 }
 
 export function installHookTarget(input: {

@@ -207,15 +207,11 @@ processes.
 `client.Memories` mirrors the memory routes:
 
 ```go
-baseline, err := client.Memories.Context(ctx, provon.MemoryContextRequest{
-	Layer: provon.MemoryLayerBaseline,
+memoryContext, err := client.Memories.Context(ctx, provon.MemoryContextRequest{
+	Limit: intPtr(40),
 })
-recall, err := client.Memories.Context(ctx, provon.MemoryContextRequest{
-	Layer: provon.MemoryLayerRecall, // default
-	Query: userPrompt,
-})
-if err == nil && recall.Context != nil {
-	injectAdditionalContext(*recall.Context)
+if err == nil && memoryContext.Context != nil {
+	injectAdditionalContext(*memoryContext.Context)
 }
 
 page, err := client.Memories.List(ctx, provon.MemoryListRequest{
@@ -224,7 +220,7 @@ page, err := client.Memories.List(ctx, provon.MemoryListRequest{
 })
 if err == nil && len(page.Memories) > 0 {
 	_, err = client.Memories.Update(ctx, page.Memories[0].ID, provon.MemoryUpdateRequest{
-		Status: provon.MemoryStatusInvalid,
+		Status: provon.MemoryStatusArchived,
 	})
 }
 ```
@@ -233,14 +229,12 @@ if err == nil && len(page.Memories) > 0 {
 | --------- | ------------------------------- |
 | `Context` | `GET /v1/memories/context`      |
 | `List`    | `GET /v1/memories`              |
-| `Search`  | `GET /v1/memories/search`       |
-| `Sync`    | `POST /v1/memories/sync`        |
+| `Create`  | `POST /v1/memories`             |
 | `Get`     | `GET /v1/memories/:memoryId`    |
 | `Update`  | `PATCH /v1/memories/:memoryId`  |
 | `Delete`  | `DELETE /v1/memories/:memoryId` |
 
-`Context` defaults to `MemoryLayerRecall`, `limit=8` for recall, truncates
-`Query` to 200 characters and defaults the request timeout to 4 seconds.
+`Context` limits the number of rendered memories and defaults the request timeout to 4 seconds.
 `Update` sends `Title: provon.NullString()` as `title: null` and
 `Title: provon.SomeString("Release")` as a value. Pass
 `provon.ProjectOptions{ProjectID: "proj_1"}` for the project-qualified route.

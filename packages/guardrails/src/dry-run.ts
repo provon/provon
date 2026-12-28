@@ -34,7 +34,6 @@ export async function dryRunGuardrails(input: {
   direction: GuardrailDirection;
   sample: unknown;
   invokeModel?: InvokeGuardrailModel;
-  resolveDefaultModel?: GuardrailCheckServices['resolveDefaultModel'];
   validateJsonSchema?: GuardrailCheckServices['validateJsonSchema'];
   requestBody?: Record<string, unknown> | null;
   content?: readonly GuardrailOutputContent[];
@@ -58,7 +57,6 @@ export async function dryRunGuardrails(input: {
         };
   const services = {
     invokeModel: input.invokeModel,
-    resolveDefaultModel: input.resolveDefaultModel,
     validateJsonSchema: input.validateJsonSchema,
     resolveContextWindow: async () => null,
     now: Date.now,

@@ -4,19 +4,20 @@ import type { ProjectConnectorsStore } from '@provon/meta-store/connectors/types
 import type { SqlExecutor } from '@provon/meta-store/sql/executor';
 import type { AccountSettingsStore } from '@provon/auth/users/account-settings';
 import type { UserStore } from '@provon/auth/users/user-store';
-import type { DiagnosticRuleStore } from '@provon/diagnostics/rules/store';
+import type { CheckRuleStore } from '@provon/checks/rules/store';
 import type { RuleStore } from '@provon/rules';
-import type { FindingStore } from '@provon/diagnostics/findings/store';
-import type { FindingHandoffService } from '@provon/diagnostics/work-items';
-import type { FindingWorkItemStore } from '@provon/diagnostics/work-items';
-import type { FindingWorkItemSyncService } from '@provon/diagnostics/work-items';
+import type { FindingStore } from '@provon/checks/findings/store';
+import type { FindingHandoffService } from '@provon/checks/work-items';
+import type { FindingWorkItemStore } from '@provon/checks/work-items';
+import type { FindingWorkItemSyncService } from '@provon/checks/work-items';
 import type { GatewaySettingsStore } from '@provon/gateway/settings/store';
-import type { DiagnosticBackfillStore } from '@provon/diagnostics/rules/backfills';
+import type { CheckBackfillStore } from '@provon/checks/rules/backfills';
 import type { LogStore } from '@provon/observability/log-store';
 import type { MetricStore } from '@provon/observability/metric-store';
 import type { TelemetrySummaryQueryService } from '@provon/observability/trace-summary/query-service';
 import type { TraceStore } from '@provon/observability/trace/store';
 import type { PlaygroundStore } from '@provon/playground/playground';
+import type { AgentTaskStore } from '@provon/tasks/tasks';
 import type {
   ActorWorkspaceStore,
   ProjectActivationStore,
@@ -59,9 +60,9 @@ export interface AnalysisStoreFactoryInput {
 
 export interface AnalysisStores {
   projectConnectorsStore?: ProjectConnectorsStore;
-  diagnosticBackfillStore?: DiagnosticBackfillStore;
+  checkBackfillStore?: CheckBackfillStore;
   findingStore?: FindingStore;
-  diagnosticRuleStore?: DiagnosticRuleStore;
+  checkRuleStore?: CheckRuleStore;
   ruleStore?: RuleStore;
   findingWorkItemStore?: FindingWorkItemStore;
   findingHandoffService?: FindingHandoffService;
@@ -71,6 +72,7 @@ export interface AnalysisStores {
   dashboardStore?: ProjectDashboardStore;
   projectActivationStore?: ProjectActivationStore;
   playgroundStore?: PlaygroundStore;
+  taskStore?: AgentTaskStore;
 }
 
 export interface StoreAssemblyAdapters {

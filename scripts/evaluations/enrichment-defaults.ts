@@ -1,6 +1,6 @@
 /**
  * Trajectory-enrichment defaults used by the formal ATD evaluation runner
- * (`diagnosis.ts`, wired through `args.ts`) and the offline calibration dump
+ * (`check.ts`, wired through `args.ts`) and the offline calibration dump
  * (`calibration-dump.ts`). Both consumers enrich collected trajectories with
  * the same source-agnostic, keyword/OTel adapter. Before this module the two
  * scripts hard-coded divergent `inferProseDelegation` defaults (formal eval

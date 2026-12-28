@@ -6,7 +6,7 @@ updated: 2026-12-19
 # OpenTelemetry
 
 Provon accepts standard OTLP/HTTP telemetry: keep your SDK, semantic conventions, and Collector;
-Provon adds trace views and conversation diagnosis.
+Provon adds trace views and conversation check.
 
 > [!NOTE]
 > OTel is a **passive evidence path** — it cannot block a model/tool call. For real-time enforcement
@@ -232,7 +232,7 @@ workflow → inspect operation/participant/message/tool/retrieval/usage/error fi
 spans only for missing evidence. Unknown attributes are preserved, but projections and Rules depend
 on normalized fields.
 
-## Diagnosis-ready span pattern
+## Check-ready span pattern
 
 Valid spans give visibility; Rules additionally need goal, ordered activity, failures, recovery,
 and terminal answer. Minimum: stable `service.name`; one bounded run/turn per trace;
@@ -245,7 +245,7 @@ after the agent (`agent.chat`) with `invoke_agent`, `gen_ai.agent.name`, goal in
 (`tool.kb_lookup`) with `execute_tool`, `gen_ai.tool.name`, `.call.id`, `.call.arguments`,
 `.call.result`. Extract inbound W3C `traceparent` so inbound/exported spans share a trace.
 Structured JSON tool results let deterministic checks close cardinality/state contradictions
-without a model; see the [count-contradiction worked example](../findings/index.md#worked-example-count-contradiction).
+without a model; see the [count-contradiction worked example](../checks/index.md#worked-example-count-contradiction).
 
 ## Raw OTLP request
 

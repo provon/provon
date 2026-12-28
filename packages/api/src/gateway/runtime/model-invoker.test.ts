@@ -5,7 +5,6 @@ import {
   awaitModelTraceSpans,
   decisionAnswers,
   decisionContent,
-  defaultDecisionModel,
   isDecisionModelRoute,
 } from './model-invoker.js';
 
@@ -102,31 +101,6 @@ describe('guardrail decision model routing', () => {
       }),
     ).toBe(true);
     expect(isDecisionModelRoute({ model: 'openai/gpt-4o-mini', providerRegistry })).toBe(false);
-  });
-
-  it('defaults to the first enabled decision binding or catalog model', () => {
-    const runtimeSnapshot = snapshot([
-      { provider: 'openai' },
-      {
-        provider: 'subq',
-        bindings: [{ gatewayModelId: 'subq/subq-snap-latest', endpoints: ['decisions'] }],
-      },
-    ]);
-    expect(defaultDecisionModel({ runtimeSnapshot, providerRegistry })).toBe(
-      'subq/subq-snap-latest',
-    );
-    expect(
-      defaultDecisionModel({
-        runtimeSnapshot: snapshot([{ provider: 'subq' }]),
-        providerRegistry,
-      }),
-    ).toBe('subq/subq-snap-latest');
-    expect(
-      defaultDecisionModel({
-        runtimeSnapshot: snapshot([{ provider: 'subq', credentialEnabled: false }]),
-        providerRegistry,
-      }),
-    ).toBeNull();
   });
 });
 

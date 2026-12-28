@@ -79,25 +79,6 @@ export function installClaudeHooks(
   const env =
     component === 'guard' ? guardHookConfigEnv(opts) : traceHookConfigEnv(existingHooks, opts);
 
-  // Per-turn memory recall is a memory feature: register UserPromptSubmit only
-  // in inject mode. An empty entry list on the off path still goes through the
-  // merge so a previously installed recall command is pruned on mode switch.
-  const userPromptSubmit: HookEntry[] =
-    component === 'trace' && opts.memoryMode === 'inject'
-      ? [
-          {
-            matcher: '*',
-            hooks: [
-              {
-                type: 'command',
-                command: buildHookInvokeCommand(env, 'claude', 'userPromptSubmit'),
-                timeout: 10,
-              },
-            ],
-          },
-        ]
-      : [];
-
   const additions: Record<string, HookEntry[]> =
     component === 'guard'
       ? {
@@ -178,8 +159,6 @@ export function installClaudeHooks(
               ],
             },
           ],
-          // Empty when memory is off; the merge then prunes a prior recall hook.
-          UserPromptSubmit: userPromptSubmit,
           SessionEnd: [
             {
               matcher: '*',
@@ -199,11 +178,6 @@ export function installClaudeHooks(
     additions,
     componentReplacePredicate(component),
   );
-  // A mode switch to memory off prunes our recall command; drop the now-empty
-  // event key so the settings file keeps no stale `UserPromptSubmit: []`.
-  if (mergedHooks.UserPromptSubmit && mergedHooks.UserPromptSubmit.length === 0) {
-    delete mergedHooks.UserPromptSubmit;
-  }
   settings.hooks = mergedHooks;
   const configBackup = writeJsonAndTouch(settingsPath, settings);
 

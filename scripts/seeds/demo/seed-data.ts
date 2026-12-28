@@ -410,7 +410,7 @@ export interface SeedDemoResult {
   capabilities: number;
   gatewayUsageLimits: GatewayUsageLimitSeedResult;
   findings: FindingsSeedResult;
-  diagnosticRules: number;
+  checkRules: number;
   guardrailRules: number;
   modelPricing: ModelPricingSeedResult;
   gatewayProviderKeys: GatewayProviderKeysSeedResult;

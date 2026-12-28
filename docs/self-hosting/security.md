@@ -42,7 +42,7 @@ model-provider credentials.
 
 - Terminate TLS before every public Workbench, API, and OTLP endpoint.
 - Keep Node bound to loopback or a private interface behind the ingress.
-- Expose Cloudflare pipeline, diagnostics, maintenance, and warehouse only through triggers,
+- Expose Cloudflare pipeline, checks, maintenance, and warehouse only through triggers,
   Queues, and Service Bindings.
 - Set ingress request-size limits at least compatible with `PROVON_OTLP_MAX_BYTES` (default 10 MiB).
 - Preserve streaming and WebSocket upgrades only on paths that require them.
@@ -154,13 +154,13 @@ Minimize evidence before relying on retention:
 
 1. Send stable pseudonymous identifiers instead of names or email addresses.
 2. Avoid secrets in span attributes, logs, prompts, and tool outputs.
-3. Capture full bodies only when diagnosis requires them.
+3. Capture full bodies only when check requires them.
 4. Apply source-side redaction before export.
 5. Set project retention for telemetry and raw payloads.
 6. Verify deletion in telemetry, blobs, exports, and external repair systems.
 
-Filtered capture reduces volume but may remove the causal context diagnosis needs. Choose
-capture from the diagnostic contract, then control exposure via redaction, authorization, and
+Filtered capture reduces volume but may remove the causal context check needs. Choose
+capture from the check contract, then control exposure via redaction, authorization, and
 retention. References: [Tracing attributes](../api/tracing-attributes.md) and
 [Production tracing](../tracing/production.md).
 

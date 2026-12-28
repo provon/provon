@@ -77,7 +77,7 @@ describe('normalizeSemanticGuardrailPolicies', () => {
       SemanticGuardrailConfigError,
     );
   });
-  it('keeps an omitted model empty so the caller can use the default decision model', () => {
+  it('keeps an omitted model empty so the caller routes through Auto Router', () => {
     const [only] = normalizeSemanticGuardrailPolicies({
       mode: 'enforce',
       config: { policies: [policy({ model: '  ' })] },

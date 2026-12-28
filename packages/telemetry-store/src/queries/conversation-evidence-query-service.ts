@@ -37,7 +37,7 @@ import {
   telemetryRegexMatches,
   type TelemetrySqlDialect,
 } from '../sql/dialect.js';
-import { DIAGNOSTIC_ANALYSIS_SCOPE } from '../traces/analysis-scope.js';
+import { CHECK_ANALYSIS_SCOPE } from '../traces/analysis-scope.js';
 
 const ALIASED_SPAN_LATENCY_SQL =
   'CASE WHEN s.end_ms >= s.start_ms THEN s.end_ms - s.start_ms ELSE NULL END';
@@ -145,7 +145,7 @@ export class DuckDBConversationEvidenceQueryService implements ConversationEvide
       FROM ${readTable}
       WHERE project_id = ${projectId}
         AND ${traceFilter}
-        AND (scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE})
+        AND (scope_name IS DISTINCT FROM ${CHECK_ANALYSIS_SCOPE})
       GROUP BY trace_id
       HAVING min(conversation_id) FILTER (WHERE conversation_id IS NOT NULL AND conversation_id != '') IS NOT NULL
       LIMIT ${clampLimit(MAX_CONVERSATION_QUERY_ROWS)}
@@ -245,7 +245,7 @@ export class DuckDBConversationEvidenceQueryService implements ConversationEvide
       FROM ${readTable}
       WHERE project_id = ${projectId}
         AND conversation_id = ${id}
-        AND (scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE})
+        AND (scope_name IS DISTINCT FROM ${CHECK_ANALYSIS_SCOPE})
       GROUP BY conversation_id
       LIMIT 1
     `;
@@ -508,7 +508,7 @@ export class DuckDBConversationEvidenceQueryService implements ConversationEvide
               coalesce(nearest_anchor_priority, 99),
               coalesce(nearest_anchor_distance, 99),
               step_index ASC
-          ) AS diagnostic_sample_rank
+          ) AS check_sample_rank
         FROM scored
         WHERE step_index <= ${TRAJECTORY_HEAD_STEP_LIMIT}
           OR reverse_step_index <= ${TRAJECTORY_TAIL_STEP_LIMIT}
@@ -516,7 +516,7 @@ export class DuckDBConversationEvidenceQueryService implements ConversationEvide
       )
       SELECT *
       FROM sampled
-      WHERE diagnostic_sample_rank <= ${clampLimit(TRAJECTORY_SAMPLE_STEP_LIMIT)}
+      WHERE check_sample_rank <= ${clampLimit(TRAJECTORY_SAMPLE_STEP_LIMIT)}
       ORDER BY conversation_id ASC, step_index ASC
     `;
   }
@@ -564,7 +564,7 @@ function windowConditions(
     sql`project_id = ${projectId}`,
     sql`start_ms >= ${window.startMs}`,
     sql`start_ms <= ${window.endMs}`,
-    sql`(scope_name IS DISTINCT FROM ${DIAGNOSTIC_ANALYSIS_SCOPE})`,
+    sql`(scope_name IS DISTINCT FROM ${CHECK_ANALYSIS_SCOPE})`,
   ];
   if (eventDateRange.startDate) conditions.push(sql`event_date >= ${eventDateRange.startDate}`);
   if (eventDateRange.endDate) conditions.push(sql`event_date <= ${eventDateRange.endDate}`);

@@ -3,7 +3,7 @@
  * relative ranges (`Nm`/`Nh`/`Nd`), and absolute custom intervals encoded as
  * `"<startMs>-<endMs>"`. It is consumed by every query view that reads a
  * time-bounded slice of telemetry — dashboards, traces, conversation detail,
- * findings, knowledge, datasets, and diagnostics among them — which is why this
+ * findings, knowledge, datasets, and checks among them — which is why this
  * wire format lives here in the deployment-agnostic observability domain rather
  * than inside any one consumer. It carries no database or dashboard-widget
  * concerns; chart time buckets live under `dashboards/*`.

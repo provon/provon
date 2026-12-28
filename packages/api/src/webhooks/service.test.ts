@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Finding } from '@provon/diagnostics/findings/finding';
+import type { Finding } from '@provon/checks/findings/finding';
 import { verifyWebhookSignature } from './signing.js';
 import { WebhookService, webhookClaimLeaseMs } from './service.js';
 import { MemoryWebhookStore } from './__mocks__/memory-webhook-store.js';
@@ -9,7 +9,7 @@ let NOW = 1_700_000_000_000;
 
 function sampleFinding(overrides: Partial<Finding> = {}): Finding {
   return {
-    id: 'dgfn1',
+    id: 'ckfn1',
     title: 'Tool error loop',
     summary: 'Agent repeated a failing tool.',
     evidenceRefs: [],
@@ -33,7 +33,7 @@ function sampleFinding(overrides: Partial<Finding> = {}): Finding {
     conversationOccurrences: [
       { conversationId: 'conv-1', latestTraceId: 'tr-1', detectionTimestamps: [NOW] },
     ],
-    diagnosticAnchor: null,
+    checkAnchor: null,
     evidenceWindow: { startMs: 0, endMs: NOW },
     analysisRevision: 'rev-1',
     evidenceSnapshotRevision: null,
@@ -130,7 +130,7 @@ describe('WebhookService fan-out and delivery', () => {
     const body = received[0]!.body;
     const parsed = JSON.parse(body);
     expect(parsed.type).toBe('finding.created');
-    expect(parsed.data.finding.id).toBe('dgfn1');
+    expect(parsed.data.finding.id).toBe('ckfn1');
     expect(parsed.data.finding.severity).toBe('high');
 
     // The captured signature verifies with the plaintext secret.

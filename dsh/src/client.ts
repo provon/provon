@@ -10,8 +10,13 @@ import type { PendingToolAction } from '@provon/guardrails/types';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import type { MemoryKind, MemoryRecord } from '@provon/memory';
 import type { ReviewTranscriptEntry } from './conversation-window.js';
-import { asRecord, stringField } from './content.js';
-import { guardEndpoint, projectsEndpoint } from './endpoints.js';
+import { asRecord, recordField, stringField } from './content.js';
+import {
+  guardEndpoint,
+  projectsEndpoint,
+  questionAskEndpoint,
+  questionCapturedEndpoint,
+} from './endpoints.js';
 
 export interface GuardAssessment {
   outcome: GuardReviewDecision;
@@ -61,6 +66,12 @@ export interface ProjectProbe {
   projectName?: string;
 }
 
+export interface AskQuestionResult {
+  outcome: 'answered' | 'open';
+  questionId: string | null;
+  answerText: string | null;
+}
+
 export class ProvonHttpError extends Error {
   constructor(
     readonly status: number,
@@ -79,18 +90,7 @@ export interface ProvonClientOptions {
   guardTimeoutMs: number;
 }
 
-/** Wire shape for the POST /memories/sync push. */
-export interface FileSyncEntryWire {
-  kind: MemoryKind;
-  content: string;
-  topics?: string[];
-  confidence?: number;
-  source?: string;
-  /** Stable server row id for an anchored file edit. */
-  id?: string;
-}
-
-/** Thin HTTP client for the three Provon boundaries this plugin uses. */
+/** Thin HTTP client for the Provon boundaries this plugin uses. */
 export class ProvonClient {
   private projectId?: string;
 
@@ -124,6 +124,63 @@ export class ProvonClient {
       projectSlug: stringField(first, 'slug'),
       projectName: stringField(first, 'name'),
     };
+  }
+
+  /**
+   * Ask the project's question ledger whether project evidence answers an
+   * agent's question. Returns `open` when no project id is known or the ledger
+   * abstained, so the host asks its person.
+   */
+  async askQuestion(input: {
+    prompt: unknown;
+    originRef: Record<string, string>;
+    context?: string;
+    signal?: AbortSignal;
+  }): Promise<AskQuestionResult> {
+    const projectId = this.getProjectId();
+    if (!projectId) return { outcome: 'open', questionId: null, answerText: null };
+    const response = await fetch(questionAskEndpoint(this.options.apiOrigin, projectId), {
+      method: 'POST',
+      headers: { ...this.headers(), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        prompt: input.prompt,
+        origin: 'ask_tool',
+        origin_ref: input.originRef,
+        ...(input.context ? { context: input.context } : {}),
+      }),
+      signal: input.signal
+        ? AbortSignal.any([input.signal, AbortSignal.timeout(this.options.guardTimeoutMs)])
+        : AbortSignal.timeout(this.options.guardTimeoutMs),
+    });
+    if (!response.ok) {
+      throw new ProvonHttpError(
+        response.status,
+        `Provon question ask returned HTTP ${response.status}.`,
+      );
+    }
+    const body = asRecord(await response.json());
+    const question = recordField(body, 'question');
+    const answer = recordField(question, 'answer');
+    const answerText = stringField(answer, 'text')?.trim() ?? '';
+    const outcome = stringField(body, 'outcome') === 'answered' && answerText ? 'answered' : 'open';
+    return {
+      outcome,
+      questionId: stringField(question, 'id') ?? null,
+      answerText: answerText || null,
+    };
+  }
+
+  /** Record a person's answer captured from the host's question UI. */
+  async captureQuestionAnswer(body: Record<string, unknown>): Promise<boolean> {
+    const projectId = this.getProjectId();
+    if (!projectId) return false;
+    const response = await fetch(questionCapturedEndpoint(this.options.apiOrigin, projectId), {
+      method: 'POST',
+      headers: { ...this.headers(), 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(5_000),
+    });
+    return response.ok;
   }
 
   async evaluate(input: GuardRequest): Promise<GuardEvaluation> {
@@ -219,12 +276,9 @@ export class ProvonClient {
   }
 
   /**
-   * All project memories for file ↔ DB reconciliation. The management
-   * endpoint caps each page at 200, so this pages through every offset: a
-   * truncated set would make an old anchored row unresolvable and turn an
-   * anchored file edit into a duplicate insert. Terminates on a short page or
-   * when a page contributes no new ids (defends against a server that ignores
-   * offset and would otherwise loop forever).
+   * All active project memories, newest first. The management endpoint caps a
+   * page at 200, so this pages through every offset and terminates on a short
+   * page or when a page contributes no new ids.
    */
   async listMemories(timeoutMs = 4_000): Promise<MemoryRecord[]> {
     if (!this.projectId) return [];
@@ -235,7 +289,7 @@ export class ProvonClient {
     for (;;) {
       const url =
         `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` +
-        `/memories?limit=${pageSize}&offset=${offset}`;
+        `/memories?status=active&limit=${pageSize}&offset=${offset}`;
       const response = await fetch(url, {
         method: 'GET',
         headers: this.headers(),
@@ -263,57 +317,55 @@ export class ProvonClient {
     return all;
   }
 
-  /** Push MEMORY.md statements to the shared store; requires memory:write. */
-  async syncMemories(
-    entries: readonly FileSyncEntryWire[],
-    timeoutMs = 5_000,
-  ): Promise<{
-    upserted: number;
-    tombstonedFingerprints: string[];
-    conflictedFingerprints: string[];
-    synced: Array<{ id: string; fingerprint: string }>;
-  }> {
-    if (!this.projectId) throw new ProvonHttpError(0, 'Project id is not resolved.');
+  /** The server-rendered bounded project memory block for session injection. */
+  async getMemoryContext(timeoutMs = 4_000): Promise<string | null> {
+    if (!this.projectId) return null;
     const url =
       `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` +
-      '/memories/sync';
+      '/memories/context';
     const response = await fetch(url, {
-      method: 'POST',
-      headers: { ...this.headers(), 'content-type': 'application/json' },
-      body: JSON.stringify({ entries }),
+      method: 'GET',
+      headers: this.headers(),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
       throw new ProvonHttpError(
         response.status,
-        `Provon memory sync returned HTTP ${response.status}.`,
+        `Provon memory context returned HTTP ${response.status}.`,
       );
     }
     const body = asRecord(await response.json());
-    const stringList = (key: string): string[] =>
-      Array.isArray(body?.[key])
-        ? (body![key] as unknown[]).filter((x): x is string => typeof x === 'string')
-        : [];
-    const synced = Array.isArray(body?.['synced'])
-      ? (body!['synced'] as unknown[])
-          .map((item) => asRecord(item))
-          .filter((item): item is Record<string, unknown> => item !== null)
-          .map((item) => ({
-            id: typeof item['id'] === 'string' ? (item['id'] as string) : '',
-            fingerprint:
-              typeof item['fingerprint'] === 'string' ? (item['fingerprint'] as string) : '',
-          }))
-          .filter((item) => item.id && item.fingerprint)
-      : [];
-    return {
-      upserted: typeof body?.['upserted'] === 'number' ? body['upserted'] : 0,
-      tombstonedFingerprints: stringList('tombstonedFingerprints'),
-      conflictedFingerprints: stringList('conflictedFingerprints'),
-      synced,
-    };
+    const context = body?.['context'];
+    return typeof context === 'string' && context.trim() ? context : null;
   }
 
-  /** Globally delete one project memory (writes a server tombstone). */
+  /** Add a statement to the shared project memory library. */
+  async createMemory(
+    input: { kind: MemoryKind; content: string; title?: string | null },
+    timeoutMs = 5_000,
+  ): Promise<MemoryRecord> {
+    if (!this.projectId) throw new ProvonHttpError(0, 'Project id is not resolved.');
+    const url =
+      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` + '/memories';
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { ...this.headers(), 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      throw new ProvonHttpError(
+        response.status,
+        `Provon memory create returned HTTP ${response.status}.`,
+      );
+    }
+    const body = asRecord(await response.json());
+    const memory = asRecord(body?.['memory']);
+    if (!memory) throw new Error('Provon memory create returned no memory.');
+    return memory as unknown as MemoryRecord;
+  }
+
+  /** Delete one project memory for everyone. */
   async deleteMemory(memoryId: string, timeoutMs = 5_000): Promise<void> {
     if (!this.projectId) throw new ProvonHttpError(0, 'Project id is not resolved.');
     const url =

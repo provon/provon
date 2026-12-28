@@ -14,7 +14,7 @@ import type {
   FindingWorkItemProvider,
   FindingWorkItemStatus,
   FindingWorkItemSyncStatus,
-} from '@provon/diagnostics/work-items';
+} from '@provon/checks/work-items';
 import { findings } from './findings.js';
 
 export const findingHandoffs = sqliteTable(

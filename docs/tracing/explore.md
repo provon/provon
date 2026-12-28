@@ -1,5 +1,5 @@
 ---
-description: Read traces in the Workbench and CLI — Sessions list, Trajectory conversations, Users, search, and the diagnosis investigation flow.
+description: Read traces in the Workbench and CLI — Sessions list, Trajectory conversations, Users, search, and the check investigation flow.
 updated: 2026-12-19
 ---
 
@@ -71,19 +71,19 @@ Combine identity, content, level, structured filters, and a bounded range. Level
 
 ## CLI read-back
 
-| Command                                              | Use                                                            |
-| ---------------------------------------------------- | -------------------------------------------------------------- |
-| `provon traces list`                                 | Recent traces for the range                                    |
-| `provon traces search <term> --search-type <type>`   | Search by the types above                                      |
-| `provon traces get <traceId>`                        | One trace envelope                                             |
-| `provon traces overview <traceId>`                   | Summary metadata                                               |
-| `provon traces summarize <traceId>`                  | Duration, spans, errors, tokens, cost, slow ops (no diagnosis) |
-| `provon traces export <traceId> --out <dir>`         | Bundle for offline `provon diagnose`                           |
-| `provon traces stats`                                | Aggregate counts for the range                                 |
-| `provon traces conversations`                        | Grouped conversation index                                     |
-| `provon traces conversation-traces <conversationId>` | Traces in one conversation                                     |
-| `provon traces users`                                | Observed user index                                            |
-| `provon traces span <traceId> <spanId>`              | One span detail                                                |
+| Command                                              | Use                                                         |
+| ---------------------------------------------------- | ----------------------------------------------------------- |
+| `provon traces list`                                 | Recent traces for the range                                 |
+| `provon traces search <term> --search-type <type>`   | Search by the types above                                   |
+| `provon traces get <traceId>`                        | One trace envelope                                          |
+| `provon traces overview <traceId>`                   | Summary metadata                                            |
+| `provon traces summarize <traceId>`                  | Duration, spans, errors, tokens, cost, slow ops (no checks) |
+| `provon traces export <traceId> --out <dir>`         | Bundle for offline `provon check`                           |
+| `provon traces stats`                                | Aggregate counts for the range                              |
+| `provon traces conversations`                        | Grouped conversation index                                  |
+| `provon traces conversation-traces <conversationId>` | Traces in one conversation                                  |
+| `provon traces users`                                | Observed user index                                         |
+| `provon traces span <traceId> <spanId>`              | One span detail                                             |
 
 ## Investigation workflow
 
@@ -107,7 +107,7 @@ Combine identity, content, level, structured filters, and a bounded range. Level
 Do not infer causality from timestamps alone — parent ids, tool call ids, participant identity,
 status, and ordered messages carry the chain.
 
-## Read a trace for diagnosis
+## Read a trace for checks
 
 | Question                          | Evidence                                          |
 | --------------------------------- | ------------------------------------------------- |
@@ -135,7 +135,7 @@ negative result stays decisive.
 | Tool result unreadable       | Dropped, over-redacted, or payload-only                |
 | Finding lacks evidence       | Goal, result, terminal answer, or conversation missing |
 
-Fix the source with [Diagnosis-ready tracing](./best-practices.md).
+Fix the source with [Check-ready tracing](./best-practices.md).
 
 ## Limitations
 
@@ -146,6 +146,6 @@ Search matches retained content only. Read views cannot recover spans the source
 
 <CardGrid columns="3">
   <Card title="Trace model" icon="book-open" href="./trace-model.md" desc="Boundaries, ids, attributes."/>
-  <Card title="Best practices" icon="flask-conical" href="./best-practices.md" desc="Make every trace diagnosis-ready."/>
+  <Card title="Best practices" icon="flask-conical" href="./best-practices.md" desc="Make every trace check-ready."/>
   <Card title="CLI reference" icon="terminal" href="../cli/traces.md" desc="All traces commands and flags."/>
 </CardGrid>

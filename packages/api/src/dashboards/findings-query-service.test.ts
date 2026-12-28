@@ -11,9 +11,9 @@ import type {
   FindingPage,
   FindingQueryStore,
   FindingSeverity,
-} from '@provon/diagnostics/findings/store';
-import type { FindingConversationOccurrence } from '@provon/diagnostics/findings/occurrences';
-import { builtinDiagnostic } from '@provon/diagnostics/detectors/catalog';
+} from '@provon/checks/findings/store';
+import type { FindingConversationOccurrence } from '@provon/checks/findings/occurrences';
+import { builtinCheck } from '@provon/checks/detectors/catalog';
 import { FindingsDashboardQueryService } from './findings-query-service.js';
 
 function occurrence(
@@ -50,7 +50,7 @@ function makeFinding(overrides: Partial<Finding> = {}): Finding {
     firstSeenAt: 1000,
     lastSeenAt: 2000,
     conversationOccurrences: [occurrence('c1', [50]), occurrence('c2', [60])],
-    diagnosticAnchor: null,
+    checkAnchor: null,
     evidenceWindow: { start: 0, end: 1000 },
     analysisRevision: 'rev_1',
     evidenceSnapshotRevision: null,
@@ -214,7 +214,7 @@ describe('FindingsDashboardQueryService', () => {
       title: 'Egress timeouts',
       severity: 'critical',
       category_key: 'runtime-interruption',
-      category_label: builtinDiagnostic('runtime-interruption').label,
+      category_label: builtinCheck('runtime-interruption').label,
       impact_count: 2,
       first_seen_at: 100,
       last_seen_at: 1900,
@@ -484,12 +484,12 @@ describe('FindingsDashboardQueryService', () => {
       expect.objectContaining({
         category: 'runtime-interruption',
         metric_value: 2,
-        label: builtinDiagnostic('runtime-interruption').label,
+        label: builtinCheck('runtime-interruption').label,
       }),
       expect.objectContaining({
         category: 'tool-result-misread',
         metric_value: 1,
-        label: builtinDiagnostic('tool-result-misread').label,
+        label: builtinCheck('tool-result-misread').label,
       }),
     ]);
     expect(listSpy).toHaveBeenCalledWith(

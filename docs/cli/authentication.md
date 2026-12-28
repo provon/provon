@@ -117,23 +117,23 @@ Only `api-url` and `otel-url` are supported; values must be `http(s)` URLs with 
 
 A key created without `--capabilities` receives the default set:
 
-| Capability           | Unlocks                         |
-| -------------------- | ------------------------------- |
-| `telemetry:ingest`   | Hook / SDK evidence upload      |
-| `telemetry:read`     | `traces` read commands          |
-| `diagnostics:read`   | `findings list/get`, rule reads |
-| `rules:read`         | Rules document reads            |
-| `memory:read`        | Memory list/context reads       |
-| `memory:write`       | Memory `/sync`, revise, delete  |
-| `gateway:invoke`     | Gateway requests                |
-| `guard:invoke`       | Synchronous guard decisions     |
-| `model-pricing:read` | Pricing lookups                 |
-| `workspace:read`     | Organization/project reads      |
+| Capability           | Unlocks                          |
+| -------------------- | -------------------------------- |
+| `telemetry:ingest`   | Hook / SDK evidence upload       |
+| `telemetry:read`     | `traces` read commands           |
+| `checks:read`        | `findings list/get`, rule reads  |
+| `rules:read`         | Rules document reads             |
+| `memory:read`        | Memory list/context reads        |
+| `memory:write`       | Add, revise, and delete memories |
+| `gateway:invoke`     | Gateway requests                 |
+| `guard:invoke`       | Synchronous guard decisions      |
+| `model-pricing:read` | Pricing lookups                  |
+| `workspace:read`     | Organization/project reads       |
 
-Explicitly grantable beyond the default: `diagnostics:write`, `rules:write`,
+Explicitly grantable beyond the default: `checks:write`, `rules:write`,
 `gateway:manage`, `mcp:invoke`, `mcp:manage`, `model-pricing:write`, `workspace:write`,
-`models:manage`. (`memory:write` is already in the default set for the file-first MEMORY.md sync;
-pass an explicit read-only set to remove it.) Create and scope keys with [API keys](./api-keys.md);
+`models:manage`. (`memory:write` is already in the default set so the DSH plugin and API can add
+memories; pass an explicit read-only set to remove it.) Create and scope keys with [API keys](./api-keys.md);
 the HTTP contract is in [API authentication](../api/authentication.md).
 
 > [!WARNING]

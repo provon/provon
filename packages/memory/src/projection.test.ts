@@ -24,7 +24,6 @@ const memoryCapability: RuleCapability = {
 describe('memory projection', () => {
   it('round-trips the single policy through the neutral contract', () => {
     const configuration = defaultMemoryRuleConfiguration();
-    configuration.screeningModel = 'cheap-model';
     configuration.extractionModel = 'strong-model';
     const canonical = memoryRuleToCanonical({
       id: 'mmrl123',
@@ -46,7 +45,7 @@ describe('memory projection', () => {
     ).toEqual(configuration.focusPoints);
     expect(
       (canonical.evaluators[0] as { params: Record<string, unknown> }).params.screeningModel,
-    ).toBe('cheap-model');
+    ).toBeUndefined();
 
     const validation = validateRule(canonical, [memoryCapability]);
     expect(validation.valid, validation.errors.join('; ')).toBe(true);
@@ -55,7 +54,6 @@ describe('memory projection', () => {
     expect(restored.key).toBe(MEMORY_RULE_KEY);
     expect(restored.status).toBe('enabled');
     expect(restored.configuration.focusPoints).toEqual(configuration.focusPoints);
-    expect(restored.configuration.screeningModel).toBe('cheap-model');
     expect(restored.configuration.extractionModel).toBe('strong-model');
   });
 

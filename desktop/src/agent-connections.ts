@@ -16,6 +16,9 @@ import {
 
 export type AgentPresence = 'installed' | 'config-only' | 'not-found';
 
+/** Capabilities granted to the per-project device key created by the desktop. */
+const DESKTOP_DEVICE_KEY_CAPABILITIES = ['guard:invoke', 'telemetry:ingest', 'tasks:run'] as const;
+
 interface HookInstallationStatus {
   presence: AgentPresence;
   connectable: boolean;
@@ -423,6 +426,11 @@ export async function connectAgents(
 
   await pruneUnusedKeys(deps, project.id).catch((error) => {
     console.warn('[desktop] unused key cleanup failed', error);
+  });
+  // The bundled CLI owns the local task runner; starting it is idempotent and
+  // only makes this computer claimable for dispatched tasks.
+  await deps.cli(['runner', 'start']).catch((error) => {
+    console.warn('[desktop] task runner start failed', error);
   });
   return listConnections(deps, project.id);
 }
@@ -1016,7 +1024,11 @@ async function resolveProjectKey(
       );
     }
     const view = (await listResponse.json()) as ProjectApiKeysView;
-    if ((view.apiKeys ?? []).some((key) => key.id === existing.keyId)) {
+    const current = (view.apiKeys ?? []).find((key) => key.id === existing.keyId);
+    // Keys minted before task dispatch existed lack `tasks:run`; replace them
+    // so the bundled task runner can claim work with the same device credential.
+    const capabilities = current?.capabilities ?? [];
+    if (DESKTOP_DEVICE_KEY_CAPABILITIES.every((capability) => capabilities.includes(capability))) {
       return { ...existing, created: false };
     }
   }
@@ -1027,7 +1039,7 @@ async function resolveProjectKey(
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       name,
-      capabilities: ['guard:invoke', 'telemetry:ingest'],
+      capabilities: DESKTOP_DEVICE_KEY_CAPABILITIES,
     }),
   });
   if (!response.ok) {

@@ -32,8 +32,8 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
 function makeStored(overrides: Partial<StoredRule> = {}): StoredRule {
   const now = 1_700_000_000_000;
   return {
-    owner: 'diagnosis',
-    bindingId: 'diagnostic-findings',
+    owner: 'checks',
+    bindingId: 'check-findings',
     rule: makeRule(),
     revision: 1,
     createdAt: now,
@@ -66,7 +66,7 @@ describe('DrizzleRuleStore', () => {
     expect(list[0]?.rule.key).toBe('sample-key');
     expect(list[0]?.rule.adjudication.minConfidence).toBe(0.5);
     expect(await store.getRule(projectA, 'rule-1')).not.toBeNull();
-    expect(await store.getRuleByKey(projectA, 'diagnosis', 'sample-key')).not.toBeNull();
+    expect(await store.getRuleByKey(projectA, 'checks', 'sample-key')).not.toBeNull();
   });
 
   it('seeds more rules than one D1 statement can bind', async () => {
@@ -81,7 +81,7 @@ describe('DrizzleRuleStore', () => {
     await store.ensureRules(projectA, [makeStored()]);
     expect(await store.listRules(projectB)).toEqual([]);
     expect(await store.getRule(projectB, 'rule-1')).toBeNull();
-    expect(await store.getRuleByKey(projectB, 'diagnosis', 'sample-key')).toBeNull();
+    expect(await store.getRuleByKey(projectB, 'checks', 'sample-key')).toBeNull();
   });
 
   it('makes ensureRules idempotent on the natural key and keeps edits', async () => {
@@ -148,7 +148,7 @@ describe('DrizzleRuleStore', () => {
     await store.ensureRules(projectA, [
       makeStored({ owner: 'guardrails', bindingId: 'guardrail-gate' }),
       makeStored({
-        owner: 'diagnosis',
+        owner: 'checks',
         rule: makeRule({ id: 'rule-2', key: 'diag-2', enabled: false }),
       }),
     ]);
@@ -174,10 +174,10 @@ describe('DrizzleRuleStore', () => {
 
     await store.ensureFamilySettings(projectA, {
       guardrails: settings,
-      diagnosis: { scheduling: { enabled: true } },
+      checks: { scheduling: { enabled: true } },
     });
     const all = await store.listFamilySettings(projectA);
-    expect(all.diagnosis).toEqual({ scheduling: { enabled: true } });
+    expect(all.checks).toEqual({ scheduling: { enabled: true } });
     // Existing guardrails document is not overwritten by ensure.
     expect(all.guardrails).toEqual({ globalMode: 'audit' });
   });

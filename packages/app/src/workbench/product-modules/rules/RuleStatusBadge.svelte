@@ -51,7 +51,7 @@
     log: Eye,
     block: Ban,
     transform: Eraser,
-    diagnosing: ScanSearch,
+    checking: ScanSearch,
     learning: Brain,
   };
 

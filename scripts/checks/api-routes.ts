@@ -36,12 +36,12 @@ const forbiddenPaths = [
     pattern: /\/dashboard(?:\/|$)/,
   },
   {
-    label: 'discovery belongs under the diagnostics namespace',
+    label: 'discovery belongs under the checks namespace',
     pattern: /^\/v1\/projects\/:projectId\/discovery(?:\/|$)/,
   },
   {
     label: 'synchronous Finding discovery must use the discover command',
-    pattern: /\/diagnostics\/discovery-runs(?:\/|$)/,
+    pattern: /\/checks\/discovery-runs(?:\/|$)/,
   },
   {
     label: 'trace detail is the primary trace resource',

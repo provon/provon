@@ -1,5 +1,5 @@
 import { decryptSecret, encryptSecret } from '@provon/auth/crypto/secret-sealing';
-import type { Finding } from '@provon/diagnostics/findings/finding';
+import type { Finding } from '@provon/checks/findings/finding';
 import type { FindingChangeObserver } from '@provon/meta-store/findings/finding-change-observer';
 import {
   WEBHOOK_FINDING_EVENTS,

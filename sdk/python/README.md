@@ -307,22 +307,20 @@ processes.
 `client.memories` mirrors the memory routes:
 
 ```python
-baseline = client.memories.context(layer="baseline")
-recall = client.memories.context(layer="recall", query=user_prompt)
-if recall.context:
-    inject_additional_context(recall.context)
+context = client.memories.context(limit=40)
+if context.context:
+    inject_additional_context(context.context)
 
 page = client.memories.list(kind="workflow", status="active")
 if page.memories:
-    client.memories.update(page.memories[0].id, status="invalid")
+    client.memories.update(page.memories[0].id, status="archived")
 ```
 
-Methods: `context`, `list`, `search`, `sync`, `get`, `update`, `delete`.
-`context` defaults to `layer="recall"`, `limit=8` for recall, truncates `query`
-to 200 characters, and defaults the request timeout to 4 seconds. Pass
-`project_id="proj_1"` for the project-qualified route. `sync` accepts
-`MemorySyncEntry` values or wire dicts. `update` takes keyword-only `content`,
-`title` (`None` clears the title), and `status`; omitted fields are not sent.
+Methods: `context`, `list`, `create`, `get`, `update`, `delete`.
+`context` accepts an optional `limit` and defaults the request timeout to 4
+seconds. Pass `project_id="proj_1"` for the project-qualified route. `update`
+takes keyword-only `kind`, `content`, `title` (`None` clears the title),
+`topics`, and `status`; omitted fields are not sent.
 API and transport errors raise `ProvonError`; responses are strictly validated.
 
 ## Traces

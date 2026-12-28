@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { guardrailPluginIds } from '../guardrails/guardrail-rules';
 import type { GuardrailRule } from '@provon/guardrails/types';
 import {
-  defaultDiagnosticRuleConfiguration,
-  type DiagnosticRule,
-  type DiagnosticRuleKey,
-} from '@provon/diagnostics/rules/definitions';
+  defaultCheckRuleConfiguration,
+  type CheckRule,
+  type CheckRuleKey,
+} from '@provon/checks/rules/definitions';
 import {
   defaultMemoryRuleConfiguration,
   MEMORY_RULE_KEY,
@@ -18,7 +18,7 @@ import {
   familyFromQueryValue,
   familyToQueryValue,
   groupEntriesByCategory,
-  isDiagnosisAdded,
+  isCheckAdded,
   RULE_FAMILY_ICONS,
   RULE_FAMILY_LABELS,
   RULE_CATEGORIES,
@@ -34,13 +34,13 @@ function guardrailRule(
   return { id, enabled, priority: 0, config } as GuardrailRule;
 }
 
-function diagnosticRule(
-  key: DiagnosticRuleKey,
+function checkRule(
+  key: CheckRuleKey,
   status: 'enabled' | 'disabled',
-  configuration = defaultDiagnosticRuleConfiguration(),
-): DiagnosticRule {
+  configuration = defaultCheckRuleConfiguration(),
+): CheckRule {
   return {
-    id: `dgrl_test_${key}`,
+    id: `ckrl_test_${key}`,
     key,
     name: key,
     description: key,
@@ -50,16 +50,10 @@ function diagnosticRule(
   };
 }
 
-const ALL_KEYS: DiagnosticRuleKey[] = [
-  'runtime-reliability',
-  'tool-correctness',
-  'task-fulfillment',
-  'answer-grounding',
-  'safety',
-];
+const ALL_KEYS: CheckRuleKey[] = ['runtime-reliability', 'tool-correctness', 'safety'];
 
-function allDiagnosticRules(): DiagnosticRule[] {
-  return ALL_KEYS.map((key) => diagnosticRule(key, 'enabled'));
+function allCheckRules(): CheckRule[] {
+  return ALL_KEYS.map((key) => checkRule(key, 'enabled'));
 }
 
 function memoryRule(
@@ -82,19 +76,19 @@ function allMemoryRules(): MemoryRule[] {
 }
 
 describe('rule roster mapping', () => {
-  it('maps all 17 guardrail plugins, 5 diagnosis families, and the single memory policy', () => {
-    const roster = buildRoster([], allDiagnosticRules(), allMemoryRules());
+  it('maps all 17 guardrail plugins, 3 check rules, and the single memory policy', () => {
+    const roster = buildRoster([], allCheckRules(), allMemoryRules());
     expect(roster.filter((entry) => entry.family === 'guardrails')).toHaveLength(17);
-    expect(roster.filter((entry) => entry.family === 'diagnosis')).toHaveLength(5);
+    expect(roster.filter((entry) => entry.family === 'checks')).toHaveLength(3);
     expect(roster.filter((entry) => entry.family === 'memory')).toHaveLength(1);
-    expect(new Set(roster.map((entry) => entry.uid)).size).toBe(23);
+    expect(new Set(roster.map((entry) => entry.uid)).size).toBe(21);
   });
 
   it('assigns every rule to one of the six categories', () => {
-    const roster = buildRoster([], allDiagnosticRules(), allMemoryRules());
+    const roster = buildRoster([], allCheckRules(), allMemoryRules());
     const groups = groupEntriesByCategory(roster);
     const categorized = groups.flatMap((group) => group.entries);
-    expect(categorized).toHaveLength(23);
+    expect(categorized).toHaveLength(21);
     expect(groups.map((group) => group.category.id)).toEqual([
       'data',
       'tooling',
@@ -113,17 +107,15 @@ describe('rule roster mapping', () => {
   });
 
   it('places the mixed families in the confirmed categories', () => {
-    const roster = buildRoster([], allDiagnosticRules(), []);
+    const roster = buildRoster([], allCheckRules(), []);
     const categoryOf = (key: string) => roster.find((entry) => entry.key === key)?.category;
     expect(categoryOf('pii')).toBe('data');
     expect(categoryOf('structured_output')).toBe('data');
     expect(categoryOf('tool_call_denylist')).toBe('tooling');
-    expect(categoryOf('tool-correctness')).toBe('tooling');
+    expect(categoryOf('tool-correctness')).toBe('quality');
     expect(categoryOf('runtime-reliability')).toBe('tooling');
     expect(categoryOf('injection')).toBe('security');
     expect(categoryOf('safety')).toBe('security');
-    expect(categoryOf('task-fulfillment')).toBe('quality');
-    expect(categoryOf('answer-grounding')).toBe('quality');
     expect(categoryOf('estimated_input_tokens')).toBe('budget');
   });
 });
@@ -154,22 +146,20 @@ describe('presence / add state', () => {
     expect(roster.find((entry) => entry.key === 'pii')?.added).toBe(true);
   });
 
-  it('treats an enabled diagnosis family as added', () => {
-    expect(isDiagnosisAdded(diagnosticRule('safety', 'enabled'))).toBe(true);
+  it('treats an enabled check family as added', () => {
+    expect(isCheckAdded(checkRule('safety', 'enabled'))).toBe(true);
   });
 
-  it('hides a disabled default diagnosis family', () => {
-    expect(isDiagnosisAdded(diagnosticRule('answer-grounding', 'disabled'))).toBe(false);
+  it('hides a disabled default check family', () => {
+    expect(isCheckAdded(checkRule('tool-correctness', 'disabled'))).toBe(false);
   });
 
-  it('keeps a disabled but tuned diagnosis family added', () => {
+  it('keeps a disabled but tuned check family added', () => {
     const configuration = {
-      ...defaultDiagnosticRuleConfiguration(),
+      ...defaultCheckRuleConfiguration(),
       minSignalScore: 0.18,
     };
-    expect(isDiagnosisAdded(diagnosticRule('tool-correctness', 'disabled', configuration))).toBe(
-      true,
-    );
+    expect(isCheckAdded(checkRule('tool-correctness', 'disabled', configuration))).toBe(true);
   });
 });
 
@@ -179,7 +169,7 @@ describe('filters and search', () => {
       guardrailRule(guardrailPluginIds.pii, true),
       guardrailRule(guardrailPluginIds.content_safety, false),
     ],
-    [diagnosticRule('safety', 'enabled'), diagnosticRule('answer-grounding', 'disabled')],
+    [checkRule('safety', 'enabled'), checkRule('tool-correctness', 'disabled')],
     [memoryRule('memory', 'disabled')],
   );
 
@@ -190,53 +180,53 @@ describe('filters and search', () => {
     expect(keys).toContain('safety');
     expect(keys).toContain('memory');
     expect(keys).not.toContain('content_safety');
-    expect(keys).not.toContain('answer-grounding');
+    expect(keys).not.toContain('tool-correctness');
   });
 
   it('filters by family', () => {
-    expect(
-      selectVisibleEntries(roster, 'diagnosis', '').every((e) => e.family === 'diagnosis'),
-    ).toBe(true);
+    expect(selectVisibleEntries(roster, 'checks', '').every((e) => e.family === 'checks')).toBe(
+      true,
+    );
     expect(selectVisibleEntries(roster, 'guardrails', '')).toHaveLength(1);
     expect(selectVisibleEntries(roster, 'memory', '')).toHaveLength(1);
   });
 
   it('searches label and summary', () => {
-    expect(selectCatalogEntries(roster, 'all', 'grounding').map((e) => e.key)).toContain(
-      'answer-grounding',
+    expect(selectCatalogEntries(roster, 'all', 'correctness').map((e) => e.key)).toContain(
+      'tool-correctness',
     );
     expect(selectCatalogEntries(roster, 'all', 'zzzz-no-match')).toHaveLength(0);
   });
 
   it('counts added rules per family', () => {
-    expect(countAddedByFamily(roster)).toEqual({ guardrails: 1, diagnosis: 1, memory: 1 });
+    expect(countAddedByFamily(roster)).toEqual({ guardrails: 1, checks: 1, memory: 1 });
   });
 });
 
 describe('rule family query values', () => {
   it('maps the product-facing query values to internal families', () => {
     expect(familyFromQueryValue('guardrails')).toBe('guardrails');
-    expect(familyFromQueryValue('diagnostics')).toBe('diagnosis');
+    expect(familyFromQueryValue('checks')).toBe('checks');
     expect(familyFromQueryValue('memories')).toBe('memory');
   });
 
   it('treats absent or unknown values as All', () => {
     expect(familyFromQueryValue(null)).toBe('all');
     expect(familyFromQueryValue('')).toBe('all');
-    expect(familyFromQueryValue('diagnosis')).toBe('all');
+    expect(familyFromQueryValue('check')).toBe('all');
     expect(familyFromQueryValue('memory')).toBe('all');
     expect(familyFromQueryValue('nonsense')).toBe('all');
   });
 
   it('serializes filters back to the product-facing query values', () => {
     expect(familyToQueryValue('guardrails')).toBe('guardrails');
-    expect(familyToQueryValue('diagnosis')).toBe('diagnostics');
+    expect(familyToQueryValue('checks')).toBe('checks');
     expect(familyToQueryValue('memory')).toBe('memories');
     expect(familyToQueryValue('all')).toBeNull();
   });
 
   it('round-trips every family through the query vocabulary', () => {
-    for (const family of ['guardrails', 'diagnosis', 'memory'] as const) {
+    for (const family of ['guardrails', 'checks', 'memory'] as const) {
       expect(familyFromQueryValue(familyToQueryValue(family))).toBe(family);
     }
   });
@@ -245,26 +235,26 @@ describe('rule family query values', () => {
 describe('rule family visual code', () => {
   it('maps each family to one distinct glyph and accessible label', () => {
     expect(RULE_FAMILY_ICONS.guardrails).toBeDefined();
-    expect(RULE_FAMILY_ICONS.diagnosis).toBeDefined();
+    expect(RULE_FAMILY_ICONS.checks).toBeDefined();
     expect(RULE_FAMILY_ICONS.memory).toBeDefined();
-    expect(RULE_FAMILY_ICONS.guardrails).not.toBe(RULE_FAMILY_ICONS.diagnosis);
-    expect(RULE_FAMILY_ICONS.diagnosis).not.toBe(RULE_FAMILY_ICONS.memory);
+    expect(RULE_FAMILY_ICONS.guardrails).not.toBe(RULE_FAMILY_ICONS.checks);
+    expect(RULE_FAMILY_ICONS.checks).not.toBe(RULE_FAMILY_ICONS.memory);
     expect(RULE_FAMILY_LABELS.guardrails).toBe('Guardrail rule');
-    expect(RULE_FAMILY_LABELS.diagnosis).toBe('Diagnostic rule');
+    expect(RULE_FAMILY_LABELS.checks).toBe('Check rule');
     expect(RULE_FAMILY_LABELS.memory).toBe('Memory rule');
   });
 
   it('does not carry a per-rule icon on roster entries', () => {
-    const roster = buildRoster([], allDiagnosticRules(), allMemoryRules());
+    const roster = buildRoster([], allCheckRules(), allMemoryRules());
     for (const entry of roster) {
       expect(entry).not.toHaveProperty('icon');
     }
   });
 
-  it('keeps category glyphs distinct from the guardrails and diagnosis family glyphs', () => {
+  it('keeps category glyphs distinct from the guardrails and check family glyphs', () => {
     for (const category of Object.values(RULE_CATEGORIES)) {
       expect(category.icon).not.toBe(RULE_FAMILY_ICONS.guardrails);
-      expect(category.icon).not.toBe(RULE_FAMILY_ICONS.diagnosis);
+      expect(category.icon).not.toBe(RULE_FAMILY_ICONS.checks);
     }
   });
 });

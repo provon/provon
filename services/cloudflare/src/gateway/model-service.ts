@@ -9,12 +9,10 @@ import {
   GATEWAY_EXECUTION_ERROR_HEADER,
   GATEWAY_EXECUTION_REQUEST_ID_HEADER,
   GATEWAY_EXECUTION_SERVICE_PATH,
-  GATEWAY_DEFAULT_DECISION_MODEL_SERVICE_PATH,
   GATEWAY_MODEL_DECISION_SERVICE_PATH,
   GATEWAY_MODEL_SERVICE_PATH,
   PROVON_GATEWAY_USAGE_STATE_SERVICE_PATH,
   type GatewayConnectionTestServiceRequest,
-  type GatewayDefaultDecisionModelServiceResponse,
   type GatewayExecutionServiceRequest,
   type GatewayModelDecisionServiceRequest,
   type GatewayModelServiceErrorResponse,
@@ -41,9 +39,6 @@ export async function handleGatewayRuntimeRequest(
   }
   if (url.pathname === GATEWAY_MODEL_DECISION_SERVICE_PATH && request.method === 'POST') {
     return handleGatewayModelDecisionRequest(request, env, ctx, assembled);
-  }
-  if (url.pathname === GATEWAY_DEFAULT_DECISION_MODEL_SERVICE_PATH && request.method === 'POST') {
-    return handleGatewayDefaultDecisionModelRequest(request, env, ctx, assembled);
   }
   if (url.pathname !== GATEWAY_MODEL_SERVICE_PATH || request.method !== 'POST') {
     return new Response('Not found', { status: 404 });
@@ -122,31 +117,6 @@ async function handleGatewayModelDecisionRequest(
       status: error instanceof GatewayInvokeError ? error.status : 502,
     });
   }
-}
-
-async function handleGatewayDefaultDecisionModelRequest(
-  request: Request,
-  env: GatewayEnv,
-  ctx: ExecutionContext,
-  assembled?: GatewayDeployment,
-): Promise<Response> {
-  const input = parseGatewayDefaultDecisionModelServiceRequest(
-    await request.json().catch(() => null),
-  );
-  if (!input) {
-    return Response.json(
-      { error: 'invalid_gateway_default_decision_model_request' },
-      { status: 400 },
-    );
-  }
-  const runtime = assembled ?? (await getGatewayRuntime(env));
-  const requestScope = runtime.createRequestScope(backgroundTaskDispatcher(ctx));
-  const model = await requestScope.modelInvoker.resolveDefaultDecisionModel({
-    organizationId: input.organizationId,
-    projectId: input.projectId,
-    actor: { type: 'system' },
-  });
-  return Response.json({ model } satisfies GatewayDefaultDecisionModelServiceResponse);
 }
 
 async function handleGatewayUsageStateRequest(
@@ -414,16 +384,6 @@ function normalizeModelTrace(trace: GatewayModelTraceWire): {
     parentSpanId: trace.parentSpanId,
     purpose: trace.purpose ?? 'guardrail',
   };
-}
-
-function parseGatewayDefaultDecisionModelServiceRequest(
-  value: unknown,
-): { organizationId: string; projectId: string } | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const input = value as { organizationId?: unknown; projectId?: unknown };
-  return typeof input.organizationId === 'string' && typeof input.projectId === 'string'
-    ? { organizationId: input.organizationId, projectId: input.projectId }
-    : null;
 }
 
 function isGatewayModelMessage(value: unknown): value is GatewayModelMessage {

@@ -5,25 +5,22 @@ import {
   expectBoolean,
   expectEnum,
   expectFiniteNumber,
-  expectNullableString,
   expectRecord,
   expectString,
   expectStringArray,
+  expectNullableString,
   optionalString,
 } from './parse.js';
 import type {
   MemoryCitation,
   MemoryContext,
   MemoryContextRequest,
+  MemoryCreateRequest,
   MemoryDeleteResult,
   MemoryKind,
-  MemoryLayer,
   MemoryList,
   MemoryListRequest,
   MemoryRecord,
-  MemorySearchRequest,
-  MemorySyncRequest,
-  MemorySyncResult,
   MemoryUpdateRequest,
   MemoriesApi,
   ProjectRequestOptions,
@@ -36,8 +33,7 @@ const MEMORY_KINDS = [
   'environment_fact',
   'workflow',
 ] as const;
-const MEMORY_STATUSES = ['active', 'invalid'] as const;
-const MEMORY_LAYERS = ['baseline', 'recall'] as const;
+const MEMORY_STATUSES = ['active', 'archived'] as const;
 const MEMORY_CONTEXT_TIMEOUT_MS = 4_000;
 const MAX_QUERY_CHARS = 200;
 
@@ -90,12 +86,20 @@ function validateLimit(limit: number | undefined): number | undefined {
   return limit;
 }
 
+function validateStatus(status: MemoryUpdateRequest['status']): MemoryUpdateRequest['status'] {
+  if (status === undefined) return undefined;
+  if (!(MEMORY_STATUSES as readonly string[]).includes(status)) {
+    throw invalidRequest("status must be 'active' or 'archived'.");
+  }
+  return status;
+}
+
 function parseCitation(value: unknown, path: string): MemoryCitation {
   const raw = expectRecord(value, path);
   const citation: MemoryCitation = {
     conversationId: expectString(raw.conversationId, `${path}.conversationId`),
   };
-  for (const key of ['traceId', 'spanId', 'evidenceRef', 'excerpt'] as const) {
+  for (const key of ['traceId', 'evidenceRef', 'excerpt'] as const) {
     const field = optionalString(raw, key, path);
     if (field !== undefined) citation[key] = field;
   }
@@ -107,17 +111,14 @@ function parseMemoryRecord(value: unknown, path: string): MemoryRecord {
   const record: MemoryRecord = {
     id: expectString(raw.id, `${path}.id`),
     projectId: expectString(raw.projectId, `${path}.projectId`),
-    ruleId: expectString(raw.ruleId, `${path}.ruleId`),
     kind: expectEnum(raw.kind, MEMORY_KINDS, `${path}.kind`),
     status: expectEnum(raw.status, MEMORY_STATUSES, `${path}.status`),
     content: expectString(raw.content, `${path}.content`),
     topics: expectStringArray(raw.topics, `${path}.topics`),
-    confidence: expectFiniteNumber(raw.confidence, `${path}.confidence`),
     fingerprint: expectString(raw.fingerprint, `${path}.fingerprint`),
     citations: expectArrayOfCitations(raw.citations, `${path}.citations`),
     createdAt: expectFiniteNumber(raw.createdAt, `${path}.createdAt`),
     updatedAt: expectFiniteNumber(raw.updatedAt, `${path}.updatedAt`),
-    revision: expectFiniteNumber(raw.revision, `${path}.revision`),
   };
   if (raw.title !== undefined && raw.title !== null) {
     record.title = expectString(raw.title, `${path}.title`);
@@ -139,9 +140,7 @@ function parseMemoryListBody(value: unknown): MemoryList {
   if (!Array.isArray(raw.memories)) {
     throw new ProvonError(
       'Provon returned an invalid response: response.memories must be an array.',
-      {
-        code: 'invalid_response',
-      },
+      { code: 'invalid_response' },
     );
   }
   return {
@@ -158,16 +157,10 @@ export class MemoriesApiImpl implements MemoriesApi {
     request: MemoryContextRequest = {},
     options: ProjectRequestOptions = {},
   ): Promise<MemoryContext> {
-    const layer: MemoryLayer = request.layer ?? 'recall';
-    if (!(MEMORY_LAYERS as readonly string[]).includes(layer)) {
-      throw invalidRequest("layer must be 'baseline' or 'recall'.");
-    }
-    const query = optionalQuery(request);
-    const limit = validateLimit(request.limit ?? (layer === 'recall' ? 8 : undefined));
     const response = await this.http.requestJson({
       method: 'GET',
       path: memoriesPath(resolveProjectId(options), '/context'),
-      query: { layer, q: query, limit },
+      query: { limit: validateLimit(request.limit) },
       options,
       defaultTimeoutMs: MEMORY_CONTEXT_TIMEOUT_MS,
     });
@@ -190,7 +183,7 @@ export class MemoriesApiImpl implements MemoriesApi {
       request.status !== 'all' &&
       !(MEMORY_STATUSES as readonly string[]).includes(request.status)
     ) {
-      throw invalidRequest("status must be 'active', 'invalid' or 'all'.");
+      throw invalidRequest("status must be 'active', 'archived' or 'all'.");
     }
     if (request.offset !== undefined && (!Number.isInteger(request.offset) || request.offset < 0)) {
       throw invalidRequest('offset must be a non-negative integer.');
@@ -210,70 +203,38 @@ export class MemoriesApiImpl implements MemoriesApi {
     return parseMemoryListBody(response);
   }
 
-  async search(
-    request: MemorySearchRequest = {},
+  async create(
+    request: MemoryCreateRequest,
     options: ProjectRequestOptions = {},
-  ): Promise<MemoryList> {
-    const response = await this.http.requestJson({
-      method: 'GET',
-      path: memoriesPath(resolveProjectId(options), '/search'),
-      query: {
-        kind: validateKind(request.kind),
-        q: optionalQuery(request),
-        limit: validateLimit(request.limit),
-      },
-      options,
-    });
-    return parseMemoryListBody(response);
-  }
-
-  async sync(
-    request: MemorySyncRequest,
-    options: ProjectRequestOptions = {},
-  ): Promise<MemorySyncResult> {
+  ): Promise<MemoryRecord> {
     const raw = request as unknown;
-    if (!isRecord(raw) || !Array.isArray(raw.entries)) {
-      throw invalidRequest('entries must be an array.');
+    if (!isRecord(raw)) throw invalidRequest('memory create must be an object.');
+    const kind = validateKind(raw.kind as MemoryKind | undefined);
+    if (kind === undefined) throw invalidRequest('kind is required.');
+    if (typeof raw.content !== 'string') throw invalidRequest('content must be a string.');
+    const body: Record<string, unknown> = { kind, content: raw.content };
+    if (raw.title !== undefined) {
+      if (raw.title !== null && typeof raw.title !== 'string') {
+        throw invalidRequest('title must be a string or null.');
+      }
+      body.title = raw.title;
     }
-    const body = normalizeJson({ entries: raw.entries }, 'sync request');
-    if (!isRecord(body)) throw invalidRequest('sync request must be an object.');
+    if (raw.topics !== undefined) {
+      if (!Array.isArray(raw.topics) || raw.topics.some((topic) => typeof topic !== 'string')) {
+        throw invalidRequest('topics must be an array of strings.');
+      }
+      body.topics = raw.topics;
+    }
+    const normalized = normalizeJson(body, 'memory create');
+    if (!isRecord(normalized)) throw invalidRequest('memory create must be an object.');
     const response = await this.http.requestJson({
       method: 'POST',
-      path: memoriesPath(resolveProjectId(options), '/sync'),
-      json: body,
+      path: memoriesPath(resolveProjectId(options), ''),
+      json: normalized,
       options,
     });
     const payload = expectRecord(response, 'response');
-    const syncedRaw = payload.synced;
-    if (!Array.isArray(syncedRaw)) {
-      throw new ProvonError(
-        'Provon returned an invalid response: response.synced must be an array.',
-        {
-          code: 'invalid_response',
-        },
-      );
-    }
-    const synced = syncedRaw.map((item, index) => {
-      const record = expectRecord(item, `response.synced[${index}]`);
-      return {
-        id: expectString(record.id, `response.synced[${index}].id`),
-        fingerprint: expectString(record.fingerprint, `response.synced[${index}].fingerprint`),
-      };
-    });
-    return {
-      created: expectFiniteNumber(payload.created, 'response.created'),
-      updated: expectFiniteNumber(payload.updated, 'response.updated'),
-      upserted: expectFiniteNumber(payload.upserted, 'response.upserted'),
-      synced,
-      tombstonedFingerprints: expectStringArray(
-        payload.tombstonedFingerprints,
-        'response.tombstonedFingerprints',
-      ),
-      conflictedFingerprints: expectStringArray(
-        payload.conflictedFingerprints,
-        'response.conflictedFingerprints',
-      ),
-    };
+    return parseMemoryRecord(payload.memory, 'response.memory');
   }
 
   async get(memoryId: string, options: ProjectRequestOptions = {}): Promise<MemoryRecord> {
@@ -296,6 +257,11 @@ export class MemoriesApiImpl implements MemoriesApi {
     const raw = request as unknown;
     if (!isRecord(raw)) throw invalidRequest('memory update must be an object.');
     const patch: Record<string, unknown> = {};
+    if (raw.kind !== undefined) {
+      const kind = validateKind(raw.kind as MemoryKind);
+      if (kind === undefined) throw invalidRequest('kind is required.');
+      patch.kind = kind;
+    }
     if (raw.content !== undefined) {
       if (typeof raw.content !== 'string') throw invalidRequest('content must be a string.');
       patch.content = raw.content;
@@ -306,15 +272,14 @@ export class MemoriesApiImpl implements MemoriesApi {
       }
       patch.title = raw.title;
     }
-    if (raw.status !== undefined) {
-      if (
-        typeof raw.status !== 'string' ||
-        !(MEMORY_STATUSES as readonly string[]).includes(raw.status)
-      ) {
-        throw invalidRequest("status must be 'active' or 'invalid'.");
+    if (raw.topics !== undefined) {
+      if (!Array.isArray(raw.topics) || raw.topics.some((topic) => typeof topic !== 'string')) {
+        throw invalidRequest('topics must be an array of strings.');
       }
-      patch.status = raw.status;
+      patch.topics = raw.topics;
     }
+    const status = validateStatus(raw.status as MemoryUpdateRequest['status']);
+    if (status !== undefined) patch.status = status;
     const body = normalizeJson(patch, 'memory update');
     if (!isRecord(body)) throw invalidRequest('memory update must be an object.');
     const response = await this.http.requestJson({

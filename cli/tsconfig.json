@@ -29,7 +29,7 @@
       "path": "../packages/api"
     },
     {
-      "path": "../packages/diagnostics"
+      "path": "../packages/checks"
     },
     {
       "path": "../packages/gateway"

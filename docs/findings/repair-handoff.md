@@ -42,8 +42,8 @@ primary work item per Finding at a time.
     Run one real task with a complete goal; confirm in **Sessions** prompt, model, tool, result, and
     final answer.
   </Step>
-  <Step title="Diagnose">
-    Enable a diagnostic Rule for future runs or scan a window for history; completed runs need not
+  <Step title="Check">
+    Enable a check rule for future runs or scan a window for history; completed runs need not
     produce Findings.
   </Step>
   <Step title="Review">
@@ -60,8 +60,8 @@ primary work item per Finding at a time.
   </Step>
 </Steps>
 
-Local/CI diagnosis: [CLI](../cli/diagnose.md); count-contradiction walkthrough:
-[index](./index.md#worked-example-count-contradiction).
+For the check that surfaces this issue, see the
+[count-contradiction example](../checks/index.md#worked-example-count-contradiction).
 
 ## Connectors
 
@@ -90,7 +90,7 @@ Workbench: expand a Finding → **Confirm & create** (unreviewed) or **Create wo
 (confirmed). The reference is stored as `github:owner/repo#number`.
 
 ```http
-POST /v1/projects/:projectId/diagnostics/findings/:findingId/handoffs
+POST /v1/projects/:projectId/checks/findings/:findingId/handoffs
 ```
 
 ```json

@@ -1,5 +1,5 @@
 import { DrizzleSystemWorkspaceCatalog } from '@provon/meta-store/workspace/workspace-store';
-import type { FindingWorkItemSyncResult } from '@provon/diagnostics/work-items';
+import type { FindingWorkItemSyncResult } from '@provon/checks/work-items';
 import type { SystemWorkspaceCatalog } from '@provon/tenancy/workspace-store';
 import type { DataRetentionResult } from '@provon/observability/data-retention';
 import type { TelemetryRetentionPolicy } from '@provon/api/bindings/telemetry-retention-policy';

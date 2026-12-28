@@ -358,7 +358,7 @@ Runtime posture and workspace facts are client-reported claims: `unknown` does n
 | ----------- | ------- | ---------------------------------------------------------------------------- |
 | `kind`      | enum    | `timeout` · `unavailable` · `parse` · `budget` · `cancelled`                 |
 | `retryable` | boolean | `true` for `timeout`/`unavailable`; `false` for `parse`/`budget`/`cancelled` |
-| `message`   | string  | Bounded diagnostic text; never inspected content                             |
+| `message`   | string  | Bounded check text; never inspected content                                  |
 
 ## Decision semantics
 

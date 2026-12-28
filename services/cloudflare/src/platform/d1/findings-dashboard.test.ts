@@ -109,7 +109,7 @@ async function seedFinding(projectId: string, finding: SeedFinding): Promise<voi
         severity, score, regression_priority, severity_rank, impact_count,
         stage, category_key, admission_source, review_status, resolution_status,
         first_seen_at, last_seen_at,
-        diagnostic_anchor_json, evidence_window_json, analysis_revision,
+        check_anchor_json, evidence_window_json, analysis_revision,
         evidence_snapshot_revision, evidence_through_ms, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, '[]', 0.8, '{}', ?, 0.8, 0, ?, ?,
         NULL, 'runtime-interruption', 'deterministic', 'unreviewed', 'unresolved',

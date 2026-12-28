@@ -10,13 +10,14 @@ export function hrefPathname(href: string): string {
 /**
  * Project routes are mounted under `/projects/:projectId`. Navigation matchers
  * and hrefs are expressed relative to that mount point, so strip the prefix
- * before comparing. The project root resolves to the dashboard.
+ * before comparing. The project root stays `/` so it does not activate a
+ * section navigation item.
  */
 export function stripProjectPrefix(pathname: string): string {
   const segments = pathname.split('/');
   if (segments[1] !== 'projects' || !segments[2]) return pathname;
-  const stripped = `/${segments.slice(3).join('/')}`;
-  return stripped === '/' ? '/dashboard' : stripped.replace(/\/$/, '') || '/dashboard';
+  const stripped = `/${segments.slice(3).join('/')}`.replace(/\/$/, '');
+  return stripped || '/';
 }
 
 export function defaultMatchMode(href: string): RouteMatchMode {

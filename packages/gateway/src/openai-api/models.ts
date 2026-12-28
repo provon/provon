@@ -1,5 +1,6 @@
 import type { GatewayProviderManifestRegistry } from '../providers/manifest-registry.js';
 import type { GatewayProjectRuntimeSnapshot } from '../routing/types.js';
+import { gatewayAutoRouterEnabled } from '../settings/schema.js';
 import type { GatewayProviderManifest } from '../providers/types.js';
 
 export interface OpenAIModel {
@@ -72,7 +73,7 @@ export function buildOpenAIModelList(input: BuildOpenAIModelListInput): OpenAIMo
           binding.enabled && binding.gatewayModelId.trim() && binding.upstreamModelId.trim(),
       ),
   );
-  if (runtime.config.autoRouter?.enabled && hasAutoCandidate) {
+  if (gatewayAutoRouterEnabled(runtime.config) && hasAutoCandidate) {
     addModel(models, 'auto', 'provon');
   }
 

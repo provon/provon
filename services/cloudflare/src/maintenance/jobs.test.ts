@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { FindingWorkItemSyncResult } from '@provon/diagnostics/work-items';
+import type { FindingWorkItemSyncResult } from '@provon/checks/work-items';
 import type { MaintenanceRuntime } from './composition.js';
 import {
   runFindingWorkItemSyncScheduledTick,

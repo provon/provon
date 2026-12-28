@@ -2,10 +2,10 @@ import type {
   ReviewBundle,
   ReviewSignalView,
   SignalVerdict,
-} from '../../packages/diagnostics/src/review/schema.js';
-import type { ReviewInput } from '../../packages/diagnostics/src/review/review-request.js';
-import type { ReviewOutput } from '../../packages/diagnostics/src/review/review-response.js';
-import type { SignalReviewer } from '../../packages/diagnostics/src/review/schema.js';
+} from '../../packages/checks/src/review/schema.js';
+import type { ReviewInput } from '../../packages/checks/src/review/review-request.js';
+import type { ReviewOutput } from '../../packages/checks/src/review/review-response.js';
+import type { SignalReviewer } from '../../packages/checks/src/review/schema.js';
 
 /**
  * Cost-tiered model review.
@@ -19,7 +19,7 @@ import type { SignalReviewer } from '../../packages/diagnostics/src/review/schem
  * still-unresolved signals are reported via metadata (`budgetExhaustedSignalIds`)
  * so the execution layer can keep them as pending rather than dropping them.
  *
- * Evaluation-only capability: the production diagnostics package never wires a
+ * Evaluation-only capability: the production checks package never wires a
  * fast/full tier; this lives on the evaluator side because it exists to let the
  * ATD benchmark run a cheap model pass plus escalation to a stronger model.
  */
@@ -92,7 +92,7 @@ export class TieredSignalReviewer<Context = unknown> implements SignalReviewer<C
     return {
       // Discovery runs only on the first (whole-bundle) pass; the escalation call
       // is adjudication-only and must not add or duplicate discoveries.
-      diagnosisAssessment: secondPass.diagnosisAssessment ?? firstPass.diagnosisAssessment,
+      checkAssessment: secondPass.checkAssessment ?? firstPass.checkAssessment,
       verdicts,
       discoveries: firstPass.discoveries ?? [],
       reviewerRefs: [...firstPass.reviewerRefs, ...secondPass.reviewerRefs],

@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/stores';
+  import Plus from '@lucide/svelte/icons/plus';
   import AppShell from './components/AppShell.svelte';
   import type {
     BreadcrumbSection,
@@ -196,6 +197,11 @@
   }
 
   const routeScope = $derived(workspaceRouteScope($page.url.pathname));
+  const sidebarPrimaryAction = $derived(
+    routeScope === 'project' && $activeProject
+      ? { href: workspaceProjectRoutes.home($activeProject.slug), label: 'New task', icon: Plus }
+      : undefined,
+  );
 
   const profileContext = $derived({
     projectHref,
@@ -225,6 +231,7 @@
 <AppShell
   {navigation}
   {breadcrumbSections}
+  {sidebarPrimaryAction}
   {settingsMenuGroups}
   {appMeta}
   isHostWorkspace={$isHostWorkspace}

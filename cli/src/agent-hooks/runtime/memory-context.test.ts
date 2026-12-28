@@ -8,35 +8,27 @@ const target: ResolvedTraceTarget = {
   projectId: 'proj_1',
 } as unknown as ResolvedTraceTarget;
 
-describe('fetchMemoryContext layer contract', () => {
+describe('fetchMemoryContext', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('requests the lean recall layer with limit 8 and the query', async () => {
-    const fetchMock = vi.fn(
-      async () => new Response(JSON.stringify({ context: 'recall block' }), { status: 200 }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-
-    const text = await fetchMemoryContext(target, 'pnpm test', 1000, 'recall');
-    expect(text).toBe('recall block');
-    const url = String(fetchMock.mock.calls[0]![0]);
-    const params = new URL(url).searchParams;
-    expect(params.get('layer')).toBe('recall');
-    expect(params.get('limit')).toBe('8');
-    expect(params.get('q')).toBe('pnpm test');
-  });
-
-  it('requests the baseline layer without a count limit so the server budget applies', async () => {
+  it('requests the single project memory context endpoint without query filters', async () => {
     const fetchMock = vi.fn(
       async () => new Response(JSON.stringify({ context: 'baseline block' }), { status: 200 }),
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const text = await fetchMemoryContext(target, undefined, 1000, 'baseline');
+    const text = await fetchMemoryContext(target, 1000);
     expect(text).toBe('baseline block');
-    const params = new URL(String(fetchMock.mock.calls[0]![0])).searchParams;
-    expect(params.get('layer')).toBe('baseline');
-    expect(params.has('limit')).toBe(false);
-    expect(params.has('q')).toBe(false);
+    const url = new URL(String(fetchMock.mock.calls[0]![0]));
+    expect(url.pathname).toBe('/v1/projects/proj_1/memories/context');
+    expect([...url.searchParams.keys()]).toEqual([]);
+  });
+
+  it('returns null on error responses and missing context', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ context: null }), { status: 200 })),
+    );
+    expect(await fetchMemoryContext(target, 1000)).toBeNull();
   });
 });

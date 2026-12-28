@@ -31,7 +31,7 @@ describe('projectGatewayTraceCapture', () => {
     });
   });
 
-  it('preserves diagnostic filters and appends the rule and failure filters', () => {
+  it('preserves check filters and appends the rule and failure filters', () => {
     const projected = projectGatewayTraceCapture({
       observability: {
         traceCapture: {

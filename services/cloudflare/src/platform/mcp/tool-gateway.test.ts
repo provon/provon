@@ -328,7 +328,6 @@ describe('WorkerMcpToolGateway', () => {
         requestId: 'r',
         raw: '',
       }),
-      resolveDefaultDecisionModel: async () => null,
     };
     const { toolGateway } = buildToolGateway(stores, { toolCheckSettings, toolCheckModelClient });
     const result = await toolGateway

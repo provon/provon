@@ -10,20 +10,17 @@ func memoryRecordFixture(overrides map[string]any) map[string]any {
 	record := map[string]any{
 		"id":          "mmem_1",
 		"projectId":   "proj_1",
-		"ruleId":      "rule_1",
 		"kind":        "workflow",
 		"status":      "active",
 		"content":     "Run the release steps in order.",
 		"title":       "Release",
 		"topics":      []any{"release"},
-		"confidence":  0.9,
 		"fingerprint": "fp_1",
 		"citations": []any{
 			map[string]any{"conversationId": "conv_1"},
 		},
 		"createdAt": 1700000000000,
 		"updatedAt": 1700000000001,
-		"revision":  3,
 	}
 	for key, value := range overrides {
 		if value == nil {
@@ -35,7 +32,7 @@ func memoryRecordFixture(overrides map[string]any) map[string]any {
 	return record
 }
 
-func TestMemoriesContextSendsDefaultsAndParsesRecords(t *testing.T) {
+func TestMemoriesContextSendsLimitAndParsesRecords(t *testing.T) {
 	server, rec := newRecordingServer(t, jsonHandler(http.StatusOK, map[string]any{
 		"context":  "framed context",
 		"memories": []any{memoryRecordFixture(nil)},
@@ -43,7 +40,7 @@ func TestMemoriesContextSendsDefaultsAndParsesRecords(t *testing.T) {
 	client := newTestClient(t, server.URL)
 	ctx := context.Background()
 
-	contextResult, err := client.Memories.Context(ctx, MemoryContextRequest{Query: "  deploy steps  "})
+	contextResult, err := client.Memories.Context(ctx, MemoryContextRequest{Limit: intPtr(20)})
 	if err != nil {
 		t.Fatalf("Context: %v", err)
 	}
@@ -52,8 +49,11 @@ func TestMemoriesContextSendsDefaultsAndParsesRecords(t *testing.T) {
 		t.Fatalf("request = %s %s", sent.method, sent.path)
 	}
 	query := queryValues(t, sent.rawQuery)
-	if query["layer"] != "recall" || query["q"] != "deploy steps" || query["limit"] != "8" {
+	if query["limit"] != "20" {
 		t.Fatalf("query = %#v", query)
+	}
+	if _, ok := query["layer"]; ok {
+		t.Fatalf("unexpected layer param: %#v", query)
 	}
 	if contextResult.Context == nil || *contextResult.Context != "framed context" {
 		t.Fatalf("context = %+v", contextResult.Context)
@@ -66,19 +66,15 @@ func TestMemoriesContextSendsDefaultsAndParsesRecords(t *testing.T) {
 		t.Fatalf("record = %+v", record)
 	}
 
-	if _, err := client.Memories.Context(ctx, MemoryContextRequest{Layer: MemoryLayerBaseline}, ProjectOptions{ProjectID: "proj 1"}); err != nil {
-		t.Fatalf("Context baseline: %v", err)
+	if _, err := client.Memories.Context(ctx, MemoryContextRequest{}, ProjectOptions{ProjectID: "proj 1"}); err != nil {
+		t.Fatalf("Context project: %v", err)
 	}
-	baseline := rec.at(t, 1)
-	if baseline.path != "/v1/projects/proj%201/memories/context" {
-		t.Fatalf("baseline path = %q", baseline.path)
+	projectRequest := rec.at(t, 1)
+	if projectRequest.path != "/v1/projects/proj%201/memories/context" {
+		t.Fatalf("project path = %q", projectRequest.path)
 	}
-	baselineQuery := queryValues(t, baseline.rawQuery)
-	if baselineQuery["layer"] != "baseline" {
-		t.Fatalf("baseline query = %#v", baselineQuery)
-	}
-	if _, ok := baselineQuery["limit"]; ok {
-		t.Fatalf("baseline query unexpectedly has limit: %#v", baselineQuery)
+	if _, ok := queryValues(t, projectRequest.rawQuery)["limit"]; ok {
+		t.Fatalf("project context unexpectedly has limit")
 	}
 }
 
@@ -108,14 +104,14 @@ func TestMemoriesContextEmptyResultErrorsAndValidation(t *testing.T) {
 
 	invalidServer, rec := newRecordingServer(t, jsonHandler(http.StatusOK, map[string]any{"context": nil, "memories": []any{}}))
 	invalid := newTestClient(t, invalidServer.URL)
-	_, err = invalid.Memories.Context(context.Background(), MemoryContextRequest{Layer: MemoryLayer("recent")})
+	_, err = invalid.Memories.Context(context.Background(), MemoryContextRequest{Limit: intPtr(0)})
 	assertErrorCode(t, err, CodeInvalidRequest)
 	if rec.len() != 0 {
 		t.Fatalf("requests = %d, want 0", rec.len())
 	}
 }
 
-func TestMemoriesListAndSearchMapQueryParams(t *testing.T) {
+func TestMemoriesListMapsQueryParams(t *testing.T) {
 	server, rec := newRecordingServer(t, jsonHandler(http.StatusOK, map[string]any{
 		"memories": []any{memoryRecordFixture(map[string]any{"title": nil})},
 	}))
@@ -144,59 +140,43 @@ func TestMemoriesListAndSearchMapQueryParams(t *testing.T) {
 		t.Fatalf("title = %q, want empty", list.Memories[0].Title)
 	}
 
-	_, err = client.Memories.Search(ctx, MemorySearchRequest{Kind: MemoryKindWorkflow, Query: "deploy"}, ProjectOptions{ProjectID: "proj_1"})
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
-	searchRequest := rec.at(t, 1)
-	if searchRequest.path != "/v1/projects/proj_1/memories/search" {
-		t.Fatalf("search path = %q", searchRequest.path)
-	}
-	searchQuery := queryValues(t, searchRequest.rawQuery)
-	if searchQuery["kind"] != "workflow" || searchQuery["q"] != "deploy" {
-		t.Fatalf("search query = %#v", searchQuery)
-	}
-
 	_, err = client.Memories.List(ctx, MemoryListRequest{Status: "gone"})
 	assertErrorCode(t, err, CodeInvalidRequest)
 }
 
-func TestMemoriesSyncGetUpdateDeleteRoutes(t *testing.T) {
+func TestMemoriesCreateGetUpdateDeleteRoutes(t *testing.T) {
 	server, recorder := newRecordingServer(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/v1/memories/sync":
-			writeJSON(w, http.StatusOK, map[string]any{
-				"created":                1,
-				"updated":                0,
-				"upserted":               1,
-				"synced":                 []any{map[string]any{"id": "mmem_1", "fingerprint": "fp_1"}},
-				"tombstonedFingerprints": []any{},
-				"conflictedFingerprints": []any{},
-			})
-		case r.Method == http.MethodDelete:
+		if r.Method == http.MethodDelete {
 			writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
-		default:
-			writeJSON(w, http.StatusOK, map[string]any{"memory": memoryRecordFixture(nil)})
+			return
 		}
+		writeJSON(w, http.StatusOK, map[string]any{"memory": memoryRecordFixture(nil)})
 	})
 	client := newTestClient(t, server.URL)
 	ctx := context.Background()
 
-	synced, err := client.Memories.Sync(ctx, MemorySyncRequest{
-		Entries: []MemorySyncEntry{{Kind: MemoryKindWorkflow, Content: "Run the release steps in order."}},
+	title := "Release"
+	created, err := client.Memories.Create(ctx, MemoryCreateRequest{
+		Kind:    MemoryKindWorkflow,
+		Content: "Run the release steps in order.",
+		Title:   &title,
+		Topics:  []string{"release"},
 	})
 	if err != nil {
-		t.Fatalf("Sync: %v", err)
+		t.Fatalf("Create: %v", err)
 	}
-	if synced.Created != 1 || synced.Updated != 0 || synced.Upserted != 1 || len(synced.Synced) != 1 || synced.Synced[0].ID != "mmem_1" || synced.Synced[0].Fingerprint != "fp_1" {
-		t.Fatalf("sync result = %+v", synced)
+	if created.ID != "mmem_1" {
+		t.Fatalf("created = %+v", created)
 	}
-	syncRequest := recorder.at(t, 0)
-	if syncRequest.method != http.MethodPost || syncRequest.path != "/v1/memories/sync" {
-		t.Fatalf("sync request = %s %s", syncRequest.method, syncRequest.path)
+	createRequest := recorder.at(t, 0)
+	if createRequest.method != http.MethodPost || createRequest.path != "/v1/memories" {
+		t.Fatalf("create request = %s %s", createRequest.method, createRequest.path)
 	}
-	assertJSONEqual(t, syncRequest.body, map[string]any{
-		"entries": []any{map[string]any{"kind": "workflow", "content": "Run the release steps in order."}},
+	assertJSONEqual(t, createRequest.body, map[string]any{
+		"kind":    "workflow",
+		"content": "Run the release steps in order.",
+		"title":   "Release",
+		"topics":  []any{"release"},
 	})
 
 	fetched, err := client.Memories.Get(ctx, "mmem_1", ProjectOptions{ProjectID: "proj_1"})
@@ -214,7 +194,7 @@ func TestMemoriesSyncGetUpdateDeleteRoutes(t *testing.T) {
 	updated, err := client.Memories.Update(ctx, "mmem_1", MemoryUpdateRequest{
 		Content: stringPtr("Use pnpm release after CI is green."),
 		Title:   NullString(),
-		Status:  MemoryStatusInvalid,
+		Status:  MemoryStatusArchived,
 	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
@@ -229,7 +209,7 @@ func TestMemoriesSyncGetUpdateDeleteRoutes(t *testing.T) {
 	assertJSONEqual(t, updateRequest.body, map[string]any{
 		"content": "Use pnpm release after CI is green.",
 		"title":   nil,
-		"status":  "invalid",
+		"status":  "archived",
 	})
 
 	deleted, err := client.Memories.Delete(ctx, "mmem_1")
@@ -244,7 +224,7 @@ func TestMemoriesSyncGetUpdateDeleteRoutes(t *testing.T) {
 		t.Fatalf("delete request = %s %s", deleteRequest.method, deleteRequest.path)
 	}
 
-	_, err = client.Memories.Sync(ctx, MemorySyncRequest{})
+	_, err = client.Memories.Create(ctx, MemoryCreateRequest{Kind: MemoryKind("nope"), Content: "valid statement"})
 	assertErrorCode(t, err, CodeInvalidRequest)
 }
 
@@ -255,7 +235,7 @@ func TestMemoriesStrictResponseValidation(t *testing.T) {
 	assertErrorCode(t, err, CodeInvalidResponse)
 
 	badRecordServer, _ := newRecordingServer(t, jsonHandler(http.StatusOK, map[string]any{
-		"memories": []any{memoryRecordFixture(map[string]any{"confidence": "high"})},
+		"memories": []any{memoryRecordFixture(map[string]any{"status": "invalid"})},
 	}))
 	badRecord := newTestClient(t, badRecordServer.URL)
 	_, err = badRecord.Memories.List(context.Background(), MemoryListRequest{})

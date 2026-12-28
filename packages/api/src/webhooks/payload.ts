@@ -1,5 +1,5 @@
-import type { Finding } from '@provon/diagnostics/findings/finding';
-import { findingStage } from '@provon/diagnostics/findings/ranking';
+import type { Finding } from '@provon/checks/findings/finding';
+import { findingStage } from '@provon/checks/findings/ranking';
 import type { FindingChangeKind } from '@provon/meta-store/findings/finding-change-observer';
 import type { WebhookEventType } from '@provon/meta-store/webhooks/types';
 
@@ -19,7 +19,7 @@ export interface WebhookEventEnvelope extends Record<string, unknown> {
 /**
  * Safe Finding projection for outbound payloads. Evidence references, quotes,
  * and trajectory content never leave the deployment; subscribers get the
- * diagnosis metadata and can fetch details through the authenticated API.
+ * check metadata and can fetch details through the authenticated API.
  */
 export function findingEventData(
   finding: Finding,

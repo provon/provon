@@ -11,7 +11,7 @@ import {
   sumOtelTotalTokensSql,
 } from '../gen-ai-usage.js';
 import { DEFAULT_SPANS_TABLE } from '../../schema/table-names.js';
-import { DIAGNOSTIC_ANALYSIS_SCOPE } from '../../traces/analysis-scope.js';
+import { CHECK_ANALYSIS_SCOPE } from '../../traces/analysis-scope.js';
 
 export interface MetricQueryDefinition extends MetricDefinition {
   expression: string;
@@ -82,7 +82,7 @@ function buildSpansQueryView(input: {
 }
 
 const LATENCY_MS = 'CASE WHEN end_ms >= start_ms THEN end_ms - start_ms ELSE NULL END';
-const ERROR_PREDICATE = `(status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM '${DIAGNOSTIC_ANALYSIS_SCOPE}'`;
+const ERROR_PREDICATE = `(status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM '${CHECK_ANALYSIS_SCOPE}'`;
 
 export const SPANS_QUERY_VIEW = buildSpansQueryView({
   table: DEFAULT_SPANS_TABLE,

@@ -74,7 +74,6 @@ export async function inspectInjectionInput(
   config: Record<string, unknown> | undefined,
   posture: GuardrailPosture,
   settings: InjectionSettings,
-  hasCheckerModel = settings.model !== null,
 ): Promise<{
   decision: GuardrailDecision | null;
   pending: {
@@ -97,7 +96,7 @@ export async function inspectInjectionInput(
         }),
         pending: [],
       };
-    if (heuristic.verdict === 'suspicious' || (target.scope === 'tool_result' && hasCheckerModel))
+    if (heuristic.verdict === 'suspicious' || target.scope === 'tool_result')
       pending.push({ target, heuristic });
   }
   return { decision: null, pending };

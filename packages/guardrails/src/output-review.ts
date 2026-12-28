@@ -84,7 +84,6 @@ export async function reviewOutputGuardrails(input: OutputGuardrailReviewInput):
 }> {
   const services: GuardrailCheckServices = {
     invokeModel: input.invokeModel,
-    resolveDefaultModel: input.resolveDefaultModel,
     verdictCache: input.verdictCache,
     resolveContextWindow: input.resolveContextWindow,
     signal: input.signal,

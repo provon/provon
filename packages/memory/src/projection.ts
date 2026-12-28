@@ -12,7 +12,7 @@ import {
 /**
  * Lossless projection between the neutral `@provon/rules` statement and the
  * memory-native policy. The generic slots carry trigger/adjudication; the
- * focus list and model refs live on the extractor evaluator params.
+ * focus list and optional model ref live on the extractor evaluator params.
  */
 
 export const MEMORY_OWNER = 'memory';
@@ -32,7 +32,6 @@ export interface MemoryRuleProjection {
 export function memoryRuleToCanonical(input: MemoryRuleProjection): Rule {
   const configuration = input.configuration;
   const modelRef = configuration.extractionModel?.trim() || undefined;
-  const screeningModel = configuration.screeningModel?.trim() || undefined;
   return {
     id: input.id,
     key: input.key,
@@ -46,7 +45,6 @@ export function memoryRuleToCanonical(input: MemoryRuleProjection): Rule {
         outputSchemaRef: MEMORY_OUTPUT_SCHEMA_REF,
         params: {
           focusPoints: [...configuration.focusPoints],
-          ...(screeningModel ? { screeningModel } : {}),
         },
       },
     ],
@@ -77,7 +75,6 @@ export function canonicalToMemoryConfiguration(rule: Rule): MemoryRuleConfigurat
     focusPoints: Array.isArray(params['focusPoints'])
       ? (params['focusPoints'] as string[])
       : undefined,
-    screeningModel: typeof params['screeningModel'] === 'string' ? params['screeningModel'] : null,
     extractionModel: modelRef,
   });
 }

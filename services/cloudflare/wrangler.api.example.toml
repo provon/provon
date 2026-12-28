@@ -78,9 +78,9 @@ binding = "PROVON_BLOB_BUCKET"
 bucket_name = "provon-demo-blobs"
 
 [[durable_objects.bindings]]
-name = "PROVON_DIAGNOSTICS_COORDINATOR"
-class_name = "DiagnosticsCoordinatorDurableObject"
-script_name = "provon-demo-diagnostics"
+name = "PROVON_CHECKS_COORDINATOR"
+class_name = "ChecksCoordinatorDurableObject"
+script_name = "provon-demo-checks"
 
 [observability]
 enabled = true

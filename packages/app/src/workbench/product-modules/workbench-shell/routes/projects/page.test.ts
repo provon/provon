@@ -45,7 +45,7 @@ describe('projects collection page', () => {
           ],
         }),
       ),
-    ).rejects.toMatchObject({ status: 303, location: '/projects/bw01-project/dashboard' });
+    ).rejects.toMatchObject({ status: 303, location: '/projects/bw01-project' });
   });
 
   it('sends a signed-in user without projects to onboarding', async () => {

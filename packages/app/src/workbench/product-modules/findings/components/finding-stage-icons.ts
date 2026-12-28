@@ -5,8 +5,8 @@ import ClipboardCheck from '@lucide/svelte/icons/clipboard-check';
 import ClipboardList from '@lucide/svelte/icons/clipboard-list';
 import MessageSquare from '@lucide/svelte/icons/message-square';
 import Wrench from '@lucide/svelte/icons/wrench';
-import type { FindingStage } from '@provon/diagnostics/taxonomy/finding-types';
-import type { FindingListItemWithWorkItem as Finding } from '@provon/diagnostics/findings/views';
+import type { FindingStage } from '@provon/checks/taxonomy/finding-types';
+import type { FindingListItemWithWorkItem as Finding } from '@provon/checks/findings/views';
 import { findingStage } from './finding-stage-model';
 
 export type FindingIconComponent = Component<{ class?: string }>;

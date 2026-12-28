@@ -11,7 +11,7 @@ const ruleCard = read('./RuleCard.svelte');
 const toolbar = read('./guardrails/GuardrailToolbar.svelte');
 const menuItems = read('./guardrails/GuardrailMenuItems.svelte');
 const guardrailController = read('./guardrails/guardrail-rules-controller.svelte.ts');
-const diagnosisPanel = read('./diagnosis/DiagnosisTestPanel.svelte');
+const checkPanel = read('./check/CheckTestPanel.svelte');
 
 describe('per-rule test entry contract', () => {
   it('RuleCard renders a first-class test button driven by onTest', () => {
@@ -20,10 +20,10 @@ describe('per-rule test entry contract', () => {
     expect(ruleCard).toContain('onclick={onTest}');
   });
 
-  it('wires a focused test for every guardrail and diagnosis card', () => {
+  it('wires a focused test for every guardrail and check card', () => {
     expect(workspace).toContain('onTest={() => gc.openRuleTest(def)}');
-    expect(workspace).toContain('onTest={() => (diagnosisTestRule = rule)}');
-    expect(workspace).toContain('<DiagnosisTestPanel');
+    expect(workspace).toContain('onTest={() => (checkTestRule = rule)}');
+    expect(workspace).toContain('<CheckTestPanel');
   });
 
   it('removes every global test-all entry because each card owns its test', () => {
@@ -34,8 +34,8 @@ describe('per-rule test entry contract', () => {
     expect(guardrailController).not.toContain('toggleTestDrawer');
   });
 
-  it('diagnosis test panel calls the synchronous dry-run API', () => {
-    expect(diagnosisPanel).toContain('runDiagnosticRuleDryRun');
+  it('check test panel calls the synchronous dry-run API', () => {
+    expect(checkPanel).toContain('runCheckRuleDryRun');
   });
 });
 

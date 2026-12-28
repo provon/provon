@@ -3,7 +3,7 @@ import type { RuleStore, StoredRule } from '@provon/rules';
 import { memoryRuleToCanonical, MEMORY_OWNER, MEMORY_BINDING_ID } from '@provon/memory/projection';
 import { defaultMemoryRuleConfiguration, MEMORY_RULE_KEY } from '@provon/memory';
 import type { ConversationTrajectoryEvidence } from '@provon/observability/conversation/trajectory';
-import { MemoryExtractionExecutor } from './memory-extraction.js';
+import { MemoryExtractionExecutor, MemoryModelUnavailableError } from './memory-extraction.js';
 import { MemoryService } from './memory-service.js';
 import type { MemoryRecord, MemoryStore } from '@provon/memory';
 
@@ -11,7 +11,6 @@ function fakeMemoryStore(): MemoryStore & { rows: MemoryRecord[] } {
   const rows: MemoryRecord[] = [];
   return {
     rows,
-    ensureProject: vi.fn(async () => {}),
     insertMemory: vi.fn(async (record) => {
       rows.push(record);
       return record;
@@ -19,11 +18,9 @@ function fakeMemoryStore(): MemoryStore & { rows: MemoryRecord[] } {
     getMemory: vi.fn(async () => null),
     findByFingerprint: vi.fn(async () => null),
     listMemories: vi.fn(async () => rows),
-    searchMemories: vi.fn(async () => rows),
     updateMemory: vi.fn(async () => null),
     deleteMemory: vi.fn(async () => true),
-    findTombstonedFingerprints: vi.fn(async () => []),
-  } as MemoryStore & { rows: unknown[] };
+  };
 }
 
 function ruleStore(rule: StoredRule['rule']): RuleStore {
@@ -66,15 +63,8 @@ function evidence(text: string): ConversationTrajectoryEvidence {
   } as unknown as ConversationTrajectoryEvidence;
 }
 
-function modelWith(extract: ReturnType<typeof vi.fn>, screen?: ReturnType<typeof vi.fn>) {
-  return {
-    extract,
-    screen: screen ?? vi.fn(async () => JSON.stringify({ relevant: true, matchedIndexes: [] })),
-  };
-}
-
-describe('MemoryExtractionExecutor two-stage pipeline', () => {
-  it('screens relevant, then extracts, grounds, and persists a candidate', async () => {
+describe('MemoryExtractionExecutor', () => {
+  it('extracts, grounds, and persists an accepted candidate', async () => {
     const store = fakeMemoryStore();
     const service = new MemoryService(store);
     const extract = vi.fn(async () =>
@@ -82,75 +72,53 @@ describe('MemoryExtractionExecutor two-stage pipeline', () => {
         memories: [
           {
             kind: 'user_preference',
-            content: 'The user prefers pnpm over npm for all commands.',
+            content: 'The team prefers pnpm over npm for all commands.',
             confidence: 0.92,
             citations: [{ excerpt: 'I always use pnpm instead of npm' }],
           },
         ],
       }),
     );
-    const screen = vi.fn(async () => JSON.stringify({ relevant: true, matchedIndexes: [1] }));
     const executor = new MemoryExtractionExecutor({
       ruleStore: ruleStore(canonicalPolicy()),
       memoryService: service,
       evidence: {
         read: vi.fn(async () => evidence('I always use pnpm instead of npm and prefer Chinese.')),
       },
-      model: modelWith(extract, screen),
+      model: { extract },
       now: () => 123,
     });
 
     const result = await executor.extractConversation('p1', 'c1');
-    expect(screen).toHaveBeenCalledTimes(1);
     expect(extract).toHaveBeenCalledTimes(1);
-    expect(result.screened).toBe(true);
-    expect(result.relevant).toBe(true);
     expect(result.created).toBe(1);
+    expect(result.published).toBe(1);
     expect(store.rows).toHaveLength(1);
     expect(store.rows[0]!.id).toMatch(/^mmem[0-9a-z]{13}$/);
   });
 
-  it('skips extraction entirely when the screening model says irrelevant', async () => {
-    const extract = vi.fn(async () => '{"memories":[]}');
-    const screen = vi.fn(async () => JSON.stringify({ relevant: false, matchedIndexes: [] }));
-    const executor = new MemoryExtractionExecutor({
-      ruleStore: ruleStore(canonicalPolicy()),
-      memoryService: new MemoryService(fakeMemoryStore()),
-      evidence: {
-        read: vi.fn(async () => evidence('just had lunch and talked about the weather')),
-      },
-      model: modelWith(extract, screen),
-    });
-    const result = await executor.extractConversation('p1', 'c1');
-    expect(extract).not.toHaveBeenCalled();
-    expect(result.skipped).toContain('filtered_irrelevant');
-  });
-
-  it('fails open to extraction when screening errors', async () => {
-    const extract = vi.fn(async () => '{"memories":[]}');
-    const screen = vi.fn(async () => {
-      throw new Error('screen down');
-    });
-    const executor = new MemoryExtractionExecutor({
-      ruleStore: ruleStore(canonicalPolicy()),
-      memoryService: new MemoryService(fakeMemoryStore()),
-      evidence: { read: vi.fn(async () => evidence('we wrote some code today and shipped it')) },
-      model: modelWith(extract, screen),
-    });
-    const result = await executor.extractConversation('p1', 'c1');
-    expect(extract).toHaveBeenCalledTimes(1);
-    expect(result.skipped).toContain('filter_error');
-  });
-
-  it('skips candidates that are not grounded or below confidence', async () => {
-    const config = defaultMemoryRuleConfiguration();
+  it('publishes nothing when the model returns no matching memories', async () => {
     const store = fakeMemoryStore();
     const executor = new MemoryExtractionExecutor({
-      ruleStore: ruleStore(canonicalPolicy(config)),
+      ruleStore: ruleStore(canonicalPolicy()),
+      memoryService: new MemoryService(store),
+      evidence: { read: vi.fn(async () => evidence('we wrote some code today and shipped it')) },
+      model: { extract: vi.fn(async () => '{"memories":[]}') },
+    });
+    const result = await executor.extractConversation('p1', 'c1');
+    expect(result.published).toBe(0);
+    expect(result.skipped).toEqual([]);
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it('skips candidates that are not grounded or below the confidence floor', async () => {
+    const store = fakeMemoryStore();
+    const executor = new MemoryExtractionExecutor({
+      ruleStore: ruleStore(canonicalPolicy()),
       memoryService: new MemoryService(store),
       evidence: { read: vi.fn(async () => evidence('a short unrelated conversation about lunch')) },
-      model: modelWith(
-        vi.fn(async () =>
+      model: {
+        extract: vi.fn(async () =>
           JSON.stringify({
             memories: [
               {
@@ -159,41 +127,63 @@ describe('MemoryExtractionExecutor two-stage pipeline', () => {
                 confidence: 0.99,
                 citations: [{ excerpt: 'deploy on kubernetes nightly cluster' }],
               },
+              {
+                kind: 'workflow',
+                content: 'Run the build before lunch every day.',
+                confidence: 0.4,
+                citations: [{ excerpt: 'a short unrelated conversation about lunch' }],
+              },
             ],
           }),
         ),
-      ),
+      },
     });
     const result = await executor.extractConversation('p1', 'c1');
     expect(result.published).toBe(0);
     expect(store.rows).toHaveLength(0);
   });
 
-  it('forwards the trace context and collects gateway spans from both model calls', async () => {
+  it('records a model failure and collects gateway spans', async () => {
     const trace = { traceId: 'trace-1', parentSpanId: 'memory-span' };
-    const screen = vi.fn(async (input: { onTraceSpans?: (s: unknown[]) => void }) => {
-      input.onTraceSpans?.([{ span_id: 'screen-genai' }]);
-      return JSON.stringify({ relevant: true, matchedIndexes: [] });
-    });
-    const extract = vi.fn(async (input: { onTraceSpans?: (s: unknown[]) => void }) => {
-      input.onTraceSpans?.([{ span_id: 'extract-genai' }]);
-      return '{"memories":[]}';
+    const extract = vi.fn(async () => {
+      throw new Error('model down');
     });
     const executor = new MemoryExtractionExecutor({
       ruleStore: ruleStore(canonicalPolicy()),
       memoryService: new MemoryService(fakeMemoryStore()),
       evidence: { read: vi.fn(async () => evidence('we wrote code and shipped a fix today')) },
-      model: { extract, screen },
+      model: { extract },
     });
-
-    const result = await executor.extractConversation('p1', 'c1', { trace });
-
-    expect(screen.mock.calls[0]![0]).toMatchObject({ trace });
+    const failed = await executor.extractConversation('p1', 'c1', { trace });
     expect(extract.mock.calls[0]![0]).toMatchObject({ trace });
-    expect(result.modelSpans.map((span) => span.span_id)).toEqual([
-      'screen-genai',
-      'extract-genai',
-    ]);
+    expect(failed.skipped).toContain('model_error:memory');
+
+    const successful = vi.fn(async (input: { onTraceSpans?: (s: unknown[]) => void }) => {
+      input.onTraceSpans?.([{ span_id: 'extract-genai' }]);
+      return '{"memories":[]}';
+    });
+    const withSpans = new MemoryExtractionExecutor({
+      ruleStore: ruleStore(canonicalPolicy()),
+      memoryService: new MemoryService(fakeMemoryStore()),
+      evidence: { read: vi.fn(async () => evidence('we wrote code and shipped a fix today')) },
+      model: { extract: successful },
+    });
+    const result = await withSpans.extractConversation('p1', 'c1', { trace });
+    expect(result.modelSpans.map((span) => span.span_id)).toEqual(['extract-genai']);
+  });
+
+  it('records a missing usable model as a configuration skip instead of a failure', async () => {
+    const extract = vi.fn(async () => {
+      throw new MemoryModelUnavailableError('no usable extraction model');
+    });
+    const executor = new MemoryExtractionExecutor({
+      ruleStore: ruleStore(canonicalPolicy()),
+      memoryService: new MemoryService(fakeMemoryStore()),
+      evidence: { read: vi.fn(async () => evidence('we wrote code and shipped a fix today')) },
+      model: { extract },
+    });
+    const result = await executor.extractConversation('p1', 'c1');
+    expect(result.skipped).toEqual(['model_not_configured']);
   });
 
   it('does nothing when no enabled memory policy exists', async () => {
@@ -203,7 +193,7 @@ describe('MemoryExtractionExecutor two-stage pipeline', () => {
       status: 'disabled',
       configuration: defaultMemoryRuleConfiguration(),
     });
-    const model = modelWith(vi.fn());
+    const model = { extract: vi.fn() };
     const executor = new MemoryExtractionExecutor({
       ruleStore: ruleStore(disabled),
       memoryService: new MemoryService(fakeMemoryStore()),
@@ -212,6 +202,6 @@ describe('MemoryExtractionExecutor two-stage pipeline', () => {
     });
     const result = await executor.extractConversation('p1', 'c1');
     expect(result.focusPoints).toBe(0);
-    expect(model.screen).not.toHaveBeenCalled();
+    expect(model.extract).not.toHaveBeenCalled();
   });
 });

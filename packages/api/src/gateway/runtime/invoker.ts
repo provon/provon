@@ -166,6 +166,9 @@ export async function invokeGateway(
     path,
     requestUrl: request.url,
     providerRegistry: deps.providerRegistry,
+    ...(runtimeSnapshot
+      ? { knownProviderIds: runtimeSnapshot.targets.map((target) => target.provider) }
+      : {}),
   });
   const resolved = await resolveGatewayRequest({
     requestContext: input.requestContext,
@@ -677,8 +680,8 @@ function gatewayCost(input: {
 
 /**
  * Store the captured response body and write gateway trace spans. Shared by the
- * diagnostic invoker and the billed gateway route. Settlement of managed-model usage is
- * the caller's responsibility (the billed route does it; diagnostics skip it).
+ * check invoker and the billed gateway route. Settlement of managed-model usage is
+ * the caller's responsibility (the billed route does it; checks skip it).
  */
 export async function writeGatewayTelemetry(input: {
   origin: 'gateway' | 'internal';

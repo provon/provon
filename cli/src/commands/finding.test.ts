@@ -52,7 +52,7 @@ describe('provon finding commands', () => {
     expect(help).not.toContain('  delete');
   });
 
-  it('queries a diagnostic run with the revision returned by submission', async () => {
+  it('queries a check run with the revision returned by submission', async () => {
     const requests: Request[] = [];
     const chunks: string[] = [];
     const code = await runCli(
@@ -78,7 +78,7 @@ describe('provon finding commands', () => {
     expect(code).toBe(0);
     expect(requests[0]!.method).toBe('GET');
     expect(new URL(requests[0]!.url).pathname).toBe(
-      '/v1/projects/project_1/diagnostics/analysis-runs/conv%2F1',
+      '/v1/projects/project_1/checks/analysis-runs/conv%2F1',
     );
     expect(new URL(requests[0]!.url).searchParams.get('revision')).toBe('revision-1');
     expect(jsonOutput(chunks)).toMatchObject({ data: { status: 'pending', outcome: null } });
@@ -136,7 +136,7 @@ describe('provon finding commands', () => {
     expect(code).toBe(0);
     expect(requests).toHaveLength(1);
     const url = new URL(requests[0]!.url);
-    expect(url.pathname).toBe('/v1/projects/project_1/diagnostics/findings');
+    expect(url.pathname).toBe('/v1/projects/project_1/checks/findings');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       reviewStatus: 'confirmed',
       resolutionStatus: 'unresolved',
@@ -145,7 +145,7 @@ describe('provon finding commands', () => {
       tracker: 'github',
       queue: 'active',
       search: 'refund',
-      minDiagnosticScore: '0.75',
+      minCheckScore: '0.75',
       minConfidence: '0.5',
       lastSeenAfter: '1000',
       lastSeenBefore: '2000',
@@ -204,8 +204,8 @@ describe('provon finding commands', () => {
     expect(getCode).toBe(0);
     expect(updateCode).toBe(0);
     expect(requests.map((request) => [request.method, new URL(request.url).pathname])).toEqual([
-      ['GET', '/v1/projects/project_1/diagnostics/findings/fnd%2F1'],
-      ['PATCH', '/v1/projects/project_1/diagnostics/findings/fnd%2F1'],
+      ['GET', '/v1/projects/project_1/checks/findings/fnd%2F1'],
+      ['PATCH', '/v1/projects/project_1/checks/findings/fnd%2F1'],
     ]);
     await expect(requests[1]!.json()).resolves.toEqual({
       reviewStatus: 'confirmed',
@@ -339,7 +339,7 @@ describe('provon finding commands', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.method).toBe('POST');
     expect(new URL(requests[0]!.url).pathname).toBe(
-      '/v1/projects/project_1/diagnostics/findings/fnd_1/handoffs',
+      '/v1/projects/project_1/checks/findings/fnd_1/handoffs',
     );
     await expect(requests[0]!.json()).resolves.toEqual({
       provider: 'github',
@@ -378,12 +378,12 @@ describe('provon finding commands', () => {
     }
 
     expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
-      '/v1/projects/project_1/diagnostics/findings/fnd_1/handoffs/fh_1/retry',
-      '/v1/projects/project_1/diagnostics/findings/fnd_1/handoffs/fh_1/abandon',
+      '/v1/projects/project_1/checks/findings/fnd_1/handoffs/fh_1/retry',
+      '/v1/projects/project_1/checks/findings/fnd_1/handoffs/fh_1/abandon',
     ]);
   });
 
-  it('fetches a diagnostic rule by id', async () => {
+  it('fetches a check rule by id', async () => {
     const requests: Request[] = [];
     const chunks: string[] = [];
     const code = await runCli(
@@ -402,15 +402,13 @@ describe('provon finding commands', () => {
     expect(code).toBe(0);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.method).toBe('GET');
-    expect(new URL(requests[0]!.url).pathname).toBe(
-      '/v1/projects/project_1/diagnostics/rules/rule-1',
-    );
+    expect(new URL(requests[0]!.url).pathname).toBe('/v1/projects/project_1/checks/rules/rule-1');
     expect(jsonOutput(chunks)).toMatchObject({
       data: { id: 'rule-1', key: 'runtime-reliability' },
     });
   });
 
-  it('enables a diagnostic rule through the unified Rules API', async () => {
+  it('enables a check rule through the unified Rules API', async () => {
     const requests: Request[] = [];
     const chunks: string[] = [];
     const code = await runCli(
@@ -436,7 +434,7 @@ describe('provon finding commands', () => {
     });
   });
 
-  it('disables a diagnostic rule through the unified Rules API', async () => {
+  it('disables a check rule through the unified Rules API', async () => {
     const requests: Request[] = [];
     const code = await runCli(
       ['--api-key', 'sk_cli', '--project', 'project_1', 'findings', 'rules', 'disable', 'rule-1'],
@@ -457,9 +455,9 @@ describe('provon finding commands', () => {
     await expect(requests[0]!.json()).resolves.toEqual({ status: 'disabled' });
   });
 
-  it('configures a diagnostic rule through the unified Rules API', async () => {
+  it('configures a check rule through the unified Rules API', async () => {
     const requests: Request[] = [];
-    const configuration = { minDiagnosticConfidence: 0.8 };
+    const configuration = { minCheckConfidence: 0.8 };
     const code = await runCli(
       [
         '--api-key',
@@ -506,7 +504,7 @@ describe('provon finding commands', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.method).toBe('GET');
     expect(new URL(requests[0]!.url).pathname).toBe(
-      '/v1/projects/project_1/diagnostics/findings/fnd_1/work-items',
+      '/v1/projects/project_1/checks/findings/fnd_1/work-items',
     );
     expect(jsonOutput(chunks)).toMatchObject({
       data: { workItems: [{ id: 'fwi-1' }] },
@@ -541,7 +539,7 @@ describe('provon finding commands', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.method).toBe('GET');
     expect(new URL(requests[0]!.url).pathname).toBe(
-      '/v1/projects/project_1/diagnostics/findings/fnd_1/work-items/fwi_1',
+      '/v1/projects/project_1/checks/findings/fnd_1/work-items/fwi_1',
     );
     expect(jsonOutput(chunks)).toMatchObject({
       data: { workItem: { id: 'fwi_1' } },

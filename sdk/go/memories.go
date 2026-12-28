@@ -11,14 +11,12 @@ import (
 
 const (
 	defaultMemoryContextTimeout = 4 * time.Second
-	defaultRecallLimit          = 8
 	maxMemoryQueryChars         = 200
 )
 
 var (
 	memoryKinds    = []string{"user_preference", "project_convention", "architecture_decision", "environment_fact", "workflow"}
-	memoryStatuses = []string{"active", "invalid"}
-	memoryLayers   = []string{"baseline", "recall"}
+	memoryStatuses = []string{"active", "archived"}
 )
 
 // MemoriesAPI implements the /v1/memories... route family.
@@ -33,26 +31,13 @@ func newMemoriesAPI(httpTransport *transport) *MemoriesAPI {
 // Context fetches the bounded, pre-framed project memory context.
 func (m *MemoriesAPI) Context(ctx context.Context, request MemoryContextRequest, options ...ProjectOptions) (*MemoryContext, error) {
 	callOptions := firstProjectOptions(options)
-	layer := request.Layer
-	if layer == "" {
-		layer = MemoryLayerRecall
-	}
-	if layer != MemoryLayerBaseline && layer != MemoryLayerRecall {
-		return nil, invalidRequest("layer must be \"baseline\" or \"recall\".")
-	}
 	query := url.Values{}
-	query.Set("layer", string(layer))
-	if trimmed := optionalMemoryQuery(request.Query); trimmed != "" {
-		query.Set("q", trimmed)
-	}
 	if request.Limit != nil {
 		limit, err := validatePositiveInt(*request.Limit, "limit")
 		if err != nil {
 			return nil, err
 		}
 		query.Set("limit", strconv.Itoa(limit))
-	} else if layer == MemoryLayerRecall {
-		query.Set("limit", strconv.Itoa(defaultRecallLimit))
 	}
 
 	response, err := m.transport.requestJSON(ctx, transportInput{
@@ -95,8 +80,8 @@ func (m *MemoriesAPI) List(ctx context.Context, request MemoryListRequest, optio
 		query.Set("kind", kind)
 	}
 	if request.Status != "" {
-		if request.Status != "all" && request.Status != "active" && request.Status != "invalid" {
-			return nil, invalidRequest("status must be \"active\", \"invalid\" or \"all\".")
+		if request.Status != "all" && request.Status != "active" && request.Status != "archived" {
+			return nil, invalidRequest("status must be \"active\", \"archived\" or \"all\".")
 		}
 		query.Set("status", request.Status)
 	}
@@ -136,62 +121,29 @@ func (m *MemoriesAPI) List(ctx context.Context, request MemoryListRequest, optio
 	return &MemoryList{Memories: memories}, nil
 }
 
-// Search searches project memories.
-func (m *MemoriesAPI) Search(ctx context.Context, request MemorySearchRequest, options ...ProjectOptions) (*MemoryList, error) {
+// Create adds a statement to the shared project memory library.
+func (m *MemoriesAPI) Create(ctx context.Context, request MemoryCreateRequest, options ...ProjectOptions) (*MemoryRecord, error) {
 	callOptions := firstProjectOptions(options)
-	query := url.Values{}
-	if request.Kind != "" {
-		kind, err := validateMemoryKind(request.Kind)
-		if err != nil {
-			return nil, err
-		}
-		query.Set("kind", kind)
-	}
-	if trimmed := optionalMemoryQuery(request.Query); trimmed != "" {
-		query.Set("q", trimmed)
-	}
-	if request.Limit != nil {
-		limit, err := validatePositiveInt(*request.Limit, "limit")
-		if err != nil {
-			return nil, err
-		}
-		query.Set("limit", strconv.Itoa(limit))
-	}
-	response, err := m.transport.requestJSON(ctx, transportInput{
-		method:  http.MethodGet,
-		path:    memoriesPath(callOptions.ProjectID, "/search"),
-		query:   query,
-		headers: callOptions.Headers,
-	})
+	kind, err := validateMemoryKind(request.Kind)
 	if err != nil {
 		return nil, err
 	}
-	payload, err := parseRecord(response, "response")
-	if err != nil {
-		return nil, err
+	body := map[string]any{"kind": kind, "content": request.Content}
+	if request.Title != nil {
+		body["title"] = *request.Title
 	}
-	memories, err := parseMemoryListBody(payload)
-	if err != nil {
-		return nil, err
+	if len(request.Topics) > 0 {
+		body["topics"] = request.Topics
 	}
-	return &MemoryList{Memories: memories}, nil
-}
-
-// Sync upserts memory entries through POST /v1/memories/sync.
-func (m *MemoriesAPI) Sync(ctx context.Context, request MemorySyncRequest, options ...ProjectOptions) (*MemorySyncResult, error) {
-	callOptions := firstProjectOptions(options)
-	if request.Entries == nil {
-		return nil, invalidRequest("entries must be an array.")
-	}
-	body, err := normalizeJSONObject(map[string]any{"entries": request.Entries}, "sync request")
+	normalized, err := normalizeJSONObject(body, "memory create")
 	if err != nil {
 		return nil, err
 	}
 	response, err := m.transport.requestJSON(ctx, transportInput{
 		method:      http.MethodPost,
-		path:        memoriesPath(callOptions.ProjectID, "/sync"),
+		path:        memoriesPath(callOptions.ProjectID, ""),
 		hasJSONBody: true,
-		jsonBody:    body,
+		jsonBody:    normalized,
 		headers:     callOptions.Headers,
 	})
 	if err != nil {
@@ -201,55 +153,7 @@ func (m *MemoriesAPI) Sync(ctx context.Context, request MemorySyncRequest, optio
 	if err != nil {
 		return nil, err
 	}
-	syncedItems, err := requireArray(payload, "synced", "response")
-	if err != nil {
-		return nil, err
-	}
-	synced := make([]MemorySynced, 0, len(syncedItems))
-	for index, item := range syncedItems {
-		itemPath := "response.synced[" + strconv.Itoa(index) + "]"
-		record, err := parseRecord(item, itemPath)
-		if err != nil {
-			return nil, err
-		}
-		id, err := requireString(record, "id", itemPath)
-		if err != nil {
-			return nil, err
-		}
-		fingerprint, err := requireString(record, "fingerprint", itemPath)
-		if err != nil {
-			return nil, err
-		}
-		synced = append(synced, MemorySynced{ID: id, Fingerprint: fingerprint})
-	}
-	created, err := requireInt64(payload, "created", "response")
-	if err != nil {
-		return nil, err
-	}
-	updated, err := requireInt64(payload, "updated", "response")
-	if err != nil {
-		return nil, err
-	}
-	upserted, err := requireInt64(payload, "upserted", "response")
-	if err != nil {
-		return nil, err
-	}
-	tombstoned, err := requireStringArray(payload, "tombstonedFingerprints", "response")
-	if err != nil {
-		return nil, err
-	}
-	conflicted, err := requireStringArray(payload, "conflictedFingerprints", "response")
-	if err != nil {
-		return nil, err
-	}
-	return &MemorySyncResult{
-		Created:                int(created),
-		Updated:                int(updated),
-		Upserted:               int(upserted),
-		Synced:                 synced,
-		TombstonedFingerprints: tombstoned,
-		ConflictedFingerprints: conflicted,
-	}, nil
+	return parseMemoryRecordField(payload, "memory")
 }
 
 // Get fetches one memory record.
@@ -280,6 +184,13 @@ func (m *MemoriesAPI) Update(ctx context.Context, memoryID string, request Memor
 		return nil, invalidRequest("memoryId must be a non-empty string.")
 	}
 	patch := map[string]any{}
+	if request.Kind != "" {
+		kind, err := validateMemoryKind(request.Kind)
+		if err != nil {
+			return nil, err
+		}
+		patch["kind"] = kind
+	}
 	if request.Content != nil {
 		patch["content"] = *request.Content
 	}
@@ -291,10 +202,13 @@ func (m *MemoriesAPI) Update(ctx context.Context, memoryID string, request Memor
 		}
 	}
 	if request.Status != "" {
-		if request.Status != MemoryStatusActive && request.Status != MemoryStatusInvalid {
-			return nil, invalidRequest("status must be \"active\" or \"invalid\".")
+		if request.Status != MemoryStatusActive && request.Status != MemoryStatusArchived {
+			return nil, invalidRequest("status must be \"active\" or \"archived\".")
 		}
 		patch["status"] = string(request.Status)
+	}
+	if request.Topics != nil {
+		patch["topics"] = *request.Topics
 	}
 	body, err := normalizeJSONObject(patch, "memory update")
 	if err != nil {
@@ -317,7 +231,7 @@ func (m *MemoriesAPI) Update(ctx context.Context, memoryID string, request Memor
 	return parseMemoryRecordField(payload, "memory")
 }
 
-// Delete deletes one memory record.
+// Delete deletes one memory record for everyone.
 func (m *MemoriesAPI) Delete(ctx context.Context, memoryID string, options ...ProjectOptions) (*MemoryDeleteResult, error) {
 	callOptions := firstProjectOptions(options)
 	if memoryID == "" {
@@ -423,10 +337,6 @@ func parseMemoryRecord(value any, path string) (MemoryRecord, error) {
 	if err != nil {
 		return MemoryRecord{}, err
 	}
-	ruleID, err := requireString(record, "ruleId", path)
-	if err != nil {
-		return MemoryRecord{}, err
-	}
 	kind, err := requireEnum(record, "kind", path, memoryKinds)
 	if err != nil {
 		return MemoryRecord{}, err
@@ -451,10 +361,6 @@ func parseMemoryRecord(value any, path string) (MemoryRecord, error) {
 	if err != nil {
 		return MemoryRecord{}, err
 	}
-	confidence, err := requireNumber(record, "confidence", path)
-	if err != nil {
-		return MemoryRecord{}, err
-	}
 	fingerprint, err := requireString(record, "fingerprint", path)
 	if err != nil {
 		return MemoryRecord{}, err
@@ -471,25 +377,18 @@ func parseMemoryRecord(value any, path string) (MemoryRecord, error) {
 	if err != nil {
 		return MemoryRecord{}, err
 	}
-	revision, err := requireInt64(record, "revision", path)
-	if err != nil {
-		return MemoryRecord{}, err
-	}
 	return MemoryRecord{
 		ID:          id,
 		ProjectID:   projectID,
-		RuleID:      ruleID,
 		Kind:        MemoryKind(kind),
 		Status:      MemoryStatus(status),
 		Content:     content,
 		Title:       title,
 		Topics:      topics,
-		Confidence:  confidence,
 		Fingerprint: fingerprint,
 		Citations:   citations,
 		CreatedAt:   createdAt,
 		UpdatedAt:   updatedAt,
-		Revision:    revision,
 	}, nil
 }
 
@@ -514,11 +413,6 @@ func parseMemoryCitations(record map[string]any, path string) ([]MemoryCitation,
 			return nil, err
 		} else if ok {
 			citation.TraceID = value
-		}
-		if value, ok, err := optionalString(citationRecord, "spanId", itemPath); err != nil {
-			return nil, err
-		} else if ok {
-			citation.SpanID = value
 		}
 		if value, ok, err := optionalString(citationRecord, "evidenceRef", itemPath); err != nil {
 			return nil, err

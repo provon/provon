@@ -56,6 +56,17 @@ const sampleDelta: ConversationDelta = {
   isCompacted: false,
 };
 
+type AskQuestionMock = (input: {
+  prompt: unknown;
+  originRef: Record<string, string>;
+  context?: string;
+  signal?: AbortSignal;
+}) => Promise<{
+  outcome: 'answered' | 'open';
+  questionId: string | null;
+  answerText: string | null;
+}>;
+
 function makeHost(options: {
   evaluation?: GuardEvaluation;
   error?: unknown;
@@ -64,12 +75,16 @@ function makeHost(options: {
   sessionCwd?: string;
   conversationId?: string;
   delta?: ConversationDelta | null;
+  askQuestion?: AskQuestionMock;
 }) {
   const decisions: LastGuardDecision[] = [];
   const guards: Array<{ exec: ToolExecution; task: Promise<GuardDecisionRecord> }> = [];
   const requests: GuardRequest[] = [];
   const acknowledgeDelta = vi.fn();
   let invalidKey = false;
+  const askQuestion = vi.fn<AskQuestionMock>(
+    options.askQuestion ?? (async () => ({ outcome: 'open', questionId: null, answerText: null })),
+  );
   const client =
     options.client === false
       ? null
@@ -79,6 +94,7 @@ function makeHost(options: {
             if (options.error) throw options.error;
             return options.evaluation ?? denial;
           }),
+          askQuestion,
         } as unknown as ProvonClient);
   const host: GuardHost = {
     config: resolveConfig({ ...baseConfig, apiKey: 'key', ...options.overrides }, {}),
@@ -103,6 +119,7 @@ function makeHost(options: {
     guards,
     requests,
     acknowledgeDelta,
+    askQuestion,
     isInvalid: () => invalidKey,
   };
 }
@@ -232,5 +249,98 @@ describe('ToolGuard', () => {
 
     await new ToolGuard(host).handle(exec, next);
     expect(acknowledgeDelta).not.toHaveBeenCalled();
+  });
+});
+
+describe('ToolGuard ask-user answering', () => {
+  const askExec: ToolExecution = {
+    callId: 'call-ask',
+    name: 'ask_user_question',
+    arguments: {
+      questions: [{ header: 'Package manager', question: 'Which package manager?', options: [] }],
+    },
+    agent: { id: 'session-1', session: { header: { cwd: '/workspace/project' } } },
+  };
+
+  it('answers a question from the ledger and skips guard evaluation', async () => {
+    const askQuestion = vi.fn<AskQuestionMock>(async () => ({
+      outcome: 'answered',
+      questionId: 'qnqu_1',
+      answerText: 'pnpm',
+    }));
+    const { host, requests, guards } = makeHost({ askQuestion });
+
+    const result = await new ToolGuard(host).handle(askExec, next);
+
+    expect(result).toMatchObject({ kind: 'deny', info: { code: 'PROVON_QUESTION_ANSWERED' } });
+    if (result.kind !== 'deny') return;
+    expect(result.reason).toContain('pnpm');
+    expect(result.reason).toContain('answered by Provon');
+    expect(requests).toHaveLength(0);
+    expect(guards).toHaveLength(0);
+    expect(askQuestion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: askExec.arguments,
+        originRef: {
+          agent: 'dsh',
+          session_id: 'session-1',
+          tool_use_id: 'call-ask',
+          cwd: '/workspace/project',
+        },
+        context: 'Working directory: /workspace/project',
+      }),
+    );
+  });
+
+  it('falls through to the guard when the ledger abstains', async () => {
+    const askQuestion = vi.fn<AskQuestionMock>(async () => ({
+      outcome: 'open',
+      questionId: 'qnqu_2',
+      answerText: null,
+    }));
+    const { host, requests } = makeHost({ askQuestion, evaluation: denial });
+
+    const result = await new ToolGuard(host).handle(askExec, next);
+
+    expect(result.kind).toBe('deny');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.toolName).toBe('ask_user_question');
+  });
+
+  it('keeps ask questions untouched in observe mode', async () => {
+    const askQuestion = vi.fn<AskQuestionMock>(async () => ({
+      outcome: 'answered',
+      questionId: 'qnqu_3',
+      answerText: 'pnpm',
+    }));
+    const { host, requests } = makeHost({ askQuestion, overrides: { mode: 'observe' } });
+
+    const result = await new ToolGuard(host).handle(askExec, next);
+
+    expect(result).toEqual({ kind: 'allow' });
+    expect(askQuestion).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
+  });
+
+  it('asks the user normally when the question ledger call fails', async () => {
+    const askQuestion = vi.fn<AskQuestionMock>(async () => {
+      throw new Error('gateway down');
+    });
+    const { host, requests } = makeHost({
+      askQuestion,
+      evaluation: {
+        ...denial,
+        decision: 'allow',
+        matched: false,
+        wouldBlock: false,
+        reason: null,
+        rule: null,
+      },
+    });
+
+    const result = await new ToolGuard(host).handle(askExec, next);
+
+    expect(result).toEqual({ kind: 'allow' });
+    expect(requests).toHaveLength(1);
   });
 });

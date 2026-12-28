@@ -1,0 +1,93 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { collectTaskChanges } from './task-changes.js';
+
+const cleanupDirs: string[] = [];
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  }).trim();
+}
+
+function createRepository(): { directory: string; baseCommit: string } {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'provon-task-changes-'));
+  cleanupDirs.push(directory);
+  git(directory, 'init', '--quiet');
+  git(directory, 'config', 'user.email', 'runner@example.test');
+  git(directory, 'config', 'user.name', 'Runner');
+  fs.writeFileSync(path.join(directory, 'keep.txt'), 'one\ntwo\nthree\n');
+  fs.writeFileSync(path.join(directory, 'remove.txt'), 'gone\n');
+  git(directory, 'add', '.');
+  git(directory, 'commit', '--quiet', '-m', 'base');
+  return { directory, baseCommit: git(directory, 'rev-parse', 'HEAD') };
+}
+
+afterEach(() => {
+  for (const directory of cleanupDirs.splice(0)) {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+describe('collectTaskChanges', () => {
+  it('returns undefined when the task changed nothing', async () => {
+    const { directory, baseCommit } = createRepository();
+    await expect(
+      collectTaskChanges({ directory, baseCommit, env: process.env }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('reports tracked edits, deletions, and untracked new files with diffs', async () => {
+    const { directory, baseCommit } = createRepository();
+    fs.writeFileSync(path.join(directory, 'keep.txt'), 'one\nchanged\nthree\n');
+    fs.rmSync(path.join(directory, 'remove.txt'));
+    fs.writeFileSync(path.join(directory, 'added.txt'), 'brand new\n');
+
+    const changes = await collectTaskChanges({ directory, baseCommit, env: process.env });
+    expect(changes).toMatchObject({
+      cwd: directory,
+      total: 3,
+      added: 2,
+      deleted: 2,
+    });
+    const files = Object.fromEntries((changes?.files ?? []).map((file) => [file.path, file]));
+    expect(files['keep.txt']).toMatchObject({ added: 1, deleted: 1 });
+    expect(files['keep.txt']?.diff).toContain('-two');
+    expect(files['keep.txt']?.diff).toContain('+changed');
+    expect(files['remove.txt']).toMatchObject({ added: 0, deleted: 1 });
+    expect(files['remove.txt']?.diff).toContain('-gone');
+    expect(files['added.txt']).toMatchObject({ added: 1, deleted: 0 });
+    expect(files['added.txt']?.diff).toContain('+brand new');
+    expect(git(directory, 'diff', '--cached', '--name-only')).toBe('');
+    expect(git(directory, 'ls-files', '--others', '--exclude-standard')).toContain('added.txt');
+  });
+
+  it('never marks untracked files intent-to-add when no private index can be prepared', async () => {
+    const { directory, baseCommit } = createRepository();
+    fs.writeFileSync(path.join(directory, 'added.txt'), 'brand new\n');
+    const previousTmpdir = process.env.TMPDIR;
+    process.env.TMPDIR = path.join(directory, 'missing-tmp');
+    try {
+      await expect(
+        collectTaskChanges({ directory, baseCommit, env: process.env }),
+      ).resolves.toBeUndefined();
+    } finally {
+      if (previousTmpdir === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previousTmpdir;
+    }
+    expect(git(directory, 'ls-files', '--others', '--exclude-standard')).toContain('added.txt');
+    expect(git(directory, 'status', '--porcelain')).toContain('?? added.txt');
+  });
+
+  it('marks binary files without a text diff', async () => {
+    const { directory, baseCommit } = createRepository();
+    fs.writeFileSync(path.join(directory, 'image.bin'), Buffer.from([0, 1, 2, 0, 255]));
+    const changes = await collectTaskChanges({ directory, baseCommit, env: process.env });
+    expect(changes?.files).toEqual([{ path: 'image.bin', added: 0, deleted: 0, binary: true }]);
+  });
+});

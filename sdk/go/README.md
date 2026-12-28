@@ -286,13 +286,9 @@ processes.
 `client.Memories` mirrors the memory routes:
 
 ```go
-baseline, err := client.Memories.Context(ctx, provon.MemoryContextRequest{Layer: provon.MemoryLayerBaseline})
-recall, err := client.Memories.Context(ctx, provon.MemoryContextRequest{
-	Layer: provon.MemoryLayerRecall, // default
-	Query: userPrompt,
-})
-if err == nil && recall.Context != nil {
-	injectAdditionalContext(*recall.Context)
+memoryContext, err := client.Memories.Context(ctx, provon.MemoryContextRequest{Limit: intPtr(40)})
+if err == nil && memoryContext.Context != nil {
+	injectAdditionalContext(*memoryContext.Context)
 }
 
 page, err := client.Memories.List(ctx, provon.MemoryListRequest{
@@ -301,14 +297,14 @@ page, err := client.Memories.List(ctx, provon.MemoryListRequest{
 })
 if err == nil && len(page.Memories) > 0 {
 	_, err = client.Memories.Update(ctx, page.Memories[0].ID, provon.MemoryUpdateRequest{
-		Status: provon.MemoryStatusInvalid,
+		Status: provon.MemoryStatusArchived,
 	})
 }
 ```
 
-Methods: `Context`, `List`, `Search`, `Sync`, `Get`, `Update`, `Delete`.
-`Context` defaults to `layer: recall`, `limit: 8` for recall, truncates `Query`
-to 200 characters, and defaults the request timeout to 4 seconds. Pass
+Methods: `Context`, `List`, `Create`, `Get`, `Update`, `Delete`.
+`Context` accepts an optional `Limit` and defaults the request timeout to 4
+seconds. Pass
 `provon.ProjectOptions{ProjectID: "proj_1"}` for the project-qualified route.
 API and transport errors return `*provon.Error`; responses are strictly
 validated. For `Update`, `Title: provon.NullString()` sends `title: null` and

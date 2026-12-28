@@ -5,7 +5,7 @@ updated: 2026-12-19
 
 # Production tracing
 
-Keep enough evidence to diagnose without treating prompts and tool results as harmless logs.
+Keep enough evidence to check without treating prompts and tool results as harmless logs.
 Sampling, content capture, and retention are explicit deployment decisions; Provon **accepts** the
 source sampling decision and cannot reconstruct dropped spans.
 
@@ -20,9 +20,9 @@ flowchart LR
 
 ### Keep whole conversations, not random traces
 
-Diagnosis reads ordered conversation trajectories. Independent per-trace sampling can retain one
+Checks read ordered conversation trajectories. Independent per-trace sampling can retain one
 turn while dropping the earlier goal, failed tool result, or final answer. For projects using
-diagnostic Rules:
+check rules:
 
 - prefer full capture while validating instrumentation;
 - make one deterministic keep/drop decision per conversation and apply it to **every** trace;
@@ -36,11 +36,11 @@ use an application-level conversation decision when completeness matters.
 
 Model request retention is composed from two owned settings slices:
 
-- **Global scope and diagnostic signals** live in `observability.traceCapture` — the master `mode`
-  plus generic diagnostic filters (recovery, latency, cost, tokens, status, error category), updated
+- **Global scope and check signals** live in `observability.traceCapture` — the master `mode`
+  plus generic check filters (recovery, latency, cost, tokens, status, error category), updated
   through `POST /v1/projects/:projectId/gateway/observability`.
 - **Per-rule hits** always stay in the retained request/conversation trace; every enabled Guardrail or
-  diagnostic Rule additionally publishes confirmed hits as Findings. Rules are configured in Workbench
+  check rule additionally publishes confirmed hits as Findings. Rules are configured in Workbench
   **Rules** and saved through `PATCH /v1/projects/:projectId/rules/:ruleId`. Supporting-evidence
   toggles (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) are family settings
   saved via `PUT /v1/projects/:projectId/rules/family-settings/guardrails` (the compatible
@@ -48,7 +48,7 @@ Model request retention is composed from two owned settings slices:
 
 The API resolver projects both slices into one decision; the master mode is the single global switch.
 There is no separate allowlist; demo seed projects explicitly select `all`. This controls model
-request traces, not service-owned diagnostic spans or Cloudflare platform observability. Hook/SDK/DSH
+request traces, not service-owned check spans or Cloudflare platform observability. Hook/SDK/DSH
 integrations upload their own traces (the gateway retention gate does not drop them), but per-rule
 recording is evaluated server-side after materialization.
 
@@ -82,19 +82,19 @@ Retains ~20% of root traces; it does not keep every trace in a multi-trace conve
 Tail sampling inspects status, latency, and attributes before deciding — useful to keep errors and
 high-value traces while shedding healthy traffic. It still operates on individual OTel traces; for
 multi-trace conversations combine it with an application-level conversation decision or accept
-incomplete diagnosis.
+incomplete check.
 
 </Tab>
 
 <Tab label="Model-path modes">
 
-| Mode                 | Meaning                                                                             |
-| -------------------- | ----------------------------------------------------------------------------------- |
-| `all`                | Capture every model request                                                         |
-| `filtered` (default) | Capture only requests matching a diagnostic filter **or** an enabled guardrail Rule |
-| `off`                | Capture no request traces; stops both slices                                        |
+| Mode                 | Meaning                                                                        |
+| -------------------- | ------------------------------------------------------------------------------ |
+| `all`                | Capture every model request                                                    |
+| `filtered` (default) | Capture only requests matching a check filter **or** an enabled guardrail Rule |
+| `off`                | Capture no request traces; stops both slices                                   |
 
-In `filtered`, a request is retained when it matches a diagnostic filter or an enabled guardrail
+In `filtered`, a request is retained when it matches a check filter or an enabled guardrail
 Rule. With neither filter nor Rule firing, nothing is retained; `filtered` is request-level
 investigation, not conversation-consistent sampling and can drop healthy/earlier turns.
 
@@ -110,16 +110,16 @@ investigation, not conversation-consistent sampling and can drop healthy/earlier
   decision (`block`, `ask`, `audit`, `transform`), entry-point agnostic (gateway/hook/SDK/DSH emit the
   same events). The runtime projects enabled rule ids into a `decision_rule` filter matched against
   `provon.guard.plugin.id`.
-- **Diagnostic Rules** publish reviewed detections; the analysis run is itself trace telemetry.
+- **Check rules** publish reviewed detections; the analysis run is itself trace telemetry.
   Candidates on traces already owned by a guardrail Rule are suppressed to avoid double reporting.
 - **Supporting flags** (defaults on, endpoints above): `includeFailed` keeps failed exchanges
   (`>= 400` or upstream error); `includeModelReviews` attaches semantic-checker, action-authorization,
   and output-guardrail reviews as child spans of the retained request. Both project at runtime into a
   `failed_response` filter and the review-span switch, not the stored slice. Set
   `includeModelReviews: false` to omit reviewers; reviews with no retained source request aren't
-  written as traces (background diagnostics reviews live on diagnostic-run telemetry).
+  written as traces (background checks reviews live on check-run telemetry).
 
-### Generic diagnostic filters
+### Generic check filters
 
 | Label                   | Rule type                 | Match condition                                       |
 | ----------------------- | ------------------------- | ----------------------------------------------------- |
@@ -130,7 +130,7 @@ investigation, not conversation-consistent sampling and can drop healthy/earlier
 | Status codes            | `status_code`             | Exact codes or inclusive ranges (`4xx`, `5xx`, `429`) |
 | Provider error category | `provider_error_category` | Classified upstream error category                    |
 
-A `filtered` config with no filters adds no diagnostic signal; enabled guardrail Rules still retain
+A `filtered` config with no filters adds no check signal; enabled guardrail Rules still retain
 their hits. With neither filter nor Rule firing, nothing is retained. `filtered` is request-level
 investigation, not conversation-consistent sampling.
 
@@ -194,7 +194,7 @@ PROVON_TELEMETRY_PAYLOAD_RETENTION=projected-only
 
 | Mode                                     | Retains                                                | Trade-off                                                         |
 | ---------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------- |
-| `all` (default; unset defaults to `all`) | Projected query fields **and** raw payload evidence    | Full diagnosis and inspection                                     |
+| `all` (default; unset defaults to `all`) | Projected query fields **and** raw payload evidence    | Full check and inspection                                         |
 | `projected-only`                         | Fields for lists, search, summaries, dashboards, usage | Loses exact messages/tool results/bodies; cannot be upgraded back |
 
 An invalid value fails startup. Node deployments keep raw bodies with no `projected-only` toggle
@@ -216,7 +216,7 @@ production key in examples or browser code; rotate project keys independently of
 - [ ] Context survives service and queue boundaries; every agent span has a participant id.
 - [ ] Exporters batch, retry with `Retry-After`, and flush on exit.
 - [ ] Errors set status + `error.type`; private content redacted; payload sizes bounded.
-- [ ] Payload and data retention configured; one known failure stays diagnosable end to end.
+- [ ] Payload and data retention configured; one known failure stays checkable end to end.
 - [ ] One healthy run produces no false Finding.
 
 ## Limitations
@@ -232,5 +232,5 @@ production key in examples or browser code; rotate project keys independently of
 <CardGrid columns="3">
   <Card title="Telemetry architecture" icon="server" href="./telemetry-architecture.md" desc="Endpoints, boundaries, size limits, readiness stages."/>
   <Card title="OpenTelemetry setup" icon="route" href="./opentelemetry.md" desc="SDK and Collector configuration."/>
-  <Card title="Troubleshooting" icon="stethoscope" href="../get-started/troubleshooting.md" desc="Status codes, missing traces, weak diagnosis."/>
+  <Card title="Troubleshooting" icon="stethoscope" href="../get-started/troubleshooting.md" desc="Status codes, missing traces, weak check."/>
 </CardGrid>

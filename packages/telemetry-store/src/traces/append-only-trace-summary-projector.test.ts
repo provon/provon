@@ -52,7 +52,7 @@ describe('TraceSummaryProjector', () => {
     expect(executor.queries[0]?.sql).not.toContain('"deduped_spans" AS');
     expect(executor.queries[0]?.sql).not.toContain('INSERT OR REPLACE');
     expect(executor.queries[0]?.sql).not.toContain('DELETE FROM');
-    expect(executor.queries[0]?.params).toEqual(['provon.diagnostics', 'project_1', 'trace_1']);
+    expect(executor.queries[0]?.params).toEqual(['provon.checks', 'project_1', 'trace_1']);
     expect(rows).toEqual([traceSummaryWritableRow()]);
   });
 
@@ -84,7 +84,7 @@ describe('TraceSummaryProjector', () => {
       'project_1',
       'trace_2',
       'trace_3',
-      'provon.diagnostics',
+      'provon.checks',
       'project_1',
     ]);
   });
@@ -107,7 +107,7 @@ describe('TraceSummaryProjector', () => {
       'project_1',
       'trace_2',
       'trace_3',
-      'provon.diagnostics',
+      'provon.checks',
       'project_1',
     ]);
   });

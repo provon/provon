@@ -2,7 +2,7 @@
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import * as RadioGroup from '$lib/components/ui/radio-group';
-  import type { FindingDismissalReason } from '@provon/diagnostics/types';
+  import type { FindingDismissalReason } from '@provon/checks/types';
   import { FINDING_DISMISSAL_OPTIONS } from './finding-dismissal';
   import X from '@lucide/svelte/icons/x';
 
@@ -40,7 +40,7 @@
     <Dialog.Header>
       <Dialog.Title>{findings.length === 1 ? 'Ignore this Finding?' : `Ignore ${findings.length} Findings?`}</Dialog.Title>
       <Dialog.Description>
-        Choose a reason so ignored Findings remain auditable and diagnostic quality can improve.
+        Choose a reason so ignored Findings remain auditable and check quality can improve.
       </Dialog.Description>
     </Dialog.Header>
 

@@ -38,12 +38,14 @@ const WORKER_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
   'telemetry',
   'gatewayManagement',
   'workspace',
-  'diagnostics',
+  'checks',
   'rules',
   'playground',
   'mcpManagement',
   'webhooks',
   'memory',
+  'tasks',
+  'questions',
 ] as const);
 const WORKER_DEPLOYMENT_REQUIRED_ROUTES = [
   'traces',

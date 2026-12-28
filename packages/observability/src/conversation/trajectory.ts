@@ -175,7 +175,7 @@ export interface ConversationGoalEvidence {
  *
  * This is a fact-layer projection: it declares *how the run is meant to close*,
  * never a judgement that an answer was missing. `unknown` is the safe default and
- * must not be upgraded by the diagnostics layer.
+ * must not be upgraded by the checks layer.
  */
 export type ConversationCompletionMode =
   | 'final-message'

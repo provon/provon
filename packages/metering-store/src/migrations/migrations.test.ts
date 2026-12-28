@@ -45,7 +45,7 @@ describe('metering-store migrations', () => {
       });
       expect(definition.rows[0]?.['sql']).toContain(`${table}_meter_check`);
       expect(definition.rows[0]?.['sql']).toContain(
-        "'gateway_requests', 'telemetry_records', 'diagnosis_runs'",
+        "'gateway_requests', 'telemetry_records', 'check_runs'",
       );
     }
     client.close();

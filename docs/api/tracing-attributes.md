@@ -6,7 +6,7 @@ updated: 2026-12-19
 # Tracing Attribute Reference
 
 Provon accepts standard OpenTelemetry spans and projects recognized GenAI attributes into trace,
-conversation, user, cost, and diagnostic read models. Unknown OTel attributes remain on the span
+conversation, user, cost, and check read models. Unknown OTel attributes remain on the span
 when payload retention allows it. For boundary and topology decisions, read
 [Trace model and instrumentation](../tracing/trace-model.md).
 
@@ -26,7 +26,7 @@ flowchart LR
   A["OTLP span / log / metric"] --> B["Schema normalization"]
   B --> C["GenAI + user + cost projection"]
   C --> D["Trace summaries & read models"]
-  C --> E["Findings & diagnostics"]
+  C --> E["Findings & checks"]
   C --> F["Cost attribution"]
 ```
 
@@ -95,8 +95,8 @@ gen_ai.conversation.id → conversation.id → conversation_id
 → provon.conversation_id → thread.id → thread_id
 ```
 
-If none is present, CLI diagnosis falls back to the trace ID as the trajectory boundary: the trace
-stays diagnosable alone, but cross-trace conversation evidence cannot be reconstructed.
+If none is present, CLI check falls back to the trace ID as the trajectory boundary: the trace
+stays checkable alone, but cross-trace conversation evidence cannot be reconstructed.
 
 ## User attributes
 
@@ -237,7 +237,7 @@ For a failed operation:
 5. Represent recovery as a later span.
 
 Error text without error status can remain visible but may be missed by error filters and
-deterministic diagnostic signals.
+deterministic check signals.
 
 ## Structured values
 
@@ -257,14 +257,14 @@ string and loses the structured projection.
 
 ## Minimum evidence sets
 
-| Goal        | Minimum fields                                                                    |
-| ----------- | --------------------------------------------------------------------------------- |
-| Visible     | Core IDs, timestamps, names, and parent relationships                             |
-| Searchable  | `service.name`, operation, conversation, user, agent, model, environment, status  |
-| Diagnosable | Goal, ordered messages, tool inputs/results, errors, retries, and terminal output |
+| Goal       | Minimum fields                                                                    |
+| ---------- | --------------------------------------------------------------------------------- |
+| Visible    | Core IDs, timestamps, names, and parent relationships                             |
+| Searchable | `service.name`, operation, conversation, user, agent, model, environment, status  |
+| Checkable  | Goal, ordered messages, tool inputs/results, errors, retries, and terminal output |
 
 Do not emit derived conclusions such as `hallucinated=true` as execution facts. Provon derives
-diagnostic labels from objective evidence and publishes them as Findings.
+check labels from objective evidence and publishes them as Findings.
 
 ## Related
 

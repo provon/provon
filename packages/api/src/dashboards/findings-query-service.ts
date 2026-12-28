@@ -1,7 +1,7 @@
-import type { FindingQueryStore, FindingFilters } from '@provon/diagnostics/findings/store';
-import type { FindingListItem } from '@provon/diagnostics/findings/finding';
-import type { FindingSeverity } from '@provon/diagnostics/findings/types';
-import { builtinDiagnostic } from '@provon/diagnostics/detectors/catalog';
+import type { FindingQueryStore, FindingFilters } from '@provon/checks/findings/store';
+import type { FindingListItem } from '@provon/checks/findings/finding';
+import type { FindingSeverity } from '@provon/checks/findings/types';
+import { builtinCheck } from '@provon/checks/detectors/catalog';
 import type {
   DashboardQueryExecutionOptions,
   DashboardQueryExecutionResult,
@@ -166,7 +166,7 @@ export class FindingsDashboardQueryService implements DashboardQueryService {
       : page.items;
 
     const rows = findings.map((finding: FindingListItem) => {
-      const category = builtinDiagnostic(finding.categoryKey);
+      const category = builtinCheck(finding.categoryKey);
       const windowedImpact = countConversationsWithDetectionInWindow(finding, startMs, endMs);
       return {
         metric_value: windowedImpact,
@@ -222,7 +222,7 @@ export class FindingsDashboardQueryService implements DashboardQueryService {
       .map(([categoryKey, count]) => ({
         metric_value: count,
         category: categoryKey,
-        label: builtinDiagnostic(categoryKey).label,
+        label: builtinCheck(categoryKey).label,
       }))
       .sort((a, b) => (b.metric_value as number) - (a.metric_value as number));
   }

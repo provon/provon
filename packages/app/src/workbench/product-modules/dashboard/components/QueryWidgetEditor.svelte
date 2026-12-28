@@ -257,11 +257,11 @@
         onValueChange={(value) => setWidgetView(widget, value as DashboardViewId)}
       >
         <Select.Trigger id="view" class={controlClass}>
-          {widget.config.query.view === 'findings' ? 'Diagnostic Findings' : 'Span Telemetry'}
+          {widget.config.query.view === 'findings' ? 'Check Findings' : 'Span Telemetry'}
         </Select.Trigger>
         <Select.Content>
           <Select.Item value="spans">Span Telemetry</Select.Item>
-          <Select.Item value="findings">Diagnostic Findings</Select.Item>
+          <Select.Item value="findings">Check Findings</Select.Item>
         </Select.Content>
       </Select.Root>
     </div>

@@ -15,7 +15,7 @@ export interface RawUsageFactRow {
   /**
    * Identifier of the metered object inside its meter: a model-credit
    * reservation id for `model_tokens`, a request id for `gateway`, a job id for
-   * `diagnosis`, and the telemetry record identity for `telemetry` /
+   * `check`, and the telemetry record identity for `telemetry` /
    * `storage_byte_days`.
    */
   metered_object_id: string;

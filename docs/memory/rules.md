@@ -1,6 +1,6 @@
 ---
-description: Configure what memory should remember with focus points, and how the screening model filters irrelevant conversations before extraction.
-updated: 2026-12-20
+description: Configure what memory should remember with focus points and the extraction model.
+updated: 2026-12-27
 ---
 
 # Memory rules
@@ -27,44 +27,36 @@ with Enter/comma, paste a comma/new-line separated list, or remove individual
 chips. The policy ships with a recommended starter set that you can edit or
 delete.
 
-## Two-stage extraction
+## Extraction
 
-After a conversation settles, extraction runs in two stages:
+After a conversation settles, one extractor call runs:
 
 ```mermaid
 flowchart LR
-  A["Settled conversation"] --> B["Screening model<br/>(cheap, focus-aware)"]
-  B -->|"irrelevant"| Z["Skip extraction"]
-  B -->|"relevant"| C["Extractor model"]
-  C --> D["Grounding + confidence gate"]
-  D --> E["Fingerprint dedup + publish"]
+  A["Settled conversation"] --> B["Extractor model"]
+  B --> C["Grounding + confidence gate"]
+  C --> D["Fingerprint dedup + publish"]
 ```
 
-1. **Screening (decision model).** A lightweight model judges whether the
-   conversation matches any focus point. The screening prompt uses a bounded
-   excerpt and a small token budget, so irrelevant conversations cost only a
-   cheap classification call and never run the fuller extraction prompt.
-2. **Extraction.** Only relevant conversations call the extractor. It emits
-   self-contained statements, classifies each into one of the five kinds, and
-   must attach a grounded verbatim citation. Candidates below the confidence
-   floor (`0.6`) or without a matching citation are rejected.
+The extractor emits self-contained statements, classifies each into one of the
+five kinds, and must attach a grounded verbatim citation. Candidates below the
+confidence floor (`0.6`) or without a matching citation are rejected. The model
+returns no memories when the conversation contains nothing durable that matches
+the focus points.
 
-If the screening call fails or its output cannot be parsed, the pipeline fails
-open and runs extraction anyway, so a filter outage never silently suppresses
-memory.
+## Model
 
-## Models
+The policy has one optional model override, **Extraction model**. When left on
+**Auto** it routes through Auto Router.
 
-The policy exposes two optional model overrides; both default to the project
-decision model when set to **Automatic**:
+Extraction needs a chat model in **Settings → Models**; decision-only models
+cannot serve it. With no usable model the policy produces no memories and the
+run records `model_not_configured`.
 
-- **Screening model** — choose a cheap/fast model to keep the pre-filter low
-  cost. Automatic uses the project default decision model.
-- **Extraction model** — the model that writes the memories. Automatic uses the
-  project default decision model.
-
-Extraction needs a configured model in **Settings → Models**. With no usable
-model the policy produces no memories and records `model_not_configured`.
+The same focus points and extraction model also steer
+[memory reconciliation](./index.md#who-writes-memory): the offline pass that aligns the library
+with a window of newer conversation evidence. Reconciliation has no separate rule or model
+settings.
 
 ## Categories (automatic)
 
@@ -80,8 +72,9 @@ configure categories per rule:
 | `workflow`              | Repeatable release, deploy and troubleshooting procedures           |
 
 Identical statements merge by fingerprint: a re-observed fact updates the same
-memory instead of creating a duplicate. Forgetting a memory writes a tombstone
-that blocks the exact wording from being revived.
+memory instead of creating a duplicate. Archiving a memory removes it from
+agent context while keeping it in the library; deleting it removes it for
+everyone.
 
 ## Configure via API
 
@@ -95,7 +88,6 @@ curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/rules/$MEMORY_RULE_ID" \
     "status": "enabled",
     "configuration": {
       "focusPoints": ["release process", "testing conventions"],
-      "screeningModel": null,
       "extractionModel": null
     }
   }'
@@ -106,7 +98,6 @@ curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/rules/$MEMORY_RULE_ID" \
 defaults.
 
 > [!TIP]
-> Keep focus points specific and numerous rather than relying on keyword
-> gates: the screening model understands paraphrase and context, while
-> keywords only match literal substrings. Raise precision by narrowing focus
+> Keep focus points specific rather than relying on keywords: the extractor
+> understands paraphrase and context. Raise precision by narrowing focus
 > points if the library fills with weak or duplicate facts.

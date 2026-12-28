@@ -15,6 +15,7 @@ export const workbenchHosts = {
       'mcp',
       'settings',
       'playground',
+      'tasks',
     ],
     capabilities: {
       authentication: true,
@@ -57,6 +58,7 @@ export const workbenchHosts = {
       'mcp',
       'settings',
       'playground',
+      'tasks',
     ],
     capabilities: {
       authentication: true,

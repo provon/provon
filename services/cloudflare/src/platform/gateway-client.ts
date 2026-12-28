@@ -1,4 +1,3 @@
-import type { RequestContext } from '@provon/auth/request-context';
 import type { GatewayUsageRuntimeStateStore } from '@provon/gateway/usage/limits';
 import type {
   GatewayModelChatInput,
@@ -19,13 +18,11 @@ import {
   GATEWAY_EXECUTION_ERROR_HEADER,
   GATEWAY_EXECUTION_REQUEST_ID_HEADER,
   GATEWAY_EXECUTION_SERVICE_PATH,
-  GATEWAY_DEFAULT_DECISION_MODEL_SERVICE_PATH,
   GATEWAY_MODEL_DECISION_SERVICE_PATH,
   GATEWAY_MODEL_SERVICE_PATH,
   PROVON_GATEWAY_USAGE_STATE_SERVICE_PATH,
   type GatewayConnectionTestServiceRequest,
   type GatewayConnectionTestServiceResponse,
-  type GatewayDefaultDecisionModelServiceResponse,
   type GatewayExecutionServiceRequest,
   type GatewayModelDecisionServiceRequest,
   type GatewayModelServiceErrorResponse,
@@ -127,27 +124,6 @@ export class CloudflareGatewayRuntimeClient
       throw new Error('Gateway model decision service returned an invalid response');
     }
     return result;
-  }
-
-  async resolveDefaultDecisionModel(requestContext: RequestContext): Promise<string | null> {
-    const response = await this.binding.fetch(
-      new Request(`https://provon-gateway.internal${GATEWAY_DEFAULT_DECISION_MODEL_SERVICE_PATH}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          organizationId: requestContext.organizationId,
-          projectId: requestContext.projectId,
-        }),
-      }),
-    );
-    const raw = await response.text();
-    if (!response.ok) {
-      throw new Error(
-        `Gateway default decision model service HTTP ${response.status}: ${raw.slice(0, 300)}`,
-      );
-    }
-    const result = JSON.parse(raw) as GatewayDefaultDecisionModelServiceResponse;
-    return typeof result.model === 'string' && result.model.trim() ? result.model : null;
   }
 
   async execute(input: GatewayExecutionInput): Promise<GatewayExecutionResult> {

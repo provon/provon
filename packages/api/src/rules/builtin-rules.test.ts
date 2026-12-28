@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateRule } from '@provon/rules';
 import { GUARDRAIL_CATALOG } from '@provon/guardrails/catalog';
-import { BUILTIN_DIAGNOSTIC_RULES } from '@provon/diagnostics/rules/definitions';
+import { BUILTIN_CHECK_RULES } from '@provon/checks/rules/definitions';
 import { buildBuiltinRuleSet } from './builtin-rules.js';
 import { RULE_CAPABILITIES } from './capabilities.js';
 
@@ -11,11 +11,11 @@ const now = 1_700_000_000_000;
 describe('buildBuiltinRuleSet', () => {
   const builtin = buildBuiltinRuleSet(projectId, now);
 
-  it('covers every guardrail plugin and all five diagnosis families', () => {
+  it('covers every guardrail plugin and the built-in check rules', () => {
     const guardrailRules = builtin.rules.filter((r) => r.owner === 'guardrails');
-    const diagnosis = builtin.rules.filter((r) => r.owner === 'diagnosis');
+    const check = builtin.rules.filter((r) => r.owner === 'checks');
     expect(guardrailRules).toHaveLength(GUARDRAIL_CATALOG.length);
-    expect(diagnosis).toHaveLength(BUILTIN_DIAGNOSTIC_RULES.length);
+    expect(check).toHaveLength(BUILTIN_CHECK_RULES.length);
     expect(GUARDRAIL_CATALOG.length).toBe(17);
   });
 
@@ -28,7 +28,7 @@ describe('buildBuiltinRuleSet', () => {
     }
   });
 
-  it('enables only the curated high-precision guardrail seeds and keeps diagnosis enabled', () => {
+  it('enables only the curated high-precision guardrail seeds and keeps check enabled', () => {
     const guardrailRules = builtin.rules.filter((r) => r.owner === 'guardrails');
     const enabled = guardrailRules.filter((r) => r.rule.enabled === true).map((r) => r.rule.key);
     expect(enabled.sort()).toEqual(
@@ -38,8 +38,8 @@ describe('buildBuiltinRuleSet', () => {
     expect(
       guardrailRules.filter((r) => r.rule.enabled !== true).every((r) => r.rule.enabled === false),
     ).toBe(true);
-    const diagnosis = builtin.rules.filter((r) => r.owner === 'diagnosis');
-    expect(diagnosis.every((r) => r.rule.enabled === true)).toBe(true);
+    const check = builtin.rules.filter((r) => r.owner === 'checks');
+    expect(check.every((r) => r.rule.enabled === true)).toBe(true);
   });
 
   it('seeds the denylist with a validated catastrophic-command baseline', () => {
@@ -64,13 +64,13 @@ describe('buildBuiltinRuleSet', () => {
       expect(stored.revision).toBe(1);
     }
     const safety = builtin.rules.find((r) => r.rule.key === 'safety');
-    expect(safety?.rule.id.startsWith('dgrl')).toBe(true);
+    expect(safety?.rule.id.startsWith('ckrl')).toBe(true);
   });
 
   it('provides empty default family settings for both owners', () => {
     // Project-wide guardrail mode was removed; guardrail posture is per-rule.
     expect(builtin.familySettings['guardrails']).toEqual({});
-    expect(builtin.familySettings['diagnosis']).toEqual({});
+    expect(builtin.familySettings['checks']).toEqual({});
   });
 
   it('is deterministic for the same project and timestamp', () => {

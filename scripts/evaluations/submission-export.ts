@@ -1,4 +1,4 @@
-import type { FindingCandidate } from '../../packages/diagnostics/src/types.ts';
+import type { FindingCandidate } from '../../packages/checks/src/types.ts';
 
 /**
  * How evidence event ids are resolved before submission. The ATD trajectory
@@ -53,7 +53,7 @@ export interface AtdPredictedFinding {
   reason: string;
   evidence: Array<{ eventId: string; role?: 'anchor' | 'related' }>;
   /**
-   * The finding's diagnosis status: a strict `confirmed` conclusion, or an
+   * The finding's check status: a strict `confirmed` conclusion, or an
    * unclosed `lead` routed to the review queue and kept out of precision scoring.
    */
   status?: 'confirmed' | 'lead';

@@ -182,8 +182,8 @@ upload OTLP spans — see [OpenTelemetry](../tracing/opentelemetry.md).
 
 ## 6. Turn repetition into Findings and Memory
 
-- Enable a diagnostic rule under **Rules → Diagnostics**. After a conversation settles, diagnosis
-  clusters repeated same-kind issues into one **Finding** with an occurrence count. Healthy
+- Enable a [check rule](../checks/rules.md) under **Rules → Checks**. After a conversation settles, checks
+  cluster repeated same-kind issues into one **Finding** with an occurrence count. Healthy
   traffic producing no Finding is expected.
 - Enable a memory rule under **Rules → Memory** to extract durable conventions and preferences.
   Review them in **Memory**, then inject them into future sessions.
@@ -196,7 +196,7 @@ See [Findings](../findings/index.md), [Memory](../memory/index.md), and
 <CardGrid columns="2">
   <Card title="Rule blocks" icon="shield-check" desc="Inline test returns blocked; a real run returns deny or an audited would_block."/>
   <Card title="Evidence lands" icon="radar" desc="Sessions contains the run with the guard decision and a stable conversation id."/>
-  <Card title="Improvement starts" icon="stethoscope" desc="Repeated failures cluster into a Finding after diagnosis runs."/>
+  <Card title="Improvement starts" icon="stethoscope" desc="Repeated failures cluster into a Finding after check runs."/>
   <Card title="Context persists" icon="database" desc="Settled conversations produce cited memories you can review and inject."/>
 </CardGrid>
 

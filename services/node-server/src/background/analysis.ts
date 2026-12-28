@@ -1,10 +1,7 @@
-import {
-  executeDiagnosticTask,
-  shouldRetryDiagnosticTaskError,
-} from '@provon/api/diagnostics/task-handler';
-import type { LibsqlDiagnosticsQueue } from '../platform/libsql/queues/diagnostics.js';
-import type { DiagnosticRuleService } from '@provon/api/diagnostics/diagnostic-rule-service';
-import type { FindingWorkItemSyncService } from '@provon/diagnostics/work-items';
+import { executeCheckTask, shouldRetryCheckTaskError } from '@provon/api/checks/task-handler';
+import type { LibsqlChecksQueue } from '../platform/libsql/queues/checks.js';
+import type { CheckRuleService } from '@provon/api/checks/check-rule-service';
+import type { FindingWorkItemSyncService } from '@provon/checks/work-items';
 import type { SystemWorkspaceCatalog } from '@provon/tenancy/workspace-store';
 import type { BackgroundRuntimeConfig } from '../config/environment.js';
 import {
@@ -47,30 +44,27 @@ export function startFindingWorkItemSyncLoop(
   });
 }
 
-export function startDiagnosticsLoop(
-  diagnosticRuleService:
-    | Pick<DiagnosticRuleService, 'processJob' | 'processBackfillPage'>
-    | undefined,
-  queue: LibsqlDiagnosticsQueue | undefined,
-  config: BackgroundRuntimeConfig['diagnostics'],
+export function startChecksLoop(
+  checkRuleService: Pick<CheckRuleService, 'processJob' | 'processBackfillPage'> | undefined,
+  queue: LibsqlChecksQueue | undefined,
+  config: BackgroundRuntimeConfig['checks'],
   observer?: JobRuntimeObserver,
 ): PeriodicTaskHandle | null {
-  if (!queue || !diagnosticRuleService || config.intervalMs === 0) return null;
+  if (!queue || !checkRuleService || config.intervalMs === 0) return null;
   return startPeriodicTask({
     intervalMs: config.intervalMs,
     runImmediately: true,
-    onErrorLabel: '[diagnostics] tick failed',
+    onErrorLabel: '[checks] tick failed',
     tick: (_stopped, signal) =>
       runLeasedJobBatch({
         queue,
         maxConcurrency: config.batchSize,
         lockMs: config.lockMs,
         signal,
-        workerName: 'diagnostics',
+        workerName: 'checks',
         ...(observer ? { observer } : {}),
-        handle: (claim) =>
-          executeDiagnosticTask(claim.job, { diagnosticRuleService }, claim.attempts),
-        shouldRetry: shouldRetryDiagnosticTaskError,
+        handle: (claim) => executeCheckTask(claim.job, { checkRuleService }, claim.attempts),
+        shouldRetry: shouldRetryCheckTaskError,
         errorMessage,
       }),
   });

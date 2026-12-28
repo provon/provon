@@ -317,10 +317,20 @@ function ensureMainWindow(options: { show?: boolean } = {}): BrowserWindow {
   const allowPermission = (permission: string, origin: string) =>
     URL.parse(origin)?.origin === workbench &&
     ['clipboard-sanitized-write', 'fullscreen'].includes(permission);
-  ses.setPermissionRequestHandler((wc, permission, done) =>
-    done(allowPermission(permission, wc.getURL())),
+  ses.setPermissionRequestHandler((wc, permission, done, details) =>
+    done(
+      permission === 'notifications'
+        ? wc === contents &&
+            details.isMainFrame &&
+            URL.parse(details.requestingUrl)?.origin === workbench
+        : allowPermission(permission, wc.getURL()),
+    ),
   );
-  ses.setPermissionCheckHandler((_wc, permission, origin) => allowPermission(permission, origin));
+  ses.setPermissionCheckHandler((wc, permission, origin, details) =>
+    permission === 'notifications'
+      ? wc === contents && details.isMainFrame && URL.parse(origin)?.origin === workbench
+      : allowPermission(permission, origin),
+  );
 
   contents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(`${SHELL_SCHEME}:`)) return { action: 'deny' };
@@ -844,6 +854,7 @@ async function applyRemote(next: RemoteOrigins): Promise<void> {
     console.warn('[desktop] CLI setup:', errorMessage(error));
   }
   await ensureTerminalLauncher();
+  void ensureBundledTaskRunner();
   ensureMainWindow();
   await loadWorkbench();
   agents?.refresh();
@@ -853,6 +864,22 @@ async function applyRemote(next: RemoteOrigins): Promise<void> {
 async function prepareAppLauncher(): Promise<void> {
   await installLauncher({ ...launcherOptions(), launcher: cliLauncher });
   launcherReady = true;
+}
+
+/**
+ * Starts the bundled CLI's local task runner when this computer has connected
+ * agents. Idempotent: `runner start` returns the running process, and restarts a
+ * host left on an older bundled CLI after an app update.
+ */
+async function ensureBundledTaskRunner(): Promise<void> {
+  if (!launcherReady) return;
+  try {
+    const state = await stateStore.read();
+    if (state.agents.length === 0) return;
+    await cliRunner(cliLauncher)(['runner', 'start']);
+  } catch (error) {
+    console.warn('[desktop] task runner start:', errorMessage(error));
+  }
 }
 
 let terminalLauncherReady: Promise<void> | undefined;
@@ -964,6 +991,30 @@ function registerIpc(): void {
     if (!fromHostedWorkbench(event)) return { ok: false };
     agents?.open();
     return { ok: true };
+  });
+  ipcMain.handle('provon:runner:start', async (event) => {
+    if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
+    try {
+      await cliRunner(cliLauncher)(['runner', 'start']);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) };
+    }
+  });
+  ipcMain.handle('provon:source-folders:pick', async (event) => {
+    if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
+    if (!win || win.isDestroyed()) return { ok: false, error: 'Unavailable.' };
+    try {
+      const result = await dialog.showOpenDialog(win, {
+        title: 'Add source folders',
+        buttonLabel: 'Add',
+        properties: ['openDirectory', 'multiSelections', 'createDirectory'],
+      });
+      if (result.canceled) return { ok: true, paths: [] };
+      return { ok: true, paths: result.filePaths };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) };
+    }
   });
   ipcMain.handle('provon:agents:connections', async (event) => {
     if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
@@ -1083,6 +1134,7 @@ async function start(): Promise<void> {
     console.warn('[desktop] CLI setup:', (error as Error).message);
   }
   await ensureTerminalLauncher();
+  void ensureBundledTaskRunner();
 
   agents = createAgentWindowController({
     pageUrl: shellPageUrl(SHELL_PATHS.agents),

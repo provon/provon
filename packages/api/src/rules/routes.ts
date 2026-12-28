@@ -97,8 +97,8 @@ export function createRulesRoutes(options: RulesRoutesOptions): Hono {
         const settings = await service.putGuardrailsSettings(ctx.projectId, body as never);
         return c.json({ owner, settings });
       }
-      if (owner === 'diagnosis') {
-        const settings = await service.putDiagnosisSettings(
+      if (owner === 'checks') {
+        const settings = await service.putCheckSettings(
           ctx.projectId,
           body as { scheduling?: Record<string, unknown> },
         );

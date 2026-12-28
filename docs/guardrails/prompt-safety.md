@@ -55,15 +55,15 @@ flowchart TB
 recursion). Text models get a JSON verdict prompt; decision models get typed `choice` questions.
 Verdicts are content-hash cached unless `caching: false`.
 
-| Setting                                | Default                        | Meaning                                                                                                          |
-| -------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `model`                                | project default decision model | Checker route from **Settings → Models**; with neither model nor default, escalation follows the failure policy. |
-| `onCheckerError`                       | `closed`                       | `closed` blocks on unavailable/timeout/unparseable; `open` records and allows.                                   |
-| `checkerTimeoutMs`                     | `15000`                        | Hard abort timeout per call.                                                                                     |
-| `maxCheckerOutputTokens`               | `256`                          | Checker output cap.                                                                                              |
-| `caching`                              | `true`                         | Content-hash verdict cache.                                                                                      |
-| `scanUserMessages` / `scanToolResults` | —                              | Select inspected surfaces.                                                                                       |
-| `categories`                           | all                            | Allowlist restricting firing heuristics.                                                                         |
+| Setting                                | Default     | Meaning                                                                                                                               |
+| -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`                                | Auto Router | Checker route from **Settings → Models**; when Auto Router or the pinned model is unavailable, escalation follows the failure policy. |
+| `onCheckerError`                       | `closed`    | `closed` blocks on unavailable/timeout/unparseable; `open` records and allows.                                                        |
+| `checkerTimeoutMs`                     | `15000`     | Hard abort timeout per call.                                                                                                          |
+| `maxCheckerOutputTokens`               | `256`       | Checker output cap.                                                                                                                   |
+| `caching`                              | `true`      | Content-hash verdict cache.                                                                                                           |
+| `scanUserMessages` / `scanToolResults` | —           | Select inspected surfaces.                                                                                                            |
+| `categories`                           | all         | Allowlist restricting firing heuristics.                                                                                              |
 
 ### Untrusted tool results
 
@@ -78,9 +78,9 @@ Messages.
 `provon.guard.content-safety` (both directions, audit/block) classifies text with one LLM checker
 against the fixed taxonomy: `hate`, `harassment`, `sexual`, `violence`, `self-harm`, `weapons`,
 `illegal drugs`. It returns closed `{verdict, category}`; out-of-enum categories are discarded.
-Omitted model uses the project default decision model; with none, an unavailable verdict applies
-`onCheckerError`. Verdicts are cached unless disabled. Streaming is buffered per segment (same
-limits), so enforced blocks never leak partial bytes.
+An omitted model routes through Auto Router; when the model is unavailable, an unavailable verdict
+applies `onCheckerError`. Verdicts are cached unless disabled. Streaming is buffered per segment
+(same limits), so enforced blocks never leak partial bytes.
 
 ## Custom terms
 

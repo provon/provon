@@ -7,6 +7,7 @@ const docsRoot = resolve(repositoryRoot, 'docs');
 // every Markdown file inside must be indexed by llms.txt.
 const documentationSections = new Set([
   'api',
+  'checks',
   'cli',
   'connect',
   'findings',

@@ -3,11 +3,21 @@
   import { page } from '$app/state';
   import { replaceState } from '$app/navigation';
   import { apiClient } from '$lib/api/browser-client';
-  import { deleteMemory, listAllMemories, type MemoryRecord } from '$lib/api/memories';
+  import {
+    createMemory,
+    deleteMemory,
+    listAllMemories,
+    type MemoryKind,
+    type MemoryRecord,
+  } from '$lib/api/memories';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import { Label } from '$lib/components/ui/label';
+  import { Textarea } from '$lib/components/ui/textarea';
   import * as Tooltip from '$lib/components/ui/tooltip';
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
+  import * as Dialog from '$lib/components/ui/dialog';
   import EmptyState from '$lib/components/ui/empty-state/EmptyState.svelte';
   import EntityDataTable from '$lib/components/data-views/EntityDataTable.svelte';
   import ResizableDetailDrawer from '$lib/components/shell/ResizableDetailDrawer.svelte';
@@ -29,8 +39,9 @@
   import Brain from '@lucide/svelte/icons/brain';
   import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
   import Check from '@lucide/svelte/icons/check';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Clock from '@lucide/svelte/icons/clock';
-  import Gauge from '@lucide/svelte/icons/gauge';
+  import Plus from '@lucide/svelte/icons/plus';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Tag from '@lucide/svelte/icons/tag';
   import Tags from '@lucide/svelte/icons/tags';
@@ -40,7 +51,6 @@
   import { toast } from 'svelte-sonner';
   import {
     applyMemoryConsole,
-    confidenceFacetRows,
     countByStatus,
     kindFacetRows,
     parseStatusTab,
@@ -50,11 +60,6 @@
     type MemoryStatusTab,
   } from './memory-grouping';
   import {
-    MEMORY_CONFIDENCE_BUCKETS,
-    MEMORY_CONFIDENCE_BUCKET_LABELS,
-    MEMORY_CONFIDENCE_FACET_ID,
-    confidenceBucket,
-    formatConfidence,
     memoryKindBadgeVariant,
     memoryKindLabel,
     memoryPreview,
@@ -77,7 +82,6 @@
     { id: 'title', label: 'Title', defaultVisible: true, size: 180 },
     { id: 'topics', label: 'Topics', defaultVisible: true, size: 190 },
     { id: 'kind', label: 'Kind', defaultVisible: true, size: 160 },
-    { id: 'confidence', label: 'Confidence', defaultVisible: true, size: 100 },
     { id: 'updatedAt', label: 'Updated', defaultVisible: true, size: 140 },
     { id: 'createdAt', label: 'Created', defaultVisible: false, size: 140 },
   ];
@@ -87,7 +91,6 @@
     if (columnId === 'title') return Type;
     if (columnId === 'topics') return Tags;
     if (columnId === 'kind') return Tag;
-    if (columnId === 'confidence') return Gauge;
     if (columnId === 'updatedAt') return Clock;
     if (columnId === 'createdAt') return CalendarPlus;
     return Brain;
@@ -110,10 +113,16 @@
   let bulkDeleting = $state(false);
   let drawerMemory = $state<MemoryRecord | null>(null);
 
+  let createOpen = $state(false);
+  let creating = $state(false);
+  let createKind = $state<MemoryKind>('project_convention');
+  let createTitle = $state('');
+  let createContent = $state('');
+  let createError = $state('');
+
   const consoleFilters = $derived<MemoryConsoleState>({
     query: searchText,
     status: statusTab,
-    confidence: facetState[MEMORY_CONFIDENCE_FACET_ID] ?? [],
     kind: facetState[KIND_FACET_ID] ?? [],
   });
 
@@ -123,21 +132,8 @@
 
   const statusViews = $derived<PresetView[]>([
     { id: 'active', label: MEMORY_STATUS_LABELS.active, count: statusCounts.active },
-    { id: 'invalid', label: MEMORY_STATUS_LABELS.invalid, count: statusCounts.invalid },
+    { id: 'archived', label: MEMORY_STATUS_LABELS.archived, count: statusCounts.archived },
   ]);
-
-  const confidenceRows = $derived(confidenceFacetRows(memories, consoleFilters));
-
-  const confidenceOptions = $derived<FilterOption[]>(
-    MEMORY_CONFIDENCE_BUCKETS.map((bucket) => ({
-      value: bucket,
-      label: MEMORY_CONFIDENCE_BUCKET_LABELS[bucket],
-      count: confidenceRows.filter((memory) => confidenceBucket(memory.confidence) === bucket).length,
-    })).filter(
-      (option) =>
-        option.count > 0 || (facetState[MEMORY_CONFIDENCE_FACET_ID] ?? []).includes(option.value),
-    ),
-  );
 
   const kindRows = $derived(kindFacetRows(memories, consoleFilters));
   const kindOptions = $derived.by<FilterOption[]>(() => {
@@ -153,15 +149,9 @@
     })).filter((option) => option.count > 0 || selected.includes(option.value));
   });
 
-  const filterFacets = $derived([
-    { id: MEMORY_CONFIDENCE_FACET_ID, title: 'Confidence', options: confidenceOptions },
-    { id: KIND_FACET_ID, title: 'Kind', options: kindOptions },
-  ]);
+  const filterFacets = $derived([{ id: KIND_FACET_ID, title: 'Kind', options: kindOptions }]);
 
-  const activeFilterCount = $derived(
-    (facetState[MEMORY_CONFIDENCE_FACET_ID]?.length ?? 0) +
-      (facetState[KIND_FACET_ID]?.length ?? 0),
-  );
+  const activeFilterCount = $derived(facetState[KIND_FACET_ID]?.length ?? 0);
 
   const activeFilters = $derived(
     buildActiveFilterSummaries({
@@ -182,7 +172,7 @@
   );
 
   const hasSearchOrFacetFilters = $derived(Boolean(searchText.trim()) || activeFilterCount > 0);
-  const isInvalidTab = $derived(statusTab === 'invalid');
+  const isArchivedTab = $derived(statusTab === 'archived');
 
   const selectedMemories = $derived(memories.filter((memory) => selectedRowKeys.includes(memory.id)));
 
@@ -289,6 +279,39 @@
     drawerMemory = updated;
   }
 
+  function openCreateDialog(): void {
+    createKind = 'project_convention';
+    createTitle = '';
+    createContent = '';
+    createError = '';
+    createOpen = true;
+  }
+
+  async function submitCreate(): Promise<void> {
+    if (creating) return;
+    const content = createContent.trim();
+    if (content.length < 8) {
+      createError = 'Content must be at least 8 characters.';
+      return;
+    }
+    creating = true;
+    createError = '';
+    try {
+      await createMemory(apiClient.withProject(projectId), {
+        kind: createKind,
+        content,
+        title: createTitle.trim() ? createTitle.trim() : null,
+      });
+      createOpen = false;
+      toast.success('Memory added');
+      await refresh();
+    } catch (cause) {
+      createError = cause instanceof Error ? cause.message : 'Failed to add memory.';
+    } finally {
+      creating = false;
+    }
+  }
+
   async function deleteSelected(): Promise<void> {
     const targets = selectedMemories;
     const count = targets.length;
@@ -306,9 +329,9 @@
       selectedRowKeys = selectedRowKeys.filter((key) => !fulfilledIds.has(key));
       bulkDeleteOpen = false;
       if (failed === 0) {
-        toast.success(`${count} ${count === 1 ? 'memory' : 'memories'} forgotten`);
+        toast.success(`${count} ${count === 1 ? 'memory' : 'memories'} deleted`);
       } else {
-        toast.error(`${fulfilledIds.size} forgotten, ${failed} failed`, {
+        toast.error(`${fulfilledIds.size} deleted, ${failed} failed`, {
           description: 'Some memories could not be deleted. They remain selected for retry.',
         });
       }
@@ -372,6 +395,10 @@
           <SlidersHorizontal class="size-3.5" />
         {/snippet}
       </ToolbarChip>
+      <Button size="sm" class="h-7 shrink-0 gap-1.5 text-label" onclick={openCreateDialog}>
+        <Plus class="size-3.5" />
+        New memory
+      </Button>
     {/snippet}
   </PageToolbar>
 
@@ -408,9 +435,13 @@
           <EmptyState
             illustration="generic"
             title="No memory yet"
-            description="Enable the Memory extraction rule and settle a conversation to generate durable facts and preferences."
+            description="Enable the Memory extraction rule and settle a conversation, or add a statement your team wants every agent to know."
           >
             {#snippet actions()}
+              <Button size="sm" onclick={openCreateDialog}>
+                <Plus class="size-3.5" />
+                New memory
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -431,11 +462,11 @@
               <Button variant="outline" size="sm" onclick={clearAllFilters}>Clear filters</Button>
             {/snippet}
           </EmptyState>
-        {:else if isInvalidTab}
+        {:else if isArchivedTab}
           <EmptyState
             illustration="generic"
-            title="No inactive memories"
-            description="Memories you deactivate stay here for review and stop feeding the agent. Reactivate them anytime."
+            title="No archived memories"
+            description="Memories you archive stay here for review and stop feeding agents. Restore them anytime."
           >
             {#snippet actions()}
               <Button variant="outline" size="sm" onclick={clearStatusScope}>View active memories</Button>
@@ -445,7 +476,7 @@
           <EmptyState
             illustration="generic"
             title="No active memories"
-            description="Enable the Memory extraction rule and settle a conversation to generate durable facts and preferences."
+            description="Enable the Memory extraction rule and settle a conversation, or add a statement your team wants every agent to know."
           />
         {/if}
       {/snippet}
@@ -521,10 +552,6 @@
             <Badge variant={memoryKindBadgeVariant(memory.kind)}>
               {memoryKindLabel(memory.kind)}
             </Badge>
-          {:else if columnId === 'confidence'}
-            <span class="tabular-nums text-label text-muted-foreground">
-              {formatConfidence(memory.confidence)}
-            </span>
           {:else if columnId === 'updatedAt' || columnId === 'createdAt'}
             {@const timestamp = columnId === 'updatedAt' ? memory.updatedAt : memory.createdAt}
             <Tooltip.Provider delayDuration={200}>
@@ -572,7 +599,7 @@
         class="h-7 gap-1.5 rounded-lg text-label hover:bg-destructive/10 hover:text-destructive"
         onclick={() => (bulkDeleteOpen = true)}
       >
-        <Trash2 class="size-3.5" /> Forget
+        <Trash2 class="size-3.5" /> Delete
       </Button>
       <span class="mx-1 h-4 w-px bg-border"></span>
       <button
@@ -610,11 +637,10 @@
 <AlertDialog.Root bind:open={bulkDeleteOpen}>
   <AlertDialog.Content class="rounded-md border-border">
     <AlertDialog.Header>
-      <AlertDialog.Title>Forget {selectedMemories.length} {selectedMemories.length === 1 ? 'memory' : 'memories'}?</AlertDialog.Title>
+      <AlertDialog.Title>Delete {selectedMemories.length} {selectedMemories.length === 1 ? 'memory' : 'memories'}?</AlertDialog.Title>
       <AlertDialog.Description>
-        This permanently deletes the selected records and records deletion tombstones, so the exact
-        wording cannot be revived by extraction or another workspace sync. Reword a statement to keep a
-        related fact.
+        This permanently deletes the selected memories for everyone on the project. This cannot be
+        undone.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <div class="max-h-48 overflow-y-auto rounded-lg border border-border bg-muted/40 p-3">
@@ -632,8 +658,74 @@
         disabled={bulkDeleting}
         onclick={() => void deleteSelected()}
       >
-        {bulkDeleting ? 'Forgetting…' : 'Forget selected'}
+        {bulkDeleting ? 'Deleting…' : 'Delete selected'}
       </Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+<Dialog.Root bind:open={createOpen} onOpenChange={(open) => (createOpen = open)}>
+  <Dialog.Content class="w-[min(560px,calc(100vw-32px))] max-w-none">
+    <Dialog.Header>
+      <Dialog.Title>New memory</Dialog.Title>
+      <Dialog.Description>
+        Add a durable statement every teammate and agent on this project can reuse.
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="grid gap-3">
+      <div class="grid gap-1.5">
+        <Label for="new-memory-kind">Kind</Label>
+        <div class="relative">
+          <select
+            id="new-memory-kind"
+            class="h-8 w-full cursor-pointer appearance-none rounded-md border border-border/70 bg-background px-2 pr-7 text-label text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+            bind:value={createKind}
+          >
+            {#each MEMORY_KINDS as kind (kind)}
+              <option value={kind}>{memoryKindLabel(kind)}</option>
+            {/each}
+          </select>
+          <ChevronDown
+            class="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          />
+        </div>
+      </div>
+      <div class="grid gap-1.5">
+        <Label for="new-memory-title">Title</Label>
+        <Input
+          id="new-memory-title"
+          maxlength={160}
+          bind:value={createTitle}
+          placeholder="Optional short title"
+        />
+      </div>
+      <div class="grid gap-1.5">
+        <Label for="new-memory-content">Memory statement</Label>
+        <Textarea
+          id="new-memory-content"
+          rows={5}
+          maxlength={1000}
+          bind:value={createContent}
+          placeholder="A concise, self-contained statement an agent can act on."
+        />
+      </div>
+      {#if createError}
+        <p class="m-0 text-caption text-destructive">{createError}</p>
+      {/if}
+    </div>
+    <div class="flex items-center justify-end gap-1.5">
+      <Button
+        variant="ghost"
+        size="sm"
+        class="h-7 text-label text-muted-foreground"
+        disabled={creating}
+        onclick={() => (createOpen = false)}
+      >
+        Cancel
+      </Button>
+      <Button size="sm" class="h-7 text-label" disabled={creating} onclick={() => void submitCreate()}>
+        {creating ? 'Adding…' : 'Add memory'}
+      </Button>
+    </div>
+  </Dialog.Content>
+</Dialog.Root>

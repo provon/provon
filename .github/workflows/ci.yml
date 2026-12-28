@@ -29,7 +29,7 @@ jobs:
 
       - run: pnpm lint
 
-      - name: diagnostics detector capability matrix (adapter x detector reachability)
+      - name: checks detector capability matrix (adapter x detector reachability)
         run: pnpm check:detector-capability-matrix
 
       - run: pnpm build

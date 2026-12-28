@@ -56,7 +56,7 @@ describe('DuckDBTelemetryUsageQueryService', () => {
     expect(sql).toContain('FROM "metrics"');
     expect(sql).not.toContain('row_number() OVER');
     expect(sql).toContain('scope_name IS DISTINCT FROM');
-    expect(queries[0]?.params).toContain('provon.diagnostics');
+    expect(queries[0]?.params).toContain('provon.checks');
   });
 });
 

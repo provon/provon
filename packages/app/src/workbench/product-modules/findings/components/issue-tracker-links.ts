@@ -5,7 +5,7 @@ import type {
   LinearConnectorConfig,
   ProjectConnectorRecord,
 } from '@provon/connectors/types';
-import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
+import type { FindingWorkItemProvider } from '@provon/checks/work-items';
 
 /** Label Provon puts on every repair issue it creates (see FINDING_WORK_ITEM_LABELS). */
 const REPAIR_LABEL = 'provon-repair';

@@ -1,6 +1,6 @@
 import type { UpdateState } from './update-state.js';
 
-/** Classified failure shown by renderer-owned update indicators without raw diagnostics. */
+/** Classified failure shown by renderer-owned update indicators without raw checks. */
 export type UpdateFailureKind =
   | 'unavailable'
   | 'check'

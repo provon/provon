@@ -15,7 +15,7 @@ describe('rule contract vocabulary', () => {
     // Architectural invariant: the shared statement contract must not name any
     // owning capability domain. Ownership lives on RuleCapability/StoredRule.
     const source = readFileSync(fileURLToPath(new URL('./rule.ts', import.meta.url)), 'utf8');
-    expect(source).not.toMatch(/guardrail|diagnostic|memory|finding/i);
+    expect(source).not.toMatch(/guardrail|check|memory|finding/i);
   });
 });
 

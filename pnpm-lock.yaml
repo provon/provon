@@ -29,9 +29,9 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:packages/auth
-      '@provon/diagnostics':
+      '@provon/checks':
         specifier: workspace:*
-        version: link:packages/diagnostics
+        version: link:packages/checks
       '@provon/gateway':
         specifier: workspace:*
         version: link:packages/gateway
@@ -128,9 +128,9 @@ importers:
       '@provon/connectors':
         specifier: workspace:*
         version: link:../packages/connectors
-      '@provon/diagnostics':
+      '@provon/checks':
         specifier: workspace:*
-        version: link:../packages/diagnostics
+        version: link:../packages/checks
       '@provon/gateway':
         specifier: workspace:*
         version: link:../packages/gateway
@@ -143,6 +143,9 @@ importers:
       '@provon/observability':
         specifier: workspace:*
         version: link:../packages/observability
+      '@provon/tasks':
+        specifier: workspace:*
+        version: link:../packages/tasks
       '@provon/telemetry-schema':
         specifier: workspace:*
         version: link:../packages/telemetry-schema
@@ -321,9 +324,9 @@ importers:
       '@provon/connectors':
         specifier: workspace:*
         version: link:../connectors
-      '@provon/diagnostics':
+      '@provon/checks':
         specifier: workspace:*
-        version: link:../diagnostics
+        version: link:../checks
       '@provon/gateway':
         specifier: workspace:*
         version: link:../gateway
@@ -351,9 +354,15 @@ importers:
       '@provon/playground':
         specifier: workspace:*
         version: link:../playground
+      '@provon/questions':
+        specifier: workspace:*
+        version: link:../questions
       '@provon/rules':
         specifier: workspace:*
         version: link:../rules
+      '@provon/tasks':
+        specifier: workspace:*
+        version: link:../tasks
       '@provon/telemetry-schema':
         specifier: workspace:*
         version: link:../telemetry-schema
@@ -391,9 +400,9 @@ importers:
       '@provon/connectors':
         specifier: workspace:*
         version: link:../connectors
-      '@provon/diagnostics':
+      '@provon/checks':
         specifier: workspace:*
-        version: link:../diagnostics
+        version: link:../checks
       '@provon/gateway':
         specifier: workspace:*
         version: link:../gateway
@@ -415,6 +424,12 @@ importers:
       '@provon/playground':
         specifier: workspace:*
         version: link:../playground
+      '@provon/questions':
+        specifier: workspace:*
+        version: link:../questions
+      '@provon/tasks':
+        specifier: workspace:*
+        version: link:../tasks
       '@provon/telemetry-schema':
         specifier: workspace:*
         version: link:../telemetry-schema
@@ -556,7 +571,7 @@ importers:
         specifier: ^4.1.5
         version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@22.19.17)(typescript@6.0.3))(vite@8.0.10(@types/node@22.19.17)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
 
-  packages/diagnostics:
+  packages/checks:
     dependencies:
       '@provon/observability':
         specifier: workspace:*
@@ -689,9 +704,9 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:../auth
-      '@provon/diagnostics':
+      '@provon/checks':
         specifier: workspace:*
-        version: link:../diagnostics
+        version: link:../checks
       '@provon/gateway':
         specifier: workspace:*
         version: link:../gateway
@@ -710,9 +725,15 @@ importers:
       '@provon/playground':
         specifier: workspace:*
         version: link:../playground
+      '@provon/questions':
+        specifier: workspace:*
+        version: link:../questions
       '@provon/rules':
         specifier: workspace:*
         version: link:../rules
+      '@provon/tasks':
+        specifier: workspace:*
+        version: link:../tasks
       '@provon/tenancy':
         specifier: workspace:*
         version: link:../tenancy
@@ -860,7 +881,39 @@ importers:
         specifier: ^4.1.5
         version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@22.19.17)(typescript@6.0.3))(vite@8.0.10(@types/node@22.19.17)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
 
+  packages/questions:
+    dependencies:
+      uuid:
+        specifier: ^14.0.3
+        version: 14.0.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.17
+        version: 22.19.17
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.5
+        version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@22.19.17)(typescript@6.0.3))(vite@8.0.10(@types/node@22.19.17)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
+
   packages/rules:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.17
+        version: 22.19.17
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.5
+        version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@22.19.17)(typescript@6.0.3))(vite@8.0.10(@types/node@22.19.17)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
+
+  packages/tasks:
+    dependencies:
+      uuid:
+        specifier: ^14.0.3
+        version: 14.0.3
     devDependencies:
       '@types/node':
         specifier: ^22.19.17
@@ -970,9 +1023,9 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:../../packages/auth
-      '@provon/diagnostics':
+      '@provon/checks':
         specifier: workspace:*
-        version: link:../../packages/diagnostics
+        version: link:../../packages/checks
       '@provon/gateway':
         specifier: workspace:*
         version: link:../../packages/gateway
@@ -1082,9 +1135,9 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:../../packages/auth
-      '@provon/diagnostics':
+      '@provon/checks':
         specifier: workspace:*
-        version: link:../../packages/diagnostics
+        version: link:../../packages/checks
       '@provon/gateway':
         specifier: workspace:*
         version: link:../../packages/gateway
@@ -9436,7 +9489,7 @@ snapshots:
       obug: 2.1.1
       std-env: 4.1.0
       tinyrainbow: 3.1.0
-      vitest: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@25.6.0)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@25.6.0)(typescript@6.0.3))(vite@8.0.10(@types/node@25.6.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
+      vitest: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@22.19.17)(typescript@6.0.3))(vite@8.0.10(@types/node@22.19.17)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
 
   '@vitest/expect@4.1.5':
     dependencies:

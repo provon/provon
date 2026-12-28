@@ -39,11 +39,6 @@ export type GuardrailSample = {
 /** Injected model capabilities, never HTTP, persistence or gateway state. */
 export interface GuardrailCheckServices {
   invokeModel?: InvokeGuardrailModel;
-  /**
-   * Resolves the project's default decision model for rules that do not name
-   * one. Model-backed rules default to the decision model.
-   */
-  resolveDefaultModel?: () => Promise<string | null>;
   verdictCache?: BoundedVerdictCache<CachedGuardrailVerdict>;
   resolveContextWindow: (model: string) => Promise<number | null>;
   signal?: AbortSignal;

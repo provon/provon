@@ -344,7 +344,7 @@ describe('update prompts', () => {
     });
   });
 
-  it('keeps raw download diagnostics inside the collapsible technical details', async () => {
+  it('keeps raw download checks inside the collapsible technical details', async () => {
     const f = fixture();
     const failure: UpdateState = {
       phase: 'error',
@@ -388,7 +388,7 @@ describe('update prompts', () => {
 });
 
 describe('updateFailureCopy', () => {
-  it('classifies permission, busy and install failures without embedding diagnostics', () => {
+  it('classifies permission, busy and install failures without embedding checks', () => {
     const permission = updateFailureCopy({
       phase: 'error',
       failedOperation: 'download',

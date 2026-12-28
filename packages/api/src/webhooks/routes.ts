@@ -33,7 +33,7 @@ export function createWebhookRoutes(options: WebhookRoutesOptions): Hono {
     return (
       requireApiKeyCapabilityOrProjectPermission(
         requestContext,
-        access === 'read' ? 'diagnostics:read' : 'diagnostics:write',
+        access === 'read' ? 'checks:read' : 'checks:write',
         access === 'read' ? 'project:read' : 'project:update',
       ) ?? requestContext
     );

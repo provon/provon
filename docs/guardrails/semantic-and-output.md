@@ -29,7 +29,7 @@ flowchart LR
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `id`             | Unique non-empty policy id; stored as match category.                                                                           |
 | `action`         | `audit`/`block`; `transform` rejected `400` (whole candidate required).                                                         |
-| `model`          | Text/decision route from **Settings → Models**; empty = project default decision model; checker calls skip guardrails.          |
+| `model`          | Text/decision route from **Settings → Models**; unset = Auto Router; checker calls skip guardrails.                             |
 | `policy`         | Admin-written policy text handed to the checker verbatim.                                                                       |
 | `directions`     | `input`, `output`, or both (default both).                                                                                      |
 | `categories`     | Closed category list for the checker.                                                                                           |

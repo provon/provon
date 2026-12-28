@@ -17,7 +17,7 @@ import { MODEL_TOKENS_METER } from '../usage/model-token-fact.js';
  * sum to `units`; every other meter keeps them NULL. The same CHECK is
  * declared on both tables because sums preserve the per-fact invariant.
  */
-const METER_CHECK_SQL = sql`meter in ('gateway_requests', 'telemetry_records', 'diagnosis_runs', 'model_tokens', 'storage_byte_days')`;
+const METER_CHECK_SQL = sql`meter in ('gateway_requests', 'telemetry_records', 'check_runs', 'model_tokens', 'storage_byte_days')`;
 
 function tokenUsageCheck(
   tableName: string,

@@ -11,6 +11,7 @@
  */
 
 import {
+  AUTO_ROUTER_MODEL,
   findGatewayModelSelectionOption,
   type GatewayModelOption,
 } from '$lib/gateway/provider-catalog';
@@ -26,17 +27,17 @@ export const MODEL_BACKED_RULE_IDS: readonly GuardrailRuleId[] = [
   'semantic',
 ];
 
-export type ModelCoverageProblem = 'missing' | 'unavailable' | 'unresolved' | 'unknown';
+export type ModelCoverageProblem = 'unavailable' | 'unresolved' | 'unknown';
 
 export interface GuardrailModelRef {
   rule: GuardrailRuleId;
-  /** Effective route after falling back to the project default. */
+  /** Effective route; an unset rule or policy model resolves to Auto Router. */
   value: string;
   /** Human-readable model name for chips/tooltips. */
   label: string;
   providerLabel?: string;
-  /** The rule/policy did not name a model, so the project default was used. */
-  usesDefault: boolean;
+  /** The rule/policy did not name a model, so Auto Router is used. */
+  usesAuto: boolean;
   /** Whether the resolved model is currently runnable. */
   ready: boolean;
   problem?: ModelCoverageProblem;
@@ -67,8 +68,6 @@ export interface GuardrailModelCoverage {
   readyModelCount: number;
   /** Whether the Auto Router route itself is ready. */
   autoRouterReady: boolean;
-  defaultModel: string;
-  defaultModelLabel: string;
   /** Enabled model-backed rules that currently run model checks. */
   demandRuleCount: number;
   /** Active rules with a definite model gap. */
@@ -80,24 +79,16 @@ export interface ComputeGuardrailModelCoverageInput {
   options: readonly GatewayModelOption[];
   /** Both selection manifests loaded successfully. */
   manifestsLoaded: boolean;
-  defaultCheckerModel: string;
   ruleStates: Readonly<Record<GuardrailRuleId, RuleState>>;
   semanticPolicies: readonly SemanticPolicyDraft[];
 }
 
-const DEFINITE_PROBLEMS: ReadonlySet<ModelCoverageProblem> = new Set([
-  'missing',
-  'unavailable',
-  'unresolved',
-]);
+const DEFINITE_PROBLEMS: ReadonlySet<ModelCoverageProblem> = new Set(['unavailable', 'unresolved']);
 
 export function computeGuardrailModelCoverage(
   input: ComputeGuardrailModelCoverageInput,
 ): GuardrailModelCoverage {
   const { options, manifestsLoaded, ruleStates, semanticPolicies } = input;
-  const defaultModel = input.defaultCheckerModel.trim();
-  const defaultOption = findGatewayModelSelectionOption(options, defaultModel);
-  const defaultModelLabel = defaultOption?.modelLabel || defaultOption?.model || defaultModel;
 
   const readyModelCount = options.filter(
     (option) => option.available !== false && option.source !== 'auto-router',
@@ -113,11 +104,7 @@ export function computeGuardrailModelCoverage(
 
   for (const rule of MODEL_BACKED_RULE_IDS) {
     const state = ruleStates[rule];
-    const refs = collectRefs(rule, state, semanticPolicies, {
-      options,
-      manifestsLoaded,
-      defaultModel,
-    });
+    const refs = collectRefs(rule, state, semanticPolicies, { options, manifestsLoaded });
     const active = isRuleActive(rule, state, semanticPolicies);
     const gaps = refs.filter((ref) => ref.problem && DEFINITE_PROBLEMS.has(ref.problem));
     const unknown = refs.some((ref) => ref.problem === 'unknown');
@@ -126,10 +113,7 @@ export function computeGuardrailModelCoverage(
       if (gaps.length > 0) gapRuleIds.push(rule);
       if (unknown) hasUnknown = true;
     }
-    byRule[rule] = buildRuleCoverage(rule, active, refs, gaps, {
-      defaultModel,
-      defaultModelLabel,
-    });
+    byRule[rule] = buildRuleCoverage(rule, active, refs, gaps);
   }
 
   let status: GuardrailModelCoverageStatus;
@@ -142,8 +126,6 @@ export function computeGuardrailModelCoverage(
     status,
     readyModelCount,
     autoRouterReady,
-    defaultModel,
-    defaultModelLabel,
     demandRuleCount,
     gapRuleIds,
     byRule,
@@ -197,7 +179,6 @@ export function selectGuardrailModelStack(
 interface ResolveContext {
   options: readonly GatewayModelOption[];
   manifestsLoaded: boolean;
-  defaultModel: string;
 }
 
 function collectRefs(
@@ -223,31 +204,18 @@ function resolveRef(
   context: ResolveContext,
 ): GuardrailModelRef {
   const explicit = typeof explicitValue === 'string' ? explicitValue.trim() : '';
-  const usesDefault = explicit === '';
-  const value = explicit || context.defaultModel;
-
-  if (!value) {
-    // An empty default is only a definite gap when both manifests actually
-    // loaded; a failed read leaves the default unknown, never a false alarm.
-    return {
-      rule,
-      value: '',
-      label: '',
-      usesDefault,
-      ready: false,
-      problem: context.manifestsLoaded ? 'missing' : 'unknown',
-    };
-  }
+  const usesAuto = explicit === '' || explicit.toLowerCase() === AUTO_ROUTER_MODEL;
+  const value = usesAuto ? AUTO_ROUTER_MODEL : explicit;
 
   const option = findGatewayModelSelectionOption(context.options, value);
   if (!option) {
     return {
       rule,
       value,
-      label: shortModelLabel(value),
-      usesDefault,
+      label: usesAuto ? 'Auto' : shortModelLabel(value),
+      usesAuto,
       ready: false,
-      problem: context.manifestsLoaded ? 'unresolved' : 'unknown',
+      problem: context.manifestsLoaded ? (usesAuto ? 'unavailable' : 'unresolved') : 'unknown',
     };
   }
 
@@ -257,7 +225,7 @@ function resolveRef(
     value: option.value,
     label: option.modelLabel || option.model || value,
     providerLabel: option.providerLabel || undefined,
-    usesDefault,
+    usesAuto,
     ready,
     ...(ready ? {} : { problem: 'unavailable' as const }),
   };
@@ -278,10 +246,9 @@ function buildRuleCoverage(
   active: boolean,
   refs: GuardrailModelRef[],
   gaps: GuardrailModelRef[],
-  defaults: { defaultModel: string; defaultModelLabel: string },
 ): RuleModelCoverage {
   const activeGaps = active ? gaps : [];
-  const chip = buildChip(rule, active, refs, activeGaps, defaults);
+  const chip = buildChip(rule, active, refs, activeGaps);
   return {
     rule,
     active,
@@ -289,7 +256,7 @@ function buildRuleCoverage(
     gaps: activeGaps,
     chipLabel: chip.label,
     chipTone: chip.tone,
-    detail: buildDetail(rule, refs, activeGaps, defaults),
+    detail: buildDetail(refs, activeGaps),
   };
 }
 
@@ -298,7 +265,6 @@ function buildChip(
   active: boolean,
   refs: GuardrailModelRef[],
   gaps: GuardrailModelRef[],
-  defaults: { defaultModel: string; defaultModelLabel: string },
 ): { label: string | null; tone: RuleModelChipTone } {
   if (refs.length === 0) return { label: null, tone: 'neutral' };
 
@@ -309,7 +275,7 @@ function buildChip(
   }
 
   const usable = refs.filter((ref) => ref.problem !== 'unknown');
-  const allDefault = refs.every((ref) => ref.usesDefault && ref.ready);
+  const allAuto = refs.every((ref) => ref.usesAuto && ref.ready);
   const distinctValues = new Set(usable.map((ref) => ref.value));
 
   if (rule === 'semantic' && refs.length > 1) {
@@ -318,8 +284,8 @@ function buildChip(
     }
   }
 
-  if (allDefault && defaults.defaultModel) {
-    return { label: 'Default', tone: 'neutral' };
+  if (allAuto) {
+    return { label: 'Auto', tone: 'neutral' };
   }
 
   const single = usable[0];
@@ -332,42 +298,32 @@ function buildChip(
 }
 
 function gapChipLabel(refs: GuardrailModelRef[]): string {
-  const missing = refs.find((ref) => ref.problem === 'missing');
-  if (missing) return 'No model';
   const unavailable = refs.find(
     (ref) => ref.problem === 'unavailable' || ref.problem === 'unresolved',
   );
   return unavailable?.label || 'Unavailable model';
 }
 
-function buildDetail(
-  rule: GuardrailRuleId,
-  refs: GuardrailModelRef[],
-  gaps: GuardrailModelRef[],
-  defaults: { defaultModel: string; defaultModelLabel: string },
-): string {
+function buildDetail(refs: GuardrailModelRef[], gaps: GuardrailModelRef[]): string {
   if (gaps.length > 0) {
-    const problem = gaps[0]?.problem;
-    if (problem === 'missing') {
-      return 'No checker model is configured and the project default is not set.';
+    const gap = gaps[0]!;
+    if (gap.usesAuto) {
+      return 'Auto Router is not ready. Enable it and connect a compatible model.';
     }
-    if (problem === 'unavailable') {
-      return `The checker model ${gaps[0]?.label ?? ''} is not available. Check its provider credentials.`;
+    if (gap.problem === 'unavailable') {
+      return `The checker model ${gap.label} is not available. Check its provider credentials.`;
     }
-    if (problem === 'unresolved') {
-      return `The selected checker model ${gaps[0]?.label ?? ''} is not in the current model list.`;
+    if (gap.problem === 'unresolved') {
+      return `The selected checker model ${gap.label} is not in the current model list.`;
     }
   }
-  const explicit = refs.find((ref) => !ref.usesDefault);
+  const explicit = refs.find((ref) => !ref.usesAuto);
   if (explicit) {
     return explicit.providerLabel
       ? `Checker model: ${explicit.label} (${explicit.providerLabel})`
       : `Checker model: ${explicit.label}`;
   }
-  if (defaults.defaultModelLabel) {
-    return `Uses the project default checker model: ${defaults.defaultModelLabel}.`;
-  }
-  return 'Uses the project default checker model.';
+  return 'Uses Auto Router.';
 }
 
 function shortModelLabel(value: string): string {

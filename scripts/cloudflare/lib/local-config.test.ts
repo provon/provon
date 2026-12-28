@@ -13,7 +13,7 @@ describe('materializeWorkerConfigs', () => {
       const config: TomlTable = {
         name: `${prefix}api`,
         services: [{ binding: 'PROVON_GATEWAY_RUNTIME', service: `${prefix}gateway` }],
-        durable_objects: { bindings: [{ name: 'STATE', script_name: `${prefix}diagnostics` }] },
+        durable_objects: { bindings: [{ name: 'STATE', script_name: `${prefix}checks` }] },
         d1_databases: [{ binding: 'DB', database_name: `${prefix}meta`, database_id: 'test-id' }],
         r2_buckets: [{ binding: 'BLOBS', bucket_name: `${prefix}blobs` }],
         queues: { producers: [{ binding: 'INGEST', queue: `${prefix}ingest` }] },

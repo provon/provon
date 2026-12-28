@@ -63,6 +63,14 @@ export interface DesktopUpdateBridge {
 export interface DesktopHost {
   readonly platform: string;
   openAgentManager(): Promise<void> | void;
+  /** Starts the bundled CLI's local task runner on this computer. */
+  taskRunner?: {
+    start(): Promise<void>;
+  };
+  /** Opens a native folder picker on this computer and returns the chosen paths. */
+  sourceFolders?: {
+    pick(): Promise<string[]>;
+  };
   /**
    * Agents whose Provon integration is currently installed on this computer,
    * read from the local hook and plugin configuration.
@@ -100,6 +108,8 @@ interface DesktopHostWindow {
     agentConnections?: unknown;
     onAgentConnectionsChanged?: unknown;
     agentManager?: unknown;
+    taskRunner?: unknown;
+    sourceFolders?: unknown;
     signInWithProvider?: unknown;
     connectProvider?: unknown;
     prepareSignOut?: unknown;
@@ -115,6 +125,8 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
     agentConnections?: unknown;
     onAgentConnectionsChanged?: unknown;
     agentManager?: unknown;
+    taskRunner?: unknown;
+    sourceFolders?: unknown;
     signInWithProvider?: unknown;
     connectProvider?: unknown;
     prepareSignOut?: unknown;
@@ -149,6 +161,8 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
       ? (candidate.prepareSignOut as () => unknown)
       : undefined;
   const agentManager = normalizeAgentManagerBridge(candidate.agentManager);
+  const taskRunner = normalizeTaskRunnerBridge(candidate.taskRunner);
+  const sourceFolders = normalizeSourceFolderPicker(candidate.sourceFolders);
   const updates = normalizeUpdateBridge(candidate.updates);
   return {
     platform:
@@ -173,6 +187,8 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
         }
       : {}),
     ...(agentManager ? { agentManager } : {}),
+    ...(taskRunner ? { taskRunner } : {}),
+    ...(sourceFolders ? { sourceFolders } : {}),
     ...(signInWithProvider
       ? {
           signInWithProvider: (
@@ -291,6 +307,35 @@ function normalizeUpdateBridge(value: unknown): DesktopUpdateBridge | undefined 
         if (normalized !== undefined) listener(normalized);
       });
       return typeof unsubscribe === 'function' ? (unsubscribe as () => void) : () => {};
+    },
+  };
+}
+
+function normalizeTaskRunnerBridge(value: unknown): DesktopHost['taskRunner'] {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as { start?: unknown };
+  if (typeof candidate.start !== 'function') return undefined;
+  const start = candidate.start as () => unknown;
+  return {
+    start: async () => {
+      await start();
+    },
+  };
+}
+
+function normalizeSourceFolderPicker(value: unknown): DesktopHost['sourceFolders'] {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as { pick?: unknown };
+  if (typeof candidate.pick !== 'function') return undefined;
+  const pick = candidate.pick as () => unknown;
+  return {
+    pick: async () => {
+      const paths = await pick();
+      return Array.isArray(paths)
+        ? paths
+            .filter((path): path is string => typeof path === 'string' && path.trim().length > 0)
+            .map((path) => path.trim())
+        : [];
     },
   };
 }

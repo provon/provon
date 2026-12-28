@@ -5,7 +5,7 @@ import {
   getFindingStats,
   listFindings,
   type ListFindingsParams,
-} from '$lib/api/diagnostics';
+} from '$lib/api/checks';
 import {
   defaultTimeRange,
   normalizeTimeRangeValue,
@@ -16,9 +16,9 @@ import {
   FINDING_TRACKERS,
   type FindingQueue,
   type FindingTracker,
-} from '@provon/diagnostics/findings/store';
-import { FINDING_SEVERITIES, type FindingSeverity } from '@provon/diagnostics/types';
-import { FINDING_STAGES, type FindingStage } from '@provon/diagnostics/taxonomy/finding-types';
+} from '@provon/checks/findings/store';
+import { FINDING_SEVERITIES, type FindingSeverity } from '@provon/checks/types';
+import { FINDING_STAGES, type FindingStage } from '@provon/checks/taxonomy/finding-types';
 import type { Load } from '@sveltejs/kit';
 import { parseMinConfidence } from '../../../../components/finding-cluster-model';
 
@@ -28,7 +28,7 @@ const FINDING_STAGE_VALUES = new Set<FindingStage>(FINDING_STAGES);
 const FINDING_TRACKER_VALUES = new Set<FindingTracker>(FINDING_TRACKERS);
 
 export const load = (async ({ parent, depends, fetch, url }) => {
-  depends('provon:diagnostics');
+  depends('provon:checks');
 
   const { projectId, projectSlug } = (await parent()) as {
     projectId: string;
@@ -87,10 +87,10 @@ export const load = (async ({ parent, depends, fetch, url }) => {
         error: cause instanceof Error ? cause.message : 'Failed to load finding statistics.',
       })),
     getRulesDocument(client)
-      .then((document) => ({ rules: document.diagnosis.rules, error: null }))
+      .then((document) => ({ rules: document.checks.rules, error: null }))
       .catch((cause: unknown) => ({
         rules: [],
-        error: cause instanceof Error ? cause.message : 'Failed to load diagnostic controls.',
+        error: cause instanceof Error ? cause.message : 'Failed to load check controls.',
       })),
   ]);
 
@@ -111,8 +111,8 @@ export const load = (async ({ parent, depends, fetch, url }) => {
     initialFindingFilterCountsError: countsResult.error,
     initialFindingStats: statsResult.stats,
     initialFindingStatsError: statsResult.error,
-    initialDiagnosticRules: controlsResult.rules,
-    initialDiagnosticControlsError: controlsResult.error,
+    initialCheckRules: controlsResult.rules,
+    initialCheckControlsError: controlsResult.error,
     scrollMode: 'contained' as const,
   };
 }) satisfies Load<Record<string, string>>;

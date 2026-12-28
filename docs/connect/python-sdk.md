@@ -248,30 +248,30 @@ processes.
 `client.memories` mirrors the memory routes:
 
 ```python
-baseline = client.memories.context(layer="baseline")
-recall = client.memories.context(layer="recall", query=user_prompt)
-if recall.context:
-    inject_additional_context(recall.context)
+context = client.memories.context(limit=40)
+if context.context:
+    inject_additional_context(context.context)
 
 page = client.memories.list(kind="workflow", status="active")
 if page.memories:
-    client.memories.update(page.memories[0].id, status="invalid")
+    client.memories.update(page.memories[0].id, status="archived")
+created = client.memories.create(
+    kind="workflow", content="Run pnpm release after CI is green."
+)
 ```
 
 | Method    | Route                           |
 | --------- | ------------------------------- |
 | `context` | `GET /v1/memories/context`      |
 | `list`    | `GET /v1/memories`              |
-| `search`  | `GET /v1/memories/search`       |
-| `sync`    | `POST /v1/memories/sync`        |
+| `create`  | `POST /v1/memories`             |
 | `get`     | `GET /v1/memories/:memoryId`    |
 | `update`  | `PATCH /v1/memories/:memoryId`  |
 | `delete`  | `DELETE /v1/memories/:memoryId` |
 
-`context` defaults to `layer="recall"`, `limit=8` for recall, truncates `query`
-to 200 characters and defaults the request timeout to 4 seconds. `sync` accepts
-`MemorySyncEntry` values or wire dicts; `update` accepts keyword-only
-`content`, `title` (`None` clears the title) and `status`. Pass
+`context` accepts an optional `limit` and defaults the request timeout to 4 seconds. `create`
+accepts keyword-only `kind`, `content`, optional `title` and `topics`; `update` accepts
+keyword-only `kind`, `content`, `title` (`None` clears the title), `topics` and `status`. Pass
 `project_id="proj_1"` for the project-qualified route. Responses are strictly
 validated; API and transport errors raise `ProvonError`.
 

@@ -75,9 +75,9 @@ describe('globToRegExp forbidden-input patterns', () => {
   });
 
   it('escapes literal regex metacharacters such as dots', () => {
-    const pattern = globToRegExp('packages/api/dist/diagnostics/services.js');
-    expect(pattern.test('packages/api/dist/diagnostics/services.js')).toBe(true);
-    expect(pattern.test('packages/api/dist/diagnostics/servicesXjs')).toBe(false);
+    const pattern = globToRegExp('packages/api/dist/checks/services.js');
+    expect(pattern.test('packages/api/dist/checks/services.js')).toBe(true);
+    expect(pattern.test('packages/api/dist/checks/servicesXjs')).toBe(false);
   });
 });
 

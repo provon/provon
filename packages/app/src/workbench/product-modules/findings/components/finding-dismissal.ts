@@ -1,4 +1,4 @@
-import type { FindingDismissalReason } from '@provon/diagnostics/types';
+import type { FindingDismissalReason } from '@provon/checks/types';
 
 export interface FindingDismissalOption {
   value: FindingDismissalReason;

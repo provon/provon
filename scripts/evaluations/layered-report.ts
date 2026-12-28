@@ -1,11 +1,11 @@
-import type { DiagnosisStageCounters } from '../../packages/diagnostics/src/diagnosis/telemetry.ts';
+import type { CheckStageCounters } from '../../packages/checks/src/check/telemetry.ts';
 import type { AtdSubmissionEntry } from './submission-export.js';
 import type { BenchmarkScoreLike } from './scorer-client.js';
 
 /**
  * Layered publication metrics for the ATD runner.
  *
- * The diagnosis funnel has four publication layers:
+ * The check funnel has four publication layers:
  *
  *   candidate — signals that entered the gate (rule + model-discovered);
  *   verified  — candidates that cleared the mechanical gate;
@@ -50,7 +50,7 @@ export interface LayeredReport {
 export function buildLayeredReport(
   submissions: readonly AtdSubmissionEntry[],
   score: BenchmarkScoreLike,
-  funnel: DiagnosisStageCounters,
+  funnel: CheckStageCounters,
 ): LayeredReport {
   const byCaseId = new Map(submissions.map((entry) => [entry.caseId, entry]));
 

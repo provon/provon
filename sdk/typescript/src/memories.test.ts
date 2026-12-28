@@ -47,42 +47,37 @@ function memoryRecord(overrides: Record<string, unknown> = {}): Record<string, u
   return {
     id: 'mmem_1',
     projectId: 'proj_1',
-    ruleId: 'rule_1',
     kind: 'workflow',
     status: 'active',
     content: 'Run the release steps in order.',
     title: 'Release',
     topics: ['release'],
-    confidence: 0.9,
     fingerprint: 'fp_1',
     citations: [{ conversationId: 'conv_1' }],
     createdAt: 1_700_000_000_000,
     updatedAt: 1_700_000_000_001,
-    revision: 3,
     ...overrides,
   };
 }
 
 describe('memories', () => {
-  it('context 发送默认参数、解析记录并支持 projectId 限定路由', async () => {
+  it('context 支持 limit 与 projectId 限定路由', async () => {
     const { provon, requests } = createClient(() =>
       jsonResponse({ context: 'framed context', memories: [memoryRecord()] }),
     );
-    const context = await provon.memories.context({ query: '  deploy steps  ' });
+    const context = await provon.memories.context({ limit: 20 });
     const url = new URL(requests[0]!.url);
     expect(url.pathname).toBe('/v1/memories/context');
-    expect(url.searchParams.get('layer')).toBe('recall');
-    expect(url.searchParams.get('q')).toBe('deploy steps');
-    expect(url.searchParams.get('limit')).toBe('8');
+    expect(url.searchParams.get('limit')).toBe('20');
+    expect(url.searchParams.get('layer')).toBeNull();
     expect(context.context).toBe('framed context');
     expect(context.memories).toHaveLength(1);
     expect(context.memories[0]).toMatchObject({ id: 'mmem_1', kind: 'workflow', title: 'Release' });
 
-    await provon.memories.context({ layer: 'baseline' }, { projectId: 'proj 1' });
-    const baselineUrl = new URL(requests[1]!.url);
-    expect(baselineUrl.pathname).toBe('/v1/projects/proj%201/memories/context');
-    expect(baselineUrl.searchParams.get('layer')).toBe('baseline');
-    expect(baselineUrl.searchParams.get('limit')).toBeNull();
+    await provon.memories.context({}, { projectId: 'proj 1' });
+    const projectUrl = new URL(requests[1]!.url);
+    expect(projectUrl.pathname).toBe('/v1/projects/proj%201/memories/context');
+    expect(projectUrl.searchParams.get('limit')).toBeNull();
   });
 
   it('context 对空结果返回 null context，并对 API 错误抛出异常', async () => {
@@ -102,13 +97,13 @@ describe('memories', () => {
     });
 
     const invalid = createClient(() => jsonResponse({ context: null, memories: [] }));
-    await expect(
-      invalid.provon.memories.context({ layer: 'recent' as never }),
-    ).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(invalid.provon.memories.context({ limit: 0 })).rejects.toMatchObject({
+      code: 'invalid_request',
+    });
     expect(invalid.requests).toHaveLength(0);
   });
 
-  it('list 与 search 映射查询参数并解析列表', async () => {
+  it('list 映射查询参数并解析列表', async () => {
     const { provon, requests } = createClient(() =>
       jsonResponse({ memories: [memoryRecord({ title: undefined })] }),
     );
@@ -128,44 +123,31 @@ describe('memories', () => {
     expect(listUrl.searchParams.get('offset')).toBe('10');
     expect(list.memories[0]?.title).toBeUndefined();
 
-    await provon.memories.search({ kind: 'workflow', query: 'deploy' }, { projectId: 'proj_1' });
-    const searchUrl = new URL(requests[1]!.url);
-    expect(searchUrl.pathname).toBe('/v1/projects/proj_1/memories/search');
-    expect(searchUrl.searchParams.get('kind')).toBe('workflow');
-    expect(searchUrl.searchParams.get('q')).toBe('deploy');
-
     await expect(provon.memories.list({ status: 'gone' as never })).rejects.toMatchObject({
       code: 'invalid_request',
     });
   });
 
-  it('sync、get、update、delete 对应各自 HTTP 方法与路径', async () => {
-    const recorder: CapturedRequest[] = [];
+  it('create、get、update、delete 对应各自 HTTP 方法与路径', async () => {
     const { provon, requests } = createClient((request) => {
-      recorder.push(request);
-      if (request.url.includes('/sync')) {
-        return jsonResponse({
-          created: 1,
-          updated: 0,
-          upserted: 1,
-          synced: [{ id: 'mmem_1', fingerprint: 'fp_1' }],
-          tombstonedFingerprints: [],
-          conflictedFingerprints: [],
-        });
-      }
       if (request.method === 'DELETE') return jsonResponse({ deleted: true });
       return jsonResponse({ memory: memoryRecord() });
     });
 
-    const synced = await provon.memories.sync({
-      entries: [{ kind: 'workflow', content: 'Run the release steps in order.' }],
+    const created = await provon.memories.create({
+      kind: 'workflow',
+      content: 'Run the release steps in order.',
+      title: 'Release',
+      topics: ['release'],
     });
-    expect(synced).toMatchObject({ created: 1, updated: 0, upserted: 1 });
-    expect(synced.synced).toEqual([{ id: 'mmem_1', fingerprint: 'fp_1' }]);
+    expect(created.id).toBe('mmem_1');
     expect(requests[0]!.method).toBe('POST');
-    expect(new URL(requests[0]!.url).pathname).toBe('/v1/memories/sync');
+    expect(new URL(requests[0]!.url).pathname).toBe('/v1/memories');
     expect(requests[0]!.body).toEqual({
-      entries: [{ kind: 'workflow', content: 'Run the release steps in order.' }],
+      kind: 'workflow',
+      content: 'Run the release steps in order.',
+      title: 'Release',
+      topics: ['release'],
     });
 
     const fetched = await provon.memories.get('mmem_1', { projectId: 'proj_1' });
@@ -176,7 +158,7 @@ describe('memories', () => {
     const updated = await provon.memories.update('mmem_1', {
       content: 'Use pnpm release after CI is green.',
       title: null,
-      status: 'invalid',
+      status: 'archived',
     });
     expect(updated.id).toBe('mmem_1');
     expect(requests[2]!.method).toBe('PATCH');
@@ -184,7 +166,7 @@ describe('memories', () => {
     expect(requests[2]!.body).toEqual({
       content: 'Use pnpm release after CI is green.',
       title: null,
-      status: 'invalid',
+      status: 'archived',
     });
 
     const deleted = await provon.memories.delete('mmem_1');
@@ -192,9 +174,9 @@ describe('memories', () => {
     expect(requests[3]!.method).toBe('DELETE');
     expect(new URL(requests[3]!.url).pathname).toBe('/v1/memories/mmem_1');
 
-    await expect(provon.memories.sync({ entries: 'bad' as never })).rejects.toMatchObject({
-      code: 'invalid_request',
-    });
+    await expect(
+      provon.memories.create({ kind: 'nope' as never, content: 'valid' }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
   });
 
   it('严格校验响应形状', async () => {
@@ -203,7 +185,7 @@ describe('memories', () => {
       code: 'invalid_response',
     });
     const badRecord = createClient(() =>
-      jsonResponse({ memories: [memoryRecord({ confidence: 'high' })] }),
+      jsonResponse({ memories: [memoryRecord({ status: 'invalid' })] }),
     );
     await expect(badRecord.provon.memories.list()).rejects.toMatchObject({
       code: 'invalid_response',

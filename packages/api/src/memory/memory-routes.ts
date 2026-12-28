@@ -3,8 +3,9 @@ import { defaultAuthResolver, type AuthResolver } from '@provon/auth/resolver';
 import {
   isMemoryKind,
   isMemoryStatus,
-  MEMORY_CONTENT_MAX_LENGTH,
   MEMORY_TITLE_MAX_LENGTH,
+  normalizeMemoryTopics,
+  validateMemoryContent,
   type MemoryKind,
   type MemoryStatus,
 } from '@provon/memory';
@@ -18,17 +19,20 @@ import { readJsonObject } from '../http/request/payload.js';
 import { jsonErrorResponse } from '../http/hono/responses.js';
 import {
   MemoryConflictError,
-  type FileSyncEntryInput,
+  type MemoryCreateInput,
+  type MemoryReviseInput,
   type MemoryService,
 } from './memory-service.js';
+import type { MemoryReconciler } from './memory-reconciliation.js';
 
 export interface MemoryRoutesOptions {
   authResolver?: AuthResolver;
   service: MemoryService;
+  /** Offline reconciliation runner; absent when the runtime cannot run models. */
+  reconciler?: MemoryReconciler;
 }
 
 const MAX_QUERY_LENGTH = 200;
-const MAX_SYNC_ENTRIES = 200;
 
 interface MemoryRouteScope {
   readonly requestedProjectId?: (c: Context) => string | undefined;
@@ -81,8 +85,8 @@ export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
       const offset = parseOffset(c.req.query('offset'));
       const memories = await service.list(ctx.projectId, {
         ...(kind ? { kind } : {}),
-        // The management list defaults to every lifecycle state so the Workbench
-        // tabs and file sync see both active and invalidated rows.
+        // The management list defaults to every lifecycle state; agent callers
+        // pass status=active explicitly.
         status: status ?? 'all',
         ...(query?.trim() ? { query } : {}),
         limit,
@@ -92,70 +96,29 @@ export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
     };
   }
 
-  // Bounded context block used by hook/dsh automatic injection and SDKs.
+  // Bounded, framed context block for session-start agent injection.
   function memoryContext(scope: MemoryRouteScope) {
     return async (c: Context) => {
       const ctx = await resolveAccess(c, 'read', scope);
       if (isResponse(ctx)) return ctx;
-      const query = c.req.query('q')?.slice(0, MAX_QUERY_LENGTH);
-      const limit = c.req.query('limit') ? parseLimit(c.req.query('limit'), 8) : undefined;
-      const layer = c.req.query('layer') === 'baseline' ? 'baseline' : 'recall';
-      const context = await service.injectionContext(ctx.projectId, {
-        ...(query?.trim() ? { query } : {}),
-        ...(limit ? { limit } : {}),
-        layer,
-      });
+      const limit = c.req.query('limit') ? parseLimit(c.req.query('limit'), 40) : undefined;
+      const context = await service.context(ctx.projectId, limit ? { limit } : {});
       return c.json({ memories: context.memories, context: context.text });
     };
   }
 
-  // Agent retrieval surface over stored memories.
-  function searchMemories(scope: MemoryRouteScope) {
-    return async (c: Context) => {
-      const ctx = await resolveAccess(c, 'read', scope);
-      if (isResponse(ctx)) return ctx;
-      const kind = parseKind(c.req.query('kind'));
-      if (c.req.query('kind') && !kind) {
-        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory kind');
-      }
-      const query = c.req.query('q')?.slice(0, MAX_QUERY_LENGTH);
-      const limit = parseLimit(c.req.query('limit'), 20);
-      const memories = await service.search(ctx.projectId, {
-        ...(kind ? { kind } : {}),
-        ...(query?.trim() ? { query } : {}),
-        limit,
-      });
-      return c.json({ memories });
-    };
-  }
-
-  // File ↔ database reconciliation push: upsert MEMORY.md statements. Requires
-  // write; the local plugin degrades to pull-only when the key lacks it.
-  function syncMemories(scope: MemoryRouteScope) {
+  function createMemory(scope: MemoryRouteScope) {
     return async (c: Context) => {
       const ctx = await resolveAccess(c, 'write', scope);
       if (isResponse(ctx)) return ctx;
       const body = await readJsonObject(c.req.raw);
       if (body instanceof Response) return body;
-      const entries = parseSyncEntries(body);
-      if ('error' in entries) {
-        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', entries.error);
+      const input = parseCreateBody(body);
+      if ('error' in input) {
+        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', input.error);
       }
-      const result = await service.syncFromFile(ctx.projectId, entries.entries, Date.now());
-      return c.json({
-        created: result.created,
-        updated: result.updated,
-        upserted: result.created + result.updated,
-        // Fingerprints rejected because a global deletion tombstone forbids revival.
-        tombstonedFingerprints: result.tombstonedFingerprints,
-        // Fingerprints already owned by a different row (converged, not written).
-        conflictedFingerprints: result.conflictedFingerprints,
-        // Server ids keyed by fingerprint so the plugin can stamp file anchors.
-        synced: result.records.map((record) => ({
-          id: record.id,
-          fingerprint: record.fingerprint,
-        })),
-      });
+      const memory = await service.create(ctx.projectId, input.input, Date.now());
+      return c.json({ memory });
     };
   }
 
@@ -175,11 +138,13 @@ export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
       if (isResponse(ctx)) return ctx;
       const body = await readJsonObject(c.req.raw);
       if (body instanceof Response) return body;
-      const patch = parseMemoryPatch(body);
-      if (patch.error) return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', patch.error);
+      const patch = parsePatchBody(body);
+      if ('error' in patch) {
+        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', patch.error);
+      }
       const memoryId = c.req.param('memoryId') ?? '';
       try {
-        const memory = await service.revise(ctx.projectId, memoryId, patch, Date.now());
+        const memory = await service.revise(ctx.projectId, memoryId, patch.input, Date.now());
         if (!memory) return jsonErrorResponse(404, 'MEMORY_NOT_FOUND', 'Memory not found');
         return c.json({ memory });
       } catch (error) {
@@ -195,27 +160,51 @@ export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
     return async (c: Context) => {
       const ctx = await resolveAccess(c, 'write', scope);
       if (isResponse(ctx)) return ctx;
-      const removed = await service.forget(ctx.projectId, c.req.param('memoryId') ?? '');
+      const removed = await service.remove(ctx.projectId, c.req.param('memoryId') ?? '');
       if (!removed) return jsonErrorResponse(404, 'MEMORY_NOT_FOUND', 'Memory not found');
       return c.json({ deleted: true });
     };
   }
 
-  // Key-derived public routes (project comes from the key), mirroring
-  // /v1/traces. Static segments are registered before :memoryId.
+  // Reconcile the active library against recent conversation evidence. Dry-run
+  // (apply omitted/false) returns the validated ops without writing.
+  function reconcileMemories(scope: MemoryRouteScope) {
+    return async (c: Context) => {
+      const ctx = await resolveAccess(c, 'write', scope);
+      if (isResponse(ctx)) return ctx;
+      if (!options.reconciler) {
+        return jsonErrorResponse(
+          501,
+          'MEMORY_RECONCILIATION_UNAVAILABLE',
+          'Memory reconciliation is not configured for this runtime.',
+        );
+      }
+      const body = await readJsonObject(c.req.raw);
+      if (body instanceof Response) return body;
+      const parsed = parseReconcileBody(body);
+      if ('error' in parsed) {
+        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', parsed.error);
+      }
+      const reconciliation = await options.reconciler.run(ctx.projectId, parsed.input);
+      return c.json({ reconciliation });
+    };
+  }
+
+  // Key-derived public routes (project comes from the key). Static segments are
+  // registered before :memoryId.
   app.get('/v1/memories', listMemories(publicApiScope));
+  app.post('/v1/memories', createMemory(publicApiScope));
   app.get('/v1/memories/context', memoryContext(publicApiScope));
-  app.get('/v1/memories/search', searchMemories(publicApiScope));
-  app.post('/v1/memories/sync', syncMemories(publicApiScope));
+  app.post('/v1/memories/reconcile', reconcileMemories(publicApiScope));
   app.get('/v1/memories/:memoryId', getMemory(publicApiScope));
   app.patch('/v1/memories/:memoryId', patchMemory(publicApiScope));
   app.delete('/v1/memories/:memoryId', deleteMemory(publicApiScope));
 
   // Project-qualified Workbench/session twins.
   app.get('/v1/projects/:projectId/memories', listMemories(projectRouteScope));
+  app.post('/v1/projects/:projectId/memories', createMemory(projectRouteScope));
   app.get('/v1/projects/:projectId/memories/context', memoryContext(projectRouteScope));
-  app.get('/v1/projects/:projectId/memories/search', searchMemories(projectRouteScope));
-  app.post('/v1/projects/:projectId/memories/sync', syncMemories(projectRouteScope));
+  app.post('/v1/projects/:projectId/memories/reconcile', reconcileMemories(projectRouteScope));
   app.get('/v1/projects/:projectId/memories/:memoryId', getMemory(projectRouteScope));
   app.patch('/v1/projects/:projectId/memories/:memoryId', patchMemory(projectRouteScope));
   app.delete('/v1/projects/:projectId/memories/:memoryId', deleteMemory(projectRouteScope));
@@ -246,96 +235,104 @@ function parseOffset(value: string | undefined): number {
   return parsed;
 }
 
-function parseMemoryPatch(body: Record<string, unknown>): {
-  content?: string;
-  title?: string | null;
-  status?: MemoryStatus;
-  error?: string;
-} {
-  const patch: { content?: string; title?: string | null; status?: MemoryStatus } = {};
+function parseCreateBody(
+  body: Record<string, unknown>,
+): { input: MemoryCreateInput } | { error: string } {
+  if (!isMemoryKind(body['kind'])) {
+    return { error: 'kind must be a known memory kind' };
+  }
+  if (typeof body['content'] !== 'string') return { error: 'content must be a string' };
+  const content = body['content'].trim();
+  const invalid = validateMemoryContent(content);
+  if (invalid) return { error: invalid };
+  const parsed = parseTitle(body['title']);
+  if (parsed.error) return { error: parsed.error };
+  const pinned = parseOptionalBoolean(body['pinned']);
+  if (pinned === 'invalid') return { error: 'pinned must be a boolean' };
+  const input: MemoryCreateInput = {
+    kind: body['kind'],
+    content,
+    ...(pinned === undefined ? {} : { pinned }),
+    ...(parsed.title !== undefined ? { title: parsed.title } : {}),
+    topics: normalizeMemoryTopics(body['topics']),
+  };
+  return { input };
+}
+
+function parsePatchBody(
+  body: Record<string, unknown>,
+): { input: MemoryReviseInput } | { error: string } {
+  const input: MemoryReviseInput = {};
+  if (body['kind'] !== undefined) {
+    if (!isMemoryKind(body['kind'])) return { error: 'kind must be a known memory kind' };
+    input.kind = body['kind'];
+  }
   if (body['status'] !== undefined) {
     if (!isMemoryStatus(body['status'])) {
-      return { error: 'status must be one of: active, invalid' };
+      return { error: 'status must be one of: active, archived' };
     }
-    patch.status = body['status'];
+    input.status = body['status'];
+  }
+  if (body['pinned'] !== undefined) {
+    if (typeof body['pinned'] !== 'boolean') return { error: 'pinned must be a boolean' };
+    input.pinned = body['pinned'];
   }
   if (body['content'] !== undefined) {
-    if (
-      typeof body['content'] !== 'string' ||
-      body['content'].trim().length < 8 ||
-      body['content'].length > MEMORY_CONTENT_MAX_LENGTH
-    ) {
-      return {
-        error: `content must be a string of 8–${MEMORY_CONTENT_MAX_LENGTH} characters`,
-      };
+    if (typeof body['content'] !== 'string') {
+      return { error: 'content must be a string' };
     }
-    patch.content = body['content'].trim();
+    const content = body['content'].trim();
+    const invalid = validateMemoryContent(content);
+    if (invalid) return { error: invalid };
+    input.content = content;
   }
   if (body['title'] !== undefined) {
-    if (body['title'] !== null && typeof body['title'] !== 'string') {
-      return { error: 'title must be a string or null' };
-    }
-    if (typeof body['title'] === 'string' && body['title'].length > MEMORY_TITLE_MAX_LENGTH) {
-      return { error: `title must be at most ${MEMORY_TITLE_MAX_LENGTH} characters` };
-    }
-    patch.title = typeof body['title'] === 'string' ? body['title'] : null;
+    const parsed = parseTitle(body['title']);
+    if (parsed.error) return { error: parsed.error };
+    if (parsed.title !== undefined) input.title = parsed.title;
   }
-  return patch;
+  if (body['topics'] !== undefined) {
+    if (
+      !Array.isArray(body['topics']) ||
+      body['topics'].some((topic) => typeof topic !== 'string')
+    ) {
+      return { error: 'topics must be an array of strings' };
+    }
+    input.topics = normalizeMemoryTopics(body['topics']);
+  }
+  return { input };
 }
 
-function parseSyncEntries(
+function parseOptionalBoolean(value: unknown): boolean | undefined | 'invalid' {
+  if (value === undefined) return undefined;
+  return typeof value === 'boolean' ? value : 'invalid';
+}
+
+function parseReconcileBody(
   body: Record<string, unknown>,
-): { entries: FileSyncEntryInput[] } | { error: string } {
-  const raw = body['entries'];
-  if (!Array.isArray(raw)) return { error: 'entries must be an array' };
-  if (raw.length === 0) return { entries: [] };
-  if (raw.length > MAX_SYNC_ENTRIES) {
-    return { error: `entries must contain at most ${MAX_SYNC_ENTRIES} items` };
+): { input: { apply?: boolean; sinceMs?: number } } | { error: string } {
+  const input: { apply?: boolean; sinceMs?: number } = {};
+  if (body['apply'] !== undefined) {
+    if (typeof body['apply'] !== 'boolean') return { error: 'apply must be a boolean' };
+    input.apply = body['apply'];
   }
-  const entries: FileSyncEntryInput[] = [];
-  for (const [index, item] of raw.entries()) {
-    if (typeof item !== 'object' || item === null) {
-      return { error: `entries[${index}] must be an object` };
+  if (body['sinceMs'] !== undefined) {
+    const sinceMs = body['sinceMs'];
+    if (typeof sinceMs !== 'number' || !Number.isFinite(sinceMs) || sinceMs < 0) {
+      return { error: 'sinceMs must be a non-negative Unix timestamp in milliseconds' };
     }
-    const record = item as Record<string, unknown>;
-    if (!isMemoryKind(record['kind'])) {
-      return { error: `entries[${index}].kind is not a known memory kind` };
-    }
-    if (typeof record['content'] !== 'string') {
-      return { error: `entries[${index}].content must be a string` };
-    }
-    const content = record['content'].trim();
-    if (content.length < 8 || content.length > MEMORY_CONTENT_MAX_LENGTH) {
-      return {
-        error: `entries[${index}].content must be 8–${MEMORY_CONTENT_MAX_LENGTH} characters`,
-      };
-    }
-    const topics = Array.isArray(record['topics'])
-      ? record['topics'].filter((t): t is string => typeof t === 'string').slice(0, 12)
-      : [];
-    const confidence =
-      typeof record['confidence'] === 'number' && Number.isFinite(record['confidence'])
-        ? Math.min(1, Math.max(0, record['confidence']))
-        : undefined;
-    const source =
-      typeof record['source'] === 'string' ? record['source'].slice(0, 200) : undefined;
-    const id = parseSyncId(record['id']);
-    entries.push({
-      kind: record['kind'],
-      content,
-      topics,
-      ...(confidence !== undefined ? { confidence } : {}),
-      ...(source ? { source } : {}),
-      ...(id ? { id } : {}),
-    });
+    input.sinceMs = Math.floor(sinceMs);
   }
-  return { entries };
+  return { input };
 }
 
-const SYNC_ID_PATTERN = /^mmem[0-9a-z]{13}$/;
-
-function parseSyncId(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return SYNC_ID_PATTERN.test(trimmed) ? trimmed : null;
+function parseTitle(value: unknown): { title?: string | null; error?: string } {
+  if (value === undefined) return {};
+  if (value === null) return { title: null };
+  if (typeof value !== 'string') return { error: 'title must be a string or null' };
+  const title = value.trim();
+  if (title.length > MEMORY_TITLE_MAX_LENGTH) {
+    return { error: `title must be at most ${MEMORY_TITLE_MAX_LENGTH} characters` };
+  }
+  return { title: title ? title : null };
 }

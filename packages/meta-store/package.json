@@ -31,14 +31,16 @@
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",
+    "@provon/tasks": "workspace:*",
     "@provon/auth": "workspace:*",
-    "@provon/diagnostics": "workspace:*",
+    "@provon/checks": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/mcp": "workspace:*",
     "@provon/memory": "workspace:*",
     "@provon/model-pricing": "workspace:*",
     "@provon/observability": "workspace:*",
     "@provon/playground": "workspace:*",
+    "@provon/questions": "workspace:*",
     "@provon/rules": "workspace:*",
     "@provon/tenancy": "workspace:*",
     "drizzle-orm": "^0.36.4"

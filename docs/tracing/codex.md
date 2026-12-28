@@ -6,7 +6,7 @@ updated: 2026-12-19
 # Codex
 
 Codex has native OpenTelemetry support. Send its traces to Provon to inspect coding-agent sessions
-and run conversation diagnosis without a wrapper.
+and run conversation checks without a wrapper.
 
 ```mermaid
 flowchart LR
@@ -27,7 +27,7 @@ flowchart LR
 | Native OTel exporter (this page)                      | Current Codex CLI release supports `otel.trace_exporter`; no blocking |
 
 Only traces are required. Logs/metrics are optional and do not enrich the span trajectory Rules
-consume; enabling them adds ingest/storage without improving diagnosis. Live hooks capture during the
+consume; enabling them adds ingest/storage without improving checks. Live hooks capture during the
 run; there is no standalone historical transcript backfill command.
 
 Prerequisites: a Provon project, a key with `telemetry:ingest`, a Codex CLI release whose
@@ -113,12 +113,12 @@ Use the deployment's public OTLP/HTTP trace URL
 
 ## Troubleshooting
 
-| Symptom          | Fix                                                                                                                                                                                |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Config rejected  | Update Codex; confirm the config reference includes `otel.trace_exporter`; otherwise use transcript sync.                                                                          |
-| `401` / `403`    | Replace the placeholder with the real key; include the `Bearer ` prefix; key belongs to the project with `telemetry:ingest`.                                                       |
-| No trace arrives | Exit normally to flush; endpoint ends exactly `/v1/traces`; use `otlp-http` not `otlp-grpc`; check network policy; route through an approved Collector.                            |
-| Diagnosis weak   | Check identity, model attributes, tool spans, errors, recovery, outcome against [Best practices](./best-practices.md); use transcript sync for evidence the native exporter omits. |
+| Symptom                | Fix                                                                                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Config rejected        | Update Codex; confirm the config reference includes `otel.trace_exporter`; otherwise use transcript sync.                                                                          |
+| `401` / `403`          | Replace the placeholder with the real key; include the `Bearer ` prefix; key belongs to the project with `telemetry:ingest`.                                                       |
+| No trace arrives       | Exit normally to flush; endpoint ends exactly `/v1/traces`; use `otlp-http` not `otlp-grpc`; check network policy; route through an approved Collector.                            |
+| Check evidence is weak | Check identity, model attributes, tool spans, errors, recovery, outcome against [Best practices](./best-practices.md); use transcript sync for evidence the native exporter omits. |
 
 ## Limitations
 

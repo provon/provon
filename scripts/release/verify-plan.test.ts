@@ -15,7 +15,7 @@ const demoComponents = [
   comp('gateway'),
   comp('telemetry-warehouse'),
   comp('mcp'),
-  comp('diagnostics'),
+  comp('checks'),
   comp('api'),
   comp('otel'),
   comp('telemetry-pipeline'),
@@ -35,7 +35,7 @@ describe('planVerifyProbes', () => {
     const plan = planVerifyProbes(demoComponents, origins, 'demo');
     expect(plan.probes.map((p) => p.id).sort()).toEqual(['api', 'gateway', 'mcp', 'otel', 'pages']);
     expect(plan.internal.sort()).toEqual([
-      'diagnostics',
+      'checks',
       'maintenance',
       'telemetry-pipeline',
       'telemetry-warehouse',

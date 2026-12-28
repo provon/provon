@@ -81,7 +81,7 @@ describe('runMetaStoreMaintenance', () => {
       ],
     });
     await client.execute({
-      sql: `INSERT INTO diagnostic_backfills (
+      sql: `INSERT INTO check_backfills (
         project_id, id, rule_id, start_ms, end_ms, max_conversations,
         status, scanned_conversations, runs_created, page, created_at, finished_at
       ) VALUES (?, ?, ?, 0, 1, 1, 'completed', 1, 1, 1, ?, ?)`,
@@ -129,11 +129,11 @@ describe('runMetaStoreMaintenance', () => {
 
     expect(result.userAccessGrants).toBe(1);
     expect(result.userAuthorizationCodes).toBe(1);
-    expect(result.diagnosticBackfills).toBe(1);
+    expect(result.checkBackfills).toBe(1);
     expect(result.findingObservationRelations).toBe(1);
     expect((await client.execute('SELECT * FROM user_access_grants')).rows).toHaveLength(0);
     expect((await client.execute('SELECT * FROM user_authorization_codes')).rows).toHaveLength(0);
-    expect((await client.execute('SELECT * FROM diagnostic_backfills')).rows).toHaveLength(0);
+    expect((await client.execute('SELECT * FROM check_backfills')).rows).toHaveLength(0);
     expect((await client.execute('SELECT * FROM finding_observation_relations')).rows).toHaveLength(
       0,
     );

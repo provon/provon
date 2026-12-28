@@ -1,146 +1,161 @@
 ---
-description: REST reference for project memories — list, bounded injection context, get, revise, and delete, including query parameters, record shape, and permissions.
-updated: 2026-12-19
+description: REST reference for project memories — list, add, bounded injection context, get, revise, and delete, including query parameters, record shape, and permissions.
+updated: 2026-12-27
 ---
 
 # Memory API
 
-Project-scoped memory records produced by [memory rules](../memory/rules.md). Like guard and trace
-routes, every memory route exists in two forms: the **key-derived public path** (`/v1/memories...`,
-project taken from the project API key) and the **project-qualified Workbench/session twin**
-(`/v1/projects/:projectId/memories...`). Public paths require a project API key; session callers use
-the project-qualified path.
+Project-scoped shared memory records produced by [memory rules](../memory/rules.md) and curated by
+the team. Like guard and trace routes, every memory route exists in two forms: the **key-derived
+public path** (`/v1/memories...`, project taken from the project API key) and the
+**project-qualified Workbench/session twin** (`/v1/projects/:projectId/memories...`). Public paths
+require a project API key; session callers use the project-qualified path.
 
-| Method   | Public path           | Workbench path                     | Purpose                                   | Capability     |
-| -------- | --------------------- | ---------------------------------- | ----------------------------------------- | -------------- |
-| `GET`    | `/memories`           | `/projects/:id/memories`           | List/filter memories                      | `memory:read`  |
-| `GET`    | `/memories/search`    | `/projects/:id/memories/search`    | Agent retrieval matches                   | `memory:read`  |
-| `GET`    | `/memories/context`   | `/projects/:id/memories/context`   | Bounded framed context for injection      | `memory:read`  |
-| `POST`   | `/memories/sync`      | `/projects/:id/memories/sync`      | Upsert `MEMORY.md` entries (file↔DB sync) | `memory:write` |
-| `GET`    | `/memories/:memoryId` | `/projects/:id/memories/:memoryId` | Fetch one record                          | `memory:read`  |
-| `PATCH`  | `/memories/:memoryId` | `/projects/:id/memories/:memoryId` | Revise content, title or lifecycle status | `memory:write` |
-| `DELETE` | `/memories/:memoryId` | `/projects/:id/memories/:memoryId` | Forget a memory                           | `memory:write` |
+| Method   | Public path           | Workbench path                     | Purpose                              | Capability     |
+| -------- | --------------------- | ---------------------------------- | ------------------------------------ | -------------- |
+| `GET`    | `/memories`           | `/projects/:id/memories`           | List/filter memories                 | `memory:read`  |
+| `POST`   | `/memories`           | `/projects/:id/memories`           | Add a memory statement               | `memory:write` |
+| `GET`    | `/memories/context`   | `/projects/:id/memories/context`   | Bounded framed context for injection | `memory:read`  |
+| `POST`   | `/memories/reconcile` | `/projects/:id/memories/reconcile` | Plan or apply memory reconciliation  | `memory:write` |
+| `GET`    | `/memories/:memoryId` | `/projects/:id/memories/:memoryId` | Fetch one record                     | `memory:read`  |
+| `PATCH`  | `/memories/:memoryId` | `/projects/:id/memories/:memoryId` | Revise fields or lifecycle status    | `memory:write` |
+| `DELETE` | `/memories/:memoryId` | `/projects/:id/memories/:memoryId` | Delete a memory for everyone         | `memory:write` |
 
-The default project API key includes both `memory:read` and `memory:write`, so the file-first
-`MEMORY.md` sync works with the default key. Create a key with an explicit capability set (for
-example `memory:read` only) to make it read-only; browser sessions with `project:update` are also
-allowed for PATCH/DELETE. Extraction publishes memories automatically; `/sync` is the
-file-first authoring path and is fingerprint-idempotent.
+The default project API key includes both `memory:read` and `memory:write`. Create a key with an
+explicit capability set (for example `memory:read` only) to make it read-only; browser sessions with
+`project:update` are also allowed for POST/PATCH/DELETE. Extraction publishes memories
+automatically; POST is the explicit team-authoring path.
 
 ## List memories
 
 ```bash
-curl "$PROVON_API_URL/v1/memories?kind=workflow&q=release&limit=50" \
+curl "$PROVON_API_URL/v1/memories?kind=workflow&q=release&status=active&limit=50" \
   -H "Authorization: Bearer $PROVON_API_KEY"
 ```
 
 | Query param | Rules                                                                                                |
 | ----------- | ---------------------------------------------------------------------------------------------------- |
 | `kind`      | `user_preference` · `project_convention` · `architecture_decision` · `environment_fact` · `workflow` |
-| `status`    | `active` · `invalid` · `all`; defaults to `all` for the management list                              |
-| `q`         | Keyword search; trimmed, max 200 chars                                                               |
+| `status`    | `active` · `archived` · `all`; defaults to `all` for the management list                             |
+| `q`         | Keyword substring match over title/content/topics; trimmed, max 200 chars                            |
 | `limit`     | Default `100`, maximum `200`                                                                         |
+| `offset`    | Default `0`                                                                                          |
 
-Response: `{ "memories": [ Memory, ... ] }`. An unknown `kind` or `status` returns `400
-INVALID_MEMORY_REQUEST`.
+Response: `{ "memories": [ Memory, ... ] }`, newest-updated first. An unknown `kind` or `status`
+returns `400 INVALID_MEMORY_REQUEST`. Agent callers pass `status=active` to ignore archived rows.
 
-## Search (agent retrieval)
+## Add a memory
 
-`GET /memories/search` accepts the same `q`/`kind`/`limit` parameters as the list.
-`limit` defaults to `20` and is capped at `100`. Agent retrieval always returns only
-`status: "active"` memories; invalidated rows are retained for review but never matched.
-
-## File sync
-
-`POST /memories/sync` upserts statements authored in a local `MEMORY.md` (used by the DSH plugin's
-file↔database reconciliation). The default project key includes `memory:write`; a key created with
-an explicit read-only capability set cannot push (the plugin then stays pull-only).
-
-```json
-{ "entries": [{ "kind": "workflow", "content": "Run the release steps in order." }] }
+```bash
+curl -X POST "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories" \
+  -H "Authorization: Bearer $PROVON_API_KEY" -H "Content-Type: application/json" \
+  -d '{ "kind": "workflow", "content": "Run the release steps in dependency order.", "topics": ["release"] }'
+# { "memory": Memory }
 ```
 
-An anchored edit may carry the stable row `id` (`mmem…`) together with its `provon:<id>` source;
-the server then updates that row and moves its fingerprint instead of inserting a duplicate.
-
-Response: `{ "created": 1, "updated": 0, "upserted": 1, "synced": [{ "id": "mmem…", "fingerprint": "…" }], "tombstonedFingerprints": [], "conflictedFingerprints": [] }`.
-Entries are deduped by `(kind, content)` fingerprint and merge into the matching row. A
-fingerprint blocked by a global deletion tombstone is returned in `tombstonedFingerprints`; wording
-already owned by another row is returned in `conflictedFingerprints` rather than failing the batch.
+Body fields: `kind` (required), `content` (required, 8–1000 chars after trim, secret-looking
+content rejected), `title` (optional string ≤ 160 or `null`), `topics` (optional string array, max
+12), `pinned` (optional boolean, default `false`). The statement is deduplicated by
+`(kind, content)`: adding a statement that already exists returns the existing row, and adding an
+archived statement restores it to `active`.
 
 ## Injection context
 
 ```bash
-curl "$PROVON_API_URL/v1/memories/context?q=deploy&limit=8" \
+curl "$PROVON_API_URL/v1/memories/context?limit=40" \
   -H "Authorization: Bearer $PROVON_API_KEY"
 ```
 
-The project-qualified twin `/v1/projects/:projectId/memories/context` returns the same payload for
-session callers and explicit project addressing. The SDKs call the key-derived public path by
-default.
-
 Returns `{ "memories": [...], "context": "..." }` where `context` is a pre-framed, bounded text
-block ready for `additionalContext` or a system-prompt slot. An empty result yields `context: null`.
+block ready for `additionalContext` or a system-prompt slot, and `memories` are the records
+actually represented in the block. An empty result yields `context: null`.
 
-The block is rendered by one shared injection contract used by every host (the DSH `MEMORY.md`
-baseline and the Claude/Cursor hooks), so the frame, humanized kind labels, line shape and
-truncation note are identical. Two layers are selectable with `layer`:
+Active memories are ordered **pinned first**, then newest-updated, and rendered through the one
+shared injection contract (header, humanized kind labels, line shape, 6,000-character budget,
+omission note). `limit` defaults to `40` and is capped at `100`; the character budget may still drop
+entries, in which case the block ends with an `… N more memories omitted …` note. There is no query
+or layer parameter; agents needing a specific fact query the list endpoint instead.
 
-- `recall` (default): lean per-turn retrieval. `q` is scored by the shared
-  dependency-free lexical ranker (IDF-weighted token overlap with title/topics
-  field weights, coverage and an exact-phrase bonus; Latin words plus Han
-  unigrams/bigrams). The candidate pool is the most recently updated rows
-  (up to 500); `limit` defaults to `8` and is capped at `20`; the block is
-  bounded to the recall character budget. Fingerprints already rendered by the
-  baseline are excluded so the two blocks never repeat a memory. A recall call
-  without `q` returns an empty block: a query-less turn has no relevance signal
-  and the baseline already carries the stable core.
-- `baseline`: the stable session-start core. No `q` filter; rows order by confidence then recency
-  and up to `40` candidates are rendered within the baseline character budget (the same budget the
-  DSH frozen snapshot uses). The hook runtime sends `layer=baseline` on `SessionStart` and
-  `layer=recall` on `UserPromptSubmit`.
-
-When the budget is exhausted the renderer clips an oversized first entry or appends an
-`… N more memories omitted …` note, so truncation is observable rather than silent.
-
-## Get, revise, forget
+## Reconcile memories
 
 ```bash
-# Revise (content must be ≥ 8 characters; title may be null)
+# Dry run (default): validate ops and return the plan without writing
+curl -X POST "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/reconcile" \
+  -H "Authorization: Bearer $PROVON_API_KEY" -H "Content-Type: application/json" \
+  -d '{ "sinceMs": 1798243200000 }'
+
+# Apply the validated plan
+curl -X POST "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/reconcile" \
+  -H "Authorization: Bearer $PROVON_API_KEY" -H "Content-Type: application/json" \
+  -d '{ "apply": true }'
+# { "reconciliation": ReconciliationResult }
+```
+
+Reconciliation aligns the active library with conversations whose activity falls in the evidence
+window. `apply` defaults to `false`; `sinceMs` is an optional non-negative Unix timestamp in
+milliseconds and defaults to 24 hours before the run. The run needs `memory:write`.
+
+The model sees a bounded snapshot (pinned rows first, then least-recently-updated; up to 200
+memories) and a bounded evidence window (newest-first, up to 20 conversations), and may propose
+only two ops:
+
+- `create`: a grounded candidate using the extraction candidate shape (`kind`, `content`,
+  `confidence`, `citations` with `conversationId` plus `excerpt`/`evidenceRef`). Confidence must
+  clear the 0.6 publishing floor and a citation must ground in the named conversation.
+- `archive`: an active memory id with `reason` `duplicate` (requires `duplicateOf`, merging the
+  archived row's citations/topics into the kept memory), `superseded`, or `wrong` (both require a
+  citation grounded in the window evidence). Pinned memories are never archived; a keeper cannot
+  also be archived in the same run.
+
+Per run, at most 10 creates and at most `min(10, max(1, 25% of the snapshot))` archives are
+accepted; invalid or stale ops (the memory changed while the model ran) are skipped and reported
+in `rejected`, never failing the whole run. Corrections are expressed as archive + create; there is
+no in-place rewrite and no delete. Applied runs record a `memory_reconciliation` analysis-run span
+on the newest evidence conversation's trace. A runtime without model access returns
+`501 MEMORY_RECONCILIATION_UNAVAILABLE`. Archive is reversible through PATCH (`status: "active"`).
+
+## Get, revise, delete
+
+```bash
+# Revise (any subset of kind, content, title, topics, status)
 curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/$MEMORY_ID" \
   -H "Authorization: Bearer $PROVON_API_KEY" -H "Content-Type: application/json" \
   -d '{ "content": "Deploy via pnpm release after CI is green." }'
 
-# Forget
+# Archive (kept for review, excluded from context) or restore
+curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/$MEMORY_ID" \
+  -H "Authorization: Bearer $PROVON_API_KEY" -H "Content-Type: application/json" \
+  -d '{ "status": "archived" }'
+
+# Delete for everyone
 curl -X DELETE "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/$MEMORY_ID" \
   -H "Authorization: Bearer $PROVON_API_KEY"
 # { "deleted": true }
 ```
 
-`PATCH` accepts any subset of `content` (string, 8–1000 chars after trim), `title` (string ≤ 160
-or `null`) and `status` (`active` or `invalid`). Marking a memory `invalid` keeps the row for
-review but excludes it from `/search`, `/context` and recall; setting it back to `active`
-re-enables it. Editing `content` recomputes the dedup fingerprint; if the new statement already
-exists as another memory the API returns `409 MEMORY_CONFLICT`. Unknown ids return `404
-MEMORY_NOT_FOUND`; invalid bodies return `400 INVALID_MEMORY_REQUEST`. Deletion is a hard remove
-recorded in a fingerprint tombstone, so the exact wording cannot be revived.
+`PATCH` accepts `kind`, `content` (secret-looking content is rejected), `title` (string ≤ 160 or
+`null`), `topics` (string array), `pinned` (boolean), and `status` (`active` or `archived`). Editing
+`content` or `kind` recomputes the dedup fingerprint; if the new statement already exists as
+another memory the API returns `409 MEMORY_CONFLICT`. Unknown ids return `404 MEMORY_NOT_FOUND`;
+invalid bodies return `400 INVALID_MEMORY_REQUEST`.
+
+`DELETE` permanently removes the memory for the whole project. Use archive when you only want to
+stop agents from using a memory; an archived statement is never revived by extraction.
 
 ## Memory record shape
 
-| Field                     | Type     | Description                                                                   |
-| ------------------------- | -------- | ----------------------------------------------------------------------------- |
-| `id`                      | string   | Memory id                                                                     |
-| `ruleId`                  | string   | Rule that produced the current revision                                       |
-| `kind`                    | enum     | One of the five [memory kinds](../memory/index.md#the-five-memory-kinds)      |
-| `status`                  | enum     | `active` (default) or `invalid`; invalid rows are hidden from agent retrieval |
-| `content`                 | string   | Self-contained statement (max 1000 chars)                                     |
-| `title`                   | string?  | Optional short title                                                          |
-| `topics`                  | string[] | Search tags (max 12)                                                          |
-| `confidence`              | number   | Extractor confidence `0–1`                                                    |
-| `fingerprint`             | string   | Content+kind dedup hash                                                       |
-| `citations`               | object[] | Up to 8 `{ conversationId, traceId?, spanId?, evidenceRef?, excerpt? }`       |
-| `createdAt` / `updatedAt` | number   | Epoch milliseconds                                                            |
-| `revision`                | number   | Revision counter                                                              |
+| Field                     | Type     | Description                                                              |
+| ------------------------- | -------- | ------------------------------------------------------------------------ |
+| `id`                      | string   | Memory id                                                                |
+| `kind`                    | enum     | One of the five [memory kinds](../memory/index.md#the-five-memory-kinds) |
+| `status`                  | enum     | `active` or `archived`; archived rows are hidden from context            |
+| `pinned`                  | boolean  | Injected first and never auto-archived by reconciliation                 |
+| `content`                 | string   | Self-contained statement (max 1000 chars)                                |
+| `title`                   | string?  | Optional short title                                                     |
+| `topics`                  | string[] | Search tags (max 12)                                                     |
+| `fingerprint`             | string   | Content+kind dedup hash                                                  |
+| `citations`               | object[] | Up to 8 `{ conversationId, traceId?, evidenceRef?, excerpt? }`           |
+| `createdAt` / `updatedAt` | number   | Epoch milliseconds                                                       |
 
 ## Related
 

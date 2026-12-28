@@ -93,3 +93,23 @@ describe('citation grounding', () => {
     expect(candidateIsGrounded(grounded.accepted[0]!, evidence)).toBe(true);
   });
 });
+
+describe('secret screening', () => {
+  it('rejects a candidate whose statement contains a credential', () => {
+    const result = parseMemoryExtraction(
+      {
+        memories: [
+          {
+            kind: 'environment_fact',
+            content: 'Staging gateway key: ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+            confidence: 0.95,
+            citations: [{ excerpt: 'gateway key ghp_abcdefghijklmnopqrstuvwxyz0123456789' }],
+          },
+        ],
+      },
+      { conversationId },
+    );
+    expect(result.accepted).toHaveLength(0);
+    expect(result.rejected[0]?.reasons).toContain('content looks like a secret');
+  });
+});

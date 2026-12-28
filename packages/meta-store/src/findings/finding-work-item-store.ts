@@ -1,12 +1,12 @@
 import type { FindingsDb } from '../db/scopes.js';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
-import type { FindingHandoff, FindingWorkItem } from '@provon/diagnostics/work-items';
+import type { FindingHandoff, FindingWorkItem } from '@provon/checks/work-items';
 import type {
   CompleteFindingHandoffInput,
   CreateFindingHandoffInput,
   FindingWorkItemStore,
   UpdateFindingWorkItemSnapshotInput,
-} from '@provon/diagnostics/work-items';
+} from '@provon/checks/work-items';
 import { findingHandoffs, findingWorkItems } from '../schema/index.js';
 
 type HandoffRow = typeof findingHandoffs.$inferSelect;

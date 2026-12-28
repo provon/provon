@@ -67,6 +67,6 @@ describe('BreakdownSummaryWidget', () => {
     const html = render(BreakdownSummaryWidget, { props: { widget, rows: [] } }).body;
     expect(html).toContain('$0.00');
     expect(html).not.toContain('No matching data');
-    expect(html).not.toContain('Enable diagnostics');
+    expect(html).not.toContain('Enable checks');
   });
 });

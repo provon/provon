@@ -189,7 +189,7 @@ describe('D1MeteredUsageLedger', () => {
         {
           organizationId: 'org_1',
           projectId: 'project_1',
-          meter: 'diagnosis_runs',
+          meter: 'check_runs',
           meteredObjectId: 'analysis_1',
           usageUnits: 1,
           occurredAt: JAN_15,
@@ -218,7 +218,7 @@ describe('D1MeteredUsageLedger', () => {
       usageByMeter: {
         gateway_requests: 0,
         telemetry_records: 0,
-        diagnosis_runs: 1,
+        check_runs: 1,
         model_tokens: 10,
         storage_byte_days: 0,
       },
@@ -249,7 +249,7 @@ describe('D1MeteredUsageLedger', () => {
       usageByMeter: {
         gateway_requests: 0,
         telemetry_records: 0,
-        diagnosis_runs: 0,
+        check_runs: 0,
         model_tokens: 0,
         storage_byte_days: 0,
       },
@@ -258,7 +258,7 @@ describe('D1MeteredUsageLedger', () => {
       usageByMeter: {
         gateway_requests: 0,
         telemetry_records: 0,
-        diagnosis_runs: 0,
+        check_runs: 0,
         model_tokens: 0,
         storage_byte_days: 0,
       },
@@ -303,7 +303,10 @@ async function createFixture(): Promise<{ db: D1Database; close(): void }> {
 }
 
 async function createUsageSchema(client: Client): Promise<void> {
-  const ddl = await readFile(new URL('../../drizzle/0000_tiny_nova.sql', import.meta.url), 'utf8');
+  const ddl = await readFile(
+    new URL('../../drizzle/0000_adorable_centennial.sql', import.meta.url),
+    'utf8',
+  );
   for (const statement of ddl.split('--> statement-breakpoint')) {
     if (statement.trim()) await client.execute(statement);
   }

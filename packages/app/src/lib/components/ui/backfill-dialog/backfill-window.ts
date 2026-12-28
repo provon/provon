@@ -1,7 +1,7 @@
 /**
  * Shared policy for conversation backfill/historical-scan dialogs.
  *
- * Diagnostic rules enqueue the same domain-neutral analysis backfill
+ * Check rules enqueue the same domain-neutral analysis backfill
  * (startMs/endMs/maxConversations); this module keeps the presets,
  * validation, and labelling identical.
  */

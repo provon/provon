@@ -5,15 +5,12 @@ import {
   GUARDRAILS_OWNER,
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
+import { BUILTIN_CHECK_RULES, hashBuiltinCheckRuleId } from '@provon/checks/rules/definitions';
 import {
-  BUILTIN_DIAGNOSTIC_RULES,
-  hashBuiltinDiagnosticRuleId,
-} from '@provon/diagnostics/rules/definitions';
-import {
-  DIAGNOSIS_BINDING_ID,
-  DIAGNOSIS_OWNER,
-  diagnosticRuleToCanonical,
-} from '@provon/diagnostics/rules/projection';
+  CHECKS_BINDING_ID,
+  CHECKS_OWNER,
+  checkRuleToCanonical,
+} from '@provon/checks/rules/projection';
 import { MEMORY_RULE_DEFINITION, MEMORY_RULE_KEY, hashMemoryRuleId } from '@provon/memory';
 import { MEMORY_BINDING_ID, MEMORY_OWNER, memoryRuleToCanonical } from '@provon/memory/projection';
 import { guardrailSeedFor } from './default-guardrails.js';
@@ -39,8 +36,8 @@ function envelope(
  * action: model-backed or noisy controls stay opt-in. A curated high-precision
  * subset (secret leakage and a catastrophic-command floor) is enabled at block
  * action so an installed guard intercepts irreversible high-impact calls out
- * of the box. Diagnosis families seed enabled at their balanced defaults,
- * matching the existing `diagnostic_rules` seeding.
+ * of the box. Check families seed enabled at their balanced defaults,
+ * matching the existing `check_rules` seeding.
  */
 export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRuleSet {
   const guardrailRules: StoredRule[] = GUARDRAIL_CATALOG.map((descriptor) => {
@@ -57,12 +54,12 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
     );
   });
 
-  const diagnosisRules: StoredRule[] = BUILTIN_DIAGNOSTIC_RULES.map((definition) =>
+  const checkRules: StoredRule[] = BUILTIN_CHECK_RULES.map((definition) =>
     envelope(
-      DIAGNOSIS_OWNER,
-      DIAGNOSIS_BINDING_ID,
-      diagnosticRuleToCanonical({
-        id: hashBuiltinDiagnosticRuleId(projectId, definition.key),
+      CHECKS_OWNER,
+      CHECKS_BINDING_ID,
+      checkRuleToCanonical({
+        id: hashBuiltinCheckRuleId(projectId, definition.key),
         key: definition.key,
         status: 'enabled',
         configuration: definition.defaultConfiguration,
@@ -88,13 +85,13 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
   ];
 
   return {
-    rules: [...guardrailRules, ...diagnosisRules, ...memoryRules],
+    rules: [...guardrailRules, ...checkRules, ...memoryRules],
     familySettings: {
       // Project-wide guardrail mode was removed; the posture is owned by each
       // rule's enabled flag and action. The family record stays as an empty
       // settings slot for future family-level fields.
       [GUARDRAILS_OWNER]: {},
-      [DIAGNOSIS_OWNER]: {},
+      [CHECKS_OWNER]: {},
       [MEMORY_OWNER]: {},
     },
   };

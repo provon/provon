@@ -1,5 +1,6 @@
 import { type SqliteDatabase } from './sqlite-database.js';
-import * as diagnosticBackfillSchema from '../schema/diagnostic-backfills.js';
+import * as tasksSchema from '../schema/tasks.js';
+import * as checkBackfillSchema from '../schema/check-backfills.js';
 import * as authSchema from '../schema/auth.js';
 import * as backgroundCoordinatorSchema from '../schema/background-coordinator.js';
 import * as findingWorkItemsSchema from '../schema/finding-work-items.js';
@@ -15,6 +16,7 @@ import * as observabilitySchema from '../schema/observability.js';
 import * as playgroundSchema from '../schema/playground.js';
 import * as projectConnectorsSchema from '../schema/connectors.js';
 import * as projectGatewaySettingsSchema from '../schema/project-gateway-settings.js';
+import * as questionsSchema from '../schema/questions.js';
 import * as rulesSchema from '../schema/rules.js';
 import * as memorySchema from '../schema/memory.js';
 import * as tenancySchema from '../schema/tenancy.js';
@@ -54,7 +56,7 @@ export const backgroundCoordinatorScope = { ...backgroundCoordinatorSchema };
 export const authScope = { ...authSchema, ...tenancyScope };
 export const dashboardScope = { ...tenancyScope };
 export const findingsScope = {
-  ...diagnosticBackfillSchema,
+  ...checkBackfillSchema,
   ...findingsSchema,
   ...findingConversationsSchema,
   ...findingObservationRelationsSchema,
@@ -74,6 +76,8 @@ export const observabilityScope = {
   ...tenancyScope,
 };
 export const playgroundScope = { ...playgroundSchema };
+export const tasksScope = { ...tasksSchema };
+export const questionsScope = { ...questionsSchema };
 export const rulesScope = { ...rulesSchema };
 export const memoryScope = { ...memorySchema };
 export const webhooksScope = { ...webhooksSchema, ...tenancyScope };
@@ -89,6 +93,8 @@ export type McpDb = SqliteDatabase<typeof mcpScope>;
 export type ModelPricingDb = SqliteDatabase<typeof modelPricingScope>;
 export type ObservabilityDb = SqliteDatabase<typeof observabilityScope>;
 export type PlaygroundDb = SqliteDatabase<typeof playgroundScope>;
+export type TasksDb = SqliteDatabase<typeof tasksScope>;
+export type QuestionsDb = SqliteDatabase<typeof questionsScope>;
 export type RulesDb = SqliteDatabase<typeof rulesScope>;
 export type MemoryDb = SqliteDatabase<typeof memoryScope>;
 export type WebhooksDb = SqliteDatabase<typeof webhooksScope>;

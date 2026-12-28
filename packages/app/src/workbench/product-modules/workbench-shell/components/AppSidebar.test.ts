@@ -9,6 +9,13 @@ describe('AppSidebar navigation', () => {
     expect(source).toContain('{#each navigation as item (item.id)}');
     expect(source).not.toContain('Sidebar.GroupLabel');
   });
+
+  it('pins the primary action above the navigation list', () => {
+    expect(source).toContain('{#if primaryAction}');
+    expect(source.indexOf('{#if primaryAction}')).toBeLessThan(
+      source.indexOf('{#each navigation as item (item.id)}'),
+    );
+  });
 });
 
 describe('AppSidebar account menu', () => {

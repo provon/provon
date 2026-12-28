@@ -240,59 +240,24 @@ describe('hook installers', () => {
     );
   });
 
-  it('registers per-turn recall events in inject mode and prunes them when memory is off', () => {
-    // Claude: UserPromptSubmit is a grouped matcher entry.
+  it('does not register per-turn memory hooks in any mode', () => {
     const claudeDir = tempDir();
-    const claudeInject = installClaudeHooks(
+    const claude = installClaudeHooks(
       { ...options, projectDir: claudeDir, memoryMode: 'inject' },
       'trace',
     );
-    let settings = readJson(claudeInject.settingsPath);
-    const submit = firstHook(settings.hooks!, 'UserPromptSubmit');
-    expect(submit.command).toContain('hook invoke claude userPromptSubmit');
-    expect(submit.command).toContain('"memory_mode":"inject"');
-    expect(submit.timeout).toBe(10);
-
-    // A foreign hook on the same event must survive the memory-off switch.
-    settings.hooks!.UserPromptSubmit!.push({
-      matcher: '*',
-      hooks: [{ type: 'command', command: 'other-tool --prompt' }],
-    });
-    fs.writeFileSync(claudeInject.settingsPath, JSON.stringify(settings));
-
-    installClaudeHooks({ ...options, projectDir: claudeDir, memoryMode: 'off' }, 'trace');
-    settings = readJson(claudeInject.settingsPath);
-    expect(settings.hooks?.UserPromptSubmit).toHaveLength(1);
-    expect(settings.hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command).toBe('other-tool --prompt');
+    const settings = readJson(claude.settingsPath);
+    expect(settings.hooks?.UserPromptSubmit).toBeUndefined();
     expect(settings.hooks?.SessionStart).toBeDefined();
 
-    // Cursor: beforeSubmitPrompt is a flat handler entry.
     const cursorDir = tempDir();
-    const cursorInject = installCursorHooks(
+    const cursor = installCursorHooks(
       { ...options, projectDir: cursorDir, memoryMode: 'inject' },
       'trace',
     );
-    const cursorConfig = readJson(cursorInject.hooksPath);
-    const cursorSubmit = firstHook(cursorConfig.hooks!, 'beforeSubmitPrompt');
-    expect(cursorSubmit.command).toContain('hook invoke cursor beforeSubmitPrompt');
-    expect(cursorSubmit.command).toContain('"memory_mode":"inject"');
-
-    installCursorHooks({ ...options, projectDir: cursorDir, memoryMode: 'off' }, 'trace');
-    expect(readJson(cursorInject.hooksPath).hooks?.beforeSubmitPrompt).toBeUndefined();
-    expect(readJson(cursorInject.hooksPath).hooks?.sessionStart).toBeDefined();
-  });
-
-  it('does not register per-turn recall when memory mode is omitted/off', () => {
-    const claudeDir = tempDir();
-    const result = installClaudeHooks({ ...options, projectDir: claudeDir }, 'trace');
-    expect(readJson(result.settingsPath).hooks?.UserPromptSubmit).toBeUndefined();
-
-    const cursorDir = tempDir();
-    const cursorResult = installCursorHooks(
-      { ...options, projectDir: cursorDir, memoryMode: 'off' },
-      'trace',
-    );
-    expect(readJson(cursorResult.hooksPath).hooks?.beforeSubmitPrompt).toBeUndefined();
+    const cursorConfig = readJson(cursor.hooksPath);
+    expect(cursorConfig.hooks?.beforeSubmitPrompt).toBeUndefined();
+    expect(cursorConfig.hooks?.sessionStart).toBeDefined();
   });
 
   it('generates separate OpenCode guard and trace plugin files', () => {
@@ -447,9 +412,7 @@ describe('additional agent hook installers', () => {
       expect(firstHook(settings.hooks!, 'PostToolUse').command).toContain(
         `hook invoke ${invokeTarget} postToolUse`,
       );
-      expect(firstHook(settings.hooks!, 'UserPromptSubmit').command).toContain(
-        `hook invoke ${invokeTarget} userPromptSubmit`,
-      );
+      expect(settings.hooks?.UserPromptSubmit).toBeUndefined();
       expect(settings.hooks?.Stop).toBeDefined();
 
       uninstall({ projectDir }, 'guard');
@@ -462,17 +425,13 @@ describe('additional agent hook installers', () => {
     }
   });
 
-  it('prunes Qwen per-turn recall when memory mode is off while keeping lifecycle events', () => {
+  it('installs Qwen lifecycle hooks without per-turn memory hooks', () => {
     const projectDir = tempDir();
     const installed = installQwenHooks({ ...options, projectDir, memoryMode: 'inject' }, 'trace');
-    let settings = readJson(installed.settingsPath);
-    expect(settings.hooks?.UserPromptSubmit).toBeDefined();
+    const settings = readJson(installed.settingsPath);
+    expect(settings.hooks?.UserPromptSubmit).toBeUndefined();
     expect(settings.hooks?.PostToolUseFailure).toBeDefined();
     expect(settings.hooks?.PostCompact).toBeDefined();
-
-    installQwenHooks({ ...options, projectDir, memoryMode: 'off' }, 'trace');
-    settings = readJson(installed.settingsPath);
-    expect(settings.hooks?.UserPromptSubmit).toBeUndefined();
     expect(settings.hooks?.SessionStart).toBeDefined();
   });
 
@@ -707,10 +666,6 @@ describe('additional agent hook installers', () => {
       installKimiHooks({ ...options, memoryMode: 'inject' }, 'trace');
       parsed = parseToml(fs.readFileSync(configPath, 'utf8')) as typeof parsed;
       expect(parsed.hooks?.some((hook) => hook.event === 'PostToolUse')).toBe(true);
-      expect(parsed.hooks?.some((hook) => hook.event === 'UserPromptSubmit')).toBe(true);
-
-      installKimiHooks({ ...options, memoryMode: 'off' }, 'trace');
-      parsed = parseToml(fs.readFileSync(configPath, 'utf8')) as typeof parsed;
       expect(parsed.hooks?.some((hook) => hook.event === 'UserPromptSubmit')).toBe(false);
       expect(parsed.hooks?.some((hook) => hook.event === 'SessionStart')).toBe(true);
 
@@ -880,9 +835,6 @@ describe('additional agent hook installers', () => {
     expect(config.hooks?.events?.PostToolUse?.[0]?.hooks?.[0]?.command).toContain(
       'hook invoke zcode postToolUse',
     );
-    expect(config.hooks?.events?.UserPromptSubmit).toBeDefined();
-    installZcodeHooks({ ...options, projectDir, memoryMode: 'off' }, 'trace');
-    config = JSON.parse(fs.readFileSync(hooksPath, 'utf8')) as typeof config;
     expect(config.hooks?.events?.UserPromptSubmit).toBeUndefined();
     expect(config.hooks?.events?.SessionStart).toBeDefined();
 
@@ -931,9 +883,6 @@ describe('additional agent hook installers', () => {
       expect(config.hooks?.PostToolUse?.[0]?.hooks?.[0]?.command).toContain(
         'hook invoke minimax postToolUse',
       );
-      expect(config.hooks?.UserPromptSubmit).toBeDefined();
-      installMinimaxHooks({ ...options, memoryMode: 'off' }, 'trace');
-      config = JSON.parse(fs.readFileSync(hooksPath, 'utf8')) as typeof config;
       expect(config.hooks?.UserPromptSubmit).toBeUndefined();
       expect(config.hooks?.SessionStart).toBeDefined();
 
@@ -992,12 +941,6 @@ describe('additional agent hook installers', () => {
       expect(config.hooks?.SessionStart).toBeDefined();
       expect(config.hooks?.UserPromptSubmit).toBeUndefined();
 
-      installTraeHooks({ ...options, projectDir, memoryMode: 'inject' }, 'trace');
-      config = JSON.parse(fs.readFileSync(projectPath, 'utf8')) as typeof config;
-      expect(config.hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command).toContain(
-        'hook invoke trae userPromptSubmit',
-      );
-
       uninstallTraeHooks({ projectDir }, 'trace');
       config = JSON.parse(fs.readFileSync(projectPath, 'utf8')) as typeof config;
       expect(config.hooks?.PostToolUse).toBeUndefined();
@@ -1031,7 +974,7 @@ describe('additional agent hook installers', () => {
         'hook invoke workbuddy postToolUse',
       );
       expect(config.hooks?.PostToolUseFailure).toBeDefined();
-      expect(config.hooks?.UserPromptSubmit).toBeDefined();
+      expect(config.hooks?.UserPromptSubmit).toBeUndefined();
       expect(config.hooks?.SessionEnd).toBeDefined();
 
       const projectDir = tempDir();

@@ -29,7 +29,7 @@ describe('json-rpc framing', () => {
   });
 });
 
-describe('classifyMcpRpcError — diagnostics anchors', () => {
+describe('classifyMcpRpcError — checks anchors', () => {
   it('maps -32601 to capability_unavailable', () => {
     expect(classifyMcpRpcError(-32601)).toBe('capability_unavailable');
   });

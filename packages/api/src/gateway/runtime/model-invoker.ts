@@ -26,6 +26,7 @@ export type {
 };
 
 const CHAT_ENDPOINTS = new Set(['chat-completions', 'responses', 'messages']);
+const AUTO_ROUTER_MODEL = 'auto';
 
 export class GatewayModelInvoker implements GatewayModelClient {
   constructor(private readonly deps: GatewayInvokeDependencies) {}
@@ -63,24 +64,13 @@ export class GatewayModelInvoker implements GatewayModelClient {
   /**
    * Guardrail checker invocation. Decision models answer the typed questions
    * natively through `/decisions`; text models keep the chat prompt. An empty
-   * model selects the project's default decision model, so model-backed
-   * guardrail rules use the decision model by default.
+   * model routes through Auto Router, so model-backed guardrail rules use Auto
+   * by default.
    */
   async decide(input: GatewayModelDecisionInput): Promise<GatewayModelDecisionResult> {
     input.signal?.throwIfAborted();
     const snapshot = await this.projectRuntimeSnapshot(input.requestContext);
-    const requested = input.model.trim();
-    const model =
-      requested ||
-      defaultDecisionModel({
-        runtimeSnapshot: snapshot,
-        ...(this.deps.providerRegistry ? { providerRegistry: this.deps.providerRegistry } : {}),
-      });
-    if (!model) {
-      throw new Error(
-        'No guardrail decision model is configured. Connect a decision model or choose a checker model.',
-      );
-    }
+    const model = input.model.trim() || AUTO_ROUTER_MODEL;
     if (
       input.decision &&
       isDecisionModelRoute({
@@ -92,14 +82,6 @@ export class GatewayModelInvoker implements GatewayModelClient {
       return this.invokeDecision({ ...input, model, decision: input.decision });
     }
     return this.chat({ ...input, model });
-  }
-
-  async resolveDefaultDecisionModel(requestContext: RequestContext): Promise<string | null> {
-    const snapshot = await this.projectRuntimeSnapshot(requestContext);
-    return defaultDecisionModel({
-      runtimeSnapshot: snapshot,
-      ...(this.deps.providerRegistry ? { providerRegistry: this.deps.providerRegistry } : {}),
-    });
   }
 
   private async projectRuntimeSnapshot(
@@ -370,45 +352,6 @@ export function isDecisionModelRoute(input: {
     }
   }
   return false;
-}
-
-/**
- * The project's default decision model: the first enabled decision binding,
- * otherwise the catalog example model of an enabled decision-only provider.
- */
-export function defaultDecisionModel(input: {
-  runtimeSnapshot?: GatewayProjectRuntimeSnapshot | null;
-  providerRegistry?: GatewayProviderRegistry;
-}): string | null {
-  const targets = [...(input.runtimeSnapshot?.targets ?? [])]
-    .filter(
-      (target) => target.enabled && target.credentials.some((credential) => credential.enabled),
-    )
-    .sort((left, right) => left.priority - right.priority);
-  for (const target of targets) {
-    const binding = target.modelBindings.find(
-      (candidate) =>
-        candidate.enabled &&
-        candidate.endpointTypes.includes('decisions') &&
-        !candidate.endpointTypes.some((endpoint) => CHAT_ENDPOINTS.has(endpoint)),
-    );
-    if (binding) return binding.gatewayModelId;
-    const manifest = input.providerRegistry?.manifest(target.provider);
-    if (manifest) {
-      if (!isDecisionOnlyManifest(manifest)) continue;
-      return manifest.catalog?.exampleModel ?? decisionCatalogModel(manifest);
-    }
-    if (target.driverId === 'systemone') {
-      const custom = target.modelBindings.find((candidate) => candidate.enabled);
-      if (custom) return custom.gatewayModelId;
-    }
-  }
-  return null;
-}
-
-function decisionCatalogModel(manifest: GatewayProviderManifest): string | null {
-  const model = manifest.catalog?.models.find((entry) => entry.category === 'decision');
-  return model?.id ?? null;
 }
 
 function isDecisionOnlyManifest(manifest: GatewayProviderManifest): boolean {

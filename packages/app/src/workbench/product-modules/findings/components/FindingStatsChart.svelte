@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FindingStats, FindingStatsBucket } from '@provon/diagnostics/findings/stats';
+  import type { FindingStats, FindingStatsBucket } from '@provon/checks/findings/stats';
   import VolumeStatsChart, {
     type VolumePoint,
   } from '$lib/components/data-views/VolumeStatsChart.svelte';

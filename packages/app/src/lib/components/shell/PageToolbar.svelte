@@ -217,7 +217,7 @@
 
     The row is a fixed 40px band with its 36px controls vertically centred.
     That leaves 2px above and below for corner badges/dots (filter count,
-    diagnostic rule count, busy indicator), which overhang their triggers and
+    check rule count, busy indicator), which overhang their triggers and
     would otherwise be clipped by the overflow-hidden console root above the
     header. Spacing is measured on this band, never on the tallest control:
     PageStack owns 24px from the nav above and 24px to the first page block.

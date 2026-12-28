@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MEMORY_BASELINE_MAX_CHARS,
-  MEMORY_RECALL_MAX_CHARS,
+  MEMORY_INJECTION_MAX_CHARS,
   renderMemoryInjection,
   type MemoryInjectionEntry,
 } from './memory-injection.js';
@@ -36,7 +35,7 @@ describe('renderMemoryInjection', () => {
     expect(text).toContain('[Project convention] Test command: Run pnpm test.');
   });
 
-  it('respects the recall budget and reports omitted entries', () => {
+  it('respects the context budget and reports omitted entries', () => {
     const entries = Array.from({ length: 60 }, (_, i) =>
       entry({ content: `Distinct convention number ${i} that is long enough to matter.` }),
     );
@@ -53,7 +52,7 @@ describe('renderMemoryInjection', () => {
     expect(text.length).toBeLessThanOrEqual(400);
   });
 
-  it('exposes distinct baseline and recall budgets', () => {
-    expect(MEMORY_BASELINE_MAX_CHARS).toBeGreaterThan(MEMORY_RECALL_MAX_CHARS);
+  it('exposes a single bounded context budget', () => {
+    expect(MEMORY_INJECTION_MAX_CHARS).toBe(6_000);
   });
 });

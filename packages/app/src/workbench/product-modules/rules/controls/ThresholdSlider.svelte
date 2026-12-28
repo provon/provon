@@ -4,7 +4,7 @@
 
   /**
    * Discrete stepped slider for calibrated ratios (similarity threshold,
-   * diagnostic confidence). The step keeps the value on meaningful stops and
+   * check confidence). The step keeps the value on meaningful stops and
    * the readout stays exact; end labels communicate direction without jargon.
    * Drag updates live (callers debounce persistence); there is no per-pixel
    * network write.

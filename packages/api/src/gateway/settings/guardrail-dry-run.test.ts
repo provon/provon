@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { runGatewayGuardrailDryRun } from './guardrail-dry-run.js';
 
 describe('runGatewayGuardrailDryRun', () => {
-  it('distinguishes actual short-circuiting from independent rule diagnostics', async () => {
+  it('distinguishes actual short-circuiting from independent rule checks', async () => {
     const result = await runGatewayGuardrailDryRun(
       {
         config: {},
@@ -51,7 +51,10 @@ describe('runGatewayGuardrailDryRun', () => {
         expected: 'allow',
       },
       {
-        modelClient: { chat, decide: chat, resolveDefaultDecisionModel: async () => null },
+        modelClient: {
+          chat,
+          decide: chat,
+        },
         requestContext: { organizationId: 'o', projectId: 'p', actor: { type: 'system' } },
       },
     );
@@ -80,7 +83,10 @@ describe('runGatewayGuardrailDryRun', () => {
         expected: 'block',
       },
       {
-        modelClient: { chat, decide: chat, resolveDefaultDecisionModel: async () => null },
+        modelClient: {
+          chat,
+          decide: chat,
+        },
         requestContext: { organizationId: 'o', projectId: 'p', actor: { type: 'system' } },
       },
     );
@@ -241,7 +247,6 @@ describe('runGatewayGuardrailDryRun', () => {
       modelClient: {
         chat,
         decide: chat,
-        resolveDefaultDecisionModel: async () => null,
       } as never,
       requestContext: { organizationId: 'org', projectId: 'proj' } as never,
     };
@@ -351,7 +356,6 @@ describe('runGatewayGuardrailDryRun', () => {
         modelClient: {
           chat,
           decide: chat,
-          resolveDefaultDecisionModel: async () => null,
         } as never,
         requestContext: { organizationId: 'org', projectId: 'proj' } as never,
       },

@@ -104,7 +104,7 @@
             id={`${idPrefix}-model`}
             value={policyDraft.model}
             options={modelOptions}
-            placeholder="Default decision model"
+            placeholder="Auto"
             onValueChange={(value) => {
               policyDraft.model = value;
               onSave();

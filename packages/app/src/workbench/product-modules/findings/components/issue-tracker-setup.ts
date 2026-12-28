@@ -6,7 +6,7 @@ import type {
   ProjectConnectorConfig,
   ProjectConnectorRecord,
 } from '@provon/connectors/types';
-import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
+import type { FindingWorkItemProvider } from '@provon/checks/work-items';
 
 export type IssueTrackerKind = FindingWorkItemProvider;
 

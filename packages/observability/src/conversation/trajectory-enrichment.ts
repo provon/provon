@@ -3,7 +3,7 @@
  *
  * This module is NOT a detector and owns no vocabulary. It runs after a source
  * has been projected into the standard `ConversationTrajectoryEvidence` and
- * before the diagnostics engine builds its conversation. Its only job is to fill
+ * before the checks engine builds its conversation. Its only job is to fill
  * structural fields the source omitted but that are deterministically implied by
  * the payload, so detectors that consume standard OTel-shaped fields can fire.
  *
@@ -228,8 +228,8 @@ function enrichEvent(
     };
     inferredFields.push('genAi.spanType', 'genAi.operationName');
     // NOTE: the event's top-level kind is intentionally left unchanged. The
-    // diagnostics layer can still recognize this handoff via genAi.spanType
-    // (DiagnosticEvent.spanType). Reclassifying the kind to a span would remove
+    // checks layer can still recognize this handoff via genAi.spanType
+    // (CheckEvent.spanType). Reclassifying the kind to a span would remove
     // the message from the "last assistant message" fallback that anchors the
     // terminal answer, mis-anchoring incoherent-answer detection; keeping the
     // kind decouples handoff reconstruction from final-answer selection.

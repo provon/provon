@@ -26,7 +26,7 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
   let editor = $state<MemoryRuleDraft>(
     initialRules[0]
       ? createMemoryRuleDraft(initialRules[0])
-      : { focusPoints: [], screeningModel: '', extractionModel: '' },
+      : { focusPoints: [], extractionModel: 'auto' },
   );
   const saveState = $state<RuleSaveState>(cleanRuleSave());
 
@@ -133,11 +133,6 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
     markDirty();
   }
 
-  function setScreeningModel(value: string): void {
-    editor.screeningModel = value;
-    markDirty();
-  }
-
   function setExtractionModel(value: string): void {
     editor.extractionModel = value;
     markDirty();
@@ -201,7 +196,6 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
     savingIds,
     setStatus,
     setFocusPoints,
-    setScreeningModel,
     setExtractionModel,
     revert,
     retry,

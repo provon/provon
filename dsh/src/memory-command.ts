@@ -1,7 +1,6 @@
 import { matchMemoryKindToken, validateMemoryContent, type MemoryKind } from '@provon/memory';
 import type { CommandResult } from './dsh-types.js';
 import type { ProvonRuntime } from './runtime.js';
-import type { MemorySyncOutcome } from './memory-sync-engine.js';
 
 export const DEFAULT_REMEMBER_KIND: MemoryKind = 'project_convention';
 
@@ -38,40 +37,31 @@ export function parseRememberInput(raw: string): ParsedRememberInput | { error: 
   return { kind: resolvedKind, content };
 }
 
-function syncNotice(sync: MemorySyncOutcome | null | undefined): string {
-  if (!sync) return '';
-  if (sync.unauthorized) {
-    return ' DB sync failed: the project API key was rejected (401); the memory stays local.';
-  }
-  if (sync.pushForbidden) {
-    return ' DB sync skipped: the project key lacks memory:write (local MEMORY.md only).';
-  }
-  if (sync.error) {
-    return ` DB sync did not complete: ${sync.error} (the memory is saved locally).`;
-  }
-  const parts: string[] = [];
-  if (sync.pushed > 0)
-    parts.push(`synced ${sync.pushed} entr${sync.pushed === 1 ? 'y' : 'ies'} to the project store`);
-  if (sync.pulled > 0)
-    parts.push(`pulled ${sync.pulled} remote entr${sync.pulled === 1 ? 'y' : 'ies'}`);
-  if (sync.skippedInvalid > 0) {
-    parts.push(
-      `${sync.skippedInvalid} malformed local entr${sync.skippedInvalid === 1 ? 'y was' : 'ies were'} not pushed`,
-    );
-  }
-  return parts.length > 0 ? ` ${parts.join('; ')}.` : '';
+function errorStatus(error: unknown): number | undefined {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status : undefined;
 }
 
-/** Execute the explicit write against the session's MEMORY.md. */
+function writeError(error: unknown): string {
+  const status = errorStatus(error);
+  if (status === 403) {
+    return 'The project API key lacks memory:write, so memories cannot be changed.';
+  }
+  if (status === 401) {
+    return 'The project API key was rejected (401).';
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Add a statement to the shared project memory library. */
 export async function runRememberCommand(
   runtime: ProvonRuntime,
-  sessionId: string | undefined,
   rawInput: string,
 ): Promise<CommandResult> {
   if (runtime.config.memoryMode === 'off') {
     return {
       kind: 'error',
-      text: 'Memory is disabled (memoryMode=off). Set memoryMode to inject in Settings → Plugins → Provon to remember.',
+      text: 'Memory is disabled (memoryMode=off). Set memoryMode to inject in Settings → Plugins → Provon to manage memories.',
     };
   }
 
@@ -79,124 +69,69 @@ export async function runRememberCommand(
   if ('error' in parsed) return { kind: 'error', text: parsed.error };
 
   try {
-    const result = await runtime.rememberMemory(sessionId, parsed);
-    if (result.blockedByTombstone) {
-      return {
-        kind: 'error',
-        text: 'This exact memory was globally deleted and cannot be re-added with the same wording. Reword it, or restore it in the Provon Workbench.',
-      };
-    }
-    const verb = result.duplicate ? 'Refreshed' : 'Remembered';
-    const scope =
-      ' The current session keeps its frozen snapshot; this is available in new sessions.';
+    const memory = await runtime.rememberMemory(parsed);
     return {
       kind: 'success',
-      text: `${verb} [${parsed.kind}] in ${result.path}.${scope}${syncNotice(result.sync)}`,
+      text: `Remembered [${memory.kind}] in the project memory library. It is shared with the team; the current session keeps its frozen context.`,
     };
   } catch (error) {
-    return {
-      kind: 'error',
-      text: `Could not write MEMORY.md: ${error instanceof Error ? error.message : String(error)}`,
-    };
+    return { kind: 'error', text: `Could not add memory: ${writeError(error)}` };
   }
 }
 
-/** List the parsed memories in the session document, numbered for forget. */
-export async function runMemoryListCommand(
-  runtime: ProvonRuntime,
-  sessionId: string | undefined,
-): Promise<CommandResult> {
+/** List the project's active memories, numbered for forget. */
+export async function runMemoryListCommand(runtime: ProvonRuntime): Promise<CommandResult> {
   try {
-    const { filePath, entries } = await runtime.listMemories(sessionId);
-    if (entries.length === 0) {
+    const memories = await runtime.listMemories();
+    if (memories.length === 0) {
       return {
         kind: 'success',
-        text: `No memories in ${filePath} yet. Add one with /provon remember [kind] <statement>.`,
+        text: 'No memories in this project yet. Add one with /provon remember [kind] <statement>.',
       };
     }
-    const lines = entries.map((entry, index) => {
+    const lines = memories.map((memory, index) => {
       const content =
-        entry.content.length > 140 ? `${entry.content.slice(0, 137)}…` : entry.content;
-      return `${index + 1}. [${entry.kind}] ${content}`;
+        memory.content.length > 140 ? `${memory.content.slice(0, 137)}…` : memory.content;
+      return `${index + 1}. [${memory.kind}] ${content}`;
     });
     return {
       kind: 'success',
-      text: `${entries.length} memor${entries.length === 1 ? 'y' : 'ies'} in ${filePath}:\n${lines.join('\n')}\nUse /provon forget <number> to remove one locally.`,
+      text: `${memories.length} project memor${memories.length === 1 ? 'y' : 'ies'}:\n${lines.join('\n')}\nUse /provon forget <number> to delete one for the team.`,
     };
   } catch (error) {
-    return {
-      kind: 'error',
-      text: `Could not read MEMORY.md: ${error instanceof Error ? error.message : String(error)}`,
-    };
+    return { kind: 'error', text: `Could not list memories: ${writeError(error)}` };
   }
 }
 
-/** Remove a numbered entry (index from `/provon memories`). `--global` deletes the shared row too. */
+/** Delete one numbered memory from the shared project library. */
 export async function runMemoryForgetCommand(
   runtime: ProvonRuntime,
-  sessionId: string | undefined,
   selector: string,
 ): Promise<CommandResult> {
-  const tokens = selector.trim().split(/\s+/).filter(Boolean);
-  const selectorToken = tokens[0] ?? '';
-  const global = tokens
-    .slice(1)
-    .some((flag) => flag === '--global' || flag === '--all' || flag === '-g');
+  const selectorToken = selector.trim().split(/\s+/)[0] ?? '';
   const index = Number.parseInt(selectorToken, 10);
   if (!/^\d+$/.test(selectorToken) || !Number.isInteger(index) || index < 1) {
     return {
       kind: 'error',
-      text: 'Usage: /provon forget <number> [--global] (run /provon memories to list numbers).',
+      text: 'Usage: /provon forget <number> (run /provon memories to list numbers).',
     };
   }
 
   try {
-    const { entries } = await runtime.listMemories(sessionId);
-    const target = entries[index - 1];
+    const memories = await runtime.listMemories();
+    const target = memories[index - 1];
     if (!target) {
       return {
         kind: 'error',
         text: `No memory #${index}. Run /provon memories to see the valid range.`,
       };
     }
-    const result = await runtime.forgetMemory(sessionId, target.fingerprint, { global });
-    if (!result.removed) {
-      return { kind: 'error', text: `Memory #${index} was already removed.` };
-    }
-
-    if (global) {
-      if (result.globalDelete?.resolved) {
-        return {
-          kind: 'success',
-          text: `Globally deleted memory #${index} from the project store and ${result.path}; it cannot be revived by sync or extraction. Other workspaces keep their local copy until they remove it.`,
-        };
-      }
-      return {
-        kind: 'success',
-        text: `Removed memory #${index} locally from ${result.path}. No active shared row matched, so no server tombstone was written; manage shared rows in the Provon Workbench.`,
-      };
-    }
+    await runtime.forgetMemory(target.id);
     return {
       kind: 'success',
-      text: `Removed memory #${index} from ${result.path}. It will not be pulled back into this workspace.${syncNotice(result.sync)} Shared project rows are managed in the Provon Workbench (use --global to delete one).`,
+      text: `Deleted memory #${index} from the project memory library. It is removed for everyone.`,
     };
   } catch (error) {
-    const status = (error as { status?: number } | null)?.status;
-    if (status === 403) {
-      return {
-        kind: 'error',
-        text: 'Global delete failed: the project key lacks memory:write. The local MEMORY.md was not changed. Use /provon forget <number> for a local-only removal.',
-      };
-    }
-    if (status === 401) {
-      return {
-        kind: 'error',
-        text: 'Global delete failed: the project API key was rejected. The local MEMORY.md was not changed.',
-      };
-    }
-    return {
-      kind: 'error',
-      text: `Could not remove memory: ${error instanceof Error ? error.message : String(error)}`,
-    };
+    return { kind: 'error', text: `Could not delete memory: ${writeError(error)}` };
   }
 }

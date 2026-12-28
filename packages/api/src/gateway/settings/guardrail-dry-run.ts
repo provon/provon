@@ -108,7 +108,6 @@ export async function runGatewayGuardrailDryRun(
     expected: input.expected,
     services: {
       invokeModel,
-      resolveDefaultModel: capabilities.resolveDefaultModel,
       validateJsonSchema: createGuardrailJsonValidator(),
     },
   });
@@ -147,9 +146,6 @@ export async function runGatewayGuardrailDryRun(
     content,
     validateJsonSchema: createGuardrailJsonValidator(),
     ...(invokeModel ? { invokeModel } : {}),
-    ...(capabilities.resolveDefaultModel
-      ? { resolveDefaultModel: capabilities.resolveDefaultModel }
-      : {}),
   });
   return { ...independent, preview };
 }

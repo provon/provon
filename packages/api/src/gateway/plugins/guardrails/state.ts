@@ -42,11 +42,6 @@ export const GUARDRAIL_STATE = {
    */
   checkerContextWindows: 'gateway.guardrail_checker_context_windows',
   /**
-   * Project default decision model resolved once per request; model-backed
-   * rules without an explicit checker model use it.
-   */
-  defaultDecisionModel: 'gateway.guardrail_default_decision_model',
-  /**
    * Slow LLM input-guard checks that may run in parallel with the upstream call
    * when parallel checks are enabled. Each resolves to whether it blocks.
    */

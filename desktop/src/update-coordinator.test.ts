@@ -258,7 +258,7 @@ describe('update coordinator', () => {
     expect(f.quitAndInstall).not.toHaveBeenCalled();
   });
 
-  it('classifies download filesystem failures and retains safe diagnostics', async () => {
+  it('classifies download filesystem failures and retains safe checks', async () => {
     const f = fixture();
     f.downloadUpdate.mockRejectedValueOnce(
       Object.assign(new Error('disk full'), { code: 'ENOSPC', path: '/tmp/Provon.zip' }),
@@ -316,7 +316,7 @@ describe('update coordinator', () => {
 });
 
 describe('downloadFailureDetails', () => {
-  it('maps filesystem codes and joins structured diagnostics', async () => {
+  it('maps filesystem codes and joins structured checks', async () => {
     const { downloadFailureDetails } = await import('./update-error.js');
     expect(downloadFailureDetails(Object.assign(new Error('denied'), { code: 'EACCES' }))).toEqual({
       downloadFailure: 'permission',

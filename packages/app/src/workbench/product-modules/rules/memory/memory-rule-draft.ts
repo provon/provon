@@ -6,20 +6,25 @@ import {
 } from '@provon/memory';
 
 /**
- * Editable Memory rule draft. Model refs use an empty string to mean
- * "automatic / project default" so the form can bind a single string value.
+ * Editable Memory rule draft. The model ref is the picker value, so an
+ * unpinned rule shows `auto` (Auto Router) instead of an empty placeholder.
  */
 export interface MemoryRuleDraft {
   focusPoints: string[];
-  screeningModel: string;
   extractionModel: string;
 }
 
+const AUTO_ROUTER_MODEL = 'auto';
+
+function isAutoRouterRef(value: string): boolean {
+  return value.toLowerCase() === AUTO_ROUTER_MODEL;
+}
+
 export function createMemoryRuleDraft(rule: MemoryRule): MemoryRuleDraft {
+  const modelRef = rule.configuration.extractionModel?.trim();
   return {
     focusPoints: [...rule.configuration.focusPoints],
-    screeningModel: rule.configuration.screeningModel ?? '',
-    extractionModel: rule.configuration.extractionModel ?? '',
+    extractionModel: modelRef && !isAutoRouterRef(modelRef) ? modelRef : AUTO_ROUTER_MODEL,
   };
 }
 
@@ -49,10 +54,10 @@ export function normalizeMemoryFocusPoints(tokens: readonly string[]): string[] 
 }
 
 export function memoryConfigurationFromDraft(draft: MemoryRuleDraft): MemoryRuleConfiguration {
+  const modelRef = draft.extractionModel.trim();
   return {
     focusPoints: [...draft.focusPoints],
-    screeningModel: draft.screeningModel.trim() || null,
-    extractionModel: draft.extractionModel.trim() || null,
+    extractionModel: modelRef && !isAutoRouterRef(modelRef) ? modelRef : null,
   };
 }
 
@@ -70,8 +75,9 @@ export function validateMemoryDraft(draft: MemoryRuleDraft): string | null {
 
 export function isMemoryDraftDirty(rule: MemoryRule, draft: MemoryRuleDraft): boolean {
   const configuration = memoryConfigurationFromDraft(draft);
-  if (configuration.screeningModel !== (rule.configuration.screeningModel ?? null)) return true;
-  if (configuration.extractionModel !== (rule.configuration.extractionModel ?? null)) return true;
+  const savedModel = rule.configuration.extractionModel?.trim() ?? '';
+  const savedModelRef = savedModel && !isAutoRouterRef(savedModel) ? savedModel : null;
+  if (configuration.extractionModel !== savedModelRef) return true;
   const serverPoints = normalizeMemoryFocusPoints(rule.configuration.focusPoints);
   const draftPoints = normalizeMemoryFocusPoints(draft.focusPoints);
   return JSON.stringify(serverPoints) !== JSON.stringify(draftPoints);

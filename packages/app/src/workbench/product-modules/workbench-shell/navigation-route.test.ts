@@ -19,8 +19,8 @@ describe('hrefPathname', () => {
 describe('stripProjectPrefix', () => {
   it('strips the /projects/:projectId mount prefix', () => {
     expect(stripProjectPrefix('/projects/acme/traces/123')).toBe('/traces/123');
-    expect(stripProjectPrefix('/projects/acme')).toBe('/dashboard');
-    expect(stripProjectPrefix('/projects/acme/')).toBe('/dashboard');
+    expect(stripProjectPrefix('/projects/acme')).toBe('/');
+    expect(stripProjectPrefix('/projects/acme/')).toBe('/');
   });
 
   it('leaves settings routes untouched', () => {

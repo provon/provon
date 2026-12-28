@@ -29,6 +29,13 @@ export type NavItem = BreadcrumbSection & {
   description?: string;
 };
 
+/** Prominent action pinned above the sidebar navigation list. */
+export type SidebarPrimaryAction = {
+  href: string;
+  label: string;
+  icon: NavIcon;
+};
+
 export type SettingsMenuGroupId = 'account' | 'workspace' | 'project';
 
 export type SettingsMenuItem = {

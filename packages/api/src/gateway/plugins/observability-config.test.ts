@@ -68,7 +68,7 @@ describe('createGatewayObservabilityConfigPlugin', () => {
     expect(ctx.state.get(GATEWAY_PLUGIN_STATE.observability)).toBeNull();
   });
 
-  it('normalizes an unconfigured project to filtered capture without diagnostic filters', async () => {
+  it('normalizes an unconfigured project to filtered capture without check filters', async () => {
     const config = normalizeGatewayConfig({ providers: [] });
     const ctx = makePluginContext({
       runtimeSnapshot: makeRuntimeSnapshot({

@@ -132,7 +132,7 @@ describe('testSourceImportViolations', () => {
   it('rejects reaching a mock directory from production tooling', () => {
     expect(
       testSourceImportViolations(
-        'scripts/evaluations/diagnosis.ts',
+        'scripts/evaluations/check.ts',
         "import { reviewer } from '../../packages/example/src/__mocks__/signal-reviewer.js';",
       ),
     ).toHaveLength(1);

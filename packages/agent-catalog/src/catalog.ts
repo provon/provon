@@ -8,6 +8,13 @@
  * slugs and display order are consumed by the CLI (install/status/guard/OTel),
  * guardrails, Workbench and the desktop client so every surface derives from
  * this table.
+ *
+ * An entry also declares what the agent integration can do: its hook
+ * capabilities (ask confirmation, guard reply shape, hook config scope and
+ * storage, memory context output) and, for agents a task runner can drive, the
+ * headless launch profile (models, permission posture, session resume, event
+ * stream dialect). Surfaces read these facts instead of keeping per-agent
+ * lists of their own.
  */
 export interface AgentExecutableLocation {
   readonly platform: 'darwin' | 'linux' | 'win32';
@@ -39,6 +46,63 @@ export interface AgentDiscovery {
   readonly macApplications: readonly AgentMacApplicationDiscovery[];
 }
 
+/** Shape a host reads on stdout for a synchronous PreToolUse guard decision. */
+export type AgentGuardReply =
+  | 'hook-specific-output'
+  | 'cursor-permission'
+  | 'antigravity-decision'
+  | 'copilot-permission'
+  | 'hermes-action'
+  | 'opencode-decision'
+  | 'dsh-kind'
+  | 'pi-block';
+
+/**
+ * What one agent integration can do. The guard, hook installer, hook runtime
+ * and desktop connection logic derive their per-agent behavior from these
+ * facts instead of keeping parallel hard-coded lists.
+ */
+export interface AgentCapabilities {
+  /** Host exposes its own confirmation prompt for `ask`; without it `ask` is downgraded to deny. */
+  readonly askConfirmation: boolean;
+  /** Stdout shape the host reads for a synchronous guard decision. */
+  readonly guardReply: AgentGuardReply;
+  /** An allowed call needs an explicit answer; staying silent is not an allow. */
+  readonly explicitAllowReply: boolean;
+  /** Where the host reads hook configuration: project files, global files only, or its plugin system. */
+  readonly hookConfig: 'project' | 'global' | 'plugin';
+  /** How installed hook entries are stored: a shared JSON config file or a generated extension file. */
+  readonly hookStorage: 'config-file' | 'extension-file' | 'plugin';
+  /** The host carries `hookSpecificOutput.additionalContext` from a hook into the model context. */
+  readonly memoryContextOutput: boolean;
+}
+
+/** One model choice a runner advertises for a headless agent CLI. */
+export interface AgentLaunchModel {
+  readonly id: string;
+  readonly label: string;
+  readonly reasoningEfforts: readonly string[];
+}
+
+/** Permission posture a dispatched headless run launches with. */
+export type AgentLaunchPermission = 'accept-edits' | 'workspace-write' | 'none';
+
+/** Stdout event-stream dialect a headless agent CLI writes. */
+export type AgentLaunchStream =
+  | 'claude-stream-json'
+  | 'codex-exec-json'
+  | 'dsh-headless-json'
+  | 'pi-json';
+
+/** Headless launch profile `provon runner` uses to drive one agent CLI. */
+export interface AgentLaunchProfile {
+  readonly models: readonly AgentLaunchModel[];
+  /** A follow-up run can continue the previous session id. */
+  readonly resume: boolean;
+  readonly permission: AgentLaunchPermission;
+  readonly stream: AgentLaunchStream;
+}
+
 export interface AgentCatalogEntry {
   /** Stable agent id used by `provon hook --agent`, Workbench and the desktop window. */
   readonly id: string;
@@ -57,6 +121,9 @@ export interface AgentCatalogEntry {
   readonly integration: 'hook' | 'plugin';
   /** Hook / transcript source aliases attributed to this agent. */
   readonly sources: readonly string[];
+  readonly capabilities: AgentCapabilities;
+  /** Headless launch profile for `provon runner`; null when the agent CLI cannot be dispatched. */
+  readonly launch: AgentLaunchProfile | null;
 }
 
 function unixHomeExecutables(path: string): readonly AgentExecutableLocation[] {
@@ -87,6 +154,24 @@ export const AGENT_CATALOG = [
       macApplications: [],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: {
+      models: [
+        { id: 'sonnet', label: 'Sonnet', reasoningEfforts: [] },
+        { id: 'opus', label: 'Opus', reasoningEfforts: [] },
+        { id: 'haiku', label: 'Haiku', reasoningEfforts: [] },
+      ],
+      resume: true,
+      permission: 'accept-edits',
+      stream: 'claude-stream-json',
+    },
     sources: ['claude', 'claude-code'],
   },
   {
@@ -103,6 +188,31 @@ export const AGENT_CATALOG = [
       ],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: false,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: false,
+    },
+    launch: {
+      models: [
+        {
+          id: 'gpt-5.1-codex',
+          label: 'GPT-5.1 Codex',
+          reasoningEfforts: ['low', 'medium', 'high'],
+        },
+        {
+          id: 'gpt-5.1-codex-mini',
+          label: 'GPT-5.1 Codex Mini',
+          reasoningEfforts: ['low', 'medium'],
+        },
+      ],
+      resume: false,
+      permission: 'workspace-write',
+      stream: 'codex-exec-json',
+    },
     sources: ['codex'],
   },
   {
@@ -126,6 +236,15 @@ export const AGENT_CATALOG = [
       ],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: false,
+      guardReply: 'cursor-permission',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['cursor', 'cursor-agent'],
   },
   {
@@ -151,6 +270,15 @@ export const AGENT_CATALOG = [
       ],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: false,
+      guardReply: 'opencode-decision',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'extension-file',
+      memoryContextOutput: false,
+    },
+    launch: null,
     sources: ['opencode'],
   },
   {
@@ -161,6 +289,20 @@ export const AGENT_CATALOG = [
     icon: 'pi',
     discovery: { commands: [{ name: 'pi' }], macApplications: [] },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: false,
+      guardReply: 'pi-block',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'extension-file',
+      memoryContextOutput: false,
+    },
+    launch: {
+      models: [{ id: 'default', label: 'Default', reasoningEfforts: [] }],
+      resume: false,
+      permission: 'none',
+      stream: 'pi-json',
+    },
     sources: ['pi'],
   },
   {
@@ -172,6 +314,15 @@ export const AGENT_CATALOG = [
     icon: 'codebuddy',
     discovery: { commands: [{ name: 'codebuddy' }], macApplications: [] },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['codebuddy'],
   },
   {
@@ -186,6 +337,15 @@ export const AGENT_CATALOG = [
       macApplications: [],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['droid'],
   },
   {
@@ -196,6 +356,15 @@ export const AGENT_CATALOG = [
     icon: 'qwen',
     discovery: { commands: [{ name: 'qwen' }], macApplications: [] },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['qwen'],
   },
   {
@@ -216,6 +385,15 @@ export const AGENT_CATALOG = [
       ],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['qoder'],
   },
   {
@@ -241,6 +419,15 @@ export const AGENT_CATALOG = [
       ],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'antigravity-decision',
+      explicitAllowReply: true,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: false,
+    },
+    launch: null,
     sources: ['antigravity'],
   },
   {
@@ -264,6 +451,15 @@ export const AGENT_CATALOG = [
       macApplications: [],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'copilot-permission',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: false,
+    },
+    launch: null,
     sources: ['copilot'],
   },
   {
@@ -274,6 +470,15 @@ export const AGENT_CATALOG = [
     icon: 'omp',
     discovery: { commands: [{ name: 'omp' }], macApplications: [] },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: false,
+      guardReply: 'pi-block',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'extension-file',
+      memoryContextOutput: false,
+    },
+    launch: null,
     sources: ['omp'],
   },
   {
@@ -284,6 +489,15 @@ export const AGENT_CATALOG = [
     icon: 'hermes',
     discovery: { commands: [{ name: 'hermes' }], macApplications: [] },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hermes-action',
+      explicitAllowReply: false,
+      hookConfig: 'global',
+      hookStorage: 'config-file',
+      memoryContextOutput: false,
+    },
+    launch: null,
     sources: ['hermes'],
   },
   {
@@ -306,6 +520,15 @@ export const AGENT_CATALOG = [
       macApplications: [],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: false,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'global',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['kimi'],
   },
   {
@@ -322,6 +545,15 @@ export const AGENT_CATALOG = [
       ],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['zcode'],
   },
   {
@@ -338,6 +570,15 @@ export const AGENT_CATALOG = [
       macApplications: [],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['minimax'],
   },
   {
@@ -356,6 +597,15 @@ export const AGENT_CATALOG = [
       ],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['trae'],
   },
   {
@@ -378,6 +628,15 @@ export const AGENT_CATALOG = [
       ],
     },
     integration: 'hook',
+    capabilities: {
+      askConfirmation: true,
+      guardReply: 'hook-specific-output',
+      explicitAllowReply: false,
+      hookConfig: 'project',
+      hookStorage: 'config-file',
+      memoryContextOutput: true,
+    },
+    launch: null,
     sources: ['workbuddy'],
   },
   {
@@ -399,6 +658,20 @@ export const AGENT_CATALOG = [
       ],
     },
     integration: 'plugin',
+    capabilities: {
+      askConfirmation: false,
+      guardReply: 'dsh-kind',
+      explicitAllowReply: false,
+      hookConfig: 'plugin',
+      hookStorage: 'plugin',
+      memoryContextOutput: false,
+    },
+    launch: {
+      models: [{ id: 'default', label: 'Default', reasoningEfforts: [] }],
+      resume: true,
+      permission: 'workspace-write',
+      stream: 'dsh-headless-json',
+    },
     sources: ['dsh', 'deepseek-harness'],
   },
 ] as const satisfies readonly AgentCatalogEntry[];
@@ -406,9 +679,17 @@ export const AGENT_CATALOG = [
 export type AgentCatalogId = (typeof AGENT_CATALOG)[number]['id'];
 export type AgentCatalogTarget = (typeof AGENT_CATALOG)[number]['target'];
 export type AgentCatalogSource = (typeof AGENT_CATALOG)[number]['source'];
+/** Catalog ids whose CLI a task runner can drive through their headless launch profile. */
+export type DispatchableAgentId = Extract<
+  (typeof AGENT_CATALOG)[number],
+  { launch: AgentLaunchProfile }
+>['id'];
 
 const entriesById = new Map<string, AgentCatalogEntry>(
   AGENT_CATALOG.map((entry) => [entry.id, entry]),
+);
+const entriesByTarget = new Map<string, AgentCatalogEntry>(
+  AGENT_CATALOG.map((entry) => [entry.target, entry]),
 );
 const entriesBySource = new Map<string, AgentCatalogEntry>(
   AGENT_CATALOG.flatMap((entry) => entry.sources.map((source) => [source, entry] as const)),
@@ -417,6 +698,11 @@ const entriesBySource = new Map<string, AgentCatalogEntry>(
 /** Resolves an agent id or hook/transcript source token to its catalog entry. */
 export function agentCatalogEntry(idOrSource: string): AgentCatalogEntry | undefined {
   return entriesById.get(idOrSource) ?? entriesBySource.get(idOrSource);
+}
+
+/** Resolves an agent target key to its catalog entry. */
+export function agentCatalogEntryByTarget(target: string): AgentCatalogEntry | undefined {
+  return entriesByTarget.get(target);
 }
 
 /** External display name for an agent id or source token. */

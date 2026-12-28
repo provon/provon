@@ -38,11 +38,11 @@ export function captureGoldSnapshot(scopedCaseIds: readonly string[] | null): Go
   let annotatedFindingCount = 0;
   let scorableFindingCount = 0;
   for (const caseId of caseIds) {
-    const diagnosisPath = join(args.datasetDir, 'cases', caseId, 'annotations', 'diagnosis.json');
-    if (!existsSync(diagnosisPath)) continue;
+    const checkPath = join(args.datasetDir, 'cases', caseId, 'annotations', 'diagnosis.json');
+    if (!existsSync(checkPath)) continue;
     caseCount += 1;
-    const diagnosis = readJson<{ findings?: Array<{ scorable?: boolean }> }>(diagnosisPath);
-    for (const finding of diagnosis.findings ?? []) {
+    const check = readJson<{ findings?: Array<{ scorable?: boolean }> }>(checkPath);
+    for (const finding of check.findings ?? []) {
       annotatedFindingCount += 1;
       // Same predicate as the scorer: only an explicit scorable=true counts.
       if (finding.scorable === true) scorableFindingCount += 1;

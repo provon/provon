@@ -1,4 +1,4 @@
-import type { FindingWorkItemProvider } from '@provon/diagnostics/work-items';
+import type { FindingWorkItemProvider } from '@provon/checks/work-items';
 
 export interface HandoffProvider {
   kind: FindingWorkItemProvider;

@@ -2,10 +2,10 @@ import { join, resolve } from 'node:path';
 
 import { normalizeGatewayProviderBaseUrl } from '@provon/gateway/providers/base-url-policy';
 import {
-  DIAGNOSIS_PROFILES,
-  isDiagnosisProfile,
-  type DiagnosisProfile,
-} from '../../packages/diagnostics/src/diagnosis/diagnosis-profile.ts';
+  CHECK_PROFILES,
+  isCheckProfile,
+  type CheckProfile,
+} from '../../packages/checks/src/check/check-profile.ts';
 import { repositoryRoot } from '../tooling/repository.js';
 import { EVAL_TRAJECTORY_ENRICHMENT_DEFAULTS } from './enrichment-defaults.js';
 
@@ -51,10 +51,10 @@ export interface EvaluationArgs {
   modelApiKey: string | null;
   /**
    * The passes this run executes, in run order. Always includes the
-   * deterministic `rule-signals` baseline; `reviewed-diagnosis` is added only
+   * deterministic `rule-signals` baseline; `reviewed-check` is added only
    * when explicitly requested (and a review backend is available).
    */
-  requestedPasses: readonly DiagnosisProfile[];
+  requestedPasses: readonly CheckProfile[];
   /** A review backend is actually available (mock, or model name + API key). */
   autoEnabled: boolean;
 }
@@ -143,18 +143,18 @@ function parseArgs(): EvaluationArgs {
   //   --passes <a,b>          comma-separated subset of the profiles to run.
   //                           The rule-signals baseline always runs; default is
   //                           `rule-signals` (baseline only).
-  //   --with-reviewed-pass    add the reviewed-diagnosis pass on top of the
+  //   --with-reviewed-pass    add the reviewed-check pass on top of the
   //                           baseline. Equivalent to including
-  //                           `reviewed-diagnosis` in --passes.
+  //                           `reviewed-check` in --passes.
   // There is no backward-compat alias for the removed --mode: a mistake here
   // must fail loudly rather than silently run the wrong pass.
   const requestedPasses = parseRequestedPasses(
     argValue('--passes'),
     flagEnabled('--with-reviewed-pass', 'PROVON_ATD_WITH_REVIEWED_PASS', false),
   );
-  if (requestedPasses.includes('reviewed-diagnosis') && !autoEnabled) {
+  if (requestedPasses.includes('reviewed-check') && !autoEnabled) {
     throw new Error(
-      'requested the reviewed-diagnosis pass but no review backend is available: ' +
+      'requested the reviewed-check pass but no review backend is available: ' +
         'pass --review-model together with an API key, or --mock-review. ' +
         '(The deterministic rule-signals baseline needs no backend.)',
     );
@@ -189,26 +189,23 @@ function parseArgs(): EvaluationArgs {
  * reviewed pass is added either by naming it in `--passes` or via the explicit
  * `--with-reviewed-pass` flag. Unknown tokens fail loudly.
  */
-function parseRequestedPasses(
-  passesRaw: string | null,
-  withReviewedPass: boolean,
-): DiagnosisProfile[] {
-  const requested = new Set<DiagnosisProfile>(['rule-signals']);
+function parseRequestedPasses(passesRaw: string | null, withReviewedPass: boolean): CheckProfile[] {
+  const requested = new Set<CheckProfile>(['rule-signals']);
   if (passesRaw !== null) {
     for (const token of passesRaw.split(',')) {
       const trimmed = token.trim();
       if (!trimmed) continue;
-      if (!isDiagnosisProfile(trimmed)) {
+      if (!isCheckProfile(trimmed)) {
         throw new Error(
-          `--passes entries must be one of ${DIAGNOSIS_PROFILES.join(' | ')}, got "${trimmed}".`,
+          `--passes entries must be one of ${CHECK_PROFILES.join(' | ')}, got "${trimmed}".`,
         );
       }
       requested.add(trimmed);
     }
   }
-  if (withReviewedPass) requested.add('reviewed-diagnosis');
+  if (withReviewedPass) requested.add('reviewed-check');
   // Run the deterministic baseline first, then the reviewed pass.
-  return DIAGNOSIS_PROFILES.filter((profile) => requested.has(profile));
+  return CHECK_PROFILES.filter((profile) => requested.has(profile));
 }
 
 /**

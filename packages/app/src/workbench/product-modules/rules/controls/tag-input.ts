@@ -3,7 +3,7 @@
  *
  * Rule lists are persisted as comma-separated strings (guardrail
  * `stringList` params and semantic-policy drafts) or newline-joined keyword
- * text (diagnostic drafts). The TagInput editor works on string arrays, so
+ * text (check drafts). The TagInput editor works on string arrays, so
  * these helpers are the single bridge between the wire/draft formats and the
  * chip model.
  */
@@ -43,7 +43,7 @@ export function joinCommaTags(tags: readonly string[]): string {
   return tags.join(', ');
 }
 
-/** Diagnostic keyword drafts persist as one keyword per line. */
+/** Check keyword drafts persist as one keyword per line. */
 export function joinLineTags(tags: readonly string[]): string {
   return tags.join('\n');
 }

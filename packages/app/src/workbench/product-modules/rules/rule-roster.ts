@@ -16,24 +16,24 @@ import {
 } from '../guardrails/guardrail-rules';
 import type { GuardrailRule } from '@provon/guardrails/types';
 import {
-  defaultDiagnosticRuleConfiguration,
-  type DiagnosticRule,
-  type DiagnosticRuleKey,
-} from '@provon/diagnostics/rules/definitions';
+  defaultCheckRuleConfiguration,
+  type CheckRule,
+  type CheckRuleKey,
+} from '@provon/checks/rules/definitions';
 import { type MemoryRule } from '@provon/memory';
 
 /**
  * One roster across all rule families. The Rules page renders every rule as a
  * row in this single list; family-specific editors stay behind each row.
  */
-export type RuleFamily = 'guardrails' | 'diagnosis' | 'memory';
+export type RuleFamily = 'guardrails' | 'checks' | 'memory';
 
 /**
  * The one visual code for a rule family, rendered on every card's main tile
  * and on the filter tabs. Individual rules do not carry their own glyph on
  * the Rules surface; the tile tint still encodes the rule's current action.
  * The product-wide vocabulary is shield for guardrails, scan for
- * diagnostics, and brain for memory extraction.
+ * checks, and brain for memory extraction.
  */
 export type RuleFamilyIconComponent = Component<{
   class?: string;
@@ -42,14 +42,14 @@ export type RuleFamilyIconComponent = Component<{
 
 export const RULE_FAMILY_ICONS: Record<RuleFamily, RuleFamilyIconComponent> = {
   guardrails: ShieldCheck,
-  diagnosis: ScanSearch,
+  checks: ScanSearch,
   memory: Brain,
 };
 
 /** Accessible name for the family tile; sighted users read the glyph alone. */
 export const RULE_FAMILY_LABELS: Record<RuleFamily, string> = {
   guardrails: 'Guardrail rule',
-  diagnosis: 'Diagnostic rule',
+  checks: 'Check rule',
   memory: 'Memory rule',
 };
 
@@ -110,19 +110,17 @@ export const RULE_CATEGORIES: Record<RuleCategoryId, RuleCategory> = {
   },
 };
 
-const DIAGNOSTIC_CATEGORY: Record<DiagnosticRuleKey, RuleCategoryId> = {
+const CHECK_CATEGORY: Record<CheckRuleKey, RuleCategoryId> = {
   safety: 'security',
-  'tool-correctness': 'tooling',
+  'tool-correctness': 'quality',
   'runtime-reliability': 'tooling',
-  'task-fulfillment': 'quality',
-  'answer-grounding': 'quality',
 };
 
 export interface UnifiedRuleEntry {
-  /** Stable across reloads: `guardrails:<wire-id>` / `diagnosis:<wire-id>` / `memory:<wire-id>`. */
+  /** Stable across reloads: `guardrails:<wire-id>` / `checks:<wire-id>` / `memory:<wire-id>`. */
   uid: string;
   family: RuleFamily;
-  /** Semantic key: GuardrailRuleId, DiagnosticRuleKey, or MemoryRuleKey. */
+  /** Semantic key: GuardrailRuleId, CheckRuleKey, or MemoryRuleKey. */
   key: string;
   /** Wire identifier used by PATCH /rules/:id. */
   id: string;
@@ -216,10 +214,10 @@ export function jsonDeepEqual(left: unknown, right: unknown): boolean {
   return false;
 }
 
-/** A diagnosis family is added when active or carrying non-default configuration. */
-export function isDiagnosisAdded(rule: DiagnosticRule): boolean {
+/** A check family is added when active or carrying non-default configuration. */
+export function isCheckAdded(rule: CheckRule): boolean {
   if (rule.status === 'enabled') return true;
-  return !jsonDeepEqual(rule.configuration, defaultDiagnosticRuleConfiguration());
+  return !jsonDeepEqual(rule.configuration, defaultCheckRuleConfiguration());
 }
 
 export function buildGuardrailEntries(rules: readonly GuardrailRule[]): UnifiedRuleEntry[] {
@@ -241,16 +239,16 @@ export function buildGuardrailEntries(rules: readonly GuardrailRule[]): UnifiedR
   });
 }
 
-export function buildDiagnosisEntries(rules: readonly DiagnosticRule[]): UnifiedRuleEntry[] {
+export function buildCheckEntries(rules: readonly CheckRule[]): UnifiedRuleEntry[] {
   return rules.map((rule) => ({
-    uid: `diagnosis:${rule.id}`,
-    family: 'diagnosis',
+    uid: `checks:${rule.id}`,
+    family: 'checks',
     key: rule.key,
     id: rule.id,
     label: rule.name,
     summary: rule.description,
-    category: DIAGNOSTIC_CATEGORY[rule.key],
-    added: isDiagnosisAdded(rule),
+    category: CHECK_CATEGORY[rule.key],
+    added: isCheckAdded(rule),
     enabled: rule.status === 'enabled',
   }));
 }
@@ -272,12 +270,12 @@ export function buildMemoryEntries(rules: readonly MemoryRule[]): UnifiedRuleEnt
 
 export function buildRoster(
   guardrails: readonly GuardrailRule[],
-  diagnosis: readonly DiagnosticRule[],
+  checks: readonly CheckRule[],
   memory: readonly MemoryRule[],
 ): UnifiedRuleEntry[] {
   return [
     ...buildGuardrailEntries(guardrails),
-    ...buildDiagnosisEntries(diagnosis),
+    ...buildCheckEntries(checks),
     ...buildMemoryEntries(memory),
   ];
 }
@@ -286,21 +284,21 @@ export type FamilyFilter = 'all' | RuleFamily;
 
 /**
  * User-facing `?family=` query values. The internal family ids follow the
- * domain packages (`guardrails`/`diagnosis`/`memory`); the URL speaks the
- * product vocabulary shown on the tabs (`guardrails`/`diagnostics`/`memories`).
+ * domain packages (`guardrails`/`checks`/`memory`); the URL speaks the
+ * same product vocabulary (`guardrails`/`checks`/`memories`).
  * The query key stays `family` because the same key names the settings model
  * families. The guardrails value is identical on both layers.
  */
 export const RULE_FAMILY_QUERY_VALUE: Record<RuleFamily, string> = {
   guardrails: 'guardrails',
-  diagnosis: 'diagnostics',
+  checks: 'checks',
   memory: 'memories',
 };
 
 /** Parse the `family` query value; unknown or absent values mean All. */
 export function familyFromQueryValue(value: string | null): FamilyFilter {
   if (value === RULE_FAMILY_QUERY_VALUE.guardrails) return 'guardrails';
-  if (value === RULE_FAMILY_QUERY_VALUE.diagnosis) return 'diagnosis';
+  if (value === RULE_FAMILY_QUERY_VALUE.checks) return 'checks';
   if (value === RULE_FAMILY_QUERY_VALUE.memory) return 'memory';
   return 'all';
 }
@@ -362,7 +360,7 @@ export function countAddedByFamily(
 ): Record<RuleFamily, number> {
   return {
     guardrails: entries.filter((entry) => entry.family === 'guardrails' && entry.added).length,
-    diagnosis: entries.filter((entry) => entry.family === 'diagnosis' && entry.added).length,
+    checks: entries.filter((entry) => entry.family === 'checks' && entry.added).length,
     memory: entries.filter((entry) => entry.family === 'memory' && entry.added).length,
   };
 }

@@ -45,7 +45,10 @@ function input(
     value: {
       opts: {
         plugins: rules,
-        modelInvoker: { chat, decide: chat, resolveDefaultDecisionModel: async () => null },
+        modelInvoker: {
+          chat,
+          decide: chat,
+        },
       },
       now: Date.now,
       runBackgroundTask: (task) => {

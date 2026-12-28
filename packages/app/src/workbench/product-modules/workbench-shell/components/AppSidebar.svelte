@@ -3,7 +3,11 @@
   import type { Snippet } from 'svelte';
   import * as Sidebar from '$lib/components/ui/sidebar/index.js';
   import { matchesRouteSection } from '../navigation-route';
-  import type { NavItem, SettingsMenuGroup } from '../navigation-types';
+  import type {
+    NavItem,
+    SettingsMenuGroup,
+    SidebarPrimaryAction,
+  } from '../navigation-types';
   import Icon from '$lib/components/ui/icon/Icon.svelte';
   import AccountMenu from './AccountMenu.svelte';
   import DesktopUpdateIndicator from './DesktopUpdateIndicator.svelte';
@@ -11,12 +15,14 @@
   let {
     navigation,
     workspaceSwitcher,
+    primaryAction,
     settingsMenuGroups = [],
     authActionsEnabled = true,
     accountMenuExtension,
   }: {
     navigation: NavItem[];
     workspaceSwitcher?: Snippet;
+    primaryAction?: SidebarPrimaryAction;
     settingsMenuGroups?: SettingsMenuGroup[];
     authActionsEnabled?: boolean;
     accountMenuExtension?: Snippet;
@@ -35,6 +41,31 @@
   </Sidebar.Header>
 
   <Sidebar.Content>
+    {#if primaryAction}
+      <Sidebar.Group>
+        <Sidebar.Menu>
+          <Sidebar.MenuItem>
+            <Sidebar.MenuButton
+              variant="outline"
+              class="font-medium"
+              tooltipContent={primaryAction.label}
+            >
+              {#snippet child({ props })}
+                <a
+                  {...props}
+                  href={primaryAction.href}
+                  onclick={() => sidebar.setOpenMobile(false)}
+                >
+                  <Icon icon={primaryAction.icon} class="size-4 shrink-0" />
+                  <span>{primaryAction.label}</span>
+                </a>
+              {/snippet}
+            </Sidebar.MenuButton>
+          </Sidebar.MenuItem>
+        </Sidebar.Menu>
+      </Sidebar.Group>
+    {/if}
+
     <Sidebar.Group>
       <Sidebar.Menu>
         {#each navigation as item (item.id)}

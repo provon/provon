@@ -24,6 +24,19 @@ function modelOption(overrides: Partial<GatewayModelOption> = {}): GatewayModelO
   };
 }
 
+function autoOption(overrides: Partial<GatewayModelOption> = {}): GatewayModelOption {
+  return modelOption({
+    value: 'auto',
+    provider: '',
+    providerLabel: 'Auto Router',
+    model: 'auto',
+    modelLabel: 'Auto',
+    iconHref: '/icons/provon.svg',
+    source: 'auto-router',
+    ...overrides,
+  });
+}
+
 function ruleStates(
   overrides: Partial<Record<GuardrailRuleId, Partial<RuleState>>> = {},
 ): Record<GuardrailRuleId, RuleState> {
@@ -66,7 +79,6 @@ function coverage(overrides: Parameters<typeof computeGuardrailModelCoverage>[0]
   return computeGuardrailModelCoverage({
     options: [],
     manifestsLoaded: true,
-    defaultCheckerModel: 'openai/gpt-5.1-mini',
     ruleStates: ruleStates(),
     semanticPolicies: [],
     ...overrides,
@@ -91,7 +103,7 @@ describe('computeGuardrailModelCoverage · supply count', () => {
           provider: 'bytedance',
           modelLabel: 'Doubao Seed 1.6',
         }),
-        modelOption({ value: 'auto', source: 'auto-router', available: true }),
+        autoOption(),
         modelOption({ value: 'anthropic/haiku', available: false, status: 'needs-setup' }),
       ],
     });
@@ -101,7 +113,7 @@ describe('computeGuardrailModelCoverage · supply count', () => {
 
   it('reports auto router not ready when its option is unavailable', () => {
     const result = coverage({
-      options: [modelOption({ value: 'auto', source: 'auto-router', available: false })],
+      options: [autoOption({ available: false, status: 'needs-setup' })],
     });
     expect(result.readyModelCount).toBe(0);
     expect(result.autoRouterReady).toBe(false);
@@ -110,22 +122,23 @@ describe('computeGuardrailModelCoverage · supply count', () => {
 
 describe('computeGuardrailModelCoverage · demand states', () => {
   it('is no-demand when no model-backed rule is enabled, even with models', () => {
-    const result = coverage({ options: [modelOption()] });
+    const result = coverage({ options: [modelOption(), autoOption()] });
     expect(result.status).toBe('no-demand');
     expect(result.demandRuleCount).toBe(0);
     expect(result.gapRuleIds).toEqual([]);
   });
 
-  it('is covered when injection uses the ready default model', () => {
+  it('is covered when injection routes through a ready Auto Router', () => {
     const result = coverage({
-      options: [modelOption()],
+      options: [autoOption()],
       ruleStates: ruleStates({ injection: { enabled: true, action: 'block', params: {} } }),
     });
     expect(result.status).toBe('covered');
     expect(result.demandRuleCount).toBe(1);
-    expect(result.byRule.injection.chipLabel).toBe('Default');
+    expect(result.byRule.injection.chipLabel).toBe('Auto');
     expect(result.byRule.injection.chipTone).toBe('neutral');
-    expect(result.byRule.injection.refs[0]?.usesDefault).toBe(true);
+    expect(result.byRule.injection.refs[0]?.value).toBe('auto');
+    expect(result.byRule.injection.refs[0]?.usesAuto).toBe(true);
   });
 
   it('is covered with an explicit ready model and shows its label', () => {
@@ -145,36 +158,36 @@ describe('computeGuardrailModelCoverage · demand states', () => {
     expect(result.status).toBe('covered');
     expect(result.byRule.injection.chipLabel).toBe('Claude Haiku');
     expect(result.byRule.injection.chipTone).toBe('ok');
-    expect(result.byRule.injection.refs[0]?.usesDefault).toBe(false);
+    expect(result.byRule.injection.refs[0]?.usesAuto).toBe(false);
   });
 
-  it('resolves action_authorization through the project default', () => {
+  it('resolves action_authorization through Auto Router', () => {
     const result = coverage({
-      options: [modelOption()],
+      options: [autoOption()],
       ruleStates: ruleStates({ action_authorization: { enabled: true, action: 'block' } }),
     });
     expect(result.status).toBe('covered');
-    expect(result.byRule.action_authorization.chipLabel).toBe('Default');
-    expect(result.byRule.action_authorization.refs[0]?.value).toBe('openai/gpt-5.1-mini');
+    expect(result.byRule.action_authorization.chipLabel).toBe('Auto');
+    expect(result.byRule.action_authorization.refs[0]?.value).toBe('auto');
+    expect(result.byRule.action_authorization.detail).toBe('Uses Auto Router.');
   });
 
-  it('flags a missing default model as a gap for an enabled rule', () => {
+  it('flags an unavailable Auto Router as a gap for an enabled rule', () => {
     const result = coverage({
-      defaultCheckerModel: '',
-      options: [],
+      options: [autoOption({ available: false, status: 'needs-setup' })],
       ruleStates: ruleStates({ content_safety: { enabled: true, action: 'block' } }),
     });
     expect(result.status).toBe('gap');
     expect(result.gapRuleIds).toEqual(['content_safety']);
     expect(result.byRule.content_safety.chipTone).toBe('warn');
     expect(result.byRule.content_safety.chipLabel).toBe('Needs model');
-    expect(result.byRule.content_safety.gaps[0]?.problem).toBe('missing');
+    expect(result.byRule.content_safety.gaps[0]?.problem).toBe('unavailable');
+    expect(result.byRule.content_safety.detail).toContain('Auto Router');
   });
 
-  it('treats an empty default as unknown rather than a gap while manifests failed to load', () => {
+  it('treats an Auto reference as unknown rather than a gap while manifests failed to load', () => {
     const result = coverage({
       manifestsLoaded: false,
-      defaultCheckerModel: '',
       options: [],
       ruleStates: ruleStates({ injection: { enabled: true, action: 'block' } }),
     });
@@ -223,8 +236,7 @@ describe('computeGuardrailModelCoverage · demand states', () => {
 
   it('does not treat a disabled rule gap as an active gap', () => {
     const result = coverage({
-      defaultCheckerModel: '',
-      options: [],
+      options: [autoOption({ available: false, status: 'needs-setup' })],
       ruleStates: ruleStates({ content_safety: { enabled: false, action: 'block' } }),
     });
     expect(result.status).toBe('no-demand');
@@ -287,35 +299,30 @@ describe('computeGuardrailModelCoverage · semantic policies', () => {
     expect(result.byRule.semantic.chipTone).toBe('ok');
   });
 
-  it('falls back to the default for a policy without its own model', () => {
-    const withDefault = coverage({
-      defaultCheckerModel: 'openai/gpt-5.1-mini',
-      options: [modelOption()],
+  it('routes a policy without its own model through Auto Router', () => {
+    const ready = coverage({
+      options: [autoOption()],
       ruleStates: ruleStates({ semantic: { enabled: true, action: 'audit' } }),
       semanticPolicies: policies([
-        { id: 'p1', model: 'openai/gpt-5.1-mini' },
-        { id: 'p2', model: '' },
+        { id: 'p1', model: '' },
+        { id: 'p2', model: 'auto' },
       ]),
     });
-    // Empty model falls back to the ready default, so this is covered.
-    expect(withDefault.status).toBe('covered');
+    expect(ready.status).toBe('covered');
+    expect(ready.byRule.semantic.chipLabel).toBe('Auto');
+    expect(ready.byRule.semantic.refs.every((ref) => ref.usesAuto)).toBe(true);
 
-    const noDefault = coverage({
-      defaultCheckerModel: '',
-      options: [modelOption()],
+    const unavailable = coverage({
+      options: [autoOption({ available: false, status: 'needs-setup' })],
       ruleStates: ruleStates({ semantic: { enabled: true, action: 'audit' } }),
-      semanticPolicies: policies([
-        { id: 'p1', model: 'openai/gpt-5.1-mini' },
-        { id: 'p2', model: '' },
-      ]),
+      semanticPolicies: policies([{ id: 'p1', model: '' }]),
     });
-    expect(noDefault.status).toBe('gap');
-    expect(noDefault.byRule.semantic.chipLabel).toBe('Needs model');
+    expect(unavailable.status).toBe('gap');
+    expect(unavailable.byRule.semantic.chipLabel).toBe('Needs model');
   });
 
   it('ignores incomplete policies (no id/policy text)', () => {
     const result = coverage({
-      defaultCheckerModel: '',
       options: [],
       ruleStates: ruleStates({ semantic: { enabled: true, action: 'audit' } }),
       semanticPolicies: [createSemanticPolicyDraft({ id: '', policy: '', model: '' })],
@@ -330,6 +337,7 @@ describe('computeGuardrailModelCoverage · semantic policies', () => {
 
 describe('selectGuardrailModelStack', () => {
   const options = [
+    autoOption(),
     modelOption(),
     modelOption({
       value: 'anthropic/haiku',
@@ -350,7 +358,7 @@ describe('selectGuardrailModelStack', () => {
     expect(selectGuardrailModelStack(result, options)).toEqual([]);
   });
 
-  it('de-duplicates the shared default across active rules and resolves its icon', () => {
+  it('de-duplicates the shared Auto Router route across active rules and resolves its icon', () => {
     const result = coverage({
       options,
       ruleStates: ruleStates({
@@ -360,9 +368,12 @@ describe('selectGuardrailModelStack', () => {
     });
     const stack = selectGuardrailModelStack(result, options);
     expect(stack).toHaveLength(1);
-    expect(stack[0]?.value).toBe('openai/gpt-5.1-mini');
-    expect(stack[0]?.iconHref).toBe('/icons/openai.svg');
-    expect(stack[0]?.ready).toBe(true);
+    expect(stack[0]).toEqual({
+      value: 'auto',
+      label: 'Auto',
+      iconHref: '/icons/provon.svg',
+      ready: true,
+    });
   });
 
   it('includes distinct explicit models from semantic policies in order', () => {

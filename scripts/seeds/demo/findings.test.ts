@@ -58,8 +58,8 @@ describe('seedFindings', () => {
         ),
       );
       for (const finding of seededFindings) {
-        const anchor = finding.diagnosticAnchorJson;
-        expect(anchor, `diagnostic anchor for ${finding.id}`).not.toBeNull();
+        const anchor = finding.checkAnchorJson;
+        expect(anchor, `check anchor for ${finding.id}`).not.toBeNull();
         expect(realTraceIds.has(anchor!.traceId!), 'anchor trace must exist').toBe(true);
         expect(realSpanIds.has(anchor!.spanId!), 'anchor span must exist').toBe(true);
         expect(failedTraceIds.has(anchor!.traceId!), 'anchor trace must be a failing run').toBe(

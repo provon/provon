@@ -74,8 +74,8 @@ is live** (or **Your guardrails are ready** until the first traffic) — with th
 
 - **Sessions** — hook/DSH runs record every evaluation including blocks as spans with the fired rule;
   SDK callers receive the decision and ingest the matching span.
-- **Findings** — diagnosis clusters repeated same-kind issues into one Finding with occurrence
-  count. Automatic diagnosis runs after settled conversations; run it on the latest conversation
+- **Findings** — checks cluster repeated same-kind issues into one Finding with occurrence
+  count. Automatic check runs after settled conversations; run it on the latest conversation
   with `provon findings discover` ([CLI](../cli/findings.md)). Settled traces can also yield durable
   [memories](../memory/index.md), injected via [injection](../memory/injection.md).
 
@@ -100,7 +100,7 @@ is live** (or **Your guardrails are ready** until the first traffic) — with th
 
 1. **Sessions** — inspect trajectory and guard matches.
 2. **Rules → Guardrails** — add model-backed checks or Log-only shadow review.
-3. **Rules → Diagnostics** — tune diagnostic Rules for automatic analysis.
+3. **Rules → Checks** — [tune check rules](../checks/rules.md) for automatic analysis.
 4. **Findings** — confirm/dismiss/handoff; link GitHub, GitLab, Linear, Jira from the tracker menu.
 
 Next: the [Quickstart](./quickstart.md) or the [repair loop](../findings/repair-handoff.md).

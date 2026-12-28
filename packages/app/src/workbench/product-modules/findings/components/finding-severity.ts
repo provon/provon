@@ -1,4 +1,4 @@
-import type { FindingSeverity } from '@provon/diagnostics/types';
+import type { FindingSeverity } from '@provon/checks/types';
 import type { BadgeVariant } from '$lib/components/ui/badge';
 
 /** Badge tone for a finding severity, shared by the table, drawer, and previews. */

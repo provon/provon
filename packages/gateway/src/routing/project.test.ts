@@ -112,13 +112,34 @@ describe('snapshot routing', () => {
     expect(result.attempts.every((attempt) => attempt.requestedModel === 'auto')).toBe(true);
   });
 
+  it('routes auto by default when the project config omits Auto Router', async () => {
+    const result = await resolveGatewayRequest({
+      requestContext: context,
+      request: new Request('https://gateway.test/chat/completions'),
+      requestBodyText: JSON.stringify({ model: 'auto', messages: [], stream: true }),
+      path: '/chat/completions',
+      runtimeSnapshot: snapshot,
+      routingResolver: createGatewaySnapshotRoutingResolver(),
+      upstreamResolver: createGatewaySnapshotUpstreamResolver({
+        resolveCredential: ({ credential }) => ({ apiKey: `key-${credential.secret}` }),
+      }),
+    });
+    expect(result.attempts).toHaveLength(2);
+    expect(new Set(result.attempts.map((attempt) => attempt.upstreamModel))).toEqual(
+      new Set(['official-model', 'cloudflare-model']),
+    );
+  });
+
   it('fails closed for auto when its project router is disabled', async () => {
     const result = await resolveGatewayRequest({
       requestContext: context,
       request: new Request('https://gateway.test/chat/completions'),
       requestBodyText: JSON.stringify({ model: 'auto', messages: [] }),
       path: '/chat/completions',
-      runtimeSnapshot: snapshot,
+      runtimeSnapshot: {
+        ...snapshot,
+        config: { ...snapshot.config, autoRouter: { enabled: false } },
+      },
       routingResolver: createGatewaySnapshotRoutingResolver(),
       upstreamResolver: createGatewaySnapshotUpstreamResolver({
         resolveCredential: () => ({ apiKey: 'key' }),

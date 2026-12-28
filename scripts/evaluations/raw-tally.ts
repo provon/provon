@@ -1,7 +1,7 @@
 import { enrichTrajectoryEvidence } from '../../packages/observability/src/conversation/trajectory-enrichment.ts';
-import { detectSignals } from '../../packages/diagnostics/src/diagnosis/detection.ts';
-import { observationToSignal } from '../../packages/diagnostics/src/detectors/review-bridge.ts';
-import { lexiconCueMatcher } from '../../packages/diagnostics/src/trajectory/cue-matcher.ts';
+import { detectSignals } from '../../packages/checks/src/check/detection.ts';
+import { observationToSignal } from '../../packages/checks/src/detectors/review-bridge.ts';
+import { lexiconCueMatcher } from '../../packages/checks/src/trajectory/cue-matcher.ts';
 import { toTrajectory } from './trajectory-projection.js';
 import { resolveEvaluationEnrichmentOptions } from './enrichment-defaults.js';
 import { createAtdDetectorEnvironment, listCaseDirs, loadAtdCase } from './case-loader.js';

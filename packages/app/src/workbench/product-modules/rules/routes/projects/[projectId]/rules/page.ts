@@ -3,7 +3,7 @@ import { ApiClient } from '$lib/api/client';
 import { getRulesDocument } from '$lib/api/rules';
 import { getGatewayModelSelectionManifest } from '$lib/api/gateway';
 import type { Load } from '@sveltejs/kit';
-import { mergeReviewModelOptions } from '../../../../diagnosis/review-model-options';
+import { mergeReviewModelOptions } from '../../../../check/review-model-options';
 
 export const load = (async ({ fetch, parent }) => {
   const { projectId, projectSlug } = (await parent()) as {
@@ -35,9 +35,10 @@ export const load = (async ({ fetch, parent }) => {
     getGatewayModelSelectionManifest(client, { endpoint: 'decisions' }).catch(() => null),
   ]);
   const decisionOptions = decisionModels?.options ?? [];
+  const textOptions = textModels?.options ?? [];
   const modelOptions = [
     ...decisionOptions,
-    ...(textModels?.options ?? []).filter(
+    ...textOptions.filter(
       (option) => !decisionOptions.some((entry) => entry.value === option.value),
     ),
   ];
@@ -49,11 +50,12 @@ export const load = (async ({ fetch, parent }) => {
     initialHitStats: hits.stats,
     initialHitsError: hits.error,
     modelOptions,
-    reviewModelOptions: mergeReviewModelOptions(textModels?.options ?? [], decisionOptions),
+    // Memory extraction is a chat JSON task: Auto Router plus chat/json-mode models,
+    // never decision-only routes or other checkers.
+    memoryModelOptions: textOptions,
+    reviewModelOptions: mergeReviewModelOptions(textOptions, decisionOptions),
     // Coverage verdicts only judge references when both manifests resolved;
     // a failed read stays "unknown" instead of producing a false gap alarm.
     modelSelectionLoaded: textModels !== null && decisionModels !== null,
-    // Model-backed guardrails default to the project's first ready decision model.
-    defaultCheckerModel: decisionOptions.find((option) => option.available !== false)?.value ?? '',
   };
 }) satisfies Load<Record<string, string>>;

@@ -19,8 +19,8 @@ import type {
   FindingResolutionStatus,
   FindingReviewStatus,
   FindingSeverity,
-} from '@provon/diagnostics/types';
-import type { FindingStage } from '@provon/diagnostics/taxonomy/finding-types';
+} from '@provon/checks/types';
+import type { FindingStage } from '@provon/checks/taxonomy/finding-types';
 import { projects } from './tenancy.js';
 
 export const findings = sqliteTable(
@@ -53,7 +53,7 @@ export const findings = sqliteTable(
      * The Findings list orders by regression, then severity, then impact, and
      * filters by stage. Derived at query time these were `CASE` and
      * `json_extract`/`json_array_length` expressions that no index could serve;
-     * `@provon/diagnostics/findings/ranking` owns how each value is computed.
+     * `@provon/checks/findings/ranking` owns how each value is computed.
      */
     regressionPriority: integer('regression_priority').notNull().default(0),
     severityRank: integer('severity_rank').notNull().default(0),
@@ -87,7 +87,7 @@ export const findings = sqliteTable(
       .default('unresolved'),
     firstSeenAt: integer('first_seen_at').notNull(),
     lastSeenAt: integer('last_seen_at').notNull(),
-    diagnosticAnchorJson: text('diagnostic_anchor_json', {
+    checkAnchorJson: text('check_anchor_json', {
       mode: 'json',
     }).$type<EvidenceLocation | null>(),
     evidenceWindowJson: text('evidence_window_json', { mode: 'json' })

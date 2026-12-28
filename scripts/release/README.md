@@ -4,12 +4,12 @@ This repository owns the full deployment composition, resource templates, and re
 
 ## Naming and Configuration
 
-| Resource                          | SaaS                                                                                                                                  | Public Demo                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Workers                           | provon-api, gateway, otel, mcp, telemetry-pipeline, diagnostics, maintenance, telemetry-warehouse (each carries the `provon-` prefix) | matching `provon-demo-\*` names                                |
-| Pages                             | provon-app                                                                                                                            | provon-demo-app                                                |
-| D1                                | provon-meta, provon-metering, provon-billing                                                                                          | provon-demo-meta, provon-demo-metering; no commercial database |
-| R2 / Queue / DLQ / KV / Container | the original `provon-\*` names                                                                                                        | matching `provon-demo-\*` names                                |
+| Resource                          | SaaS                                                                                                                             | Public Demo                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Workers                           | provon-api, gateway, otel, mcp, telemetry-pipeline, checks, maintenance, telemetry-warehouse (each carries the `provon-` prefix) | matching `provon-demo-\*` names                                |
+| Pages                             | provon-app                                                                                                                       | provon-demo-app                                                |
+| D1                                | provon-meta, provon-metering, provon-billing                                                                                     | provon-demo-meta, provon-demo-metering; no commercial database |
+| R2 / Queue / DLQ / KV / Container | the original `provon-\*` names                                                                                                   | matching `provon-demo-\*` names                                |
 
 Neutral binding keys and Durable Object class names are unchanged; isolation relies on actual resource names, IDs, and the owning Worker script namespace. SaaS keeps the legacy resource coordinates from the original public repository; Demo IDs remain unconfigured until provided, never reusing real SaaS IDs and never calling commercial endpoints, providers, or the ledger.
 
@@ -77,6 +77,6 @@ Plain `release:publish` does not build images; it only consumes the pinned `refe
 
 ## Acceptance and Rollback
 
-Local acceptance covers frozen installs, type/build checks, domain and D1/DO/auth regressions, compilation of every Worker, the actual reference closure, and isolation between the two flavors. Production additionally requires verifying Pages sessions, the Gateway and wallet, OTel→Queue→Warehouse→Basin SQL, diagnostics, and payments/webhooks; nothing not actually published may be claimed as live.
+Local acceptance covers frozen installs, type/build checks, domain and D1/DO/auth regressions, compilation of every Worker, the actual reference closure, and isolation between the two flavors. Production additionally requires verifying Pages sessions, the Gateway and wallet, OTel→Queue→Warehouse→Basin SQL, checks, and payments/webhooks; nothing not actually published may be claimed as live.
 
 Each repository's release workflow is triggered explicitly and builds in this repository; coordinates and deployment credentials come from this repository's secrets. The open-source Node tag release remains. Application rollback does not automatically roll back D1 rows, R2 objects, Queues, DOs, or secrets; data rollback is not promised, and failures are not worked around by deleting and recreating resources.

@@ -26,11 +26,12 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@provon/agent-catalog": "workspace:*",
+    "@provon/tasks": "workspace:*",
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
-    "@provon/agent-catalog": "workspace:*",
     "@provon/connectors": "workspace:*",
-    "@provon/diagnostics": "workspace:*",
+    "@provon/checks": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/guardrails": "workspace:*",
     "@provon/mcp": "workspace:*",

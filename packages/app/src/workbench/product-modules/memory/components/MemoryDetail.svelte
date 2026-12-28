@@ -7,6 +7,7 @@
   import {
     deleteMemory,
     updateMemory,
+    type MemoryKind,
     type MemoryRecord,
   } from '$lib/api/memories';
   import { Badge } from '$lib/components/ui/badge';
@@ -18,22 +19,20 @@
   import * as Tooltip from '$lib/components/ui/tooltip';
   import { formatDate } from '$lib/utils/format';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { MEMORY_KINDS } from '@provon/memory';
   import Brain from '@lucide/svelte/icons/brain';
   import Ban from '@lucide/svelte/icons/ban';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ExternalLink from '@lucide/svelte/icons/external-link';
-  import FileText from '@lucide/svelte/icons/file-text';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import Pencil from '@lucide/svelte/icons/pencil';
+  import Pin from '@lucide/svelte/icons/pin';
   import Quote from '@lucide/svelte/icons/quote';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
   import { toast } from 'svelte-sonner';
-  import {
-    formatConfidence,
-    memoryKindBadgeVariant,
-    memoryKindLabel,
-  } from './memory-view-model';
+  import { memoryKindBadgeVariant, memoryKindLabel } from './memory-view-model';
 
   let {
     projectId,
@@ -56,9 +55,11 @@
   let editing = $state(false);
   let saving = $state(false);
   let statusBusy = $state(false);
+  let pinBusy = $state(false);
   let deleteOpen = $state(false);
   let deleting = $state(false);
 
+  let kindDraft = $state<MemoryKind>(untrack(() => memory.kind));
   let titleDraft = $state(untrack(() => memory.title ?? ''));
   let contentDraft = $state(untrack(() => memory.content));
   let formError = $state('');
@@ -71,6 +72,7 @@
     hydratedId = initialMemory.id;
     memory = initialMemory;
     editing = false;
+    kindDraft = initialMemory.kind;
     titleDraft = initialMemory.title ?? '';
     contentDraft = initialMemory.content;
     formError = '';
@@ -88,6 +90,7 @@
   });
 
   function startEdit(): void {
+    kindDraft = memory.kind;
     titleDraft = memory.title ?? '';
     contentDraft = memory.content;
     formError = '';
@@ -108,6 +111,7 @@
     saving = true;
     try {
       memory = await updateMemory(apiClient.withProject(projectId), memory.id, {
+        kind: kindDraft,
         title: titleDraft.trim() ? titleDraft.trim() : null,
         content,
       });
@@ -123,14 +127,14 @@
 
   async function toggleStatus(): Promise<void> {
     if (statusBusy) return;
-    const nextStatus = memory.status === 'invalid' ? 'active' : 'invalid';
+    const nextStatus = memory.status === 'archived' ? 'active' : 'archived';
     statusBusy = true;
     try {
       memory = await updateMemory(apiClient.withProject(projectId), memory.id, {
         status: nextStatus,
       });
       onUpdated?.(memory);
-      toast.success(nextStatus === 'invalid' ? 'Memory moved to Inactive' : 'Memory reactivated');
+      toast.success(nextStatus === 'archived' ? 'Memory archived' : 'Memory restored');
     } catch (cause) {
       toast.error('Failed to update memory status', {
         description: cause instanceof Error ? cause.message : undefined,
@@ -140,24 +144,44 @@
     }
   }
 
+  async function togglePin(): Promise<void> {
+    if (pinBusy) return;
+    pinBusy = true;
+    try {
+      memory = await updateMemory(apiClient.withProject(projectId), memory.id, {
+        pinned: !memory.pinned,
+      });
+      onUpdated?.(memory);
+      toast.success(
+        memory.pinned ? 'Memory pinned to agent context' : 'Memory unpinned from agent context',
+      );
+    } catch (cause) {
+      toast.error('Failed to update memory pin', {
+        description: cause instanceof Error ? cause.message : undefined,
+      });
+    } finally {
+      pinBusy = false;
+    }
+  }
+
   async function confirmDelete(): Promise<void> {
     deleting = true;
     try {
       await deleteMemory(apiClient.withProject(projectId), memory.id);
-      toast.success('Memory forgotten');
+      toast.success('Memory deleted');
       onDeleted?.(memory.id);
       if (embedded) onClose?.();
       else await goto(workspaceProjectRoutes.memories(projectId));
     } catch (cause) {
-      toast.error('Failed to forget memory', {
+      toast.error('Failed to delete memory', {
         description: cause instanceof Error ? cause.message : undefined,
       });
       deleting = false;
     }
   }
 
-  function isLocalCitation(citation: MemoryRecord['citations'][number]): boolean {
-    return citation.conversationId.startsWith('local:');
+  function isQuestionCitation(citation: MemoryRecord['citations'][number]): boolean {
+    return citation.conversationId.startsWith('question:');
   }
 
   function citationHref(citation: MemoryRecord['citations'][number]): string {
@@ -175,17 +199,17 @@
 </svelte:head>
 
 {#snippet memoryBody()}
-  {#if !editing && memory.status === 'invalid'}
+  {#if !editing && memory.status === 'archived'}
     <div
       class="flex items-start gap-2.5 rounded-md border border-warning/30 bg-warning-muted p-3 text-label text-warning-muted-foreground"
       role="status"
     >
       <Ban class="mt-0.5 size-4 shrink-0" />
       <div class="min-w-0">
-        <p class="m-0 font-semibold">This memory is inactive</p>
+        <p class="m-0 font-semibold">This memory is archived</p>
         <p class="m-0 mt-0.5 text-caption leading-relaxed">
-          It stays here for review but is excluded from agent retrieval and context. Reactivate it
-          to make it active again.
+          It stays here for review but is excluded from agent retrieval and context. Restore it to
+          make it active again.
         </p>
       </div>
     </div>
@@ -197,6 +221,23 @@
         <span class="text-caption font-semibold text-foreground">Edit memory</span>
       </div>
       <div class="grid gap-3 p-3">
+        <div class="grid gap-1.5">
+          <Label for="memory-kind">Kind</Label>
+          <div class="relative">
+            <select
+              id="memory-kind"
+              class="h-8 w-full cursor-pointer appearance-none rounded-md border border-border/70 bg-background px-2 pr-7 text-label text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+              bind:value={kindDraft}
+            >
+              {#each MEMORY_KINDS as kind (kind)}
+                <option value={kind}>{memoryKindLabel(kind)}</option>
+              {/each}
+            </select>
+            <ChevronDown
+              class="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+          </div>
+        </div>
         <div class="grid gap-1.5">
           <Label for="memory-title">Title</Label>
           <Input id="memory-title" maxlength={160} bind:value={titleDraft} placeholder="Optional title" />
@@ -236,15 +277,9 @@
     <!-- Provenance facts -->
     <section class="overflow-hidden rounded-lg border border-border/40 bg-muted/10">
       <div class="flex h-9 items-center gap-1.5 border-b border-border/50 bg-muted/40 px-3">
-        <span class="text-caption font-semibold text-foreground">Provenance</span>
+        <span class="text-caption font-semibold text-foreground">Details</span>
       </div>
       <dl class="grid grid-cols-2 gap-x-4 gap-y-3 p-3">
-        <div class="col-span-2 flex min-w-0 flex-col gap-0.5">
-          <dt class="text-caption font-medium text-muted-foreground">Rule</dt>
-          <dd class="m-0 truncate font-mono text-label font-medium text-foreground" title={memory.ruleId}>
-            {memory.ruleId}
-          </dd>
-        </div>
         <div class="flex min-w-0 flex-col gap-0.5">
           <dt class="text-caption font-medium text-muted-foreground">Created</dt>
           <dd class="m-0 text-label font-medium text-foreground">{formatDate(memory.createdAt)}</dd>
@@ -277,12 +312,11 @@
                   <span class="line-clamp-3">{citation.excerpt}</span>
                 </p>
               {/if}
-              {#if isLocalCitation(citation)}
+              {#if isQuestionCitation(citation)}
                 <span
                   class="mt-2 inline-flex items-center gap-1 text-caption font-medium text-muted-foreground"
                 >
-                  <FileText class="size-3" />
-                  From workspace MEMORY.md
+                  From a team answer
                 </span>
               {:else}
                 <a
@@ -319,13 +353,11 @@
         <Badge variant={memoryKindBadgeVariant(memory.kind)} class="shrink-0 font-normal">
           {memoryKindLabel(memory.kind)}
         </Badge>
-        <Badge variant="outline" class="shrink-0 font-normal">
-          Confidence {formatConfidence(memory.confidence)}
-        </Badge>
-        {#if memory.revision > 1}
-          <Badge variant="secondary" class="shrink-0 font-normal">
-            Revision {memory.revision}
-          </Badge>
+        {#if memory.pinned}
+          <Badge variant="outline" class="shrink-0 font-normal">Pinned</Badge>
+        {/if}
+        {#if memory.status === 'archived'}
+          <Badge variant="outline" class="shrink-0 font-normal">Archived</Badge>
         {/if}
       </div>
     </div>
@@ -348,11 +380,11 @@
         <Badge variant={memoryKindBadgeVariant(memory.kind)} class="shrink-0 font-normal">
           {memoryKindLabel(memory.kind)}
         </Badge>
-        <Badge variant="outline" class="shrink-0 font-normal">
-          Confidence {formatConfidence(memory.confidence)}
-        </Badge>
-        {#if memory.revision > 1}
-          <Badge variant="secondary" class="shrink-0 font-normal">Revision {memory.revision}</Badge>
+        {#if memory.pinned}
+          <Badge variant="outline" class="shrink-0 font-normal">Pinned</Badge>
+        {/if}
+        {#if memory.status === 'archived'}
+          <Badge variant="outline" class="shrink-0 font-normal">Archived</Badge>
         {/if}
         <div class="ml-auto flex shrink-0 items-center gap-1">
           <Tooltip.Provider delayDuration={200}>
@@ -426,23 +458,38 @@
       {:else}
         <div class="ml-auto flex items-center gap-1.5">
           <Button
-            variant={memory.status === 'invalid' ? 'outline' : 'ghost'}
+            variant={memory.pinned ? 'outline' : 'ghost'}
             size="sm"
-            class="h-7 gap-1.5 text-label {memory.status === 'invalid'
+            class="h-7 gap-1.5 text-label {memory.pinned
+              ? 'text-foreground'
+              : 'text-muted-foreground'}"
+            onclick={() => void togglePin()}
+            disabled={pinBusy}
+            title={memory.pinned
+              ? 'Pinned memories are injected first; click to unpin'
+              : 'Pin this memory so it stays at the top of the injected context'}
+          >
+            <Pin class="size-3.5" />
+            {pinBusy ? 'Updating…' : memory.pinned ? 'Pinned' : 'Pin'}
+          </Button>
+          <Button
+            variant={memory.status === 'archived' ? 'outline' : 'ghost'}
+            size="sm"
+            class="h-7 gap-1.5 text-label {memory.status === 'archived'
               ? 'text-success hover:bg-success/10'
               : 'text-muted-foreground hover:bg-warning/10 hover:text-warning'}"
             onclick={() => void toggleStatus()}
             disabled={statusBusy}
-            title={memory.status === 'invalid'
-              ? 'Reactivate this memory so agents can use it again'
-              : 'Move this memory to Inactive: keep it for review but stop agents from using it'}
+            title={memory.status === 'archived'
+              ? 'Restore this memory so agents can use it again'
+              : 'Archive this memory: keep it for review but stop agents from using it'}
           >
-            {#if memory.status === 'invalid'}
+            {#if memory.status === 'archived'}
               <RotateCcw class="size-3.5" />
-              {statusBusy ? 'Reactivating…' : 'Reactivate'}
+              {statusBusy ? 'Restoring…' : 'Restore'}
             {:else}
               <Ban class="size-3.5" />
-              {statusBusy ? 'Updating…' : 'Deactivate'}
+              {statusBusy ? 'Updating…' : 'Archive'}
             {/if}
           </Button>
           <Button
@@ -461,7 +508,7 @@
             onclick={() => (deleteOpen = true)}
           >
             <Trash2 class="size-3.5" />
-            Forget
+            Delete
           </Button>
         </div>
       {/if}
@@ -472,10 +519,9 @@
 <AlertDialog.Root open={deleteOpen} onOpenChange={(open) => !open && (deleteOpen = false)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Forget this memory?</AlertDialog.Title>
+      <AlertDialog.Title>Delete this memory?</AlertDialog.Title>
       <AlertDialog.Description>
-        This permanently deletes the memory and records a deletion tombstone; the exact wording cannot
-        be revived by extraction or sync. Reword it to keep a related fact.
+        This permanently deletes the memory for everyone on the project. This cannot be undone.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
@@ -485,7 +531,7 @@
         disabled={deleting}
         onclick={confirmDelete}
       >
-        {deleting ? 'Deleting…' : 'Forget memory'}
+        {deleting ? 'Deleting…' : 'Delete memory'}
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

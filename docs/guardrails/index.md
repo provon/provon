@@ -80,7 +80,7 @@ redacted content.
 ## Configure
 
 All three rule families live on the unified **Rules** page: **guardrails**,
-**diagnosis** ([Findings](../findings/rules.md)), and **memory**
+**check** ([Checks](../checks/index.md)), and **memory**
 ([Memory rules](../memory/rules.md)); filter guardrails at `/rules?family=guardrails`. The page
 covers state, action/params, failure strategy, evidence capture, priorities, templates, profile
 import/export, Test/dry-run, hit stats, and **Observe all** / **Pause all** bulk actions.

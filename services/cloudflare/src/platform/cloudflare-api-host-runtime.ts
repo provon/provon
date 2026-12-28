@@ -5,7 +5,7 @@ import {
   managedProviderModelNames,
   type ManagedProviderEnv,
 } from '@provon/api/gateway/runtime/managed-provider';
-import type { DiagnosisCreditsGate } from '@provon/api/diagnostics/diagnostic-rule-service';
+import type { CheckCreditsGate } from '@provon/api/checks/check-rule-service';
 import type {
   OperationPolicy,
   WorkspaceLifecycleHooks,
@@ -34,9 +34,9 @@ import { D1MeteredUsageLedger } from '@provon/metering-store/usage/d1-metered-us
 import { createWorkerRuntimeAdapters } from './runtime-adapters.js';
 import { CloudflareGatewayRuntimeClient } from './gateway-client.js';
 import {
-  CloudflareConversationDiagnosticTasks,
-  type DiagnosticsCoordinatorNamespace,
-} from './diagnostic-tasks.js';
+  CloudflareConversationCheckTasks,
+  type ChecksCoordinatorNamespace,
+} from './check-tasks.js';
 import { CloudflareAuthRateLimiter } from './auth/rate-limiter.js';
 import {
   CloudflareAuthEmailDelivery,
@@ -45,7 +45,7 @@ import {
 import type { AuthRateLimiter } from '@provon/api/auth/rate-limit';
 import type { AuthEmailDeliveryAdapter } from '@provon/auth/email-tokens/delivery';
 
-export type { DiagnosticsCoordinatorNamespace };
+export type { ChecksCoordinatorNamespace };
 export { createWorkerMetaDb } from './d1/meta-db.js';
 export { createD1SqlExecutor } from './d1/sql-executor.js';
 export { createWorkerMeteringDb } from './d1/metering-db.js';
@@ -64,7 +64,7 @@ import type { BasinSqlTelemetryConfig } from '../config/worker-config.js';
  * Minimal binding surface consumed by the neutral API host factory. Every
  * binding that would change deployment topology (queue, MCP data plane, blob
  * bucket, Gateway service binding) remains optional here; assembly fails closed
- * only for the metadata, metering, telemetry and diagnosis controls the host
+ * only for the metadata, metering, telemetry and check controls the host
  * requires at startup.
  */
 export interface CloudflareApiHostRuntimeEnv extends ManagedProviderEnv {
@@ -72,7 +72,7 @@ export interface CloudflareApiHostRuntimeEnv extends ManagedProviderEnv {
   readonly PROVON_METERING_DB?: D1Database;
   readonly PROVON_BLOB_BUCKET?: unknown;
   readonly PROVON_GATEWAY_RUNTIME?: GatewayRuntimeBinding;
-  readonly PROVON_DIAGNOSTICS_COORDINATOR?: DiagnosticsCoordinatorNamespace;
+  readonly PROVON_CHECKS_COORDINATOR?: ChecksCoordinatorNamespace;
   readonly PROVON_MCP?: McpRuntimeBinding;
   readonly PROVON_INGEST_QUEUE?: unknown;
   readonly PROVON_INGEST_DLQ?: unknown;
@@ -100,7 +100,7 @@ export interface CloudflareApiHostRuntimeEnv extends ManagedProviderEnv {
 }
 
 export interface CloudflareApiHostRuntimeOptions {
-  readonly diagnosisCreditsGate?: DiagnosisCreditsGate;
+  readonly checkCreditsGate?: CheckCreditsGate;
   /**
    * Neutral create-operation policy forwarded to the public host resources.
    * Absent keeps the community allow-all default; the SaaS composition injects
@@ -131,7 +131,7 @@ export interface CloudflareApiHostRuntimeOptions {
   /**
    * Keep control-plane service bindings required in production. Tests may pass
    * `false` only when exercising metadata assembly without a service binding;
-   * the diagnosis dispatcher and Gateway client then remain unavailable rather
+   * the check dispatcher and Gateway client then remain unavailable rather
    * than being represented by empty objects.
    */
   readonly requireControlBindings?: boolean;
@@ -199,7 +199,7 @@ function resolveTelemetryBackend(
 /**
  * Neutral Cloudflare API host assembly. It wires the public metadata D1, the
  * public metering D1/usage ledger, real observability dependencies, the Gateway
- * runtime client and the diagnosis coordinator when those bindings are present.
+ * runtime client and the check coordinator when those bindings are present.
  * Commercial composition layers wallet gates and billing routes on top of the
  * returned host; this factory never creates commercial tables or plans.
  */
@@ -234,10 +234,10 @@ export function createCloudflareApiHostRuntime(
     : requireControlBindings
       ? requiredBinding('PROVON_GATEWAY_RUNTIME')
       : undefined;
-  const diagnosisDispatcher = env.PROVON_DIAGNOSTICS_COORDINATOR
-    ? new CloudflareConversationDiagnosticTasks(env.PROVON_DIAGNOSTICS_COORDINATOR)
+  const checkDispatcher = env.PROVON_CHECKS_COORDINATOR
+    ? new CloudflareConversationCheckTasks(env.PROVON_CHECKS_COORDINATOR)
     : requireControlBindings
-      ? requiredBinding('PROVON_DIAGNOSTICS_COORDINATOR')
+      ? requiredBinding('PROVON_CHECKS_COORDINATOR')
       : undefined;
   const hasTelemetryWriteExecutor =
     Boolean(env.PROVON_TELEMETRY_WAREHOUSE_EXECUTOR) || Boolean(options.telemetryWriteExecutor);
@@ -337,7 +337,7 @@ export function createCloudflareApiHostRuntime(
     gatewayProviderRegistry: createDeploymentProviderRegistry({
       managedModels: managedProviderModelNames(env),
     }),
-    ...(diagnosisDispatcher ? { conversationDiagnosticTaskDispatcher: diagnosisDispatcher } : {}),
+    ...(checkDispatcher ? { conversationCheckTaskDispatcher: checkDispatcher } : {}),
     ...(blobStore ? { blobStore } : {}),
     // OTLP ingest and MCP data plane are separate Cloudflare Workers. The API
     // Worker must not mount their route modules; the worker deployment factory
@@ -352,7 +352,7 @@ export function createCloudflareApiHostRuntime(
           mcpToolGateway: new CloudflareMcpToolGatewayClient(env.PROVON_MCP),
         }
       : {}),
-    ...(options.diagnosisCreditsGate ? { diagnosisCreditsGate: options.diagnosisCreditsGate } : {}),
+    ...(options.checkCreditsGate ? { checkCreditsGate: options.checkCreditsGate } : {}),
     ...(options.operationPolicy ? { operationPolicy: options.operationPolicy } : {}),
     ...(options.workspaceLifecycleHooks
       ? { workspaceLifecycleHooks: options.workspaceLifecycleHooks }

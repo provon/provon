@@ -206,12 +206,12 @@ def test_async_memories_and_traces() -> None:
 
     async def scenario() -> None:
         async with recorder.async_client() as client:
-            context = await client.memories.context(query="deploy")
+            context = await client.memories.context(limit=8)
             assert context.context == "framed"
             traces = await client.traces.list(limit=20)
             assert traces.traces == []
             assert traces.pagination.limit == 20
 
     async_run(scenario)
-    assert recorder.query(0)["q"] == "deploy"
+    assert recorder.query(0) == {"limit": "8"}
     assert recorder.query(1) == {"limit": "20"}
