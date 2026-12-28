@@ -45,6 +45,8 @@ They differ only in where the decision is enforced.
 
 ## Configure and operate
 
+- **Tasks** — [dispatch and review work](./tasks/index.md) ·
+  [resume a blocked task](./tasks/index.md#when-a-task-needs-you)
 - **Rules** — one unified surface at **Rules** (`/rules`) with three families:
   [Guardrails](./guardrails/index.md) (synchronous actions),
   [Checks](./checks/index.md) (analysis of recorded runs), and

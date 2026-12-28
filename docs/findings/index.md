@@ -19,23 +19,6 @@ flowchart LR
 > An empty queue does not verify a repair. Use [Checks troubleshooting](../checks/troubleshooting.md)
 > to see whether a run completed and had enough evidence to surface a problem.
 
-## When a task needs you
-
-For tasks dispatched in Provon, open **Tasks** to see what is blocking work, the last checkpoint
-the runner reported, and the next action. A task can need an answer, lose contact with its runner,
-or stop at an action such as a Git push rejected for authentication. A saved local commit or agent
-session can help you pick up where work stopped. If no checkpoint was reported, the task says so.
-
-Use **Answer and continue** or **Continue task** after addressing the blocker. Provon passes the
-saved session to agents that support resuming, and includes any observed local commit in the next
-run's instructions. If the runner went offline during an external write, verify whether that
-write took effect before repeating it.
-
-Workbench shows new blockers for tasks you dispatched in the open project. In **Tasks**, choose
-**Notify me when tasks get blocked** to allow system notifications while the project is open in a
-background tab or desktop window. Notification previews omit task contents. If Provon is closed,
-open **Tasks** to see outstanding blockers.
-
 ## Findings, leads, and occurrences
 
 | Item       | What it represents                                                |

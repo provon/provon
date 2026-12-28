@@ -15,6 +15,7 @@ const documentationSections = new Set([
   'guardrails',
   'memory',
   'self-hosting',
+  'tasks',
   'tracing',
 ]);
 // Supporting directories hold material that is not part of the published docs

@@ -25,7 +25,7 @@ runs, so you can step away without losing your place.
 
 You ask your agent to fix a bug and go back to your work. The agent commits the fix, but GitHub
 rejects the push because its credentials expired. Here’s the kind of handoff you can see in
-[Tasks](./docs/findings/index.md#when-a-task-needs-you):
+[Tasks](./docs/tasks/index.md#when-a-task-needs-you):
 
 > **Needs you: GitHub rejected the push.**
 >
@@ -39,6 +39,18 @@ Once the pull request is open, attach it to the same task. When your GitHub inte
 a review comment or a failed CI check, Provon can send the original request and the update back
 to the agent in a follow-up run. You can review the new result or ask for changes on the same
 task.
+
+## Answer once, carry the decision forward
+
+When an agent asks, “Which test command should I run?”, **Questions** can answer from project
+memory or a previous answer from you or a teammate. If the evidence is missing or conflicts,
+the agent still asks a person. This works for dispatched tasks and supported question prompts
+in connected coding agents.
+
+In **Tasks**, an automatic answer lets the agent pick up the same task. Choose **Why?** in the
+task thread to see the evidence, or **Change answer** to correct it. Answers from people can
+become [project memory](./docs/memory/index.md#who-writes-memory), so a later agent can reuse
+the decision.
 
 ## Team-native from the first task
 
@@ -66,14 +78,16 @@ You can [explore the demo](https://demo.provon.dev) or run a task with your own 
 2. **Give it a task.** In **Tasks**, add a repository folder on the runner’s machine and choose
    your agent. Try: “Inspect this repository’s tests. Before recommending a change, ask me whether
    to prioritize faster feedback or more coverage. Leave the files untouched.”
-3. **Pick it back up.** When the question appears in **Tasks**, choose **Answer and continue**.
-   The next run uses your answer and reports its recommendation in the same task.
+3. **Follow the question.** In **Tasks**, choose **Answer and continue** if it is still open,
+   or **Why?** if Provon answered it. The next run uses the answer and reports its recommendation
+   in the same task.
 
 Keep the runner online while work is executing. To get notified when a task needs you, enable
-alerts in **Tasks** and leave the project open in Workbench.
+[task alerts](./docs/tasks/index.md#task-alerts) and leave the project open in Workbench.
 
 ## Learn more
 
+- [Dispatch, resume, and review tasks](./docs/tasks/index.md)
 - [Connect an agent or your own runtime](./docs/connect/index.md)
 - [Test a project rule on a real call](./docs/get-started/quickstart.md)
 - [Investigate a run](./docs/tracing/index.md)

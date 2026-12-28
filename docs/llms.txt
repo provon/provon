@@ -27,6 +27,10 @@
 - [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and session-start shared project-memory injection.
 - [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio access to traces, Findings, and rules; opt-in write tools.
 
+## Tasks
+
+- [Tasks](./tasks/index.md): dispatch work, answer questions, resume blocked tasks, get alerts, and review results.
+
 ## Guardrails
 
 > Guardrails, checks, and memory rules share the unified Rules surface (`/rules`) and the
