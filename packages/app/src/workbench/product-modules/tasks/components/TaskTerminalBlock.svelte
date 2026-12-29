@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Spinner } from '$lib/components/ui/spinner';
   import { cn } from '$lib/utils';
   import TaskCopyButton from './TaskCopyButton.svelte';
+  import TaskProgressRing from './TaskProgressRing.svelte';
   import { parseAnsiLines, type ToolCard } from './task-tools';
 
   let { card }: { card: Extract<ToolCard, { kind: 'terminal' }> } = $props();
@@ -60,7 +60,7 @@
           {#if index === 0}
             <span class="mt-1 inline-flex size-3 shrink-0 items-center justify-center" aria-hidden="true">
               {#if runState === 'ongoing'}
-                <Spinner class="size-3 text-info" />
+                <TaskProgressRing class="size-3 text-info" />
               {:else}
                 <span
                   class={cn(

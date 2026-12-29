@@ -73,11 +73,11 @@ rules keep stored config unvalidated until re-enabled.
 
 ## Manage settings
 
-| Surface     | Entry                                                                                                                            |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Workbench   | **Rules** (`/rules?family=guardrails`): action/status, failure strategy, editors, Add Rule, templates, Test, bulk Observe/Pause. |
-| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]`, `PUT .../rules/family-settings/guardrails` (`rules:read` / `rules:write`).  |
-| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` — same unified store, profile shape.                                        |
+| Surface     | Entry                                                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Workbench   | **Settings → Rules → Guardrails**: action/status, failure strategy, editors, Add Rule, templates, Test, bulk Observe/Pause.     |
+| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]`, `PUT .../rules/family-settings/guardrails` (`rules:read` / `rules:write`). |
+| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` — same unified store, profile shape.                                       |
 
 The profile document holds the rule list plus family settings (parallel checks, evaluation failure
 policy, evidence capture), with no project-wide mode. Replacing the whole profile is the supported

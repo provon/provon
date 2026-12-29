@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { goto, invalidateAll } from '$app/navigation';
   import { setContext, type Snippet } from 'svelte';
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import { Button } from '$lib/components/ui/button';
@@ -8,7 +7,6 @@
   import { Label } from '$lib/components/ui/label';
   import * as Select from '$lib/components/ui/select';
   import { toast } from 'svelte-sonner';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import type { McpServerCredentialRecord } from '@provon/api/mcp';
   import type { McpPublishState, McpToolRecord } from '@provon/mcp/tools';
   import type { ConnectionMcpDetailData } from './mcp-detail-data';
@@ -37,8 +35,17 @@
     mcpToolCatalogSummary,
   } from '../mcp-view-model';
 
-  let { data, children } = $props<{
+  let {
+    data,
+    onBack,
+    onReload,
+    onDeleted,
+    children,
+  } = $props<{
     data: ConnectionMcpDetailData;
+    onBack: () => void;
+    onReload: () => Promise<void>;
+    onDeleted: () => void;
     children: Snippet;
   }>();
 
@@ -73,7 +80,6 @@
   let deletingServer = $state(false);
   let deleteError = $state<string | null>(null);
 
-  const serversHref = $derived(workspaceProjectRoutes.mcp(data.projectSlug));
   const canManage = $derived(data.project.role === 'OWNER' || data.project.role === 'ADMIN');
   const toolSummary = $derived(mcpToolCatalogSummary(tools));
   const enabledCredentialCount = $derived(mcpEnabledCredentialCount(data.credentials));
@@ -97,7 +103,7 @@
       toast.error(friendly.title, friendly.description ? { description: friendly.description } : undefined);
     } finally {
       testing = false;
-      await invalidateAll();
+      await onReload();
     }
   }
 
@@ -121,7 +127,7 @@
   async function handleToggleEnabled(enabled: boolean): Promise<void> {
     try {
       await updateMcpServer(apiClient.withProject(data.project.id), data.server.id, { enabled });
-      await invalidateAll();
+      await onReload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update the server');
     }
@@ -148,7 +154,7 @@
       });
       editOpen = false;
       toast.success('Server updated');
-      await invalidateAll();
+      await onReload();
     } catch (error) {
       editError = error instanceof Error ? error.message : 'Could not update the server';
     } finally {
@@ -174,7 +180,7 @@
       credentialSecret = '';
       credentialAuthMethod = 'authorization_bearer';
       toast.success('Credential added as a backup. Isolation-test it, then promote it.');
-      await invalidateAll();
+      await onReload();
     } catch (error) {
       credentialError = error instanceof Error ? error.message : 'Could not add the credential';
     } finally {
@@ -200,7 +206,7 @@
       toast.error(friendly.title, friendly.description ? { description: friendly.description } : undefined);
     } finally {
       testingCredentialId = null;
-      await invalidateAll();
+      await onReload();
     }
   }
 
@@ -208,7 +214,7 @@
     try {
       await pauseMcpCredential(apiClient.withProject(data.project.id), data.server.id, credential.id);
       toast.success(`${credential.label} paused`);
-      await invalidateAll();
+      await onReload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not pause the credential');
     }
@@ -218,7 +224,7 @@
     try {
       await resumeMcpCredential(apiClient.withProject(data.project.id), data.server.id, credential.id);
       toast.success(`${credential.label} resumed`);
-      await invalidateAll();
+      await onReload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not resume the credential');
     }
@@ -229,7 +235,7 @@
     try {
       await promoteMcpCredential(apiClient.withProject(data.project.id), data.server.id, credential.id);
       toast.success(`${credential.label} is now primary`);
-      await invalidateAll();
+      await onReload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not promote the credential');
     } finally {
@@ -262,7 +268,7 @@
       await deleteMcpCredential(apiClient.withProject(data.project.id), data.server.id, deletingCredential.id);
       deletingCredential = null;
       toast.success('Credential deleted');
-      await invalidateAll();
+      await onReload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not delete the credential');
     }
@@ -274,7 +280,7 @@
     try {
       await deleteMcpServer(apiClient.withProject(data.project.id), data.server.id);
       toast.success('Server deleted');
-      await goto(serversHref);
+      onDeleted();
     } catch (error) {
       deleteError = error instanceof Error ? error.message : 'Could not delete the server';
     }
@@ -303,7 +309,7 @@
     get canManage() { return canManage; },
     get callable() { return callable; },
     get usageReady() { return usageReady; },
-    get serversHref() { return serversHref; },
+    get onBack() { return onBack; },
     get syncing() { return syncing; },
     get testing() { return testing; },
     get catalogSyncedAt() { return catalogSyncedAt; },
@@ -331,7 +337,7 @@
 {@render children()}
 
 <Dialog.Root bind:open={editOpen}>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class="z-(--z-popover) sm:max-w-md">
     <form method="POST" onsubmit={handleSaveEdit}>
       <Dialog.Header>
         <Dialog.Title class="text-title-lg font-medium">Edit server</Dialog.Title>
@@ -362,7 +368,7 @@
 </Dialog.Root>
 
 <Dialog.Root bind:open={credentialOpen}>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class="z-(--z-popover) sm:max-w-md">
     <form method="POST" onsubmit={handleCreateCredential}>
       <Dialog.Header>
         <Dialog.Title class="text-title-lg font-medium">Add credential</Dialog.Title>
@@ -410,7 +416,7 @@
 </Dialog.Root>
 
 <AlertDialog.Root open={deletingCredential !== null} onOpenChange={(open) => !open && (deletingCredential = null)}>
-  <AlertDialog.Content>
+  <AlertDialog.Content class="z-(--z-popover)">
     <AlertDialog.Header>
       <AlertDialog.Title>Revoke credential?</AlertDialog.Title>
       <AlertDialog.Description>Outbound calls will no longer authenticate with this secret. Pause it instead if you may resume it later.</AlertDialog.Description>
@@ -427,7 +433,7 @@
 </AlertDialog.Root>
 
 <AlertDialog.Root open={deletingServer} onOpenChange={(open) => (deletingServer = open)}>
-  <AlertDialog.Content>
+  <AlertDialog.Content class="z-(--z-popover)">
     <AlertDialog.Header>
       <AlertDialog.Title>Delete {mcpServerDisplayName(data.server)}?</AlertDialog.Title>
       <AlertDialog.Description>This cannot be undone.</AlertDialog.Description>

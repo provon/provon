@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { onDestroy } from 'svelte';
-  import { page } from '$app/state';
   import { toast } from 'svelte-sonner';
 
   import { apiClient } from '$lib/api/browser-client';
@@ -70,7 +69,7 @@
   const dshCode = $derived(dshExample({ apiBaseUrl, apiKey }));
 
   $effect(() => {
-    activeGuide = page.url.pathname.includes('/sessions') ? 'hooks' : defaultGuide;
+    activeGuide = defaultGuide;
     void loadSetupStatus();
   });
 

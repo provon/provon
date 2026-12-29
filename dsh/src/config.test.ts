@@ -14,7 +14,6 @@ const base: Config = {
   guardTimeoutMs: 3000,
   flushIntervalMs: 2000,
   spoolDir: '',
-  workbenchUrl: '',
   memoryMode: 'inject',
 };
 
@@ -24,7 +23,6 @@ describe('resolveConfig', () => {
     expect(resolved.apiOrigin).toBe('https://api.provon.dev');
     expect(resolved.otelOrigin).toBe('https://otel.provon.dev/v1');
     expect(resolved.spoolDir).toBe('/tmp/dsh-test/provon/spool');
-    expect(resolved.workbenchUrl).toBe('https://api.provon.dev');
     expect(resolved.mode).toBe('observe');
     expect(resolved.apiKey).toBeUndefined();
   });
@@ -51,11 +49,6 @@ describe('resolveConfig', () => {
     );
     expect(resolved.apiKey).toBe('explicit');
     expect(resolved.apiOrigin).toBe('http://127.0.0.1:3000');
-  });
-
-  it('keeps an explicit workbench URL', () => {
-    const resolved = resolveConfig({ ...base, workbenchUrl: 'http://127.0.0.1:3000/' }, {});
-    expect(resolved.workbenchUrl).toBe('http://127.0.0.1:3000/');
   });
 
   it('accepts a separate OTLP origin for split-domain deployments', () => {

@@ -25,37 +25,56 @@ describe('workspace project routes', () => {
     ).toBe('/projects/project_1/dashboard/dash%3Alegacy?range=24h');
   });
 
-  it('routes dispatched tasks under the project tasks collection', () => {
-    expect(workspaceProjectRoutes.tasks('project_1')).toBe('/projects/project_1/tasks');
+  it('routes a dispatched task to its project task detail page', () => {
     expect(workspaceProjectRoutes.task('project_1', 'attk:1')).toBe(
       '/projects/project_1/tasks/attk%3A1',
     );
   });
 
   it('builds nested resource paths without identity query parameters', () => {
-    expect(workspaceProjectRoutes.sessionSpan('project_1', 'conversation:1', 'span:1')).toBe(
-      '/projects/project_1/sessions/conversation%3A1/spans/span%3A1',
-    );
     expect(workspaceProjectRoutes.finding('project_1', 'finding:1')).toBe(
       '/projects/project_1/findings/finding%3A1',
     );
-    expect(workspaceProjectRoutes.mcpDetail('project_1', 'duckduckgo')).toBe(
-      '/projects/project_1/mcp/duckduckgo',
+  });
+
+  it('routes MCP inside Project Settings', () => {
+    expect(workspaceProjectRoutes.mcp('project_1')).toBe('/settings/projects/project_1/mcp');
+    expect(workspaceProjectRoutes.mcp('project_1', { search: 'attention=1' })).toBe(
+      '/settings/projects/project_1/mcp?attention=1',
     );
   });
 
-  it('encodes the Rules family filter with product-facing query values', () => {
+  it('routes API keys inside Project Settings', () => {
+    expect(workspaceProjectRoutes.apiKeys('project_1')).toBe(
+      '/settings/projects/project_1/api-keys',
+    );
+    expect(workspaceProjectRoutes.apiKeys('project_1', { search: 'view=guarded' })).toBe(
+      '/settings/projects/project_1/api-keys?view=guarded',
+    );
+  });
+
+  it('routes Memories inside Project Settings', () => {
+    expect(workspaceProjectRoutes.memories('project_1')).toBe(
+      '/settings/projects/project_1/memories',
+    );
+    expect(workspaceProjectRoutes.memories('project_1', { search: 'status=archived' })).toBe(
+      '/settings/projects/project_1/memories?status=archived',
+    );
+  });
+
+  it('routes Rules inside Project Settings with product-facing family query values', () => {
+    expect(workspaceProjectRoutes.rules('project_1')).toBe('/settings/projects/project_1/rules');
     expect(workspaceProjectRoutes.rules('project_1', { family: 'checks' })).toBe(
-      '/projects/project_1/rules?family=checks',
+      '/settings/projects/project_1/rules?family=checks',
     );
     expect(workspaceProjectRoutes.rules('project_1', { family: 'guardrails' })).toBe(
-      '/projects/project_1/rules?family=guardrails',
+      '/settings/projects/project_1/rules?family=guardrails',
     );
     expect(
       workspaceProjectRoutes.rules('project_1', {
         search: 'q=grounding',
         family: 'checks',
       }),
-    ).toBe('/projects/project_1/rules?q=grounding&family=checks');
+    ).toBe('/settings/projects/project_1/rules?q=grounding&family=checks');
   });
 });

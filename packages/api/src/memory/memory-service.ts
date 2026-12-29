@@ -11,7 +11,6 @@ import {
   validateMemoryContent,
   type MemoryCitation,
   type MemoryExtractionCandidate,
-  type MemoryKind,
   type MemoryListFilter,
   type MemoryRecord,
   type MemoryStatus,
@@ -33,18 +32,14 @@ export interface ApplyMemoryResult {
 }
 
 export interface MemoryCreateInput {
-  kind: MemoryKind;
   content: string;
-  title?: string | null;
   pinned?: boolean;
   topics?: readonly string[];
   citations?: readonly MemoryCitation[];
 }
 
 export interface MemoryReviseInput {
-  kind?: MemoryKind;
   content?: string;
-  title?: string | null;
   topics?: readonly string[];
   status?: MemoryStatus;
   pinned?: boolean;
@@ -88,7 +83,7 @@ export class MemoryService {
     now: number = Date.now(),
   ): Promise<MemoryRecord> {
     const content = normalizeMemoryContent(input.content);
-    const fingerprint = memoryFingerprint(input.kind, content);
+    const fingerprint = memoryFingerprint(content);
     const existing = await this.store.findByFingerprint(projectId, fingerprint);
     if (existing) {
       if (existing.status === 'active') {
@@ -107,13 +102,10 @@ export class MemoryService {
       return restored ?? existing;
     }
 
-    const title = input.title?.trim();
     const record = createMemoryRecord({
       projectId,
-      kind: input.kind,
       content,
       ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
-      ...(title ? { title } : {}),
       topics: normalizeMemoryTopics(input.topics),
       fingerprint,
       citations: (input.citations ?? []).slice(0, MEMORY_CITATION_MAX_COUNT),
@@ -132,12 +124,11 @@ export class MemoryService {
     const current = await this.store.getMemory(projectId, memoryId);
     if (!current) return null;
 
-    const kind = patch.kind ?? current.kind;
     const content =
       patch.content !== undefined ? normalizeMemoryContent(patch.content) : current.content;
     let fingerprint: string | undefined;
-    if (kind !== current.kind || content !== current.content) {
-      fingerprint = memoryFingerprint(kind, content);
+    if (content !== current.content) {
+      fingerprint = memoryFingerprint(content);
       if (fingerprint !== current.fingerprint) {
         const occupant = await this.store.findByFingerprint(projectId, fingerprint);
         if (occupant && occupant.id !== memoryId) {
@@ -145,7 +136,6 @@ export class MemoryService {
         }
       }
     }
-    const title = patch.title !== undefined ? patch.title : current.title;
     const topics =
       patch.topics !== undefined ? normalizeMemoryTopics(patch.topics) : current.topics;
     const citations =
@@ -154,11 +144,9 @@ export class MemoryService {
         : current.citations;
 
     return this.store.updateMemory(projectId, memoryId, {
-      kind,
       status: patch.status ?? current.status,
       pinned: patch.pinned ?? current.pinned,
       content,
-      title: title?.trim() ? title.trim() : null,
       topics,
       citations,
       ...(fingerprint ? { fingerprint } : {}),
@@ -188,9 +176,7 @@ export class MemoryService {
     if (memories.length === 0) return { memories: [], text: null };
     const plan = planMemoryInjection(
       memories.map((record) => ({
-        kind: record.kind,
         content: record.content,
-        title: record.title,
         fingerprint: record.fingerprint,
       })),
       { maxChars: MEMORY_INJECTION_MAX_CHARS },
@@ -218,21 +204,16 @@ export class MemoryService {
       const { candidate, now } = item;
       const content = normalizeMemoryContent(candidate.content);
       if (validateMemoryContent(content) !== null) continue;
-      const kind = candidate.kind;
-      const fingerprint = memoryFingerprint(kind, content);
-      const title = candidate.title?.trim() || undefined;
+      const fingerprint = memoryFingerprint(content);
       const topics = normalizeMemoryTopics(candidate.topics);
 
       const existing = await this.store.findByFingerprint(projectId, fingerprint);
       if (existing) {
         if (existing.status === 'archived') continue;
         const mergedCitations = mergeMemoryCitations(existing.citations, candidate.citations);
-        const nextTitle = title ?? existing.title;
         const nextTopics = topics.length > 0 ? topics : existing.topics;
         const updated = await this.store.updateMemory(projectId, existing.id, {
-          kind,
           content,
-          ...(nextTitle !== undefined ? { title: nextTitle } : {}),
           topics: nextTopics,
           citations: mergedCitations,
           fingerprint,
@@ -247,9 +228,7 @@ export class MemoryService {
 
       const record = createMemoryRecord({
         projectId,
-        kind,
         content,
-        ...(title ? { title } : {}),
         topics,
         fingerprint,
         citations: candidate.citations,

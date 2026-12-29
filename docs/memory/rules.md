@@ -6,10 +6,8 @@ updated: 2026-12-27
 # Memory rules
 
 Memory extraction answers one question: **what should this project remember?**
-That is configured as a list of **focus points** in **Rules → Memory**
-(`/rules?family=memories`). There is a single Memory policy per project; the
-five categories are assigned automatically by the extractor and can be changed
-on a memory in the library.
+That is configured as a list of **focus points** in **Settings → Rules → Memory**.
+There is a single Memory policy per project.
 
 ## Focus points
 
@@ -38,11 +36,10 @@ flowchart LR
   C --> D["Fingerprint dedup + publish"]
 ```
 
-The extractor emits self-contained statements, classifies each into one of the
-five kinds, and must attach a grounded verbatim citation. Candidates below the
-confidence floor (`0.6`) or without a matching citation are rejected. The model
-returns no memories when the conversation contains nothing durable that matches
-the focus points.
+The extractor emits self-contained statements and must attach a grounded
+verbatim citation. Candidates below the confidence floor (`0.6`) or without a
+matching citation are rejected. The model returns no memories when the
+conversation contains nothing durable that matches the focus points.
 
 ## Model
 
@@ -57,19 +54,6 @@ The same focus points and extraction model also steer
 [memory reconciliation](./index.md#who-writes-memory): the offline pass that aligns the library
 with a window of newer conversation evidence. Reconciliation has no separate rule or model
 settings.
-
-## Categories (automatic)
-
-The extractor classifies each memory into one closed category; you do not
-configure categories per rule:
-
-| Kind                    | Remembered examples                                                 |
-| ----------------------- | ------------------------------------------------------------------- |
-| `project_convention`    | Coding conventions, build/test commands, directory and naming rules |
-| `user_preference`       | Language/tone, tooling choices, preferred delivery format           |
-| `architecture_decision` | Framework choices, boundaries, accepted trade-offs and rationale    |
-| `environment_fact`      | Runtimes/versions, local ports and services, setup steps            |
-| `workflow`              | Repeatable release, deploy and troubleshooting procedures           |
 
 Identical statements merge by fingerprint: a re-observed fact updates the same
 memory instead of creating a duplicate. Archiving a memory removes it from

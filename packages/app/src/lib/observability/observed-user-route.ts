@@ -1,7 +1,3 @@
-import type { ConversationTraceSnapshot } from '@provon/observability/conversation/trace-snapshot';
-
-type UserSnapshot = Pick<ConversationTraceSnapshot, 'user'>;
-
 const USER_KEY_PREFIX = 'user:';
 
 export function normalizeObservedUserRouteId(value: string | null | undefined): string | null {
@@ -13,20 +9,6 @@ export function normalizeObservedUserRouteId(value: string | null | undefined): 
     return userId.length > 0 ? userId : null;
   }
   return text.includes(':') ? null : text;
-}
-
-export function observedUserRouteIdFromSnapshot(snapshot: UserSnapshot): string | null {
-  return normalizeObservedUserRouteId(snapshot.user?.id);
-}
-
-export function observedUserLabelFromSnapshot(snapshot: UserSnapshot): string | null {
-  const labels = [
-    snapshot.user?.name,
-    snapshot.user?.full_name,
-    snapshot.user?.email,
-    snapshot.user?.id,
-  ];
-  return labels.find((value): value is string => Boolean(value?.trim())) ?? null;
 }
 
 function isPlaceholderObservedUserId(value: string): boolean {

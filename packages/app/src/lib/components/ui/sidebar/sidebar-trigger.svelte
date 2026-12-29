@@ -33,7 +33,7 @@
 	}}
 	{...restProps}
 >
-	<PanelLeftIcon  />
+	<PanelLeftIcon class="size-4" />
 	<span class="sr-only">Toggle Sidebar</span>
 	{@render badge?.()}
 </Button>

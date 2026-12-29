@@ -1,8 +1,7 @@
 import type { ApiClient } from '$lib/api/client';
 import type { GuardrailStats } from '@provon/observability/guardrails/query-service';
 import { encodeCustomTimeRange } from '@provon/observability/time-range';
-import { writeTraceQueryState } from '$lib/observability/trace-query-state';
-import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+import type { TraceExplorerListFilters } from '$lib/observability/trace-explorer.svelte';
 
 export const GUARDRAIL_HITS_RANGE = '7d';
 
@@ -16,13 +15,11 @@ export function loadGuardrailHits(input: {
   });
 }
 
-export function ruleHitsHref(
-  projectSlug: string,
+export function ruleHitsFilters(
   pluginId: string,
   range: GuardrailStats['range'],
-): string {
-  const search = new URLSearchParams();
-  writeTraceQueryState(search, {
+): TraceExplorerListFilters {
+  return {
     query: '',
     searchMode: 'all',
     dateRange: encodeCustomTimeRange(range.startMs, range.endMs),
@@ -30,7 +27,6 @@ export function ruleHitsHref(
     filterState: [
       { type: 'arrayOptions', column: 'guardrail_rules', operator: 'any of', value: [pluginId] },
     ],
-  });
-  search.set('issue', 'guardrails');
-  return workspaceProjectRoutes.traces(projectSlug, { search });
+    issue: 'guardrails',
+  };
 }

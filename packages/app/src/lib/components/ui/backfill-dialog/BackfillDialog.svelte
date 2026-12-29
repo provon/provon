@@ -93,7 +93,7 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="rounded-md border-border shadow-none sm:max-w-md">
+  <Dialog.Content class="z-(--z-popover) rounded-md border-border shadow-none sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-2">
         <History class="size-4 text-muted-foreground" />

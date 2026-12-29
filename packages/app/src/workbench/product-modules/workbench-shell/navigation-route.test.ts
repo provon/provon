@@ -3,11 +3,10 @@ import {
   hrefPathname,
   matchesRouteSection,
   matchesPath,
-  selectActiveSection,
   stripProjectPrefix,
   workspaceRouteScope,
 } from './navigation-route';
-import type { BreadcrumbSection } from './navigation-types';
+import type { NavRoute } from './navigation-types';
 
 describe('hrefPathname', () => {
   it('returns the pathname without query and hash', () => {
@@ -56,7 +55,7 @@ describe('matchesPath', () => {
 
 describe('matchesRouteSection', () => {
   it('matches project-mounted paths against workspace-relative hrefs', () => {
-    const section: BreadcrumbSection = { id: 'traces', label: 'Traces', href: '/traces' };
+    const section: NavRoute = { href: '/traces' };
 
     expect(matchesRouteSection(section, '/projects/acme/traces')).toBe(true);
     expect(matchesRouteSection(section, '/projects/acme/traces/123')).toBe(true);
@@ -65,9 +64,7 @@ describe('matchesRouteSection', () => {
 
   it('passes the workspace-relative path to a function matcher', () => {
     const seen: string[] = [];
-    const section: BreadcrumbSection = {
-      id: 'traces',
-      label: 'Traces',
+    const section: NavRoute = {
       match: (pathname) => {
         seen.push(pathname);
         return pathname.startsWith('/conversations');
@@ -77,54 +74,8 @@ describe('matchesRouteSection', () => {
     expect(matchesRouteSection(section, '/projects/acme/conversations/42')).toBe(true);
     expect(seen).toEqual(['/conversations/42']);
   });
-});
 
-describe('selectActiveSection', () => {
   it('keeps settings sections scoped to their own resource', () => {
-    const sections = [
-      {
-        label: 'Project settings',
-        href: '/settings/projects/a-very-long-project-name/general',
-      },
-      { label: 'Settings', href: '/settings/account/profile' },
-      { label: 'Billing & plan', href: '/organizations/acme/billing' },
-    ];
-    expect(selectActiveSection(sections, '/settings/account/profile')?.label).toBe('Settings');
-    expect(
-      selectActiveSection(sections, '/settings/projects/a-very-long-project-name/general')?.label,
-    ).toBe('Project settings');
-    expect(selectActiveSection(sections, '/organizations/acme/billing')?.label).toBe(
-      'Billing & plan',
-    );
-    expect(
-      matchesRouteSection({ label: 'Project', match: () => true }, '/settings/account/profile'),
-    ).toBe(false);
-  });
-  const sections: BreadcrumbSection[] = [
-    { label: 'Traces', href: '/traces' },
-    { label: 'Trace detail', href: '/traces/detail' },
-  ];
-
-  it('picks the most specific (longest href) matching section', () => {
-    const active = selectActiveSection(sections, '/projects/acme/traces/detail');
-    expect(active?.label).toBe('Trace detail');
-  });
-
-  it('falls back to the parent section on index routes', () => {
-    const active = selectActiveSection(sections, '/projects/acme/traces');
-    expect(active?.label).toBe('Traces');
-  });
-
-  it('returns undefined when nothing matches', () => {
-    expect(selectActiveSection(sections, '/projects/acme/findings')).toBeUndefined();
-  });
-
-  it('lets an exact matcher outrank a prefix parent of the same path', () => {
-    const withExact: BreadcrumbSection[] = [
-      { label: 'Prefix', href: '/dashboard' },
-      { label: 'Exact', href: '/dashboard', match: 'exact' },
-    ];
-
-    expect(selectActiveSection(withExact, '/dashboard')?.label).toBe('Exact');
+    expect(matchesRouteSection({ match: () => true }, '/settings/account/profile')).toBe(false);
   });
 });

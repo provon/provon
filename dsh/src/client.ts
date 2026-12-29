@@ -8,7 +8,7 @@ import {
 import { pendingToolCall as buildPendingToolCall } from '@provon/guardrails/tool-action';
 import type { PendingToolAction } from '@provon/guardrails/types';
 import type { OTelSpan } from '@provon/telemetry-schema';
-import type { MemoryKind, MemoryRecord } from '@provon/memory';
+import type { MemoryRecord } from '@provon/memory';
 import type { ReviewTranscriptEntry } from './conversation-window.js';
 import { asRecord, recordField, stringField } from './content.js';
 import {
@@ -340,10 +340,7 @@ export class ProvonClient {
   }
 
   /** Add a statement to the shared project memory library. */
-  async createMemory(
-    input: { kind: MemoryKind; content: string; title?: string | null },
-    timeoutMs = 5_000,
-  ): Promise<MemoryRecord> {
+  async createMemory(input: { content: string }, timeoutMs = 5_000): Promise<MemoryRecord> {
     if (!this.projectId) throw new ProvonHttpError(0, 'Project id is not resolved.');
     const url =
       `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` + '/memories';

@@ -41,7 +41,8 @@ import {
     normalizeDashboardRange,
     type DashboardPageFilters,
   } from './dashboard-filter-model';
-import { widgetDrilldownHref } from './widget-navigation';
+import { widgetDrilldown } from './widget-navigation';
+import { openTraceExplorerList } from '$lib/observability/trace-explorer.svelte';
 import { createDashboardStream } from './dashboard-stream.svelte';
 import { createDashboardSystemMap } from './dashboard-system-map.svelte';
 
@@ -123,14 +124,9 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
     return null;
   }
 
-  // Pinned toolbar keeps an 8px inset from the scroll pane's top edge (the
-  // TopNav's lower edge); mirrors the `top-2` sticky offset on the wrapper.
-  const TOOLBAR_PINNED_INSET_PX = 8;
-
   // The toolbar divider exists only while the bar is pinned to the top of the
-  // scroll pane. At rest the page owns the gap above the first widget; once
-  // stuck, the bar needs its own lower edge to separate it from the content
-  // sliding underneath.
+  // scroll pane after content has scrolled beneath it. At rest the chrome-row
+  // band seats the bar on the pane's top edge and owns no divider.
   $effect(() => {
     if (!browser || dashboardMode !== 'interactive') {
       toolbarStuck = false;
@@ -144,9 +140,14 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
     let frame = 0;
     const update = () => {
       frame = 0;
-      toolbarStuck =
+      const stickyTop = Number.parseFloat(getComputedStyle(toolbar).top) || 0;
+      const pinned =
         toolbar.getBoundingClientRect().top - scrollParent.getBoundingClientRect().top <=
-        TOOLBAR_PINNED_INSET_PX + 0.5;
+        stickyTop + 0.5;
+      // The chrome-row band already seats the toolbar on the scroll pane's top
+      // edge at rest, so geometry alone would show the divider before any
+      // scrolling. Only draw it once the pane has actually scrolled.
+      toolbarStuck = pinned && scrollParent.scrollTop > 0.5;
     };
     const schedule = () => {
       if (frame === 0) frame = requestAnimationFrame(update);
@@ -500,14 +501,18 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
 
   function openWidgetDrilldown(widget: WidgetDefinition, row?: Record<string, unknown>) {
     if (!isQueryWidget(widget)) return;
-    const href = widgetDrilldownHref({
+    const target = widgetDrilldown({
       projectSlug,
       range,
       pageFilters,
       widget,
       row,
     });
-    void goto(href);
+    if (target.kind === 'href') {
+      void goto(target.href);
+      return;
+    }
+    openTraceExplorerList(projectId, target.filters);
   }
 
   function dashboardHref(
@@ -597,31 +602,30 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
 <div
   bind:this={dashboardShellElement}
   class="dashboard-fullscreen-shell w-full bg-background {dashboardMode === 'interactive'
-    ? 'flex flex-col gap-6 overflow-visible'
-    : 'flex h-svh min-h-0 flex-1 flex-col gap-6 overflow-hidden px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-6 lg:px-8 lg:pt-[max(1.5rem,env(safe-area-inset-top))] lg:pb-8'}"
+    ? 'flex flex-col gap-2 overflow-visible'
+    : 'flex h-svh min-h-0 flex-1 flex-col gap-2 overflow-hidden px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-6 lg:px-8 lg:pt-[max(1.5rem,env(safe-area-inset-top))] lg:pb-8'}"
 >
   {#if stream.streamStatus.active}
     <div class="fixed left-0 right-0 top-0 z-(--z-progress) h-1 animate-pulse bg-gradient-to-r from-success via-primary to-info transition-all duration-300"></div>
   {/if}
 
   <!--
-    At rest the wrapper is exactly the 40px band: PageStack owns the 24px
-    nav→toolbar inset (16px below lg) and the shell gap-6 owns the 24px
-    toolbar→grid rhythm, matching Traces/Findings. When pinned, `top-2` keeps
-    an 8px inset from the TopNav edge; the absolutely positioned backdrop
-    extends the opaque surface 8px above and below the band so that inset (and
-    the strip over the grid sliding beneath) stays covered. The extension is
-    out of flow and paints the same background, so at rest it is invisible and
-    never changes the rhythm. The stuck hairline sits on the backdrop's lower
-    edge, 8px below the band.
+    At rest the wrapper is exactly the chrome band: PageStack owns the top
+    rhythm (the chrome-row band replaces the nav→toolbar inset) and the shell
+    gap-2 owns the 8px toolbar→grid rhythm. When
+    pinned, the bar sticks to the scroll pane's top edge and the absolutely
+    positioned backdrop keeps the opaque surface and the band over the grid
+    sliding beneath covered. The extension is out of flow and paints the same
+    background, so at rest it is invisible and never changes the rhythm. The
+    stuck hairline sits on the band's lower edge.
   -->
   <div
     bind:this={toolbarElement}
-    class={dashboardMode === 'interactive' ? 'relative sticky top-2 z-40' : 'shrink-0'}
+    class={dashboardMode === 'interactive' ? 'relative sticky top-0 z-40' : 'shrink-0'}
   >
     {#if dashboardMode === 'interactive'}
       <div
-        class="pointer-events-none absolute inset-x-0 -top-2 -bottom-2 -z-10 bg-background"
+        class="pointer-events-none absolute inset-0 -z-10 bg-background"
         aria-hidden="true"
       ></div>
     {/if}
@@ -656,7 +660,7 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
       <!-- Full-bleed rule: 100vw centred on the page column and clipped by the
            shell's overflow-x-hidden scroll pane, so it spans the pane edges. -->
       <span
-        class="pointer-events-none absolute -bottom-2 left-1/2 z-10 h-px w-screen -translate-x-1/2 bg-border/70"
+        class="pointer-events-none absolute bottom-0 left-1/2 z-10 h-px w-screen -translate-x-1/2 bg-border/70"
         aria-hidden="true"
       ></span>
     {/if}
@@ -677,10 +681,10 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
               </Button>
             {/if}
             <a
-              href={workspaceProjectRoutes.traces(projectSlug)}
+              href={workspaceProjectRoutes.home(projectSlug)}
               class="text-label text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
             >
-              Browse sessions
+              New task
             </a>
           </div>
         {/snippet}
@@ -708,6 +712,7 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
             onDelete={deleteWidget}
             onReorder={reorderWidgets}
             onDrillDown={openWidgetDrilldown}
+            {projectId}
           />
         </div>
       {/if}

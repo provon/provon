@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { invalidateAll } from '$app/navigation';
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import { apiClient } from '$lib/api/browser-client';
   import { Button } from '$lib/components/ui/button';
@@ -22,6 +21,7 @@
     toolNames,
     serverId = null,
     canManage = true,
+    onReload,
   }: {
     projectId: string;
     mcpLabel: string;
@@ -29,6 +29,7 @@
     toolNames: string[];
     serverId?: string | null;
     canManage?: boolean;
+    onReload: () => Promise<void>;
   } = $props();
 
   let policyOpen = $state(false);
@@ -116,7 +117,7 @@
       });
       policyOpen = false;
       toast.success(`Access rule added to ${mcpLabel}`);
-      await invalidateAll();
+      await onReload();
     } catch (error) {
       policyError = error instanceof Error ? error.message : 'Could not create the rule';
     } finally {
@@ -132,7 +133,7 @@
       await deleteMcpPolicy(apiClient.withProject(projectId), deletingPolicy.id);
       deletingPolicy = null;
       toast.success('Rule deleted');
-      await invalidateAll();
+      await onReload();
     } catch (error) {
       deleteError = error instanceof Error ? error.message : 'Could not delete the rule';
     }
@@ -170,7 +171,7 @@
 </McpDetailCard>
 
 <Dialog.Root bind:open={policyOpen}>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class="z-(--z-popover) sm:max-w-md">
     <form method="POST" onsubmit={handleCreatePolicy}>
       <Dialog.Header>
         <Dialog.Title class="text-title-lg font-medium">New access rule</Dialog.Title>
@@ -269,7 +270,7 @@
 </Dialog.Root>
 
 <AlertDialog.Root open={deletingPolicy !== null} onOpenChange={(open) => !open && (deletingPolicy = null)}>
-  <AlertDialog.Content>
+  <AlertDialog.Content class="z-(--z-popover)">
     {#if deletingPolicy}
       <AlertDialog.Header>
         <AlertDialog.Title>Delete this rule?</AlertDialog.Title>

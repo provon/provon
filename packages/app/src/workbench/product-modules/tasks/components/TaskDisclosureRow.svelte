@@ -74,7 +74,9 @@
           <span class="task-disclosure-icon inline-flex items-center justify-center">
             {@render icon()}
           </span>
-          <ChevronDown class="task-disclosure-chevron absolute size-3.5" />
+          <span class="task-disclosure-chevron absolute inset-0 inline-flex items-center justify-center">
+            <ChevronDown class="size-3.5" />
+          </span>
         {:else}
           {@render icon()}
         {/if}
@@ -120,13 +122,8 @@
     border-radius: var(--radius-sm);
   }
 
-  .task-disclosure-icon {
-    transition: opacity 100ms ease;
-  }
-
   .task-disclosure-chevron {
     opacity: 0;
-    transition: opacity 100ms ease;
   }
 
   .task-disclosure-row:hover .task-disclosure-icon,
@@ -164,9 +161,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .task-disclosure-row,
-    .task-disclosure-icon,
-    .task-disclosure-chevron {
+    .task-disclosure-row {
       transition: none;
     }
 

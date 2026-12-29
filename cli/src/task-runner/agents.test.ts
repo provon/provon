@@ -105,6 +105,32 @@ describe('buildTaskPrompt', () => {
     expect(prompt).toContain('- /workspace/dun-1');
     expect(prompt.endsWith('Do it')).toBe(true);
   });
+
+  it('lists local image attachments so the agent can open them', () => {
+    const prompt = buildTaskPrompt({
+      prompt: 'Fix the header',
+      contextRefs: [],
+      attachments: [
+        {
+          path: '/tmp/runner/tasks/attk_1.attachments/atca_1-shot.png',
+          filename: 'shot.png',
+        },
+      ],
+    });
+    expect(prompt).toContain('Images attached to the task thread');
+    expect(prompt).toContain('- /tmp/runner/tasks/attk_1.attachments/atca_1-shot.png (shot.png)');
+    expect(prompt.endsWith('Fix the header')).toBe(true);
+  });
+
+  it('omits an empty prompt when a task only carries images', () => {
+    const prompt = buildTaskPrompt({
+      prompt: '',
+      contextRefs: [],
+      attachments: [{ path: '/tmp/a.png', filename: 'a.png' }],
+    });
+    expect(prompt).toContain('- /tmp/a.png (a.png)');
+    expect(prompt.endsWith('\n')).toBe(false);
+  });
 });
 
 describe('session resume', () => {

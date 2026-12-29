@@ -38,8 +38,9 @@ import {
 import {
   GUARDRAIL_HITS_RANGE,
   loadGuardrailHits,
-  ruleHitsHref as guardrailHitsHref,
+  ruleHitsFilters as guardrailHitsFilters,
 } from '../../guardrails/guardrail-hits';
+import { openTraceExplorerList } from '$lib/observability/trace-explorer.svelte';
 import {
   createToolCallDenylistRuleDraft,
   isToolCallDenylistOperator,
@@ -66,14 +67,12 @@ export interface GuardrailRulesControllerData {
   modelSelectionLoaded: boolean;
 }
 
-type ActiveSheet = 'add' | 'test' | null;
-
 /**
  * Owns every reactive Guardrails concern: rule/edit state, the serialized
  * save queue, per-rule actions and bulk posture, parallel/evaluation
  * settings, model coverage, hit aggregation, denylist/semantic drafts,
  * templates, profile import/export, and the test/remove overlay
- * state. The unified Rules workspace renders the shared RuleCard
+ * state. The Rules panel renders the shared RuleCard
  * (guardrail body + menu) plus GuardrailToolbar / GuardrailOverlays
  * against this single controller.
  */
@@ -340,7 +339,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
   let bulkKind = $state<'observe' | 'pause' | null>(null);
   let bulkRunning = $state(false);
   let pendingSaves = $state(0);
-  let activeSheet = $state<ActiveSheet>(null);
+  let testDialogOpen = $state(false);
   let testFocusRule = $state<GuardrailRuleId | null>(null);
   let importOpen = $state(false);
   let applyingProfile = $state(false);
@@ -490,11 +489,11 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
 
   function openRuleTest(rule: RuleDef): void {
     testFocusRule = rule.rule;
-    activeSheet = 'test';
+    testDialogOpen = true;
   }
 
-  function closeTestDrawer(): void {
-    activeSheet = null;
+  function closeRuleTest(): void {
+    testDialogOpen = false;
     testFocusRule = null;
   }
 
@@ -782,7 +781,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
   }
 
   function addRule(rule: RuleDef): void {
-    activeSheet = null;
+    testDialogOpen = false;
     if (configuredRules.has(rule.rule)) return;
     const state = ruleState[rule.rule];
     if (state) {
@@ -847,10 +846,12 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     );
   }
 
-  function ruleHitsHref(ruleId: GuardrailRuleId): string {
-    return hitStats
-      ? guardrailHitsHref(data.projectSlug, guardrailPluginIds[ruleId], hitStats.range)
-      : '';
+  function openRuleHits(ruleId: GuardrailRuleId): void {
+    if (!hitStats) return;
+    openTraceExplorerList(
+      data.projectId,
+      guardrailHitsFilters(guardrailPluginIds[ruleId], hitStats.range),
+    );
   }
 
   function addToolCallDenylistRule(): void {
@@ -947,8 +948,8 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     get pendingSaves() {
       return pendingSaves;
     },
-    get activeSheet() {
-      return activeSheet;
+    get testDialogOpen() {
+      return testDialogOpen;
     },
     get testFocusRule() {
       return testFocusRule;
@@ -1026,7 +1027,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     replaceProfile,
     // Test / import overlay state.
     openRuleTest,
-    closeTestDrawer,
+    closeRuleTest,
     clearTestFocus,
     openImport,
     closeImport,
@@ -1034,7 +1035,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     // Hits.
     refreshHitStats,
     ruleHitCount,
-    ruleHitsHref,
+    openRuleHits,
     // Add / remove.
     addRule,
     requestRemove,

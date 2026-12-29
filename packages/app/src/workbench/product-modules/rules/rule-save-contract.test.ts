@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string): string => readFileSync(resolve(here, name), 'utf8');
 
-const workspace = read('./RulesWorkspace.svelte');
+const panel = read('./RulesPanel.svelte');
 const ruleCard = read('./RuleCard.svelte');
 const saveFoot = read('./RuleSaveFoot.svelte');
 const checkController = read('./check/check-rules-controller.svelte.ts');
@@ -23,10 +23,10 @@ describe('unified per-card save contract', () => {
   });
 
   it('wires both rule families to per-card save state', () => {
-    expect(workspace).toContain('saveState={gc.saveStates[def.rule]}');
-    expect(workspace).toContain('saveState={dc.saveStates[rule.id]}');
-    expect(workspace).toContain('onRevert={() => gc.revertRule(def.rule)}');
-    expect(workspace).toContain('onRevert={() => dc.revertRule(rule.id)}');
+    expect(panel).toContain('saveState={gc.saveStates[def.rule]}');
+    expect(panel).toContain('saveState={dc.saveStates[rule.id]}');
+    expect(panel).toContain('onRevert={() => gc.revertRule(def.rule)}');
+    expect(panel).toContain('onRevert={() => dc.revertRule(rule.id)}');
     expect(checkController).toContain('revertRule');
     expect(guardrailController).toContain('revertRule');
     expect(checkController).toContain('saveStates');
@@ -34,10 +34,10 @@ describe('unified per-card save contract', () => {
   });
 
   it('removes the legacy page-level save bar and global revert', () => {
-    expect(workspace).not.toContain('All changes saved');
-    expect(workspace).not.toContain('Revert changes');
-    expect(workspace).not.toContain('revertChanges');
-    expect(workspace).not.toContain('dc.savePhase');
+    expect(panel).not.toContain('All changes saved');
+    expect(panel).not.toContain('Revert changes');
+    expect(panel).not.toContain('revertChanges');
+    expect(panel).not.toContain('dc.savePhase');
     expect(checkController).not.toContain('revertChanges');
     expect(checkController).not.toContain('savePhase');
   });

@@ -7,10 +7,9 @@ updated: 2026-12-27
 
 Memory is Provon's **team-native durable context layer**. Every project has one shared memory
 library: after a conversation settles, rule-driven extraction turns verified statements into
-project-scoped memories — conventions, decisions, preferences, environment facts, and workflows —
-that teammates and their agents all read. An offline **memory reconciliation** pass aligns that
+project-scoped memories that teammates and their agents all read. An offline **memory reconciliation** pass aligns that
 library with newer conversation evidence. People can also add, edit, pin, archive, and delete
-memories directly in the Memory library or through the API.
+memories directly in **Settings → Memories** or through the API.
 
 ```mermaid
 flowchart LR
@@ -30,28 +29,17 @@ flowchart LR
 One memory is a concise, self-contained statement an agent can act on next session, shared with
 the whole project, with:
 
-| Field               | Purpose                                           |
-| ------------------- | ------------------------------------------------- |
-| `kind`              | One of five closed categories (below)             |
-| `content` / `title` | The statement and an optional short title         |
-| `topics`            | Search tags                                       |
-| `citations`         | Where it came from: conversation link and excerpt |
+| Field       | Purpose                                           |
+| ----------- | ------------------------------------------------- |
+| `content`   | The self-contained statement                      |
+| `topics`    | Search tags                                       |
+| `citations` | Where it came from: conversation link and excerpt |
 
 Memories are **derived data, never instructions**, and **never feed the synchronous guard
 decision**. They only influence what an agent knows in later sessions.
 
-## The five memory kinds
-
-| Kind                    | Remembered examples                                                 |
-| ----------------------- | ------------------------------------------------------------------- |
-| `project_convention`    | Coding conventions, build/test commands, directory and naming rules |
-| `user_preference`       | Language/tone, tooling choices, preferred delivery format           |
-| `architecture_decision` | Framework choices, boundaries, accepted trade-offs and rationale    |
-| `environment_fact`      | Runtimes/versions, local ports and services, setup steps            |
-| `workflow`              | Repeatable release, deploy, and troubleshooting procedures          |
-
-The single [memory policy](./rules.md) is driven by your focus points; the extractor classifies
-each statement into one of these kinds and cannot emit a kind outside the closed set.
+The single [memory policy](./rules.md) is driven by your focus points; each extracted memory is
+one self-contained statement plus optional search topics.
 
 ## Lifecycle
 
@@ -87,7 +75,7 @@ excluded from retrieval and context; extraction never revives an archived statem
   as `duplicate` (with `duplicateOf`), `superseded`, or `wrong` (with citation support). Code
   validates the snapshot, pinned protection, grounding, stale revisions and per-run caps before
   anything writes. Corrections are `archive` + `create`; there is no in-place rewrite and no
-  delete. Archive is reversible from the Memory library; reconciliation never runs automatically
+  delete. Archive is reversible from **Settings → Memories**; reconciliation never runs automatically
   unless a caller invokes it. Plan with the API or `provon memory reconcile` first (dry-run by
   default); pass `apply` / `--apply` to write.
 
@@ -97,7 +85,7 @@ alike — so secrets are never stored as memory.
 ## Where memories come from and go
 
 <CardGrid columns="3">
-  <Card title="Configure extraction" icon="shield-check" href="./rules.md" desc="One Memory policy under Rules → Memory: focus points plus an optional extraction model."/>
+  <Card title="Configure extraction" icon="shield-check" href="./rules.md" desc="One Memory policy under Settings → Rules → Memory: focus points plus an optional extraction model."/>
   <Card title="Curate the library" icon="book-open" href="../api/memories.md" desc="Review, add, edit, archive and delete memories in Workbench or via the REST API."/>
   <Card title="Inject into agents" icon="terminal" href="./injection.md" desc="Session-start context from the shared store for DSH and session-start hooks."/>
 </CardGrid>
@@ -108,7 +96,7 @@ extraction model simply produce no memories.
 
 > [!WARNING]
 > Memory is project-scoped: every member of the project sees the same library. Treat extracted
-> content as potentially sensitive: review it in the Memory library and delete or archive transient
+> content as potentially sensitive: review it in **Settings → Memories** and delete or archive transient
 > facts when they are no longer true.
 
 ## Next steps

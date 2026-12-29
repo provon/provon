@@ -27,6 +27,7 @@
     'flex flex-col gap-4 md:flex-row md:items-start md:justify-between',
     className,
   )}
+  data-window-chrome-leading
 >
   <div class="flex min-w-0 items-center gap-4">
     {#if Icon}

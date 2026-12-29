@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  normalizeObservedUserRouteId,
-  observedUserLabelFromSnapshot,
-  observedUserRouteIdFromSnapshot,
-} from './observed-user-route';
+import { normalizeObservedUserRouteId } from './observed-user-route';
 
 describe('observed user route ids', () => {
   it('uses bare user ids for route params', () => {
@@ -15,21 +11,5 @@ describe('observed user route ids', () => {
     expect(normalizeObservedUserRouteId('user_hash:hash_1')).toBeNull();
     expect(normalizeObservedUserRouteId('email:alice@example.com')).toBeNull();
     expect(normalizeObservedUserRouteId('anonymous')).toBeNull();
-  });
-
-  it('uses the OpenTelemetry user identity for routes and labels', () => {
-    const snapshot = {
-      user: {
-        id: 'user_alice_001',
-        email: 'alice@example.com',
-        full_name: 'Alice Example',
-        hash: null,
-        name: null,
-        roles: null,
-      },
-    };
-
-    expect(observedUserRouteIdFromSnapshot(snapshot)).toBe('user_alice_001');
-    expect(observedUserLabelFromSnapshot(snapshot)).toBe('Alice Example');
   });
 });

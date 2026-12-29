@@ -127,7 +127,7 @@
 </script>
 
 <Dialog.Root {open} onOpenChange={(next) => { if (!next) closeDialog(); }}>
-  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+  <Dialog.Content class="z-(--z-popover) max-h-[85vh] overflow-y-auto sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title class="text-title-lg font-medium">Import guardrail profile</Dialog.Title>
       <Dialog.Description>

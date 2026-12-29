@@ -14,9 +14,9 @@ export function registerStatusCommand(ctx: Context, runtime: ProvonRuntime): voi
   try {
     commands.register({
       name: 'provon',
-      description: 'Show Provon state, session link, or manage shared project memories.',
+      description: 'Show Provon state or manage shared project memories.',
       input: {
-        hint: 'status | link | remember [kind] <statement> | memories | forget <n>',
+        hint: 'status | remember <statement> | memories | forget <n>',
       },
       handler: async (invocation) => {
         const tokens = invocation.rawInput.trim().split(/\s+/);
@@ -31,16 +31,10 @@ export function registerStatusCommand(ctx: Context, runtime: ProvonRuntime): voi
         if (verb === 'forget' || verb === 'rm' || verb === 'delete') {
           return runMemoryForgetCommand(runtime, rest);
         }
-        if (verb === 'link') {
-          const link = runtime.sessionLinkFor(invocation.agent.id);
-          return link
-            ? { kind: 'success', text: link }
-            : { kind: 'success', text: 'No Provon trace has been recorded for this session yet.' };
-        }
         if (verb === 'status' || verb === '') {
-          return { kind: 'success', text: runtime.statusText(invocation.agent.id) };
+          return { kind: 'success', text: runtime.statusText() };
         }
-        return { kind: 'error', text: 'Usage: /provon [status|link|remember|memories|forget]' };
+        return { kind: 'error', text: 'Usage: /provon [status|remember|memories|forget]' };
       },
     });
   } catch {

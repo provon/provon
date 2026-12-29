@@ -6,7 +6,6 @@
   import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 
   import { signOutOfWorkspace } from '$lib/auth/workspace-auth-client';
-  import { Button } from '$lib/components/ui/button/index.js';
   import * as Avatar from '$lib/components/ui/avatar/index.js';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { cn } from '$lib/utils';
@@ -18,30 +17,28 @@
   import Monitor from '@lucide/svelte/icons/monitor';
   import Newspaper from '@lucide/svelte/icons/newspaper';
   import Moon from '@lucide/svelte/icons/moon';
-  import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
   import Sun from '@lucide/svelte/icons/sun';
   import SunMoon from '@lucide/svelte/icons/sun-moon';
   import type { SettingsMenuGroup } from '../navigation-types';
   import Icon from '$lib/components/ui/icon/Icon.svelte';
   import { openSettings } from '../../settings/settings-url';
-  import NavigationLayoutSwitch from './NavigationLayoutSwitch.svelte';
   import {
     accountMenuExtensionEnabled,
     AccountMenuExtension,
   } from '$workbench/account-menu-extension';
 
   let {
-    variant = 'topbar',
     settingsMenuGroups = [],
     authActionsEnabled = true,
     accountMenuExtension,
+    organizationSwitcher,
   }: {
-    /** `topbar` renders the avatar trigger; `sidebar` renders a full-width identity row. */
-    variant?: 'topbar' | 'sidebar';
     settingsMenuGroups?: SettingsMenuGroup[];
     authActionsEnabled?: boolean;
     /** Optional extra entries rendered at the end of the account menu. */
     accountMenuExtension?: Snippet;
+    /** Organization switcher rendered below the user name in the account header. */
+    organizationSwitcher?: Snippet;
   } = $props();
 
   let signOutPending = $state(false);
@@ -50,7 +47,6 @@
   const userName = $derived(
     authActionsEnabled ? user?.name || user?.email || 'User' : 'Workspace',
   );
-  const userEmail = $derived(authActionsEnabled ? user?.email || '' : '');
   const userInitials = $derived(
     userName
       .split(/\s+/)
@@ -105,63 +101,47 @@
 <DropdownMenu.Root>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
-      {#if variant === 'sidebar'}
-        <button
-          {...props}
-          type="button"
-          class="flex h-9 w-full items-center gap-2.5 rounded-md px-3 text-left text-body transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-          aria-label="Account menu"
-        >
-          <Avatar.Root class="size-7 !rounded-full bg-transparent after:!rounded-full">
-            {#if user?.image}
-              <Avatar.Image src={user.image} alt={userName} class="!rounded-full" />
-            {/if}
-            <Avatar.Fallback class="!rounded-full bg-muted text-micro font-medium tracking-tight text-muted-foreground">
-              {userInitials}
-            </Avatar.Fallback>
-          </Avatar.Root>
-          <span class="min-w-0 flex-1 truncate">{userName}</span>
-          <ChevronsUpDown class="size-3.5 shrink-0 text-muted-foreground" />
-        </button>
-      {:else}
-        <Button variant="ghost" class="h-9 gap-1.5 rounded-full px-1.5" aria-label="Account menu" {...props}>
-          <Avatar.Root class="size-7 !rounded-full bg-transparent after:!rounded-full">
-            {#if user?.image}
-              <Avatar.Image src={user.image} alt={userName} class="!rounded-full" />
-            {/if}
-            <Avatar.Fallback class="!rounded-full bg-muted text-micro font-medium tracking-tight text-muted-foreground">
-              {userInitials}
-            </Avatar.Fallback>
-          </Avatar.Root>
-          <ChevronsUpDown class="hidden size-3.5 shrink-0 text-muted-foreground sm:inline" />
-        </Button>
-      {/if}
-    {/snippet}
-  </DropdownMenu.Trigger>
-  <DropdownMenu.Content
-    class="z-(--z-shell-overlay) w-64 overflow-hidden p-1.5"
-    align={variant === 'sidebar' ? 'start' : 'end'}
-    side={variant === 'sidebar' ? 'top' : 'bottom'}
-    sideOffset={8}
-  >
-    <DropdownMenu.Label class="p-0 font-normal">
-      <div class="flex items-center gap-3 rounded-lg px-2 py-2.5 text-left text-subhead">
-        <Avatar.Root class="size-9 !rounded-full bg-transparent after:!rounded-full">
+      <button
+        {...props}
+        type="button"
+        class="flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-body transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        aria-label="Account menu"
+      >
+        <Avatar.Root class="size-7 !rounded-full bg-transparent after:!rounded-full">
           {#if user?.image}
             <Avatar.Image src={user.image} alt={userName} class="!rounded-full" />
           {/if}
-          <Avatar.Fallback class="!rounded-full bg-muted text-label font-medium tracking-tight text-muted-foreground">
+          <Avatar.Fallback class="!rounded-full bg-muted text-micro font-medium tracking-tight text-muted-foreground">
             {userInitials}
           </Avatar.Fallback>
         </Avatar.Root>
-        <div class="grid min-w-0 flex-1 text-left leading-none">
-          <span class="truncate text-subhead font-medium text-foreground">{userName}</span>
-          {#if userEmail}
-            <span class="mt-1 truncate text-label text-muted-foreground">{userEmail}</span>
-          {/if}
-        </div>
+        <span class="min-w-0 flex-1 truncate">{userName}</span>
+        <ChevronsUpDown class="size-3.5 shrink-0 text-muted-foreground" />
+      </button>
+    {/snippet}
+  </DropdownMenu.Trigger>
+  <DropdownMenu.Content
+    class="z-(--z-shell-overlay) w-64 overflow-visible overflow-x-visible overflow-y-visible p-1.5"
+    align="start"
+    side="top"
+    sideOffset={8}
+  >
+    <div class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-subhead">
+      <Avatar.Root class="size-9 !rounded-full bg-transparent after:!rounded-full">
+        {#if user?.image}
+          <Avatar.Image src={user.image} alt={userName} class="!rounded-full" />
+        {/if}
+        <Avatar.Fallback class="!rounded-full bg-muted text-label font-medium tracking-tight text-muted-foreground">
+          {userInitials}
+        </Avatar.Fallback>
+      </Avatar.Root>
+      <div class="min-w-0 flex-1 text-left leading-none">
+        <span class="block truncate text-subhead font-medium text-foreground">{userName}</span>
+        {#if organizationSwitcher}
+          <div class="mt-1.5">{@render organizationSwitcher()}</div>
+        {/if}
       </div>
-    </DropdownMenu.Label>
+    </div>
     {#each settingsMenuGroups as group (group.id)}
       <DropdownMenu.Separator />
       <DropdownMenu.Group aria-label={group.id === 'account' ? 'Settings' : 'Workspace settings'}>
@@ -261,13 +241,6 @@
             </button>
           {/each}
         </div>
-      </div>
-      <div class="flex items-center justify-between gap-3 px-3">
-        <span class="flex items-center gap-2 text-label font-medium text-foreground">
-          <PanelsTopLeft class="size-4" />
-          Navigation
-        </span>
-        <NavigationLayoutSwitch />
       </div>
     </div>
   </DropdownMenu.Content>

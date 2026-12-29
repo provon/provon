@@ -40,7 +40,7 @@
           <button
             {...props}
             type="button"
-            class="inline-flex h-7 items-center rounded-md px-2 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-muted data-[state=open]:text-foreground"
+            class="inline-flex h-7 items-center rounded-full px-2 text-caption text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-foreground/5 data-[state=open]:text-foreground"
             aria-label={`${formatUsageLabel(usage)} details`}
           >
             <span class="tabular-nums">{formatUsageLabel(usage)}</span>

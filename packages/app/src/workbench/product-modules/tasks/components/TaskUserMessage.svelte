@@ -1,18 +1,41 @@
 <script lang="ts">
+  import type { AgentTaskAttachment } from '@provon/tasks/tasks';
+  import TaskAttachmentGallery from './TaskAttachmentGallery.svelte';
   import TaskCopyButton from './TaskCopyButton.svelte';
   import { formatMessageClock } from './task-view';
 
-  let { prompt, at }: { prompt: string; at: number } = $props();
+  let {
+    projectId,
+    taskId,
+    prompt,
+    at,
+    attachments = [],
+  }: {
+    projectId: string;
+    taskId: string;
+    prompt: string;
+    at: number;
+    attachments?: readonly AgentTaskAttachment[];
+  } = $props();
 </script>
 
-<div class="flex flex-col items-end gap-1.5">
+<div class="group flex flex-col items-end gap-1.5">
+  {#if prompt.trim().length > 0}
+    <div
+      class="max-w-[85%] rounded-2xl bg-muted px-4 py-2.5 text-body leading-body whitespace-pre-wrap break-words text-foreground"
+    >
+      {prompt}
+    </div>
+  {/if}
+  {#if attachments.length > 0}
+    <TaskAttachmentGallery {projectId} {taskId} {attachments} />
+  {/if}
   <div
-    class="max-w-[82%] rounded-lg rounded-br-sm border border-border/70 bg-muted/60 px-3.5 py-2.5 text-body leading-body whitespace-pre-wrap break-words text-foreground"
+    class="flex items-center gap-1.5 text-caption text-muted-foreground transition-opacity focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
   >
-    {prompt}
-  </div>
-  <div class="flex items-center gap-1.5 text-caption text-muted-foreground">
     <span>{formatMessageClock(at)}</span>
-    <TaskCopyButton text={prompt} label="Copy prompt" />
+    {#if prompt.trim().length > 0}
+      <TaskCopyButton text={prompt} label="Copy prompt" />
+    {/if}
   </div>
 </div>

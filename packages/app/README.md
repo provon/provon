@@ -31,7 +31,7 @@ interchangeably:
   organizations and projects, served by `/v1/workspace*`. Workspace-scoped UI
   lives in `src/lib/workspace/` (state and route helpers) and
   `src/workbench/product-modules/workbench-shell/components/workspace/` (switchers and dialogs);
-  the `workbench-shell` module composes them into the sidebar/topbar chrome.
+  the `workbench-shell` module composes them into the sidebar chrome.
 
 ## Dev
 
@@ -54,19 +54,23 @@ pnpm dev
 
 ## Routes
 
-- `/` redirects to `/metrics` while preserving query parameters.
-- `/metrics` shows aggregate evaluation, trace, user, model, and telemetry
-  metrics.
-- `/sessions` and `/sessions/[conversationId]` show session summaries and span detail.
-- `/users` and `/users/[id]` show observed user activity.
-- `/evals`, `/findings`, and `/policies` manage evaluation activity.
+- `/projects/:projectId` is the project home; `/projects/:projectId/tasks/:taskId`
+  shows one task, its runs, and the run trace panel.
+- `/projects/:projectId/dashboard` and `/projects/:projectId/dashboard/:dashboardId`
+  show dashboards and their query widgets.
+- `/projects/:projectId/findings` and `/projects/:projectId/findings/:findingId`
+  review findings and their evidence.
+- `/projects/:projectId/playground`, `/playground/decisions`, `/providers/:provider`,
+  and `/routing` cover comparison runs and model routing.
 - `/settings/*`, `/onboarding`, and `/auth/*` cover Workbench setup,
   account/project/organization settings, and authentication.
+- Observed conversations, traces, and users have no standalone routes; they open in
+  the Sessions drawer from tasks, dashboards, findings, rules, and memories.
 
 ## Data Flow
 
 - Feature pages derive the active project from the URL instead of falling back
   to a client-side default project.
-- Metrics and trace observations are served through the API routes.
+- Trace observations are served through the API routes.
 - Components may still refresh data client-side after the initial load, but the
   route load owns the first render and deep-linkable URL state.

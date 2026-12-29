@@ -81,10 +81,9 @@ Open **Settings → Plugins → Provon**; the form is generated from the plugin 
 | `guardTimeoutMs`  | `8000`                   | Decision budget for protect and background observe evaluations.                                                                                                            |
 | `flushIntervalMs` | `2000`                   | Batch and spool-drain interval.                                                                                                                                            |
 | `spoolDir`        | `$DSH_HOME/provon/spool` | Local queue for undeliverable batches.                                                                                                                                     |
-| `workbenchUrl`    | `apiOrigin`              | Origin used by `/provon link`; set for split domains.                                                                                                                      |
 | `memoryMode`      | `inject`                 | `off` · `inject`. `inject` fetches the shared project memory context on the first `agent/pre-step` and injects it into the system prompt; `off` disables memory injection. |
 
-Memory comes from the shared project library. On the first `agent/pre-step` the plugin fetches `GET /memories/context` once and freezes the bounded block for the session. Use `/provon remember [kind] <statement>` to add a memory to the shared library, `/provon memories` to list numbered active memories, and `/provon forget <n>` to delete one for everyone. Adding and deleting require a project key with `memory:write`. See [Memory injection](../memory/injection.md).
+Memory comes from the shared project library. On the first `agent/pre-step` the plugin fetches `GET /memories/context` once and freezes the bounded block for the session. Use `/provon remember <statement>` to add a memory to the shared library, `/provon memories` to list numbered active memories, and `/provon forget <n>` to delete one for everyone. Adding and deleting require a project key with `memory:write`. See [Memory injection](../memory/injection.md).
 
 ## Modes and decision budget
 
@@ -118,7 +117,7 @@ Batches flush at turn boundaries and every `flushIntervalMs`; a turn over 64 spa
 
 ## Commands
 
-With the dsh command registry, `/provon` reports state, mode, latest decision, and session link:
+With the dsh command registry, `/provon` reports state, mode, and latest decision:
 
 ```text
 Provon · observing
@@ -126,11 +125,9 @@ Endpoint: https://api.provon.dev
 Project: Demo (proj_…)
 Trace: on (full) · Guard: on (fail open)
 Last: deny bash · provon.guard.secret-leak (12s ago)
-Session: https://…/projects/demo/sessions/…
 ```
 
 - `/provon` or `/provon status` — connection and protection status.
-- `/provon link` — Workbench link for the latest session; omitted when discovery fails and `projectId` is unset.
 
 The command is optional; headless/custom profiles without the command service still guard and trace.
 
@@ -178,13 +175,13 @@ Then install the bundle above and restart dsh.
 | `workspace:read` warning     | Key lacks project discovery                                   | Guard/trace still work; set `projectId` or use a default key.                                            |
 | No trace appears             | `traceEnabled` off, no `telemetry:ingest`, or turn still open | Check `/provon`; traces write at turn end; inspect `spoolDir`.                                           |
 | No guard decision            | `guardEnabled` off, no `guard:invoke`, or Audit rule          | Use a default key; inspect the governed `execute_tool` span.                                             |
-| Session link missing/404     | Discovery failed or Workbench on another origin               | Set `projectId`; set `workbenchUrl` for split domains.                                                   |
+| Trace missing in Workbench   | Discovery failed or wrong project                             | Set `projectId`; confirm the project key matches the project you open.                                   |
 | Traces stay in spool         | Split API/OTLP domains or revoked key                         | Set `otelOrigin`; check `/provon` invalid-key state.                                                     |
-| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                | Review **Rules → Guardrails**; use `observe`/`open` while checking.                                      |
+| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                | Review **Settings → Rules → Guardrails**; use `observe`/`open` while checking.                           |
 | Duplicate decisions/spans    | Retired generated hooks remain                                | Delete the legacy `provon-*-plugin.mjs` files and patch rows described in Migrate; keep only the bundle. |
 | Guard adds latency           | Round-trip exceeds budget                                     | Move Provon closer; keep `guardTimeoutMs` within network budget (≥6000 semantic); or use `observe`.      |
 
-Rotate a leaked key in **API keys**, then update the plugin secret or env var. The plugin never logs the key.
+Rotate a leaked key in **Settings → API keys**, then update the plugin secret or env var. The plugin never logs the key.
 
 ## Next
 

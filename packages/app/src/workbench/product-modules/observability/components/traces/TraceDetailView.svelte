@@ -1,9 +1,7 @@
 <script lang="ts">
-  import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
   import * as Tooltip from '$lib/components/ui/tooltip';
   import * as Resizable from '$lib/components/ui/resizable';
-  import { goto } from '$app/navigation';
   import type { OTelSpan } from '@provon/telemetry-schema';
   import type { TraceSpanSummary } from '@provon/observability/trace/overview';
   import type { TraceListItem } from '$lib/api/observability-read-model';
@@ -14,18 +12,14 @@
   } from '@provon/observability/conversation/trajectory-outline';
   import { traceListItemAdapter } from '$lib/observability/summary-adapter';
   import { forestSignature } from '$lib/observability/span-forest';
-  import { activeProject } from '$lib/workspace/state';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import {
     EMPTY_GATEWAY_PROVIDER_CATALOG,
     type GatewayProviderCatalog,
   } from '$lib/gateway/provider-catalog';
-  import FileTerminal from '@lucide/svelte/icons/file-terminal';
   import TrajectoryPane from './TrajectoryPane.svelte';
   import SpanTree from './SpanTree.svelte';
   import SpanDetail from './SpanDetail.svelte';
   import TraceViewToolbar from './TraceViewToolbar.svelte';
-  import TraceIdentifiersPopover from './TraceIdentifiersPopover.svelte';
   import { toolCallContextById, type ToolCallContext } from './chat-message';
   import { findTrajectoryStepIndex, flattenTrajectorySteps } from '$lib/observability/trajectory-turns';
   import {
@@ -36,12 +30,6 @@
     spanKey,
     traceSpanNodeToDisplaySpan,
   } from './span-tree-model';
-  import {
-    entityHref,
-    isPlaceholderEntity,
-    spanEntityIds,
-  } from './span-detail-model';
-  import { firstPresent } from './span-tree-model';
 
   const SEARCH_DEBOUNCE_MS = 120;
   const SPAN_DETAIL_LOADING_DELAY_MS = 250;
@@ -66,14 +54,11 @@
     autoSelectRoot = true,
     onSelectSpan = null,
     providerCatalog = EMPTY_GATEWAY_PROVIDER_CATALOG,
-    canNavigatePreviousTrace = false,
-    canNavigateNextTrace = false,
-    onPreviousTrace = null,
-    onNextTrace = null,
     onClose = null,
-    presentation,
+    onOpenUser = null,
     view = 'trajectory',
     onViewChange = null,
+    viewToggle = true,
     conversationId = null,
     trajectoryTurns = [],
     trajectoryLoading = false,
@@ -114,14 +99,12 @@
     autoSelectRoot?: boolean;
     onSelectSpan?: ((spanId: string, traceId?: string) => void) | null;
     providerCatalog?: GatewayProviderCatalog;
-    canNavigatePreviousTrace?: boolean;
-    canNavigateNextTrace?: boolean;
-    onPreviousTrace?: (() => void) | null;
-    onNextTrace?: (() => void) | null;
     onClose?: (() => void) | null;
-    presentation: 'page' | 'drawer';
+    onOpenUser?: ((userId: string) => void) | null;
     view?: 'tree' | 'trajectory';
     onViewChange?: ((view: 'tree' | 'trajectory') => void) | null;
+    /** Render the Trajectory|Tree switch in the toolbar when the view is controlled externally. */
+    viewToggle?: boolean;
     conversationId?: string | null;
     trajectoryTurns?: ConversationTrajectoryTurn[];
     trajectoryLoading?: boolean;
@@ -167,18 +150,10 @@
       }),
   );
   const effectiveTraceId = $derived(resolvedTrace.traceId ?? traceId ?? spans[0]?.trace_id ?? null);
-  const sessionConversationId = $derived(
-    conversationId ?? resolvedTrace.conversationId ?? effectiveTraceId ?? null,
-  );
   const selectedTreeKey = $derived(
     selectedSpanId === null
       ? null
       : `${selectedSpanTraceId ?? effectiveTraceId ?? ''}:${selectedSpanId}`,
-  );
-  const detailHref = $derived(
-    sessionConversationId && $activeProject
-      ? workspaceProjectRoutes.session($activeProject.slug, sessionConversationId)
-      : null,
   );
   const activeSpan = $derived(
     selectedTreeKey
@@ -414,36 +389,6 @@
     return () => clearTimeout(timer);
   });
 
-  // --- Header identifiers (page presentation) ---
-  const headerEntityIds = $derived(spanEntityIds(activeSpan));
-  const headerUserId = $derived(
-    firstPresent([
-      headerEntityIds.userId,
-      resolvedTrace.userId,
-      resolvedTrace.userHash,
-    ]) ?? 'anonymous',
-  );
-  const headerConversationId = $derived(
-    firstPresent([headerEntityIds.conversationId, resolvedTrace.conversationId]) ?? '—',
-  );
-  const hasUserIdentity = $derived(!isPlaceholderEntity(headerUserId));
-  const conversationHref = $derived(
-    entityHref('conversation', headerConversationId, $activeProject?.slug ?? null),
-  );
-  const userHref = $derived(entityHref('user', headerUserId, $activeProject?.slug ?? null));
-  const spanSessionId = $derived(
-    headerConversationId === '—' ? effectiveTraceId : headerConversationId,
-  );
-  const spanHref = $derived(
-    spanSessionId && activeSpan?.span_id && $activeProject
-      ? workspaceProjectRoutes.sessionSpan(
-          $activeProject.slug,
-          spanSessionId,
-          activeSpan.span_id,
-        )
-      : null,
-  );
-
   // --- Global keyboard shortcuts (arrows live in SpanTree / SpanDetail) ---
   function handleTraceKeyboardShortcutCapture(event: KeyboardEvent): void {
     if (!treeSearchActive || event.key !== 'Escape') return;
@@ -487,22 +432,6 @@
           onPrevStep?.();
           return;
         }
-      } else {
-        if (key === 'j' && canNavigateNextTrace) {
-          event.preventDefault();
-          onNextTrace?.();
-          return;
-        }
-        if (key === 'k' && canNavigatePreviousTrace) {
-          event.preventDefault();
-          onPreviousTrace?.();
-          return;
-        }
-      }
-      if (key === 'e' && detailHref) {
-        event.preventDefault();
-        goto(detailHref);
-        return;
       }
     }
   }
@@ -513,42 +442,15 @@
   onkeydown={handleTraceKeyboardShortcut}
 />
 
-<div class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden {presentation === 'page' ? 'gap-6 bg-background' : 'bg-card'}">
+<div class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-card">
   <Tooltip.Provider delayDuration={200}>
-  {#if presentation === 'page'}
-    <div class="flex shrink-0 items-center gap-2.5">
-      <span class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
-        <FileTerminal class="size-3.5" />
-      </span>
-      <div class="flex min-w-0 flex-1 items-center gap-2">
-        <h1 class="min-w-0 truncate text-title-lg font-medium text-foreground">{resolvedTrace.rootSpanName}</h1>
-        {#if resolvedTrace.environments[0]}
-          <Badge variant="outline" class="font-mono font-normal">{resolvedTrace.environments[0]}</Badge>
-        {/if}
-      </div>
-      <TraceIdentifiersPopover
-        traceId={effectiveTraceId}
-        conversationId={headerConversationId === '—' ? null : headerConversationId}
-        spanId={activeSpan?.span_id ?? selectedSpanId}
-        userId={hasUserIdentity ? headerUserId : null}
-        traceHref={detailHref}
-        {conversationHref}
-        {spanHref}
-        {userHref}
-      />
-    </div>
-  {/if}
-
-  <div
-    class="min-h-0 flex-1 overflow-hidden {presentation === 'page'
-      ? 'rounded-md border border-border'
-      : ''}"
-  >
+  <div class="min-h-0 flex-1 overflow-hidden">
   <Resizable.PaneGroup direction="horizontal" class="h-full min-h-0 w-full min-w-0">
-    <Resizable.Pane defaultSize={presentation === 'drawer' ? 35 : 30} minSize={presentation === 'drawer' ? 30 : 25} class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background z-10 shadow-[1px_0_10px_rgba(0,0,0,0.05)]">
+    <Resizable.Pane defaultSize={35} minSize={30} class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden z-10 shadow-[1px_0_10px_rgba(0,0,0,0.05)]">
     <TraceViewToolbar
       {view}
       {onViewChange}
+      {viewToggle}
       bind:searchQuery={treeSearchQuery}
       bind:searchActive={treeSearchActive}
       allCollapsed={toolbarAllCollapsed}
@@ -558,12 +460,6 @@
       metricsOn={toolbarMetricsOn}
       metricsLabel={toolbarMetricsLabel}
       onToggleMetrics={toolbarToggleMetrics}
-      {presentation}
-      {canNavigatePreviousTrace}
-      {canNavigateNextTrace}
-      {onPreviousTrace}
-      {onNextTrace}
-      detailHref={detailHref}
     />
 
     {#if view === 'tree'}
@@ -628,22 +524,21 @@
     {/if}
     </Resizable.Pane>
 
-    <Resizable.Handle withHandle />
+    <Resizable.Handle />
 
-    <Resizable.Pane defaultSize={presentation === 'drawer' ? 65 : 70} minSize={35} class="relative flex h-full min-w-0 flex-col overflow-hidden bg-background">
+    <Resizable.Pane defaultSize={65} minSize={35} class="relative flex h-full min-w-0 flex-col overflow-hidden bg-background">
       <SpanDetail
         span={activeSpan}
         fallbackTrace={resolvedTrace}
         {providerCatalog}
         error={selectedSpanError}
         showSkeleton={showSpanDetailSkeleton}
-        {presentation}
         effectiveTraceId={effectiveTraceId}
         selectedSpanId={selectedSpanId}
         toolCallsById={trajectoryToolCallsById}
-        traceHref={detailHref}
         loading={loadingSubject}
         {onClose}
+        {onOpenUser}
         terminalAnswerSpanId={terminalAnswer?.spanId ?? null}
         onOpenTerminalAnswer={openTerminalAnswer}
       />

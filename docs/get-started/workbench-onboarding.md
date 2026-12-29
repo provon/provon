@@ -12,7 +12,7 @@ verify the baseline rules already protecting the project. Each step maps to the
 ```mermaid
 flowchart LR
   W["1 · Workspace<br/>org + project + key"] --> C["2 · Connect<br/>hooks/SDK/DSH"]
-  C --> R["3 · Rule<br/>verify baseline rules"] --> L["Guard loop live<br/>Sessions + Findings"]
+  C --> R["3 · Rule<br/>verify baseline rules"] --> L["Guard loop live<br/>Tasks + Findings"]
   L -->|"settled"| M["Memories"]
 ```
 
@@ -46,8 +46,9 @@ All three options authenticate with a project API key and derive the project fro
 </Steps>
 
 The **Copy prompt** action gives a coding agent a project-specific brief to choose an integration
-path using your conventions. Connect later via the top-bar setup popover — its tabs hold the hooks,
-SDK, and DSH snippets, and **API key** opens API keys — or use **API keys** and **Settings → Models** directly.
+path using your conventions. Connect later from the **Finish setup** card in the sidebar — its
+popover tabs hold the hooks, SDK, and DSH snippets, and **API key** opens **Settings → API keys** —
+or use **Settings → API keys** and **Settings → Models** directly.
 
 In the Provon desktop app, the Connect step leads with **Agents on this computer**: the supported
 local agents found on the machine, with connect and disconnect actions scoped to the new project.
@@ -66,14 +67,15 @@ Every new project starts with two deterministic protections enabled — no model
 
 **Run check** dry-runs one built-in tool-call sample per protection against the project's saved
 rules. When both samples are blocked, the step switches to its completion state — **Your guard loop
-is live** (or **Your guardrails are ready** until the first traffic) — with the **Sessions** and
+is live** (or **Your guardrails are ready** until the first traffic) — with the **Tasks** and
 **Findings** entry points and **Open workspace**. Edit, disable, or extend every rule in
-**Rules → Guardrails** (`/rules?family=guardrails`).
+**Settings → Rules → Guardrails**.
 
 ## Guard loop
 
-- **Sessions** — hook/DSH runs record every evaluation including blocks as spans with the fired rule;
-  SDK callers receive the decision and ingest the matching span.
+- **Tasks** — each run shows its trajectory and guard matches; hook/DSH runs record every evaluation
+  including blocks as spans with the fired rule, and SDK callers receive the decision and ingest the
+  matching span.
 - **Findings** — checks cluster repeated same-kind issues into one Finding with occurrence
   count. Automatic check runs after settled conversations; run it on the latest conversation
   with `provon findings discover` ([CLI](../cli/findings.md)). Settled traces can also yield durable
@@ -91,16 +93,16 @@ is live** (or **Your guardrails are ready** until the first traffic) — with th
 
 | Symptom                    | Cause                       | Fix                                                                                                           |
 | -------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Baseline check **allowed** | Rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Rules → Guardrails**               |
+| Baseline check **allowed** | Rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Settings → Rules → Guardrails**    |
 | No trace after Connect     | Not flushed or wrong key    | Re-run one request; verify key/project — [checklist](./troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
 | Tracker menu missing       | Connector not configured    | Enable token/OAuth — [repair failure](./troubleshooting.md#create-repair-issue-fails)                         |
 | Local CLI can't reach app  | `PROVON_API_URL` wrong      | Managed origin with no `/v1`; see [Install](./install.md)                                                     |
 
 ## After onboarding
 
-1. **Sessions** — inspect trajectory and guard matches.
-2. **Rules → Guardrails** — add model-backed checks or Log-only shadow review.
-3. **Rules → Checks** — [tune check rules](../checks/rules.md) for automatic analysis.
+1. **Tasks** — open a task to inspect its run trajectory and guard matches.
+2. **Settings → Rules → Guardrails** — add model-backed checks or Log-only shadow review.
+3. **Settings → Rules → Checks** — [tune check rules](../checks/rules.md) for automatic analysis.
 4. **Findings** — confirm/dismiss/handoff; link GitHub, GitLab, Linear, Jira from the tracker menu.
 
 Next: the [Quickstart](./quickstart.md) or the [repair loop](../findings/repair-handoff.md).

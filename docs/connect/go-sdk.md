@@ -215,7 +215,6 @@ if err == nil && memoryContext.Context != nil {
 }
 
 page, err := client.Memories.List(ctx, provon.MemoryListRequest{
-	Kind:   provon.MemoryKindWorkflow,
 	Status: "active",
 })
 if err == nil && len(page.Memories) > 0 {
@@ -235,8 +234,8 @@ if err == nil && len(page.Memories) > 0 {
 | `Delete`  | `DELETE /v1/memories/:memoryId` |
 
 `Context` limits the number of rendered memories and defaults the request timeout to 4 seconds.
-`Update` sends `Title: provon.NullString()` as `title: null` and
-`Title: provon.SomeString("Release")` as a value. Pass
+`Create` sends `Content` and `Topics`; `Update` patches `Content`, `Topics` and
+`Status` when set. Pass
 `provon.ProjectOptions{ProjectID: "proj_1"}` for the project-qualified route.
 Responses are strictly validated; API and transport errors return
 `*provon.Error`.

@@ -15,9 +15,8 @@ const AGENT_TASK_ID_PREFIX = {
   run: 'atrn',
   message: 'atms',
   comment: 'atcm',
+  attachment: 'atca',
   question: 'atqu',
-  watch: 'atwt',
-  watchEvent: 'atev',
 } as const;
 
 function mintPrefixed(prefix: string, options?: Version7Options): string {
@@ -49,17 +48,12 @@ export function createAgentTaskCommentId(options?: Version7Options): string {
   return mintPrefixed(AGENT_TASK_ID_PREFIX.comment, options);
 }
 
+/** Agent task attachment ID: `atca` prefix. */
+export function createAgentTaskAttachmentId(options?: Version7Options): string {
+  return mintPrefixed(AGENT_TASK_ID_PREFIX.attachment, options);
+}
+
 /** Agent task question ID: `atqu` prefix. */
 export function createAgentTaskQuestionId(options?: Version7Options): string {
   return mintPrefixed(AGENT_TASK_ID_PREFIX.question, options);
-}
-
-/** Agent task watch ID: `atwt` prefix. */
-export function createAgentTaskWatchId(options?: Version7Options): string {
-  return mintPrefixed(AGENT_TASK_ID_PREFIX.watch, options);
-}
-
-/** Agent task watch event decision ID: `atev` prefix. */
-export function createAgentTaskWatchEventId(options?: Version7Options): string {
-  return mintPrefixed(AGENT_TASK_ID_PREFIX.watchEvent, options);
 }

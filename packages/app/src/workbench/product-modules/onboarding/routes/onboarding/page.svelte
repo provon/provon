@@ -341,8 +341,8 @@
             : 'Verify your baseline rules',
           ruleVerified
             ? projectLive
-              ? 'Blocks land in Sessions automatically, and recurring issues cluster into Findings.'
-              : 'Connect your agent and run a session to see decisions and Findings here.'
+              ? 'Blocks land in task traces automatically, and recurring issues cluster into Findings.'
+              : 'Connect your agent and run a task to see decisions and Findings here.'
             : 'New projects start with two rules enabled. Run a check to see them block a risky call before your agent acts.',
         )}
 
@@ -355,7 +355,7 @@
 
         {#if ruleVerified}
           <div class="mt-4 grid grid-cols-2 gap-3">
-            <a href={workspaceProjectRoutes.traces(data.project.slug)} class="signal-link">
+            <a href={workspaceProjectRoutes.home(data.project.slug)} class="signal-link">
               <span
                 class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
               >
@@ -363,11 +363,11 @@
               </span>
               <span class="min-w-0">
                 <span class="flex items-center gap-1 text-label font-medium text-foreground">
-                  Sessions
+                  Tasks
                   <ArrowRight class="size-3.5 text-muted-foreground" />
                 </span>
                 <span class="mt-0.5 block text-caption leading-4 text-muted-foreground">
-                  Allow, ask, and block decisions
+                  Dispatch work and review its trace
                 </span>
               </span>
             </a>

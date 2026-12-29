@@ -1,16 +1,12 @@
 <script lang="ts">
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import CircleAlert from '@lucide/svelte/icons/circle-alert';
-  import { checkTaskBlocker } from '@provon/checks/task-blocker';
-  import type { TaskRunnerView, AgentTaskView } from '@provon/tasks/tasks';
-  import EmptyState from '$lib/components/ui/empty-state/EmptyState.svelte';
-  import { formatDate } from '$lib/utils/format';
+  import type { AgentTaskView } from '@provon/tasks/tasks';
+  import { cn } from '$lib/utils';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import AgentIcon from './AgentIcon.svelte';
-  import TaskStageIcon from './TaskStageIcon.svelte';
+  import { taskAttentionFor } from '@provon/tasks/task-attention';
+  import TaskAgentIcon from './TaskAgentIcon.svelte';
   import {
-    agentTaskModelLabel,
     agentTaskStatusLabel,
+    formatTaskListAge,
     formatTaskListTime,
     isAgentTaskCanceling,
     promptExcerpt,
@@ -19,110 +15,74 @@
   let {
     projectSlug,
     tasks,
-    runners = [],
     error = null,
-    emptyDescription = 'Create a new task and pick a local task runner; its runs, questions, and review appear here.',
+    activeTaskId = null,
+    emptyDescription = 'No tasks match this view. Switch the filter or create a new task.',
+    onNavigate,
   }: {
     projectSlug: string;
     tasks: readonly AgentTaskView[];
-    runners?: readonly TaskRunnerView[];
     error?: string | null;
+    activeTaskId?: string | null;
     emptyDescription?: string;
+    onNavigate?: () => void;
   } = $props();
 
-  function runnerFor(task: AgentTaskView): TaskRunnerView | null {
-    const run = task.latest_run;
-    return run ? (runners.find((candidate) => candidate.id === run.runner_id) ?? null) : null;
+  function taskHref(task: AgentTaskView): string {
+    return workspaceProjectRoutes.task(projectSlug, task.id);
   }
 
-  function agentFor(task: AgentTaskView): string {
-    return task.latest_run?.agent ?? '';
-  }
-
-  function metaFor(task: AgentTaskView, runner: TaskRunnerView | null): string {
-    if (!task.latest_run) return 'No runs yet';
-    const parts: string[] = [];
-    if (runner) parts.push(runner.device_name);
-    const modelLabel = agentTaskModelLabel(task.latest_run, runner);
-    if (modelLabel) {
-      const effort = task.latest_run.reasoning_effort;
-      parts.push(effort ? `${modelLabel} (${effort})` : modelLabel);
-    }
-    return parts.join(' · ');
-  }
-
-  function noteFor(task: AgentTaskView): string | null {
-    if (task.stage === 'waiting') return task.wait_note;
-    return checkTaskBlocker(task, runnerFor(task))?.title ?? null;
-  }
-
-  function titleFor(task: AgentTaskView, note: string | null): string {
-    const status = isAgentTaskCanceling(task)
-      ? 'Cancellation requested'
-      : agentTaskStatusLabel(task.stage);
-    return note ? `${status}: ${note}` : status;
+  function statusFor(task: AgentTaskView): string {
+    if (isAgentTaskCanceling(task)) return 'Cancellation requested';
+    const attention = taskAttentionFor(task, null);
+    const note =
+      task.stage === 'waiting'
+        ? task.wait_note
+        : attention && task.stage !== 'review'
+          ? attention.headline
+          : null;
+    const label = agentTaskStatusLabel(task.stage);
+    return note ? `${label}: ${note}` : label;
   }
 </script>
 
 {#if error}
-  <div
-    class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
-    role="alert"
-  >
-    <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-    <span class="min-w-0 flex-1">{error}</span>
+  <div class="rounded-lg border border-destructive/30 bg-destructive-muted px-2.5 py-2 text-caption text-destructive-muted-foreground" role="alert">
+    {error}
   </div>
 {:else if tasks.length === 0}
-  <EmptyState
-    title="No tasks dispatched yet"
-    description={emptyDescription}
-    size="compact"
-  />
+  <p class="m-0 px-2.5 py-6 text-center text-caption leading-5 text-muted-foreground">
+    {emptyDescription}
+  </p>
 {:else}
-  <ul class="overflow-hidden rounded-xl border border-border bg-card" aria-label="Recent tasks">
+  <ul class="m-0 flex list-none flex-col gap-0.5 p-0" aria-label="Tasks">
     {#each tasks as task (task.id)}
-      {@const runner = runnerFor(task)}
-      {@const agentId = agentFor(task)}
-      {@const meta = metaFor(task, runner)}
-      {@const note = noteFor(task)}
-      {@const canceling = isAgentTaskCanceling(task)}
-      <li class="border-b border-border-subtle last:border-b-0">
+      {@const selected = task.id === activeTaskId}
+      <li>
         <a
-          href={workspaceProjectRoutes.task(projectSlug, task.id)}
-          title={titleFor(task, note)}
-          class="group flex h-12 items-center gap-3 px-4 transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none focus-visible:ring-inset"
+          href={taskHref(task)}
+          title={statusFor(task)}
+          aria-current={selected ? 'page' : undefined}
+          onclick={() => onNavigate?.()}
+          class={cn(
+            'group flex h-10 w-full min-w-0 items-center gap-2.5 rounded-lg pl-2 pr-3 text-label text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
+            selected
+              ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+              : 'hover:bg-sidebar-accent',
+          )}
         >
-          <span
-            class="relative flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-muted dark:border-transparent dark:bg-white"
-          >
-            {#if agentId}
-              <AgentIcon agent={agentId} class="size-4" />
-            {:else}
-              <CircleAlert class="size-4 text-muted-foreground" aria-hidden="true" />
-            {/if}
-            <TaskStageIcon stage={task.stage} {canceling} />
-          </span>
-          <div class="min-w-0 flex-1">
-            <div class="truncate text-body font-medium text-foreground">{promptExcerpt(task.prompt)}</div>
-            {#if note}<div class="truncate text-caption text-muted-foreground">{note}</div>{/if}
-          </div>
-          {#if meta}
-            <span
-              class="hidden max-w-72 shrink-0 truncate text-caption text-muted-foreground md:block"
-            >
-              {meta}
-            </span>
-          {/if}
-          <span
-            class="w-20 shrink-0 whitespace-nowrap text-right text-caption tabular-nums text-muted-foreground"
-            title={formatDate(task.updated_at)}
-          >
-            {formatTaskListTime(task.updated_at)}
-          </span>
-          <ChevronRight
-            class="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-            aria-hidden="true"
+          <TaskAgentIcon
+            agent={task.latest_run?.agent ?? ''}
+            stage={task.stage}
+            canceling={isAgentTaskCanceling(task)}
           />
+          <span class="min-w-0 flex-1 truncate">{promptExcerpt(task.prompt, 96) || 'Task'}</span>
+          <span
+            class="shrink-0 text-caption tabular-nums text-muted-foreground"
+            title={formatTaskListTime(task.updated_at)}
+          >
+            {formatTaskListAge(task.updated_at)}
+          </span>
         </a>
       </li>
     {/each}

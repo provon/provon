@@ -94,7 +94,7 @@ export interface QuestionEvidence {
   ref: string | null;
   /** Bounded excerpt shown to the answer model and the Workbench. */
   excerpt: string;
-  /** Source vocabulary, for example a memory kind or rule key. */
+  /** Source vocabulary, for example a rule key or answer origin. */
   label?: string;
   confidence?: number;
 }

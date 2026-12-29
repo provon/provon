@@ -65,9 +65,14 @@
   import OrganizationGeneralSection from './OrganizationGeneralSection.svelte';
   import OrganizationMembersSection from './OrganizationMembersSection.svelte';
   import ProjectAccessSection from './ProjectAccessSection.svelte';
+  import ProjectApiKeysSection from './ProjectApiKeysSection.svelte';
   import ProjectDangerSection from './ProjectDangerSection.svelte';
   import ProjectGeneralSection from './ProjectGeneralSection.svelte';
+  import ProjectMcpSection from './ProjectMcpSection.svelte';
+  import ProjectMemoriesSection from './ProjectMemoriesSection.svelte';
   import ProjectModelsSection from './ProjectModelsSection.svelte';
+  import ProjectNotificationsSection from './ProjectNotificationsSection.svelte';
+  import ProjectRulesSection from './ProjectRulesSection.svelte';
 
   let { workspace }: { workspace: WorkspaceSummary | null } = $props();
 
@@ -182,15 +187,22 @@
       organization: visibleOrganization,
       project: scopeProject,
       canDeleteProject,
+      mcpEnabled: workbenchHostCapabilities.mcp,
       extensionItems: navigationExtension.settingsItems,
     }),
   );
 
   let searchQuery = $state('');
   // The frame stays a single fixed size for every section. While the Playground drill is
-  // open, the content pane switches to a fixed-height flex chain so the console scrolls
-  // internally instead of resizing the dialog.
+  // open, or a full-height console section (API keys, Memories) is active, the content pane
+  // switches to a fixed-height flex chain so the console fills the pane and scrolls internally
+  // instead of resizing it.
   let modelsPlayground = $state(false);
+  const contentPaneFills = $derived(
+    modelsPlayground ||
+      (route?.scope === 'project' &&
+        (route.section === 'api-keys' || route.section === 'memories')),
+  );
 
   const filteredNavGroups = $derived(filterSettingsNavigation(navGroups, searchQuery));
   const currentNavLabel = $derived(settingsNavigationLabel(navGroups, settingsPathname));
@@ -466,7 +478,7 @@
     <div
       class={cn(
         'min-h-0',
-        modelsPlayground ? 'flex min-h-0 flex-col overflow-hidden' : 'overflow-y-auto',
+        contentPaneFills ? 'flex min-h-0 flex-col overflow-hidden' : 'overflow-y-auto',
       )}
     >
       <div
@@ -474,7 +486,7 @@
           // Extra right gutter clears the floating close button (top-right);
           // sticky section toolbars pin into this same content axis.
           'py-6 pl-5 pr-11 sm:py-8 sm:pl-8 sm:pr-11',
-          modelsPlayground && 'flex min-h-0 flex-1 flex-col',
+          contentPaneFills && 'flex min-h-0 flex-1 flex-col',
         )}
       >
         {#if extensionSection && visibleOrganization}
@@ -554,6 +566,16 @@
                   onChanged={handleSettingsChanged}
                   onOpenOrganizationSettings={handleOpenOrganizationSettings}
                 />
+              {:else if route.section === 'api-keys'}
+                <ProjectApiKeysSection project={data.project} />
+              {:else if route.section === 'notifications'}
+                <ProjectNotificationsSection project={data.project} />
+              {:else if route.section === 'rules'}
+                <ProjectRulesSection project={data.project} />
+              {:else if route.section === 'memories'}
+                <ProjectMemoriesSection project={data.project} />
+              {:else if route.section === 'mcp'}
+                <ProjectMcpSection project={data.project} />
               {:else if route.section === 'models' && scopeProject}
                 <ProjectModelsSection
                   project={scopeProject}

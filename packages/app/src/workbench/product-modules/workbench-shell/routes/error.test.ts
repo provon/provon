@@ -7,7 +7,7 @@ const source = readFileSync(fileURLToPath(new URL('./error.svelte', import.meta.
 describe('Workbench error page', () => {
   it('presents a product-level 404 without exposing raw server error details', () => {
     expect(source).toContain('isNotFound = $derived(page.status === 404)');
-    expect(source).toContain('This page could not be found');
+    expect(source).toContain('Page not found');
     expect(source).toContain('The link may be outdated');
     expect(source).not.toContain('page.error');
   });

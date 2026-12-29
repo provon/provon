@@ -102,17 +102,19 @@
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 {:else}
-  <Tooltip.Root delayDuration={200}>
-    <Tooltip.Trigger>
-      {#snippet child({ props })}
-        <span {...props} class={pillClass} aria-label={status.hint}>
-          <Icon class="size-3 shrink-0" />
-          <span>{status.label}</span>
-        </span>
-      {/snippet}
-    </Tooltip.Trigger>
-    <Tooltip.Content side="bottom" sideOffset={6} class="max-w-64 text-caption">
-      {status.hint}
-    </Tooltip.Content>
-  </Tooltip.Root>
+  <Tooltip.Provider delayDuration={200}>
+    <Tooltip.Root>
+      <Tooltip.Trigger>
+        {#snippet child({ props })}
+          <span {...props} class={pillClass} aria-label={status.hint}>
+            <Icon class="size-3 shrink-0" />
+            <span>{status.label}</span>
+          </span>
+        {/snippet}
+      </Tooltip.Trigger>
+      <Tooltip.Content side="bottom" sideOffset={6} class="z-(--z-popover) max-w-64 text-caption">
+        {status.hint}
+      </Tooltip.Content>
+    </Tooltip.Root>
+  </Tooltip.Provider>
 {/if}

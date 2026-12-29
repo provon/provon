@@ -50,11 +50,11 @@ type DetailTarget = TraceDetailTarget | ConversationDetailTarget;
 const TREE_SPAN_PAGE_SIZE = 200;
 
 /** Turn window size for previous/next paging. */
-export const DETAIL_TRAJECTORY_PAGE_SIZE = 25;
+const DETAIL_TRAJECTORY_PAGE_SIZE = 25;
 /**
  * The first trajectory request only hydrates the traces needed for this page.
  */
-export const DETAIL_TRAJECTORY_INITIAL_PAGE_SIZE = 10;
+const DETAIL_TRAJECTORY_INITIAL_PAGE_SIZE = 10;
 
 function spanDetailCacheKey(traceId: string | null, spanId: string | null): string {
   return `${traceId ?? ''}:${spanId ?? ''}`;
@@ -718,9 +718,6 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
     get trajectoryError() {
       return trajectoryError;
     },
-    setTrajectoryError(value: string | null) {
-      trajectoryError = value;
-    },
     get trajectoryLoadingPrev() {
       return trajectoryLoadingPrev;
     },
@@ -773,5 +770,3 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
     close,
   };
 }
-
-export type TraceDetailSession = ReturnType<typeof createTraceDetailSession>;

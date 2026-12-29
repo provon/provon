@@ -3,8 +3,8 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import ListTodo from '@lucide/svelte/icons/list-todo';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import type { TodoItemView } from './task-tools';
+  import TaskProgressRing from './TaskProgressRing.svelte';
 
   let { todos }: { todos: readonly TodoItemView[] } = $props();
 
@@ -47,7 +47,7 @@
               {#if item.status === 'completed'}
                 <Check class="size-3.5 text-success" />
               {:else if item.status === 'in_progress'}
-                <LoaderCircle class="size-3.5 animate-spin text-info" />
+                <TaskProgressRing class="size-3.5 text-info" />
               {:else}
                 <span class="size-1.5 rounded-full bg-muted-foreground"></span>
               {/if}

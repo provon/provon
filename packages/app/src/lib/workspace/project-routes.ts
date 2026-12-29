@@ -1,24 +1,13 @@
 export type ProjectRoutePath =
-  | '/api-keys'
   | '/dashboard'
   | `/dashboard/${string}`
   | '/findings'
   | `/findings/${string}`
-  | '/memories'
-  | `/memories/${string}`
-  | '/rules'
-  | '/tasks'
   | `/tasks/${string}`
-  | '/mcp'
-  | `/mcp/${string}`
-  | '/sessions'
   | '/playground'
   | '/playground/decisions'
   | `/providers/${string}`
-  | '/routing'
-  | `/sessions/${string}`
-  | `/sessions/${string}/spans/${string}`
-  | `/users/${string}`;
+  | '/routing';
 
 export interface ProjectRouteOptions {
   search?: URLSearchParams | string;
@@ -28,8 +17,11 @@ export interface ProjectRouteOptions {
 export const workspaceProjectRoutes = {
   home: (projectId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, '', options),
+  /**
+   * API keys are configured inside Project Settings alongside Rules and Models.
+   */
   apiKeys: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/api-keys', options),
+    projectSettingsRouteInternal(projectId, 'api-keys', options),
   dashboard: (projectId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, '/dashboard', options),
   dashboardDetail: (
@@ -41,28 +33,30 @@ export const workspaceProjectRoutes = {
     projectRouteInternal(projectId, '/findings', options),
   finding: (projectId: string, findingId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/findings/${routeSegment(findingId)}`, options),
+  /**
+   * Memories are curated inside Project Settings alongside Rules and API keys.
+   */
   memories: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/memories', options),
-  memory: (projectId: string, memoryId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, `/memories/${routeSegment(memoryId)}`, options),
+    projectSettingsRouteInternal(projectId, 'memories', options),
+  /**
+   * Rules are configured inside Project Settings alongside Models.
+   */
   rules: (
     projectId: string,
     options?: ProjectRouteOptions & { family?: 'guardrails' | 'checks' | 'memories' },
   ): string =>
-    projectRouteInternal(projectId, '/rules', {
+    projectSettingsRouteInternal(projectId, 'rules', {
       ...options,
       search: mergeRulesFamilySearch(options?.search, options?.family),
     }),
-  tasks: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/tasks', options),
   task: (projectId: string, taskId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/tasks/${routeSegment(taskId)}`, options),
+  /**
+   * MCP servers and access rules are configured inside Project Settings
+   * alongside Rules, Memories, and API keys.
+   */
   mcp: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/mcp', options),
-  mcpDetail: (projectId: string, mcpId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, `/mcp/${routeSegment(mcpId)}`, options),
-  traces: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/sessions', options),
+    projectSettingsRouteInternal(projectId, 'mcp', options),
   playground: (projectId: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, '/playground', options),
   playgroundDecisions: (projectId: string, options?: ProjectRouteOptions): string =>
@@ -80,21 +74,6 @@ export const workspaceProjectRoutes = {
     }),
   providerDetail: (projectId: string, provider: string, options?: ProjectRouteOptions): string =>
     projectRouteInternal(projectId, `/providers/${routeSegment(provider)}`, options),
-  session: (projectId: string, conversationId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, `/sessions/${routeSegment(conversationId)}`, options),
-  sessionSpan: (
-    projectId: string,
-    conversationId: string,
-    spanId: string,
-    options?: ProjectRouteOptions,
-  ): string =>
-    projectRouteInternal(
-      projectId,
-      `/sessions/${routeSegment(conversationId)}/spans/${routeSegment(spanId)}`,
-      options,
-    ),
-  users: (projectId: string, userId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, `/users/${routeSegment(userId)}`, options),
 } as const;
 
 export function projectRoute(

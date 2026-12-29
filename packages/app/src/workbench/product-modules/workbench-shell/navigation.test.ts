@@ -12,47 +12,22 @@ import { createWorkspaceNavigation } from './navigation';
 function navigation() {
   return createWorkspaceNavigation({
     projectHref: (path) => `/projects/demo${path}`,
-    modelsSettingsHref: () => '/settings/projects/demo/models',
   });
 }
 
 describe('Workspace navigation model', () => {
   it('lists project destinations in security-gateway order', () => {
-    expect(navigation().navigation.map((item) => item.id)).toEqual([
-      'dashboard',
-      'tasks',
-      'rules',
-      'traces',
-      'findings',
-      'memories',
-      'mcp',
-      'api-keys',
-    ]);
+    expect(navigation().navigation.map((item) => item.id)).toEqual(['dashboard', 'findings']);
   });
 
-  it('points the Providers breadcrumb section at Settings → Models', () => {
-    const modelsSection = navigation().breadcrumbSections.find(
-      (item) => item.label === 'Models' && item.match?.('/providers/openai') === true,
-    );
-    expect(modelsSection).toBeDefined();
-    expect(modelsSection?.href).toBe('/settings/projects/demo/models');
-    const match = modelsSection?.match;
-    expect(typeof match === 'function' && match('/providers/openai')).toBe(true);
-  });
-
-  it('uses Models as the Playground breadcrumb parent', () => {
-    const playgroundSection = navigation().breadcrumbSections.find((item) =>
-      item.match?.('/playground'),
-    );
-    expect(playgroundSection?.label).toBe('Models');
-    expect(playgroundSection?.href).toBe('/settings/projects/demo/models');
-    expect(playgroundSection?.match?.('/playground/decisions')).toBe(true);
-  });
-
-  it('does not expose Models or Playground as top-level destinations', () => {
+  it('does not expose Models, Playground, Rules, API keys, Memories, or MCP as top-level destinations', () => {
     const ids = navigation().navigation.map((item) => item.id);
     expect(ids).not.toContain('models');
     expect(ids).not.toContain('playground');
+    expect(ids).not.toContain('rules');
+    expect(ids).not.toContain('api-keys');
+    expect(ids).not.toContain('memories');
+    expect(ids).not.toContain('mcp');
   });
 
   it('keeps commercial entries out of the neutral public navigation model', () => {
@@ -60,11 +35,10 @@ describe('Workspace navigation model', () => {
     const allItems = [
       ...result.navigation,
       ...result.settingsMenuGroups.flatMap((group) => group.items),
-      ...result.breadcrumbSections,
     ];
 
     expect(
-      allItems.some((item) => item.label === 'Billing' || item.href.includes('/billing')),
+      allItems.some((item) => item.label === 'Billing' || item.href?.includes('/billing')),
     ).toBe(false);
   });
 
@@ -86,11 +60,5 @@ describe('Workspace navigation model', () => {
     const groups = navigation().settingsMenuGroups;
     expect(groups.map((group) => group.id)).toEqual(['account']);
     expect(groups[0]?.items.map((item) => item.id)).toEqual(['settings']);
-  });
-
-  it('does not add settings shortcuts to product breadcrumbs', () => {
-    expect(navigation().breadcrumbSections.some((item) => item.label.includes('settings'))).toBe(
-      false,
-    );
   });
 });

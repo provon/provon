@@ -221,7 +221,7 @@
             <div class="flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                class="inline-flex h-7 items-center rounded-md px-2 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+                class="inline-flex h-7 items-center rounded-full px-2 text-caption text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
                 aria-pressed={split}
                 onclick={() => (split = !split)}
               >
@@ -229,7 +229,7 @@
               </button>
               <button
                 type="button"
-                class="inline-flex h-7 items-center rounded-md px-2 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+                class="inline-flex h-7 items-center rounded-full px-2 text-caption text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
                 aria-pressed={wrap}
                 onclick={() => (wrap = !wrap)}
               >

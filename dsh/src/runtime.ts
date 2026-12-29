@@ -1,5 +1,5 @@
 import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
-import type { MemoryKind, MemoryRecord } from '@provon/memory';
+import type { MemoryRecord } from '@provon/memory';
 import type {
   Context,
   Logger,
@@ -12,7 +12,6 @@ import { resolveConfig, type Config, type ResolvedConfig } from './config.js';
 import { ProvonClient, isAuthorizationError } from './client.js';
 import type { ConversationDelta } from './conversation-window.js';
 import { asRecord, errorMessage, stringField } from './content.js';
-import { sessionLink } from './endpoints.js';
 import { SpanExporter } from './exporter.js';
 import { ToolGuard, buildGuardFallbackSpan, type LastGuardDecision } from './guard.js';
 import type { GuardDecisionRecord } from './guard-record.js';
@@ -50,9 +49,6 @@ export class ProvonRuntime {
 
   private timer: ReturnType<typeof setInterval> | undefined;
   private lastDecision: LastGuardDecision | undefined;
-  private readonly lastTraceBySession = new Map<string, string>();
-  private latestTraceId: string | undefined;
-  private latestConversationId: string | undefined;
   private readonly pendingAskQuestions = new PendingAskQuestions();
   private readyPromise: Promise<void> | undefined;
 
@@ -84,8 +80,7 @@ export class ProvonRuntime {
       content: this.config.traceContent,
       resourceAttributes: () => this.resourceAttributes(),
       sink: (spans) => this.exportSpans(spans),
-      onTrace: (sessionId, traceId) => {
-        this.recordTrace(sessionId, traceId);
+      onTrace: () => {
         void this.exporter?.flush();
       },
       onError: (error) =>
@@ -118,7 +113,7 @@ export class ProvonRuntime {
   }
 
   /** Explicit-write entry point for `/provon remember`. */
-  async rememberMemory(input: { kind: MemoryKind; content: string }): Promise<MemoryRecord> {
+  async rememberMemory(input: { content: string }): Promise<MemoryRecord> {
     if (!this.client) {
       throw new Error(
         'Adding a memory needs a connected Provon project key (set apiKey/apiKeyEnv).',
@@ -355,21 +350,7 @@ export class ProvonRuntime {
     };
   }
 
-  sessionLinkFor(sessionId?: string): string | undefined {
-    const hasRecordedTrace = sessionId
-      ? this.lastTraceBySession.has(sessionId)
-      : this.latestTraceId !== undefined;
-    if (!hasRecordedTrace) return undefined;
-    const conversationId = sessionId
-      ? (this.conversationIdFor(sessionId) ?? sessionId)
-      : this.latestConversationId;
-    if (!conversationId) return undefined;
-    const project = this.state.projectSlug ?? this.state.projectId ?? this.config.projectId;
-    if (!project) return undefined;
-    return sessionLink(this.config.workbenchUrl, project, conversationId);
-  }
-
-  statusText(sessionId?: string): string {
+  statusText(): string {
     const lines: string[] = [];
     if (!this.client) {
       lines.push('Provon · not connected');
@@ -405,8 +386,6 @@ export class ProvonRuntime {
       );
     }
     if (this.state.lastProbeError) lines.push(`Probe: ${this.state.lastProbeError}`);
-    const link = this.sessionLinkFor(sessionId);
-    if (link) lines.push(`Session: ${link}`);
     return lines.join('\n');
   }
 
@@ -445,16 +424,6 @@ export class ProvonRuntime {
       void this.exporter?.drainSpool();
     }, this.config.flushIntervalMs);
     this.timer.unref?.();
-  }
-
-  private recordTrace(sessionId: string, traceId: string): void {
-    this.lastTraceBySession.set(sessionId, traceId);
-    if (this.lastTraceBySession.size > 200) {
-      const oldest = this.lastTraceBySession.keys().next().value;
-      if (oldest) this.lastTraceBySession.delete(oldest);
-    }
-    this.latestTraceId = traceId;
-    this.latestConversationId = this.conversationIdFor(sessionId) ?? sessionId;
   }
 }
 

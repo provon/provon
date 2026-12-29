@@ -7,7 +7,6 @@ const evidence =
 
 function candidate(overrides: Record<string, unknown> = {}) {
   return {
-    kind: 'user_preference',
     content: 'The user wants pnpm test run before every commit.',
     confidence: 0.9,
     topics: ['testing'],
@@ -26,21 +25,21 @@ describe('parseMemoryExtraction', () => {
 
   it('parses a fenced JSON string', () => {
     const raw =
-      '```json\n{"candidates":[{"kind":"workflow","content":"remember the deploy workflow steps","confidence":0.7,"citations":[{"excerpt":"run pnpm test"}]}]}\n```';
+      '```json\n{"candidates":[{"content":"remember the deploy workflow steps","confidence":0.7,"citations":[{"excerpt":"run pnpm test"}]}]}\n```';
     const result = parseMemoryExtraction(raw, { conversationId });
     expect(result.accepted).toHaveLength(1);
   });
 
-  it('rejects candidates without grounded citations or allowed kind', () => {
+  it('rejects candidates without grounded citations or with invalid content', () => {
     const result = parseMemoryExtraction(
       {
         memories: [
           candidate({ citations: [] }),
-          candidate({ kind: 'not_a_kind' }),
-          candidate({ citations: [{ evidenceRef: 'm1' }] }),
+          candidate({ content: 'short' }),
+          candidate({ content: 'x'.repeat(1_001) }),
         ],
       },
-      { conversationId, allowedKinds: ['project_convention'] },
+      { conversationId },
     );
     expect(result.accepted).toHaveLength(0);
     expect(result.rejected.length).toBeGreaterThanOrEqual(2);
@@ -100,7 +99,6 @@ describe('secret screening', () => {
       {
         memories: [
           {
-            kind: 'environment_fact',
             content: 'Staging gateway key: ghp_abcdefghijklmnopqrstuvwxyz0123456789',
             confidence: 0.95,
             citations: [{ excerpt: 'gateway key ghp_abcdefghijklmnopqrstuvwxyz0123456789' }],

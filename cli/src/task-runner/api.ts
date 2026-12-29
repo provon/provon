@@ -195,6 +195,54 @@ export class RunnerApi {
     });
   }
 
+  async downloadAttachment(
+    token: string,
+    projectId: string,
+    runnerId: string,
+    runId: string,
+    attachmentId: string,
+  ): Promise<{ contentType: string; bytes: Uint8Array }> {
+    const path = this.runPath(
+      projectId,
+      runnerId,
+      runId,
+      `attachments/${encodeURIComponent(attachmentId)}`,
+    );
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method: 'GET',
+        headers: { authorization: `Bearer ${token}`, accept: 'image/*' },
+      });
+    } catch (error) {
+      throw new CliApiError(`Network request failed: ${errorMessage(error)}`, {
+        code: 'api.network_error',
+        retryable: true,
+      });
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      const body = parseJson(text);
+      const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : null;
+      const rawError = record?.['error'];
+      const errorRecord =
+        rawError && typeof rawError === 'object' ? (rawError as Record<string, unknown>) : null;
+      const message =
+        (typeof errorRecord?.['message'] === 'string' && errorRecord['message']) ||
+        (typeof record?.['message'] === 'string' && record['message']) ||
+        `Request failed with status ${response.status}`;
+      throw new CliApiError(message, {
+        status: response.status,
+        code: typeof errorRecord?.['code'] === 'string' ? errorRecord['code'] : undefined,
+        body: body ?? text,
+      });
+    }
+    return {
+      contentType: response.headers.get('content-type') ?? 'application/octet-stream',
+      bytes: new Uint8Array(await response.arrayBuffer()),
+    };
+  }
+
   createProjectApiKey(
     token: string,
     projectId: string,

@@ -31,6 +31,7 @@ import {
   type SeedDatabaseTargets,
 } from './env.js';
 import { seedPlaygroundData } from './playground.js';
+import { seedTasks } from './tasks.js';
 import { AUXILIARY_SEED_FORWARD_WINDOW_HOURS, HOUR_MS, type SeedDemoResult } from './seed-data.js';
 import { seedCheckRules } from './check-rules.js';
 import { seedGuardrailRules } from './guardrail-rules.js';
@@ -127,9 +128,12 @@ export async function seedDemoData(
     const seedNowMs = seedAnchorMs();
     const auxiliaryAnchorMs = seedNowMs - AUXILIARY_SEED_FORWARD_WINDOW_HOURS * HOUR_MS;
     console.log(`Using seed reference time ${new Date(seedNowMs).toISOString()} (${seedNowMs})...`);
+    console.log('Seeding tasks...');
+    const seededTasks = await seedTasks(metaDb, projectId, seedNowMs);
+    const tasks = seededTasks.result;
     const reports = buildDemoReports(seedNowMs);
     const engineeringReports = [buildEngineeringAIUsageReport(seedNowMs)];
-    const allSpans = reports.flatMap((report) => report.spans);
+    const allSpans = [...reports.flatMap((report) => report.spans), ...seededTasks.spans];
     const allLogs = reports.flatMap((report) => report.logs);
     const allMetrics = reports.flatMap((report) => report.metrics);
     const engineeringSpans = engineeringReports.flatMap((report) => report.spans);
@@ -237,6 +241,7 @@ export async function seedDemoData(
       gatewayProviderKeys,
       mcp,
       playground,
+      tasks,
     };
   } finally {
     await duckdbExecutor?.close();

@@ -6,8 +6,8 @@ import { hashBuiltinMemoryRuleId } from './memory-ids.js';
  * Memory has exactly one extraction policy per project. The user expresses what
  * is worth remembering as a list of free-text focus points; after a
  * conversation settles, one extraction call turns matching statements into
- * durable, cited memories. The five memory kinds are output vocabulary only:
- * the extractor classifies each statement and the user can reclassify it later.
+ * durable, cited memories. A memory is one self-contained statement plus
+ * optional search topics; people can edit or archive it later.
  *
  * The neutral `@provon/rules` statement still carries trigger/match/evaluator;
  * this configuration is the memory-owned vocabulary projected into evaluator

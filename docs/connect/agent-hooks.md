@@ -168,33 +168,34 @@ with no setup:
   and argv arrays are not bypassed.
 
 Model-backed rules start audit/off because they need a model and carry false-positive cost. Edit or
-disable everything in **Rules → Guardrails**. The baseline is seeded only at project creation;
+disable everything in **Settings → Rules → Guardrails**. The baseline is seeded only at project creation;
 existing stored configuration is never overwritten.
 
-## Evidence in Sessions
+## Evidence in traces
 
 Each decision — including an unmatched `allow` — is uploaded as a `provon.guard.tool_call` span so
 the guard funnel keeps total/allowed/matched/failed denominators. It reuses the conversation's
-deterministic trace id, so decision, model-review spans, and transcript land in one trace. Filter
-**Sessions** by `provon.guard.tool_call`. Decision spans store rule ids and bounded reasons, not raw
-tool arguments.
+deterministic trace id, so decision, model-review spans, and transcript land in one trace. Open the
+run from the task trace or Dashboard, or filter traces by `provon.guard.tool_call` in the trace
+explorer. Decision spans store rule ids and bounded reasons, not raw tool arguments.
 
 ## Verify
 
 1. Install for one agent: `provon hook install --agent claude-code`.
 2. Ask the agent to run a tool call matching an enforced Block rule.
-3. Confirm the call is denied in the host and a decision span appears in **Sessions**.
+3. Confirm the call is denied in the host and a decision span appears in the task run trace or
+   Dashboard Sessions list.
 4. Switch the rule to Audit and repeat: the call proceeds with a `would_block` span.
 
 ## Troubleshooting
 
-| Symptom                   | Likely cause                                                    | Fix                                                                       |
-| ------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Installs but never denies | No enabled Block rule, all Off/Log, or key lacks `guard:invoke` | Check **Rules → Guardrails**; use a default-capability key; reinstall.    |
-| Denies everything         | Broad Block rule or `closed` during outage                      | Set the rule to Log; verify API origin reachability from the agent shell. |
-| Missing decision spans    | Evidence events absent or key lacks `telemetry:ingest`          | Re-run install; check key and `provon hook status`.                       |
-| "Untrusted hook" prompt   | Host requires explicit approval                                 | Approve in the agent's hook/trust settings.                               |
-| No memory context         | Mode `off`, no active memories, or unsupported host             | Use `--memory-mode inject` on Claude/Cursor; otherwise configure MCP.     |
+| Symptom                   | Likely cause                                                    | Fix                                                                               |
+| ------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Installs but never denies | No enabled Block rule, all Off/Log, or key lacks `guard:invoke` | Check **Settings → Rules → Guardrails**; use a default-capability key; reinstall. |
+| Denies everything         | Broad Block rule or `closed` during outage                      | Set the rule to Log; verify API origin reachability from the agent shell.         |
+| Missing decision spans    | Evidence events absent or key lacks `telemetry:ingest`          | Re-run install; check key and `provon hook status`.                               |
+| "Untrusted hook" prompt   | Host requires explicit approval                                 | Approve in the agent's hook/trust settings.                                       |
+| No memory context         | Mode `off`, no active memories, or unsupported host             | Use `--memory-mode inject` on Claude/Cursor; otherwise configure MCP.             |
 
 ## Uninstall
 

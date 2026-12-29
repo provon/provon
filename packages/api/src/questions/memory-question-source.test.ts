@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MemoryRecord, MemoryStore } from '@provon/memory';
 import { createQuestion, type Question } from '@provon/questions/questions';
 import { MemoryService } from '../memory/memory-service.js';
-import {
-  answerMemoryStatement,
-  createQuestionMemorySource,
-  inferQuestionAnswerMemoryKind,
-} from './memory-question-source.js';
+import { answerMemoryStatement, createQuestionMemorySource } from './memory-question-source.js';
 import { buildQuestionAnswerUserPrompt } from './question-model.js';
 
 function memoryStore(): MemoryStore & { rows: MemoryRecord[] } {
@@ -32,7 +28,6 @@ function memoryStore(): MemoryStore & { rows: MemoryRecord[] } {
       const index = rows.findIndex((candidate) => candidate.id === id);
       if (index < 0) return null;
       const next = { ...rows[index]!, ...patch };
-      if (next.title === null) delete next.title;
       rows[index] = next as MemoryRecord;
       return structuredClone(rows[index]!);
     },
@@ -98,24 +93,6 @@ describe('answer memory learning', () => {
     expect(answerMemoryStatement('', 'pnpm')).toBe('');
     expect(answerMemoryStatement('Which?', 'x'.repeat(1_200)).length).toBeLessThanOrEqual(1_000);
   });
-
-  it('classifies answers into the memory kind vocabulary', () => {
-    expect(inferQuestionAnswerMemoryKind('Do you prefer tabs or spaces?', 'spaces')).toBe(
-      'user_preference',
-    );
-    expect(
-      inferQuestionAnswerMemoryKind('Which architecture should the new service use?', 'REST'),
-    ).toBe('architecture_decision');
-    expect(inferQuestionAnswerMemoryKind('How do I run the test suite?', 'pnpm test')).toBe(
-      'workflow',
-    );
-    expect(inferQuestionAnswerMemoryKind('Which Node version is required?', '22')).toBe(
-      'environment_fact',
-    );
-    expect(
-      inferQuestionAnswerMemoryKind('Which commit message prefix should we use?', 'feat:'),
-    ).toBe('project_convention');
-  });
 });
 
 describe('question answer prompt', () => {
@@ -137,7 +114,6 @@ describe('question answer prompt', () => {
           kind: 'memory',
           ref: 'mmem_1',
           excerpt: 'Always use pnpm for this repository.',
-          label: 'project_convention',
           confidence: 0.9,
         },
       ],
@@ -148,7 +124,7 @@ describe('question answer prompt', () => {
     expect(prompt).toContain('1) label: pnpm');
     expect(prompt).toContain('2) label: npm (description: Bundled with Node)');
     expect(prompt).toContain('multiSelect: false');
-    expect(prompt).toContain('(kind=memory, label=project_convention, ref=mmem_1, confidence=0.9)');
+    expect(prompt).toContain('(kind=memory, ref=mmem_1, confidence=0.9)');
     expect(prompt).toContain('Always use pnpm for this repository.');
   });
 

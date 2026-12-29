@@ -1,6 +1,8 @@
 import {
   AGENT_TASK_CLAIM_WAIT_MAX_MS,
   MAX_AGENT_TASK_ANSWER_LENGTH,
+  MAX_AGENT_TASK_ATTACHMENT_IMAGES,
+  MAX_AGENT_TASK_ATTACHMENT_IMAGE_BYTES,
   MAX_AGENT_TASK_COMMENT_LENGTH,
   MAX_AGENT_TASK_CONTEXT_REFS,
   MAX_AGENT_TASK_PROMPT_LENGTH,
@@ -17,18 +19,17 @@ import {
   type TaskSourceFolder,
 } from '@provon/tasks/tasks';
 import {
-  TASK_EVENT_ACTIONS,
-  TASK_EVENT_ACTOR_KINDS,
-  TASK_WATCH_KINDS,
-  TASK_WATCH_PROVIDERS,
-  normalizeGitHubRepository,
-  type TaskEventAction,
-  type TaskEventActorKind,
-  type TaskWatchKind,
-  type TaskWatchProvider,
-} from '@provon/tasks/task-watch';
-import { badRequestResponse } from '../http/hono/responses.js';
-import { isRecord, optionalString, stringArrayField } from '../http/request/payload.js';
+  parseAttentionNotificationPreferences,
+  type AttentionNotificationPreferences,
+} from '@provon/tasks/attention-notifications';
+import { badRequestResponse, jsonErrorResponse } from '../http/hono/responses.js';
+import {
+  isRecord,
+  optionalString,
+  readJsonObject,
+  stringArrayField,
+} from '../http/request/payload.js';
+import { validateTaskImages, type TaskImageInput } from './task-images.js';
 
 export interface RegisterRunnerBody {
   deviceId: string;
@@ -44,6 +45,7 @@ export interface CreateAgentTaskBody {
   model: string | null;
   reasoningEffort: string | null;
   contextRefs: AgentTaskContextRef[];
+  images: TaskImageInput[];
 }
 
 export interface SetTaskSourceFoldersBody {
@@ -64,33 +66,7 @@ export interface IncomingAgentTaskMessage {
   payload: Record<string, unknown>;
 }
 
-export interface CreateTaskWatchBody {
-  provider: TaskWatchProvider;
-  kind: TaskWatchKind;
-  repo: string;
-  number: number;
-}
-
-export interface IncomingTaskWatchEvent {
-  provider: TaskWatchProvider;
-  kind: TaskWatchKind;
-  repo: string;
-  number: number;
-  action: TaskEventAction;
-  headSha: string | null;
-  draft: boolean | null;
-  actor: string | null;
-  actorKind: TaskEventActorKind;
-  reviewBot: boolean;
-  detail: string | null;
-  occurredAt: number | null;
-}
-
 const MAX_DEVICE_ID_LENGTH = 128;
-const MAX_PULL_REQUEST_NUMBER = 10_000_000;
-const MAX_HEAD_SHA_LENGTH = 64;
-const MAX_ACTOR_LENGTH = 200;
-const MAX_EVENT_DETAIL_LENGTH = 2_000;
 
 const MAX_MODELS = 64;
 const MAX_MODEL_ID_LENGTH = 200;
@@ -101,6 +77,16 @@ const MAX_MESSAGES_PER_REPORT = 256;
 const MAX_FAILURE_REASON_LENGTH = 64;
 const MAX_ERROR_MESSAGE_LENGTH = 4_000;
 const MAX_RESULT_BYTES = 512 * 1024;
+
+export function parseAttentionNotificationPreferencesBody(
+  body: Record<string, unknown>,
+): AttentionNotificationPreferences | Response {
+  const preferences = parseAttentionNotificationPreferences(body);
+  if (!preferences) {
+    return badRequestResponse('Invalid notification preferences.', 'INVALID_PREFERENCES');
+  }
+  return preferences;
+}
 
 export function parseRegisterRunnerBody(
   body: Record<string, unknown>,
@@ -166,7 +152,79 @@ export function parseCreateAgentTaskBody(
     model: optionalString(body['model']),
     reasoningEffort: optionalString(body['reasoning_effort']),
     contextRefs,
+    images: [],
   };
+}
+
+export async function parseCreateAgentTaskRequest(
+  request: Request,
+): Promise<CreateAgentTaskBody | Response> {
+  const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
+  if (!contentType.startsWith('multipart/form-data')) {
+    const body = await readJsonObject(request);
+    if (body instanceof Response) return body;
+    return parseCreateAgentTaskBody(body);
+  }
+  const form = await request.formData().catch(() => null);
+  if (!form) {
+    return badRequestResponse(
+      'Request body must be valid multipart form data.',
+      'INVALID_MULTIPART',
+    );
+  }
+  const runnerId = optionalString(form.get('runner_id'));
+  if (!runnerId) return badRequestResponse('runner_id is required.', 'FIELD_REQUIRED');
+  const rawPrompt = form.get('prompt');
+  if (rawPrompt !== null && typeof rawPrompt !== 'string') {
+    return badRequestResponse('prompt must be text.', 'INVALID_FIELD');
+  }
+  const prompt = (rawPrompt ?? '').trim();
+  if (prompt.length > MAX_AGENT_TASK_PROMPT_LENGTH) {
+    return badRequestResponse(
+      `prompt must be at most ${MAX_AGENT_TASK_PROMPT_LENGTH} characters.`,
+      'FIELD_OUT_OF_RANGE',
+    );
+  }
+  const contextRefs = parseFormContextRefs(form.get('context_refs'));
+  if (contextRefs instanceof Response) return contextRefs;
+  const images = await parseTaskImages(form);
+  if (images instanceof Response) return images;
+  if (!prompt && images.length === 0) {
+    return badRequestResponse('prompt or at least one image is required.', 'FIELD_REQUIRED');
+  }
+  return {
+    runnerId,
+    prompt,
+    model: optionalString(form.get('model')),
+    reasoningEffort: optionalString(form.get('reasoning_effort')),
+    contextRefs,
+    images,
+  };
+}
+
+function parseFormContextRefs(value: FormDataEntryValue | null): AgentTaskContextRef[] | Response {
+  if (value === null) return [];
+  if (typeof value !== 'string') {
+    return badRequestResponse('context_refs must be JSON text.', 'INVALID_FIELD');
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return badRequestResponse('context_refs must be valid JSON.', 'INVALID_FIELD');
+  }
+  if (!Array.isArray(parsed)) {
+    return badRequestResponse('context_refs must be an array.', 'INVALID_FIELD');
+  }
+  if (parsed.length > MAX_AGENT_TASK_CONTEXT_REFS) {
+    return badRequestResponse(
+      `context_refs must contain at most ${MAX_AGENT_TASK_CONTEXT_REFS} entries.`,
+      'FIELD_OUT_OF_RANGE',
+    );
+  }
+  return normalizeAgentTaskContextRefs(parsed);
 }
 
 export function parseTaskSourceFoldersBody(
@@ -402,13 +460,114 @@ function parseBoundedText(
   return text;
 }
 
-export function parseCommentBody(body: Record<string, unknown>): { body: string } | Response {
-  const text = parseBoundedText(body['body'], 'body', MAX_AGENT_TASK_COMMENT_LENGTH, {
-    required: true,
-  });
-  if (text instanceof Response || text === null)
-    return text ?? badRequestResponse('body is required.', 'FIELD_REQUIRED');
-  return { body: text };
+export interface ParsedTaskMessageRequest {
+  text: string;
+  images: TaskImageInput[];
+}
+
+interface TaskMessageRequestOptions {
+  field: string;
+  maxLength: number;
+  /** Whether an empty message with no images is accepted (for an optional note). */
+  allowEmpty: boolean;
+}
+
+async function parseTaskMessageRequest(
+  request: Request,
+  options: TaskMessageRequestOptions,
+): Promise<ParsedTaskMessageRequest | Response> {
+  const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
+  if (!contentType.startsWith('multipart/form-data')) {
+    const body = await readJsonObject(request, { allowEmpty: options.allowEmpty });
+    if (body instanceof Response) return body;
+    const raw = body[options.field];
+    if (raw !== undefined && raw !== null && typeof raw !== 'string') {
+      return badRequestResponse(`${options.field} must be a string.`, 'INVALID_FIELD');
+    }
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (text.length > options.maxLength) {
+      return badRequestResponse(
+        `${options.field} must be at most ${options.maxLength} characters.`,
+        'FIELD_OUT_OF_RANGE',
+      );
+    }
+    if (!text && !options.allowEmpty) {
+      return badRequestResponse(`${options.field} is required.`, 'FIELD_REQUIRED');
+    }
+    return { text, images: [] };
+  }
+
+  const form = await request.formData().catch(() => null);
+  if (!form) {
+    return badRequestResponse(
+      'Request body must be valid multipart form data.',
+      'INVALID_MULTIPART',
+    );
+  }
+  const rawText = form.get(options.field);
+  if (rawText !== null && typeof rawText !== 'string') {
+    return badRequestResponse(`${options.field} must be text.`, 'INVALID_FIELD');
+  }
+  const text = (rawText ?? '').trim();
+  if (text.length > options.maxLength) {
+    return badRequestResponse(
+      `${options.field} must be at most ${options.maxLength} characters.`,
+      'FIELD_OUT_OF_RANGE',
+    );
+  }
+
+  const images = await parseTaskImages(form);
+  if (images instanceof Response) return images;
+  if (!text && images.length === 0 && !options.allowEmpty) {
+    return badRequestResponse(
+      `${options.field} or at least one image is required.`,
+      'FIELD_REQUIRED',
+    );
+  }
+  return { text, images };
+}
+
+async function parseTaskImages(form: FormData): Promise<TaskImageInput[] | Response> {
+  const entries = form.getAll('images');
+  if (entries.length > MAX_AGENT_TASK_ATTACHMENT_IMAGES) {
+    return jsonErrorResponse(
+      400,
+      'TOO_MANY_IMAGES',
+      `A message can include at most ${MAX_AGENT_TASK_ATTACHMENT_IMAGES} images.`,
+    );
+  }
+  const images: TaskImageInput[] = [];
+  for (const entry of entries) {
+    if (typeof entry === 'string') {
+      return badRequestResponse('images must be file uploads.', 'INVALID_FIELD');
+    }
+    if (entry.size > MAX_AGENT_TASK_ATTACHMENT_IMAGE_BYTES) {
+      return jsonErrorResponse(
+        413,
+        'IMAGE_TOO_LARGE',
+        `Each image must be ${MAX_AGENT_TASK_ATTACHMENT_IMAGE_BYTES / (1024 * 1024)} MB or smaller.`,
+      );
+    }
+    const bytes = new Uint8Array(await entry.arrayBuffer());
+    images.push({
+      filename: safeImageFilename(entry.name),
+      mimeType: entry.type.toLowerCase(),
+      bytes,
+    });
+  }
+  const invalid = validateTaskImages(images);
+  if (invalid) return jsonErrorResponse(invalid.status, invalid.code, invalid.message);
+  return images;
+}
+
+function safeImageFilename(name: string): string | null {
+  const base = name.split(/[\\/]/).pop()?.trim() ?? '';
+  // eslint-disable-next-line no-control-regex
+  const cleaned = base
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .slice(0, 200)
+    .trim();
+  return cleaned.length > 0 ? cleaned : null;
 }
 
 export function parseAcceptTaskBody(
@@ -421,164 +580,42 @@ export function parseAcceptTaskBody(
   return { comment };
 }
 
-export function parseRequestChangesBody(
-  body: Record<string, unknown>,
-): { feedback: string } | Response {
-  const feedback = parseBoundedText(body['feedback'], 'feedback', MAX_AGENT_TASK_COMMENT_LENGTH, {
-    required: true,
+export function parseCommentRequest(
+  request: Request,
+): Promise<ParsedTaskMessageRequest | Response> {
+  return parseTaskMessageRequest(request, {
+    field: 'body',
+    maxLength: MAX_AGENT_TASK_COMMENT_LENGTH,
+    allowEmpty: false,
   });
-  if (feedback instanceof Response || feedback === null) {
-    return feedback ?? badRequestResponse('feedback is required.', 'FIELD_REQUIRED');
-  }
-  return { feedback };
 }
 
-export function parseContinueTaskBody(
-  body: Record<string, unknown>,
-): { note: string | null } | Response {
-  const note = parseBoundedText(body['note'], 'note', MAX_AGENT_TASK_COMMENT_LENGTH, {
-    required: false,
+export function parseRequestChangesRequest(
+  request: Request,
+): Promise<ParsedTaskMessageRequest | Response> {
+  return parseTaskMessageRequest(request, {
+    field: 'feedback',
+    maxLength: MAX_AGENT_TASK_COMMENT_LENGTH,
+    allowEmpty: false,
   });
-  if (note instanceof Response) return note;
-  return { note };
 }
 
-export function parseAnswerQuestionBody(
-  body: Record<string, unknown>,
-): { answer: string } | Response {
-  const answer = parseBoundedText(body['answer'], 'answer', MAX_AGENT_TASK_ANSWER_LENGTH, {
-    required: true,
+export function parseContinueTaskRequest(
+  request: Request,
+): Promise<ParsedTaskMessageRequest | Response> {
+  return parseTaskMessageRequest(request, {
+    field: 'note',
+    maxLength: MAX_AGENT_TASK_COMMENT_LENGTH,
+    allowEmpty: true,
   });
-  if (answer instanceof Response || answer === null) {
-    return answer ?? badRequestResponse('answer is required.', 'FIELD_REQUIRED');
-  }
-  return { answer };
 }
 
-function parsePullRequestTarget(
-  body: Record<string, unknown>,
-): { provider: TaskWatchProvider; kind: TaskWatchKind; repo: string; number: number } | Response {
-  const provider = (optionalString(body['provider']) ?? 'github') as TaskWatchProvider;
-  if (!(TASK_WATCH_PROVIDERS as readonly string[]).includes(provider)) {
-    return badRequestResponse('provider must be github.', 'INVALID_FIELD');
-  }
-  const kind = (optionalString(body['kind']) ?? 'pull_request') as TaskWatchKind;
-  if (!(TASK_WATCH_KINDS as readonly string[]).includes(kind)) {
-    return badRequestResponse('kind must be pull_request.', 'INVALID_FIELD');
-  }
-  const repo = normalizeGitHubRepository(body['repo']);
-  if (!repo) {
-    return badRequestResponse('repo must be a GitHub repository as owner/repo.', 'INVALID_FIELD');
-  }
-  const number = body['number'];
-  if (
-    typeof number !== 'number' ||
-    !Number.isInteger(number) ||
-    number < 1 ||
-    number > MAX_PULL_REQUEST_NUMBER
-  ) {
-    return badRequestResponse(
-      `number must be an integer between 1 and ${MAX_PULL_REQUEST_NUMBER}.`,
-      'FIELD_OUT_OF_RANGE',
-    );
-  }
-  return { provider, kind, repo, number };
-}
-
-export function parseCreateTaskWatchBody(
-  body: Record<string, unknown>,
-): CreateTaskWatchBody | Response {
-  return parsePullRequestTarget(body);
-}
-
-export function parseTaskWatchEventBody(
-  body: Record<string, unknown>,
-): IncomingTaskWatchEvent | Response {
-  const target = parsePullRequestTarget(body);
-  if (target instanceof Response) return target;
-  const action = body['action'];
-  if (typeof action !== 'string' || !(TASK_EVENT_ACTIONS as readonly string[]).includes(action)) {
-    return badRequestResponse('action is not a supported pull request event.', 'INVALID_FIELD');
-  }
-  const rawHead = body['head_sha'];
-  let headSha: string | null = null;
-  if (rawHead !== undefined && rawHead !== null) {
-    if (typeof rawHead !== 'string' || rawHead.length > MAX_HEAD_SHA_LENGTH) {
-      return badRequestResponse('head_sha must be a short commit hash string.', 'INVALID_FIELD');
-    }
-    headSha = rawHead.trim() || null;
-  }
-  const rawDraft = body['draft'];
-  let draft: boolean | null = null;
-  if (rawDraft !== undefined && rawDraft !== null) {
-    if (typeof rawDraft !== 'boolean') {
-      return badRequestResponse('draft must be a boolean or null.', 'INVALID_FIELD');
-    }
-    draft = rawDraft;
-  }
-  const rawActor = body['actor'];
-  let actor: string | null = null;
-  if (rawActor !== undefined && rawActor !== null) {
-    if (typeof rawActor !== 'string' || rawActor.length > MAX_ACTOR_LENGTH) {
-      return badRequestResponse('actor must be a short string.', 'INVALID_FIELD');
-    }
-    actor = rawActor.trim() || null;
-  }
-  const actorKind = (optionalString(body['actor_kind']) ?? 'unknown') as TaskEventActorKind;
-  if (!(TASK_EVENT_ACTOR_KINDS as readonly string[]).includes(actorKind)) {
-    return badRequestResponse('actor_kind is not supported.', 'INVALID_FIELD');
-  }
-  const rawReviewBot = body['review_bot'];
-  if (rawReviewBot !== undefined && typeof rawReviewBot !== 'boolean') {
-    return badRequestResponse('review_bot must be a boolean.', 'INVALID_FIELD');
-  }
-  const rawDetail = body['detail'];
-  let detail: string | null = null;
-  if (rawDetail !== undefined && rawDetail !== null) {
-    if (typeof rawDetail !== 'string') {
-      return badRequestResponse('detail must be a string.', 'INVALID_FIELD');
-    }
-    detail = rawDetail.trim().slice(0, MAX_EVENT_DETAIL_LENGTH) || null;
-  }
-  const occurredAt =
-    body['occurred_at'] === undefined || body['occurred_at'] === null
-      ? null
-      : parseOccurredAt(body['occurred_at']);
-  if (occurredAt instanceof Response) return occurredAt;
-  return {
-    ...target,
-    action: action as TaskEventAction,
-    headSha,
-    draft,
-    actor,
-    actorKind,
-    reviewBot: rawReviewBot === true,
-    detail,
-    occurredAt,
-  };
-}
-
-function parseOccurredAt(value: unknown): number | Response {
-  if (
-    typeof value !== 'number' ||
-    !Number.isInteger(value) ||
-    value < 0 ||
-    value > Number.MAX_SAFE_INTEGER
-  ) {
-    return badRequestResponse(
-      'occurred_at must be a non-negative integer timestamp.',
-      'INVALID_FIELD',
-    );
-  }
-  return value;
-}
-
-export function parseWatchEventsQuery(url: URL): { limit: number } | Response {
-  const limitParam = url.searchParams.get('limit');
-  if (!limitParam) return { limit: 50 };
-  const limit = Number(limitParam);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-    return badRequestResponse('limit must be an integer between 1 and 100.', 'FIELD_OUT_OF_RANGE');
-  }
-  return { limit };
+export function parseAnswerQuestionRequest(
+  request: Request,
+): Promise<ParsedTaskMessageRequest | Response> {
+  return parseTaskMessageRequest(request, {
+    field: 'answer',
+    maxLength: MAX_AGENT_TASK_ANSWER_LENGTH,
+    allowEmpty: false,
+  });
 }

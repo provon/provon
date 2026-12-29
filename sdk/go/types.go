@@ -203,17 +203,6 @@ const (
 	ReasonNoApplicableRule       NotEvaluatedReason = "no_applicable_rule"
 )
 
-// MemoryKind is the memory category assigned by a memory rule.
-type MemoryKind string
-
-const (
-	MemoryKindUserPreference       MemoryKind = "user_preference"
-	MemoryKindProjectConvention    MemoryKind = "project_convention"
-	MemoryKindArchitectureDecision MemoryKind = "architecture_decision"
-	MemoryKindEnvironmentFact      MemoryKind = "environment_fact"
-	MemoryKindWorkflow             MemoryKind = "workflow"
-)
-
 // MemoryStatus is the lifecycle status of a memory record.
 type MemoryStatus string
 
@@ -542,10 +531,8 @@ type MemoryCitation struct {
 type MemoryRecord struct {
 	ID          string           `json:"id"`
 	ProjectID   string           `json:"projectId"`
-	Kind        MemoryKind       `json:"kind"`
 	Status      MemoryStatus     `json:"status"`
 	Content     string           `json:"content"`
-	Title       string           `json:"title,omitempty"`
 	Topics      []string         `json:"topics"`
 	Fingerprint string           `json:"fingerprint"`
 	Citations   []MemoryCitation `json:"citations"`
@@ -560,7 +547,6 @@ type MemoryContextRequest struct {
 
 // MemoryListRequest filters the project memory list.
 type MemoryListRequest struct {
-	Kind   MemoryKind
 	Status string
 	Query  string
 	Limit  *int
@@ -569,33 +555,13 @@ type MemoryListRequest struct {
 
 // MemoryCreateRequest adds a statement to the shared project memory library.
 type MemoryCreateRequest struct {
-	Kind    MemoryKind
 	Content string
-	Title   *string
 	Topics  []string
-}
-
-// OptionalString distinguishes an omitted update field from an explicit null.
-type OptionalString struct {
-	Set   bool
-	Value *string
-}
-
-// SomeString sets an optional string field to value.
-func SomeString(value string) OptionalString {
-	return OptionalString{Set: true, Value: &value}
-}
-
-// NullString sets an optional string field to JSON null.
-func NullString() OptionalString {
-	return OptionalString{Set: true}
 }
 
 // MemoryUpdateRequest patches a memory record.
 type MemoryUpdateRequest struct {
-	Kind    MemoryKind
 	Content *string
-	Title   OptionalString
 	Status  MemoryStatus
 	Topics  *[]string
 }

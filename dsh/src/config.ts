@@ -40,8 +40,6 @@ export interface Config {
   flushIntervalMs: number;
   /** Offline trace queue directory; defaults to `$DSH_HOME/provon/spool`. */
   spoolDir?: string;
-  /** Workbench origin used for session links; defaults to `apiOrigin`. */
-  workbenchUrl?: string;
   /** Memory delivery: shared project memory context injected at session start, or off. */
   memoryMode: MemoryMode;
 }
@@ -76,7 +74,6 @@ export const Config: Schema<Config> = Schema.object({
   guardTimeoutMs: Schema.number().min(500).max(30_000).step(1).default(8_000),
   flushIntervalMs: Schema.number().min(250).max(60_000).step(1).default(2_000),
   spoolDir: Schema.string().description('Offline trace queue; defaults to $DSH_HOME/provon/spool.'),
-  workbenchUrl: Schema.string().description('Workbench origin for session links.'),
   memoryMode: Schema.union(['off', 'inject'] as const)
     .description('Memory delivery: inject the project memory context at session start, or off.')
     .default('inject'),
@@ -85,13 +82,12 @@ export const Config: Schema<Config> = Schema.object({
 /** Config with environment fallbacks and derived paths applied. */
 export interface ResolvedConfig extends Omit<
   Config,
-  'apiKey' | 'otelOrigin' | 'projectId' | 'spoolDir' | 'workbenchUrl'
+  'apiKey' | 'otelOrigin' | 'projectId' | 'spoolDir'
 > {
   apiKey?: string;
   otelOrigin: string;
   projectId?: string;
   spoolDir: string;
-  workbenchUrl: string;
 }
 
 export function resolveConfig(
@@ -111,7 +107,6 @@ export function resolveConfig(
     guardFailMode: config.guardFailMode === 'closed' ? 'closed' : 'open',
     memoryMode: normalizeMemoryMode(config.memoryMode),
     spoolDir: config.spoolDir?.trim() || path.join(dshHome(env), 'provon', 'spool'),
-    workbenchUrl: config.workbenchUrl?.trim() || apiOrigin,
   };
 }
 

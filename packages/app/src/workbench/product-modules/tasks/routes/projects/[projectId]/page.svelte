@@ -1,20 +1,12 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-  import { page } from '$app/state';
   import { invalidate } from '$app/navigation';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
-  import { setPageBreadcrumb } from '$lib/workspace/breadcrumbs';
   import TaskComposer from '../../../components/TaskComposer.svelte';
   import type { load } from './page';
 
   type PageData = Awaited<ReturnType<typeof load>>;
 
   let { data }: { data: PageData } = $props();
-
-  $effect(() => {
-    setPageBreadcrumb({ label: 'New task', pathname: page.url.pathname });
-  });
-  onDestroy(() => setPageBreadcrumb(null));
 </script>
 
 <svelte:head>

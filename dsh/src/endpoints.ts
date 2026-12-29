@@ -38,9 +38,3 @@ export function questionAskEndpoint(apiOrigin: string, projectId: string): strin
 export function questionCapturedEndpoint(apiOrigin: string, projectId: string): string {
   return `${apiOrigin}/v1/projects/${encodeURIComponent(projectId)}/questions/captured`;
 }
-
-/** Workbench session link; `project` may be a project id or slug. */
-export function sessionLink(workbenchUrl: string, project: string, conversationId: string): string {
-  const base = workbenchUrl.replace(/\/+$/, '');
-  return `${base}/projects/${encodeURIComponent(project)}/sessions/${encodeURIComponent(conversationId)}`;
-}

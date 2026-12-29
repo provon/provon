@@ -23,7 +23,7 @@ import {
 import { type MemoryRule } from '@provon/memory';
 
 /**
- * One roster across all rule families. The Rules page renders every rule as a
+ * One roster across all rule families. The Rules section renders every rule as a
  * row in this single list; family-specific editors stay behind each row.
  */
 export type RuleFamily = 'guardrails' | 'checks' | 'memory';
@@ -31,7 +31,7 @@ export type RuleFamily = 'guardrails' | 'checks' | 'memory';
 /**
  * The one visual code for a rule family, rendered on every card's main tile
  * and on the filter tabs. Individual rules do not carry their own glyph on
- * the Rules surface; the tile tint still encodes the rule's current action.
+ * the Rules section; the tile tint still encodes the rule's current action.
  * The product-wide vocabulary is shield for guardrails, scan for
  * checks, and brain for memory extraction.
  */
@@ -289,7 +289,9 @@ export type FamilyFilter = 'all' | RuleFamily;
  * The query key stays `family` because the same key names the settings model
  * families. The guardrails value is identical on both layers.
  */
-export const RULE_FAMILY_QUERY_VALUE: Record<RuleFamily, string> = {
+export type RuleFamilyQueryValue = 'guardrails' | 'checks' | 'memories';
+
+export const RULE_FAMILY_QUERY_VALUE: Record<RuleFamily, RuleFamilyQueryValue> = {
   guardrails: 'guardrails',
   checks: 'checks',
   memory: 'memories',
@@ -304,7 +306,7 @@ export function familyFromQueryValue(value: string | null): FamilyFilter {
 }
 
 /** Serialize the active filter for the URL; All removes the parameter. */
-export function familyToQueryValue(family: FamilyFilter): string | null {
+export function familyToQueryValue(family: FamilyFilter): RuleFamilyQueryValue | null {
   return family === 'all' ? null : RULE_FAMILY_QUERY_VALUE[family];
 }
 

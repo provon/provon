@@ -45,7 +45,7 @@ empty.
 
 | Endpoint           | Signal  | Notes                                               |
 | ------------------ | ------- | --------------------------------------------------- |
-| `POST /v1/traces`  | Traces  | Primary signal for Workbench, Sessions, Rules       |
+| `POST /v1/traces`  | Traces  | Primary signal for Workbench, Tasks, Rules          |
 | `POST /v1/logs`    | Logs    | Optional; Read API only; does not enrich trajectory |
 | `POST /v1/metrics` | Metrics | Optional; aggregate usage/activity                  |
 
@@ -54,11 +54,11 @@ Unsupported on a runtime → `501 OTLP_SIGNAL_NOT_ENABLED`. OTLP/gRPC is not exp
 
 ## Accepted ≠ readable
 
-| Stage     | Meaning                                                            | Evidence                   |
-| --------- | ------------------------------------------------------------------ | -------------------------- |
-| Accepted  | Decoded, authorized, staged, queued; `200 { queued: true, jobId }` | Not queryable              |
-| Processed | Normalized, projected, indexed; summaries refreshed                | Records in Traces/Sessions |
-| Readable  | Summary-backed list/search/detail return the record                | Verified in Workbench/CLI  |
+| Stage     | Meaning                                                            | Evidence                        |
+| --------- | ------------------------------------------------------------------ | ------------------------------- |
+| Accepted  | Decoded, authorized, staged, queued; `200 { queued: true, jobId }` | Not queryable                   |
+| Processed | Normalized, projected, indexed; summaries refreshed                | Records in traces/conversations |
+| Readable  | Summary-backed list/search/detail return the record                | Verified in Workbench/CLI       |
 
 A `200` never means "visible now". Missing records? Use the
 [OTel troubleshooting](./opentelemetry.md#troubleshooting) and the

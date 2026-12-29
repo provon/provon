@@ -3,7 +3,6 @@ import {
   readExtractionPayload,
   type MemoryExtractionCandidate,
 } from './extraction.js';
-import { isMemoryKind } from './memory-kinds.js';
 import { MEMORY_CITATION_MAX_COUNT, type MemoryCitation } from './memory-record.js';
 
 /**
@@ -172,7 +171,6 @@ function parseCreateCandidate(
     return null;
   }
   const candidate = parsed.accepted[0]!;
-  if (!isMemoryKind(candidate.kind)) return null;
   if (candidate.citations.some((citation) => !citation.conversationId.trim())) {
     reasons.push('citations must name a conversationId');
     return null;

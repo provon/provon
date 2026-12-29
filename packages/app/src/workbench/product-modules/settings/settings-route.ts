@@ -2,7 +2,16 @@ export type SettingsScope = 'account' | 'organization' | 'project';
 
 export type AccountSettingsSection = 'profile' | 'security';
 export type OrganizationSettingsSection = 'general' | 'members';
-export type ProjectSettingsSection = 'general' | 'access' | 'models' | 'danger';
+export type ProjectSettingsSection =
+  | 'general'
+  | 'access'
+  | 'api-keys'
+  | 'notifications'
+  | 'models'
+  | 'rules'
+  | 'memories'
+  | 'mcp'
+  | 'danger';
 
 export type SettingsSection =
   | AccountSettingsSection
@@ -84,7 +93,12 @@ export function parseSettingsPath(
     if (
       section === 'general' ||
       section === 'access' ||
+      section === 'api-keys' ||
+      section === 'notifications' ||
       section === 'models' ||
+      section === 'rules' ||
+      section === 'memories' ||
+      section === 'mcp' ||
       section === 'danger'
     ) {
       return { scope: 'project', projectId: segments[2], section };

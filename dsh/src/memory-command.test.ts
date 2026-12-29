@@ -18,11 +18,10 @@ function runtimeStub(over: Record<string, unknown> = {}): ProvonRuntime {
   } as unknown as ProvonRuntime;
 }
 
-function memory(index: number, kind: MemoryRecord['kind'] = 'workflow'): MemoryRecord {
+function memory(index: number): MemoryRecord {
   return {
     id: `mmem_${index}`,
     projectId: 'p1',
-    kind,
     status: 'active',
     content: `Workflow statement number ${index} with enough padding.`,
     topics: [],
@@ -34,53 +33,29 @@ function memory(index: number, kind: MemoryRecord['kind'] = 'workflow'): MemoryR
 }
 
 describe('parseRememberInput', () => {
-  it('parses an explicit kind prefix', () => {
-    expect(parseRememberInput('user_preference I prefer concise answers')).toEqual({
-      kind: 'user_preference',
+  it('treats the whole input as the statement', () => {
+    expect(parseRememberInput('  I prefer concise answers  ')).toEqual({
       content: 'I prefer concise answers',
     });
-  });
-
-  it('defaults to project_convention when the first token is not a kind', () => {
     expect(parseRememberInput('Always run pnpm test before pushing.')).toEqual({
-      kind: 'project_convention',
       content: 'Always run pnpm test before pushing.',
     });
   });
 
-  it('accepts case/kebab/label kind tokens', () => {
-    expect(parseRememberInput('Workflow Use the release branch flow.')).toMatchObject({
-      kind: 'workflow',
-      content: 'Use the release branch flow.',
-    });
-    expect(parseRememberInput('PROJECT-CONVENTION Run typecheck first.')).toMatchObject({
-      kind: 'project_convention',
-    });
-  });
-
-  it('treats a kind-like word inside the sentence correctly', () => {
-    // A known kind only counts as the prefix when it is the first token and a
-    // statement follows.
-    const parsed = parseRememberInput('workflow');
-    expect('error' in parsed).toBe(true);
-  });
-
   it('rejects empty or too-short statements with usage guidance', () => {
     expect(parseRememberInput('')).toHaveProperty('error');
-    expect(parseRememberInput('user_preference ')).toHaveProperty('error');
+    expect(parseRememberInput('   ')).toHaveProperty('error');
     expect(parseRememberInput('short')).toHaveProperty('error');
   });
 
   it('rejects a statement that looks like a credential', () => {
     expect(
-      parseRememberInput(
-        'environment_fact Use ghp_abcdefghijklmnopqrstuvwxyz0123456789 for the deploy bot.',
-      ),
+      parseRememberInput('Use ghp_abcdefghijklmnopqrstuvwxyz0123456789 for the deploy bot.'),
     ).toEqual({ error: 'content must not contain secrets or credentials' });
   });
 
   it('rejects over-long statements', () => {
-    const result = parseRememberInput(`workflow ${'x'.repeat(1001)}`);
+    const result = parseRememberInput('x'.repeat(1001));
     expect('error' in result).toBe(true);
   });
 });
@@ -89,7 +64,7 @@ describe('memory command handlers', () => {
   it('refuses remember when memoryMode is off without calling the API', async () => {
     const rememberMemory = vi.fn();
     const runtime = runtimeStub({ config: { memoryMode: 'off' }, rememberMemory });
-    const result = await runRememberCommand(runtime, 'workflow A valid statement here.');
+    const result = await runRememberCommand(runtime, 'A valid statement here.');
     expect(result.kind).toBe('error');
     expect(result.text).toMatch(/memoryMode=off/);
     expect(rememberMemory).not.toHaveBeenCalled();
@@ -98,11 +73,10 @@ describe('memory command handlers', () => {
   it('adds a shared memory and reports write-scope failures clearly', async () => {
     const rememberMemory = vi.fn(async () => memory(1));
     const runtime = runtimeStub({ rememberMemory });
-    const ok = await runRememberCommand(runtime, 'workflow A valid statement here.');
+    const ok = await runRememberCommand(runtime, 'A valid statement here.');
     expect(ok.kind).toBe('success');
     expect(ok.text).toMatch(/project memory library/);
     expect(rememberMemory).toHaveBeenCalledWith({
-      kind: 'workflow',
       content: 'A valid statement here.',
     });
 
@@ -111,7 +85,7 @@ describe('memory command handlers', () => {
         throw Object.assign(new Error('forbidden'), { status: 403 });
       }),
     });
-    const error = await runRememberCommand(denied, 'workflow A valid statement here.');
+    const error = await runRememberCommand(denied, 'A valid statement here.');
     expect(error.kind).toBe('error');
     expect(error.text).toMatch(/lacks memory:write/);
   });
@@ -120,8 +94,8 @@ describe('memory command handlers', () => {
     const runtime = runtimeStub({ listMemories: vi.fn(async () => [memory(1), memory(2)]) });
     const result = await runMemoryListCommand(runtime);
     expect(result.kind).toBe('success');
-    expect(result.text).toContain('1. [workflow]');
-    expect(result.text).toContain('2. [workflow]');
+    expect(result.text).toContain('1. Workflow statement number 1');
+    expect(result.text).toContain('2. Workflow statement number 2');
     expect(result.text).toMatch(/forget <number>/);
   });
 

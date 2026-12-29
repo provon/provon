@@ -31,13 +31,13 @@ describe('SearchWidget rendering', () => {
     expect(html).not.toContain('animate-pulse');
     expect(html).not.toContain('autofocus');
     expect(html).not.toContain('Configure Search');
-    expect(html).not.toContain('Open traces');
+    expect(html).not.toContain('Open Sessions');
   });
   it('uses the configured mode and keeps the transient query empty', () => {
     const html = render(SearchWidget, {
       props: {
+        projectId: 'project-1',
         widget: { ...DEFAULT_SEARCH_WIDGET, config: { defaultMode: 'user-id' } },
-        projectSlug: 'demo',
       },
     }).body;
     expect(html).toContain('Search scope: User ID');

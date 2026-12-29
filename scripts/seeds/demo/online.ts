@@ -110,7 +110,7 @@ export async function seedOnlineDemo(options: OnlineSeedOptions): Promise<Online
     engineeringProjectId,
   });
   console.log(
-    `Seeded ${result.reports} reports, ${result.runs} runs, ${result.spans} spans, ${result.findings.findings} findings, ${result.gatewayProviderKeys.keys} provider keys, ${result.mcp.servers} MCP servers, and ${result.playground.playgrounds} playgrounds.`,
+    `Seeded ${result.reports} reports, ${result.runs} runs, ${result.spans} spans, ${result.findings.findings} findings, ${result.gatewayProviderKeys.keys} provider keys, ${result.mcp.servers} MCP servers, ${result.playground.playgrounds} playgrounds, and ${result.tasks.tasks} tasks.`,
   );
 
   const metaDbPath = path.join(workDir, 'meta.db');

@@ -6,8 +6,6 @@
   import { updateIndicatorCopy } from '$lib/desktop-updates';
   import { desktopUpdateSource } from '$lib/desktop-updates.svelte';
 
-  let { variant = 'sidebar' }: { variant?: 'sidebar' | 'topbar' } = $props();
-
   const source = desktopUpdateSource();
   const copy = $derived(source ? updateIndicatorCopy(source) : null);
 
@@ -26,8 +24,7 @@
             {...props}
             type="button"
             class={cn(
-              'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-info/20 bg-info/8 px-2.5 text-caption font-medium text-info transition-colors hover:bg-info/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 aria-disabled:cursor-default aria-disabled:hover:bg-info/8',
-              variant === 'sidebar' ? 'w-full' : 'w-auto',
+              'inline-flex h-7 w-full shrink-0 items-center gap-1.5 rounded-full border border-info/20 bg-info/8 px-2.5 text-caption font-medium text-info transition-colors hover:bg-info/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 aria-disabled:cursor-default aria-disabled:hover:bg-info/8',
             )}
             aria-label={copy.label}
             aria-disabled={copy.disabled}
@@ -49,7 +46,7 @@
         {/snippet}
       </Tooltip.Trigger>
       <Tooltip.Content
-        side={variant === 'sidebar' ? 'top' : 'bottom'}
+        side="top"
         sideOffset={6}
         class="whitespace-pre-line text-caption"
       >

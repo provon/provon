@@ -12,11 +12,13 @@ import {
   agentTaskRunStatusTone,
   agentTaskStageTone,
   agentTaskStatusLabel,
+  filterAgentTasksByStatusGroup,
   formatCacheHitPercent,
   formatCompactTokens,
   formatExactTokens,
   formatMessageClock,
   formatRunDuration,
+  formatTaskListAge,
   formatTaskListTime,
   formatTaskTimestamp,
   formatUsageLabel,
@@ -86,6 +88,26 @@ describe('agent task view model', () => {
     expect(agentTaskStatusLabel('canceled')).toBe('Canceled');
   });
 
+  it('filters sidebar tasks by coarse status group', () => {
+    const tasks = [
+      { id: 'planned', stage: 'planned' as const },
+      { id: 'working', stage: 'working' as const },
+      { id: 'needs-you', stage: 'needs_you' as const },
+      { id: 'accepted', stage: 'accepted' as const },
+    ];
+
+    expect(filterAgentTasksByStatusGroup(tasks, '')).toEqual(tasks);
+    expect(filterAgentTasksByStatusGroup(tasks, 'queued').map((task) => task.id)).toEqual([
+      'planned',
+    ]);
+    expect(filterAgentTasksByStatusGroup(tasks, 'in_progress').map((task) => task.id)).toEqual([
+      'working',
+    ]);
+    expect(filterAgentTasksByStatusGroup(tasks, 'closed').map((task) => task.id)).toEqual([
+      'accepted',
+    ]);
+  });
+
   it('flags live tasks awaiting cancellation acknowledgment', () => {
     expect(
       isAgentTaskCanceling({ stage: 'working', latest_run: { cancel_requested_at: 1_000 } }),
@@ -146,6 +168,12 @@ describe('agent task view model', () => {
     expect(formatMessageClock(new Date(2025, 10, 2, 9, 5).getTime(), now)).toBe('2025-11-02 09:05');
     expect(formatTaskListTime(new Date(2026, 0, 2, 9, 5).getTime())).toBe('01/02 09:05');
     expect(formatTaskListTime(new Date(2025, 10, 2, 9, 5).getTime())).toBe('11/02 09:05');
+    expect(formatTaskListAge(10_000, 10_000)).toBe('now');
+    expect(formatTaskListAge(0, 5 * 60_000)).toBe('5m');
+    expect(formatTaskListAge(0, 3 * 60 * 60_000)).toBe('3h');
+    expect(formatTaskListAge(0, 4 * 24 * 60 * 60_000)).toBe('4d');
+    expect(formatTaskListAge(0, 65 * 24 * 60 * 60_000)).toBe('2mo');
+    expect(formatTaskListAge(0, 400 * 24 * 60 * 60_000)).toBe('1y');
     expect(formatTaskTimestamp(new Date(2026, 11, 26, 23, 34).getTime())).toBe('Dec 26, 23:34');
   });
 });

@@ -220,9 +220,8 @@ serialized within one client.
 const context = await provon.memories.context({ limit: 40 });
 if (context.context) injectAdditionalContext(context.context);
 
-const { memories } = await provon.memories.list({ kind: 'workflow', status: 'active' });
+const { memories } = await provon.memories.list({ status: 'active' });
 const created = await provon.memories.create({
-  kind: 'workflow',
   content: 'Run pnpm release after CI is green.',
 });
 await provon.memories.update(created.id, { status: 'archived' });

@@ -67,7 +67,7 @@
               </button>
             {/snippet}
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="w-40">
+          <DropdownMenu.Content align="end" class="z-(--z-popover) w-40">
             <DropdownMenu.Item
               variant="destructive"
               class="cursor-pointer gap-2 text-label text-destructive"

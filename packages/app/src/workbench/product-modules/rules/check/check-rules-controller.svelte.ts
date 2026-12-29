@@ -25,7 +25,7 @@ export interface CheckBackfillSubmission {
 
 /**
  * Owns the check families' draft editors, serialized saves, add/remove
- * roster membership, and backfill validation. The unified Rules workspace
+ * roster membership, and backfill validation. The Rules panel
  * renders the shared RuleCard around a CheckRuleEditor per family.
  */
 export function createCheckController(

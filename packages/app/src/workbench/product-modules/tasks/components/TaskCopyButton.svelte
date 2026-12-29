@@ -37,7 +37,7 @@
 <button
   type="button"
   class={cn(
-    'inline-flex shrink-0 items-center justify-center gap-1 rounded-sm text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
+    'inline-flex shrink-0 items-center justify-center gap-1 rounded-full text-caption text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
     showText ? 'h-6 px-1.5' : 'size-6',
     className,
   )}

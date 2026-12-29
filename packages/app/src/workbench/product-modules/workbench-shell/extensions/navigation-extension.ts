@@ -1,4 +1,4 @@
-import type { BreadcrumbSection, SettingsMenuItem } from '../navigation-types';
+import type { SettingsMenuItem } from '../navigation-types';
 
 /**
  * Neutral default for the `$workbench/navigation-extension` alias. The community
@@ -17,11 +17,10 @@ export interface NavigationExtensionContext {
 
 export interface NavigationExtension {
   settingsItems: SettingsMenuItem[];
-  breadcrumbItems: BreadcrumbSection[];
 }
 
 export function buildNavigationExtension(
   _context: NavigationExtensionContext,
 ): NavigationExtension {
-  return { settingsItems: [], breadcrumbItems: [] };
+  return { settingsItems: [] };
 }

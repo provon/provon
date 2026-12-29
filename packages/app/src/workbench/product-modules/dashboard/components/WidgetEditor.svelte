@@ -17,7 +17,7 @@
 
   const title = $derived(
     widget.kind === 'search'
-      ? 'Configure trace search'
+      ? 'Configure session search'
       : widget.kind === 'system-topology'
         ? 'Configure system map'
         : 'Configure widget',

@@ -39,20 +39,21 @@ describe('memory topics and records', () => {
     expect(topics).toHaveLength(MEMORY_TOPIC_MAX_COUNT);
   });
 
-  it('creates an active record with trimmed title', () => {
+  it('creates an active record with content, topics and fingerprint', () => {
     const record = createMemoryRecord({
       projectId: 'proj_1',
-      kind: 'workflow',
       content: 'Deploy through the release branch.',
-      title: '  Release flow ',
       topics: ['release'],
       fingerprint: 'fp',
       citations: [],
       now: 10,
     });
     expect(record).toMatchObject({
+      projectId: 'proj_1',
       status: 'active',
-      title: 'Release flow',
+      content: 'Deploy through the release branch.',
+      topics: ['release'],
+      fingerprint: 'fp',
       createdAt: 10,
       updatedAt: 10,
     });

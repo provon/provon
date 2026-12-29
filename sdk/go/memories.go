@@ -14,10 +14,7 @@ const (
 	maxMemoryQueryChars         = 200
 )
 
-var (
-	memoryKinds    = []string{"user_preference", "project_convention", "architecture_decision", "environment_fact", "workflow"}
-	memoryStatuses = []string{"active", "archived"}
-)
+var memoryStatuses = []string{"active", "archived"}
 
 // MemoriesAPI implements the /v1/memories... route family.
 type MemoriesAPI struct {
@@ -72,13 +69,6 @@ func (m *MemoriesAPI) Context(ctx context.Context, request MemoryContextRequest,
 func (m *MemoriesAPI) List(ctx context.Context, request MemoryListRequest, options ...ProjectOptions) (*MemoryList, error) {
 	callOptions := firstProjectOptions(options)
 	query := url.Values{}
-	if request.Kind != "" {
-		kind, err := validateMemoryKind(request.Kind)
-		if err != nil {
-			return nil, err
-		}
-		query.Set("kind", kind)
-	}
 	if request.Status != "" {
 		if request.Status != "all" && request.Status != "active" && request.Status != "archived" {
 			return nil, invalidRequest("status must be \"active\", \"archived\" or \"all\".")
@@ -124,14 +114,7 @@ func (m *MemoriesAPI) List(ctx context.Context, request MemoryListRequest, optio
 // Create adds a statement to the shared project memory library.
 func (m *MemoriesAPI) Create(ctx context.Context, request MemoryCreateRequest, options ...ProjectOptions) (*MemoryRecord, error) {
 	callOptions := firstProjectOptions(options)
-	kind, err := validateMemoryKind(request.Kind)
-	if err != nil {
-		return nil, err
-	}
-	body := map[string]any{"kind": kind, "content": request.Content}
-	if request.Title != nil {
-		body["title"] = *request.Title
-	}
+	body := map[string]any{"content": request.Content}
 	if len(request.Topics) > 0 {
 		body["topics"] = request.Topics
 	}
@@ -184,22 +167,8 @@ func (m *MemoriesAPI) Update(ctx context.Context, memoryID string, request Memor
 		return nil, invalidRequest("memoryId must be a non-empty string.")
 	}
 	patch := map[string]any{}
-	if request.Kind != "" {
-		kind, err := validateMemoryKind(request.Kind)
-		if err != nil {
-			return nil, err
-		}
-		patch["kind"] = kind
-	}
 	if request.Content != nil {
 		patch["content"] = *request.Content
-	}
-	if request.Title.Set {
-		if request.Title.Value == nil {
-			patch["title"] = nil
-		} else {
-			patch["title"] = *request.Title.Value
-		}
 	}
 	if request.Status != "" {
 		if request.Status != MemoryStatusActive && request.Status != MemoryStatusArchived {
@@ -279,16 +248,6 @@ func optionalMemoryQuery(value string) string {
 	return string(characters)
 }
 
-func validateMemoryKind(kind MemoryKind) (string, error) {
-	text := string(kind)
-	for _, candidate := range memoryKinds {
-		if text == candidate {
-			return text, nil
-		}
-	}
-	return "", invalidRequest("kind must be one of: " + strings.Join(memoryKinds, ", ") + ".")
-}
-
 func validatePositiveInt(value int, name string) (int, error) {
 	if value <= 0 {
 		return 0, invalidRequest(name + " must be a positive integer.")
@@ -337,10 +296,6 @@ func parseMemoryRecord(value any, path string) (MemoryRecord, error) {
 	if err != nil {
 		return MemoryRecord{}, err
 	}
-	kind, err := requireEnum(record, "kind", path, memoryKinds)
-	if err != nil {
-		return MemoryRecord{}, err
-	}
 	status, err := requireEnum(record, "status", path, memoryStatuses)
 	if err != nil {
 		return MemoryRecord{}, err
@@ -348,14 +303,6 @@ func parseMemoryRecord(value any, path string) (MemoryRecord, error) {
 	content, err := requireString(record, "content", path)
 	if err != nil {
 		return MemoryRecord{}, err
-	}
-	title := ""
-	if rawTitle, ok := record["title"]; ok && rawTitle != nil {
-		parsed, err := parseStringValue(rawTitle, path+".title")
-		if err != nil {
-			return MemoryRecord{}, err
-		}
-		title = parsed
 	}
 	topics, err := requireStringArray(record, "topics", path)
 	if err != nil {
@@ -380,10 +327,8 @@ func parseMemoryRecord(value any, path string) (MemoryRecord, error) {
 	return MemoryRecord{
 		ID:          id,
 		ProjectID:   projectID,
-		Kind:        MemoryKind(kind),
 		Status:      MemoryStatus(status),
 		Content:     content,
-		Title:       title,
 		Topics:      topics,
 		Fingerprint: fingerprint,
 		Citations:   citations,

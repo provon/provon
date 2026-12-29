@@ -79,15 +79,15 @@ redacted content.
 
 ## Configure
 
-All three rule families live on the unified **Rules** page: **guardrails**,
+All three rule families live in **Settings → Rules**: **guardrails**,
 **check** ([Checks](../checks/index.md)), and **memory**
-([Memory rules](../memory/rules.md)); filter guardrails at `/rules?family=guardrails`. The page
+([Memory rules](../memory/rules.md)); choose **Guardrails** to filter them. The section
 covers state, action/params, failure strategy, evidence capture, priorities, templates, profile
 import/export, Test/dry-run, hit stats, and **Observe all** / **Pause all** bulk actions.
 
 | Surface     | Entry                                                                                           |
 | ----------- | ----------------------------------------------------------------------------------------------- |
-| Workbench   | **Rules → Guardrails**                                                                          |
+| Workbench   | **Settings → Rules → Guardrails**                                                               |
 | Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]`, `PUT .../rules/family-settings/guardrails` |
 | Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` (same store, profile shape)                |
 

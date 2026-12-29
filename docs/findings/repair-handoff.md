@@ -39,8 +39,8 @@ primary work item per Finding at a time.
 
 <Steps>
   <Step title="Reproduce">
-    Run one real task with a complete goal; confirm in **Sessions** prompt, model, tool, result, and
-    final answer.
+    Run one real task with a complete goal; confirm in the trace view (Finding evidence →
+    **View in trace**) prompt, model, tool, result, and final answer.
   </Step>
   <Step title="Check">
     Enable a check rule for future runs or scan a window for history; completed runs need not

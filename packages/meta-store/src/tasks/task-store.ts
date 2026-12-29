@@ -35,6 +35,7 @@ import {
   type AcceptAgentTaskInput,
   type AddAgentTaskCommentInput,
   type AgentTask,
+  type AgentTaskAttachment,
   type AgentTaskComment,
   type AgentTaskMessage,
   type AgentTaskQuestion,
@@ -48,9 +49,7 @@ import {
   type AskAgentTaskQuestionInput,
   type ClaimNextAgentTaskRunInput,
   type CreateAgentTaskInput,
-  type CreateTaskWatchInput,
   type EnqueueAgentTaskRunInput,
-  type ListPullRequestWatchesInput,
   type RegisterTaskRunnerInput,
   type TaskRunner,
   type TaskRunnerHeartbeatResult,
@@ -58,22 +57,16 @@ import {
   type TaskSourceFolders,
   type UpdateAgentTaskQuestionAnswerInput,
 } from '@provon/tasks/tasks';
-import type {
-  TaskWatch,
-  TaskWatchEventRecord,
-  TaskWatchEventRecordInput,
-} from '@provon/tasks/task-watch';
 import {
   createAgentTaskCommentId,
   createAgentTaskId,
   createAgentTaskMessageId,
   createAgentTaskQuestionId,
   createAgentTaskRunId,
-  createAgentTaskWatchEventId,
-  createAgentTaskWatchId,
   createTaskRunnerId,
 } from '@provon/tasks/task-ids';
 import type { TasksDb } from '../db/scopes.js';
+import type { AttentionNotificationPreferences } from '@provon/tasks/attention-notifications';
 import {
   taskRunners,
   agentTasks,
@@ -81,8 +74,7 @@ import {
   agentTaskMessages,
   agentTaskComments,
   agentTaskQuestions,
-  agentTaskWatches,
-  agentTaskWatchEvents,
+  projectAttentionNotifications,
   projectTaskSourceFolders,
 } from '../schema/tasks.js';
 
@@ -92,8 +84,6 @@ type AgentTaskRunRow = typeof agentTaskRuns.$inferSelect;
 type AgentTaskMessageRow = typeof agentTaskMessages.$inferSelect;
 type AgentTaskCommentRow = typeof agentTaskComments.$inferSelect;
 type AgentTaskQuestionRow = typeof agentTaskQuestions.$inferSelect;
-type AgentTaskWatchRow = typeof agentTaskWatches.$inferSelect;
-type AgentTaskWatchEventRow = typeof agentTaskWatchEvents.$inferSelect;
 
 const DEFAULT_LIST_LIMIT = 50;
 const MAX_LIST_LIMIT = 100;
@@ -237,6 +227,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
       id: createAgentTaskId(),
       project_id: input.projectId,
       prompt: input.prompt,
+      attachments: input.attachments ?? [],
       context_refs: input.contextRefs,
       source_folders: input.sourceFolders,
       stage: input.stage,
@@ -402,6 +393,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
       author_type: input.authorType,
       author_id: input.authorId,
       body: input.body,
+      attachments: input.attachments ?? [],
       created_at: input.now,
     };
     await this.db.insert(agentTaskComments).values(commentToRow(input.projectId, comment));
@@ -437,6 +429,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
         author_type: input.actorType,
         author_id: input.actorId,
         body: input.comment,
+        attachments: [],
         created_at: input.now,
       };
       await this.db.insert(agentTaskComments).values(commentToRow(input.projectId, comment));
@@ -474,6 +467,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
         author_type: input.comment.authorType,
         author_id: input.comment.authorId,
         body: input.comment.body,
+        attachments: input.comment.attachments ?? [],
         created_at: input.now,
       };
       await this.db.insert(agentTaskComments).values(commentToRow(input.projectId, comment));
@@ -561,6 +555,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
         .set({
           status: 'answered',
           answer: input.answer,
+          answerAttachments: input.attachments ?? [],
           answeredByType: input.answeredByType,
           answeredById: input.answeredById,
           answeredAt: input.now,
@@ -715,9 +710,45 @@ export class DrizzleTaskStore implements AgentTaskStore {
         ...runFromRow(updated[0]),
         context_refs: candidate.contextRefs,
         source_folders: candidate.sourceFolders,
+        attachments: await this.listTaskAttachments(input.projectId, next.task_id),
       };
     }
     return null;
+  }
+
+  private async listTaskAttachments(
+    projectId: string,
+    taskId: string,
+  ): Promise<AgentTaskAttachment[]> {
+    const [taskRow, commentRows, questionRows] = await Promise.all([
+      this.db
+        .select({ attachments: agentTasks.attachments })
+        .from(agentTasks)
+        .where(and(eq(agentTasks.projectId, projectId), eq(agentTasks.id, taskId)))
+        .limit(1)
+        .get(),
+      this.db
+        .select({ attachments: agentTaskComments.attachments })
+        .from(agentTaskComments)
+        .where(
+          and(eq(agentTaskComments.projectId, projectId), eq(agentTaskComments.taskId, taskId)),
+        )
+        .orderBy(asc(agentTaskComments.createdAt), asc(agentTaskComments.id))
+        .all(),
+      this.db
+        .select({ attachments: agentTaskQuestions.answerAttachments })
+        .from(agentTaskQuestions)
+        .where(
+          and(eq(agentTaskQuestions.projectId, projectId), eq(agentTaskQuestions.taskId, taskId)),
+        )
+        .orderBy(asc(agentTaskQuestions.askedAt), asc(agentTaskQuestions.id))
+        .all(),
+    ]);
+    return [
+      ...(taskRow?.attachments ?? []),
+      ...commentRows.flatMap((row) => row.attachments ?? []),
+      ...questionRows.flatMap((row) => row.attachments ?? []),
+    ];
   }
 
   async markRunRunning(
@@ -889,6 +920,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
       asked_by_id: input.runnerId,
       asked_at: input.now,
       answer: null,
+      answer_attachments: [],
       answered_by_type: null,
       answered_by_id: null,
       answered_at: null,
@@ -990,130 +1022,6 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .limit(1)
       .get();
     return row ? runFromRow(row) : null;
-  }
-
-  async createTaskWatch(input: CreateTaskWatchInput): Promise<TaskWatch> {
-    const existing = await this.db
-      .select()
-      .from(agentTaskWatches)
-      .where(
-        and(
-          eq(agentTaskWatches.projectId, input.projectId),
-          eq(agentTaskWatches.taskId, input.taskId),
-          eq(agentTaskWatches.provider, input.provider),
-          eq(agentTaskWatches.kind, input.kind),
-          eq(agentTaskWatches.repo, input.repo),
-          eq(agentTaskWatches.number, input.number),
-        ),
-      )
-      .limit(1)
-      .get();
-    if (existing) return watchFromRow(existing);
-    const watch: TaskWatch = {
-      id: createAgentTaskWatchId(),
-      project_id: input.projectId,
-      task_id: input.taskId,
-      provider: input.provider,
-      kind: input.kind,
-      repo: input.repo,
-      number: input.number,
-      status: 'watching',
-      draft: null,
-      head_sha: null,
-      last_event_at: null,
-      fix_cycles: 0,
-      comment_wakes: 0,
-      paused_reason: null,
-      created_at: input.now,
-      updated_at: input.now,
-    };
-    await this.db.insert(agentTaskWatches).values(watchToRow(watch));
-    return watch;
-  }
-
-  async listTaskWatches(projectId: string, taskId: string): Promise<TaskWatch[]> {
-    const rows = await this.db
-      .select()
-      .from(agentTaskWatches)
-      .where(and(eq(agentTaskWatches.projectId, projectId), eq(agentTaskWatches.taskId, taskId)))
-      .orderBy(asc(agentTaskWatches.createdAt), asc(agentTaskWatches.id))
-      .all();
-    return rows.map(watchFromRow);
-  }
-
-  async getTaskWatch(projectId: string, watchId: string): Promise<TaskWatch | null> {
-    const row = await this.db
-      .select()
-      .from(agentTaskWatches)
-      .where(and(eq(agentTaskWatches.projectId, projectId), eq(agentTaskWatches.id, watchId)))
-      .limit(1)
-      .get();
-    return row ? watchFromRow(row) : null;
-  }
-
-  async listWatchesForPullRequest(
-    projectId: string,
-    input: ListPullRequestWatchesInput,
-  ): Promise<TaskWatch[]> {
-    const rows = await this.db
-      .select()
-      .from(agentTaskWatches)
-      .where(
-        and(
-          eq(agentTaskWatches.projectId, projectId),
-          eq(agentTaskWatches.provider, input.provider),
-          eq(agentTaskWatches.kind, input.kind),
-          eq(agentTaskWatches.repo, input.repo),
-          eq(agentTaskWatches.number, input.number),
-        ),
-      )
-      .orderBy(asc(agentTaskWatches.createdAt), asc(agentTaskWatches.id))
-      .all();
-    return rows.map(watchFromRow);
-  }
-
-  async saveTaskWatch(watch: TaskWatch): Promise<TaskWatch> {
-    const rows = await this.db
-      .update(agentTaskWatches)
-      .set({
-        status: watch.status,
-        draft: watch.draft,
-        headSha: watch.head_sha,
-        lastEventAt: watch.last_event_at,
-        fixCycles: watch.fix_cycles,
-        commentWakes: watch.comment_wakes,
-        pausedReason: watch.paused_reason,
-        updatedAt: watch.updated_at,
-      })
-      .where(
-        and(eq(agentTaskWatches.projectId, watch.project_id), eq(agentTaskWatches.id, watch.id)),
-      )
-      .returning();
-    return rows[0] ? watchFromRow(rows[0]) : watch;
-  }
-
-  async recordTaskWatchEvent(input: TaskWatchEventRecordInput): Promise<TaskWatchEventRecord> {
-    const record: TaskWatchEventRecord = { id: createAgentTaskWatchEventId(), ...input };
-    await this.db.insert(agentTaskWatchEvents).values(watchEventToRow(record));
-    return record;
-  }
-
-  async listTaskWatchEvents(
-    projectId: string,
-    taskId: string,
-    options: { limit?: number } = {},
-  ): Promise<TaskWatchEventRecord[]> {
-    const limit = clampLimit(options.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
-    const rows = await this.db
-      .select()
-      .from(agentTaskWatchEvents)
-      .where(
-        and(eq(agentTaskWatchEvents.projectId, projectId), eq(agentTaskWatchEvents.taskId, taskId)),
-      )
-      .orderBy(desc(agentTaskWatchEvents.receivedAt), desc(agentTaskWatchEvents.id))
-      .limit(limit)
-      .all();
-    return rows.map(watchEventFromRow);
   }
 
   private async bumpRunnerWake(projectId: string, runnerId: string, now: number): Promise<void> {
@@ -1297,6 +1205,57 @@ export class DrizzleTaskStore implements AgentTaskStore {
       }
     }
   }
+
+  async getAttentionNotificationPreferences(
+    projectId: string,
+    userId: string,
+  ): Promise<AttentionNotificationPreferences | null> {
+    const row = await this.db
+      .select({
+        scope: projectAttentionNotifications.scope,
+        kinds: projectAttentionNotifications.kinds,
+        system: projectAttentionNotifications.system,
+      })
+      .from(projectAttentionNotifications)
+      .where(
+        and(
+          eq(projectAttentionNotifications.projectId, projectId),
+          eq(projectAttentionNotifications.userId, userId),
+        ),
+      )
+      .limit(1)
+      .then((rows) => rows[0]);
+    return row ? { scope: row.scope, kinds: row.kinds, system: row.system } : null;
+  }
+
+  async setAttentionNotificationPreferences(
+    projectId: string,
+    userId: string,
+    preferences: AttentionNotificationPreferences,
+    now: number,
+  ): Promise<AttentionNotificationPreferences> {
+    const values = {
+      projectId,
+      userId,
+      scope: preferences.scope,
+      kinds: preferences.kinds,
+      system: preferences.system,
+      updatedAt: now,
+    };
+    await this.db
+      .insert(projectAttentionNotifications)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [projectAttentionNotifications.projectId, projectAttentionNotifications.userId],
+        set: {
+          scope: values.scope,
+          kinds: values.kinds,
+          system: values.system,
+          updatedAt: values.updatedAt,
+        },
+      });
+    return { scope: preferences.scope, kinds: preferences.kinds, system: preferences.system };
+  }
 }
 
 /** Bind a nullable scalar in an insert-select list; drizzle omits `null`/`undefined` in sql templates. */
@@ -1332,6 +1291,7 @@ function taskFromRow(row: AgentTaskRow): AgentTask {
     id: row.id,
     project_id: row.projectId,
     prompt: row.prompt,
+    attachments: row.attachments ?? [],
     context_refs: row.contextRefs,
     source_folders: row.sourceFolders,
     stage: row.stage,
@@ -1392,6 +1352,7 @@ function commentFromRow(row: AgentTaskCommentRow): AgentTaskComment {
     author_type: row.authorType,
     author_id: row.authorId,
     body: row.body,
+    attachments: row.attachments ?? [],
     created_at: row.createdAt,
   };
 }
@@ -1407,6 +1368,7 @@ function questionFromRow(row: AgentTaskQuestionRow): AgentTaskQuestion {
     asked_by_id: row.askedById,
     asked_at: row.askedAt,
     answer: row.answer,
+    answer_attachments: row.answerAttachments ?? [],
     answered_by_type: row.answeredByType,
     answered_by_id: row.answeredById,
     answered_at: row.answeredAt,
@@ -1418,6 +1380,7 @@ function taskToRow(task: AgentTask): typeof agentTasks.$inferInsert {
     projectId: task.project_id,
     id: task.id,
     prompt: task.prompt,
+    attachments: task.attachments,
     contextRefs: task.context_refs,
     sourceFolders: task.source_folders,
     stage: task.stage,
@@ -1496,6 +1459,7 @@ function commentToRow(
     authorType: comment.author_type,
     authorId: comment.author_id,
     body: comment.body,
+    attachments: comment.attachments,
     createdAt: comment.created_at,
   };
 }
@@ -1515,98 +1479,9 @@ function questionToRow(
     askedById: question.asked_by_id,
     askedAt: question.asked_at,
     answer: question.answer,
+    answerAttachments: question.answer_attachments,
     answeredByType: question.answered_by_type,
     answeredById: question.answered_by_id,
     answeredAt: question.answered_at,
-  };
-}
-
-function watchFromRow(row: AgentTaskWatchRow): TaskWatch {
-  return {
-    id: row.id,
-    project_id: row.projectId,
-    task_id: row.taskId,
-    provider: row.provider,
-    kind: row.kind,
-    repo: row.repo,
-    number: row.number,
-    status: row.status,
-    draft: row.draft,
-    head_sha: row.headSha,
-    last_event_at: row.lastEventAt,
-    fix_cycles: row.fixCycles,
-    comment_wakes: row.commentWakes,
-    paused_reason: row.pausedReason,
-    created_at: row.createdAt,
-    updated_at: row.updatedAt,
-  };
-}
-
-function watchToRow(watch: TaskWatch): typeof agentTaskWatches.$inferInsert {
-  return {
-    projectId: watch.project_id,
-    id: watch.id,
-    taskId: watch.task_id,
-    provider: watch.provider,
-    kind: watch.kind,
-    repo: watch.repo,
-    number: watch.number,
-    status: watch.status,
-    draft: watch.draft,
-    headSha: watch.head_sha,
-    lastEventAt: watch.last_event_at,
-    fixCycles: watch.fix_cycles,
-    commentWakes: watch.comment_wakes,
-    pausedReason: watch.paused_reason,
-    createdAt: watch.created_at,
-    updatedAt: watch.updated_at,
-  };
-}
-
-function watchEventFromRow(row: AgentTaskWatchEventRow): TaskWatchEventRecord {
-  return {
-    id: row.id,
-    project_id: row.projectId,
-    task_id: row.taskId,
-    watch_id: row.watchId,
-    provider: row.provider,
-    kind: row.kind,
-    repo: row.repo,
-    number: row.number,
-    action: row.action,
-    head_sha: row.headSha,
-    draft: row.draft,
-    actor: row.actor,
-    actor_kind: row.actorKind,
-    detail: row.detail,
-    occurred_at: row.occurredAt,
-    received_at: row.receivedAt,
-    decision: row.decision,
-    reason: row.reason,
-    run_id: row.runId,
-  };
-}
-
-function watchEventToRow(record: TaskWatchEventRecord): typeof agentTaskWatchEvents.$inferInsert {
-  return {
-    projectId: record.project_id,
-    id: record.id,
-    taskId: record.task_id,
-    watchId: record.watch_id,
-    provider: record.provider,
-    kind: record.kind,
-    repo: record.repo,
-    number: record.number,
-    action: record.action,
-    headSha: record.head_sha,
-    draft: record.draft,
-    actor: record.actor,
-    actorKind: record.actor_kind,
-    detail: record.detail,
-    occurredAt: record.occurred_at,
-    receivedAt: record.received_at,
-    decision: record.decision,
-    reason: record.reason,
-    runId: record.run_id,
   };
 }

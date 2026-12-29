@@ -40,11 +40,10 @@ function record(overrides: Partial<MemoryRecord> = {}): MemoryRecord {
   return {
     id: `mmem_${randomUUID()}`,
     projectId,
-    kind: 'project_convention',
     status: 'active',
     content,
     topics: ['ci'],
-    fingerprint: memoryFingerprint('project_convention', content),
+    fingerprint: memoryFingerprint(content),
     citations: [{ conversationId: 'c1', excerpt: content.slice(0, 12) }],
     createdAt: 1,
     updatedAt: 1,
@@ -63,41 +62,36 @@ describe('DrizzleMemoryStore natural key', () => {
     expect(found?.id).toBe(first.id);
   });
 
-  it('recomputes fingerprint and kind on update and persists them', async () => {
+  it('recomputes fingerprint on update and persists it', async () => {
     const row = record();
     await store.insertMemory(row);
     const next = 'Prefer the node server for local development.';
     await store.updateMemory(projectId, row.id, {
-      kind: 'workflow',
       content: next,
-      fingerprint: memoryFingerprint('workflow', next),
+      fingerprint: memoryFingerprint(next),
       updatedAt: 3,
     });
     const updated = await store.getMemory(projectId, row.id);
-    expect(updated?.kind).toBe('workflow');
-    expect(updated?.fingerprint).toBe(memoryFingerprint('workflow', next));
+    expect(updated?.content).toBe(next);
+    expect(updated?.fingerprint).toBe(memoryFingerprint(next));
   });
 });
 
 describe('DrizzleMemoryStore listing', () => {
-  it('returns rows newest-updated first and applies the kind filter', async () => {
+  it('returns rows newest-updated first', async () => {
     await store.insertMemory(
-      record({ id: 'mmem_conv', content: 'Convention one long enough.', updatedAt: 2 }),
+      record({ id: 'mmem_first', content: 'Convention one long enough.', updatedAt: 2 }),
     );
     await store.insertMemory(
       record({
-        id: 'mmem_kind',
-        kind: 'user_preference',
+        id: 'mmem_second',
         content: 'Prefer concise replies.',
         updatedAt: 1,
       }),
     );
 
     const all = await store.listMemories(projectId, { limit: 50 });
-    expect(all.map((m) => m.id)).toEqual(['mmem_conv', 'mmem_kind']);
-
-    const prefs = await store.listMemories(projectId, { kind: 'user_preference' });
-    expect(prefs.map((m) => m.id)).toEqual(['mmem_kind']);
+    expect(all.map((m) => m.id)).toEqual(['mmem_first', 'mmem_second']);
   });
 
   it('persists pinned and orders pinned rows first only when requested', async () => {

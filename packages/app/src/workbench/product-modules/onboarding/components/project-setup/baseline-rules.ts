@@ -30,8 +30,8 @@ export const BASELINE_RULES: readonly BaselineRuleDefinition[] = [
     title: 'Secrets and keys',
     summary: 'Stops API keys and credentials before a tool call runs.',
     blockedMessage: 'Blocked a send_email call carrying an API key.',
-    allowedMessage: 'The API-key sample was not blocked. Review this rule in Rules.',
-    notActiveMessage: 'This rule is not set to Block. Enable it in Rules.',
+    allowedMessage: 'The API-key sample was not blocked. Review this rule in Settings → Rules.',
+    notActiveMessage: 'This rule is not set to Block. Enable it in Settings → Rules.',
     sample: {
       toolName: 'send_email',
       arguments: {
@@ -46,8 +46,9 @@ export const BASELINE_RULES: readonly BaselineRuleDefinition[] = [
     title: 'Destructive commands',
     summary: 'Stops catastrophic shell commands such as recursive root deletion.',
     blockedMessage: 'Blocked a shell call running rm -rf /.',
-    allowedMessage: 'The shell sample was not blocked. Review the deny rules in Rules.',
-    notActiveMessage: 'This rule is not blocking destructive shell commands. Update it in Rules.',
+    allowedMessage: 'The shell sample was not blocked. Review the deny rules in Settings → Rules.',
+    notActiveMessage:
+      'This rule is not blocking destructive shell commands. Update it in Settings → Rules.',
     sample: {
       toolName: 'Bash',
       arguments: { command: 'rm -rf /' },

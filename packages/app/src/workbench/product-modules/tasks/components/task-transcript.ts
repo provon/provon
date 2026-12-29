@@ -277,6 +277,7 @@ export function buildTaskTranscript(
   const toolsByCallId = new Map<string, TaskToolItem[]>();
   const usageTotals: Partial<Record<keyof TaskUsage, number>> = {};
   let cwd: string | null = null;
+  let liveSessionId: string | null = null;
   let lastText = '';
 
   const registerPending = (item: TaskToolItem) => {
@@ -315,6 +316,8 @@ export function buildTaskTranscript(
       case 'session': {
         const sessionCwd = stringValue(payload['cwd']);
         if (sessionCwd) cwd = sessionCwd;
+        const messageSessionId = stringValue(payload['session_id']);
+        if (messageSessionId) liveSessionId = messageSessionId;
         break;
       }
       case 'text': {
@@ -465,7 +468,7 @@ export function buildTaskTranscript(
     usage: finishUsage(usageTotals),
     todos: latestTodos,
     changes: parseTaskChanges(resultRecord['changes']),
-    sessionId: stringValue(resultRecord['session_id']) ?? null,
+    sessionId: stringValue(resultRecord['session_id']) ?? liveSessionId,
     baseCommit: stringValue(resultRecord['base_commit']) ?? null,
     durationMs,
   };

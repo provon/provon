@@ -6,8 +6,8 @@ updated: 2026-12-19
 # Check rules
 
 Check rules look for problems a team can act on in recorded runs: why work stopped,
-what needs to be checked again, or which restriction was violated. Configure in **Rules → Checks**
-(`/rules?family=checks`) or the [Rules API](../api/workspace.md#unified-rules).
+what needs to be checked again, or which restriction was violated. Configure in **Settings → Rules → Checks**
+or the [Rules API](../api/workspace.md#unified-rules).
 
 ```mermaid
 flowchart LR

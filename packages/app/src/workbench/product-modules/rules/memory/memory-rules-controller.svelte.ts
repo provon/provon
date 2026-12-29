@@ -14,7 +14,7 @@ import {
 const SAVE_DEBOUNCE_MS = 450;
 
 /**
- * Owns the single Memory extraction policy inside the unified Rules workspace:
+ * Owns the single Memory extraction policy inside the Rules panel:
  * reactive rule state, optimistic enable/disable, and debounced focus/model
  * saves surfaced through the shared per-card RuleSaveState contract.
  */

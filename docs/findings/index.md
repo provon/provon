@@ -68,7 +68,7 @@ the repair.
 
 The **Findings** page ranks confirmed clusters by score; filters are **All / Active / Resolved /
 Ignored**. Leads are a separate non-scored tier. Use **Configure rules** to open
-[Rules → Checks](../checks/rules.md).
+[Settings → Rules → Checks](../checks/rules.md).
 
 ## Reading a Finding
 

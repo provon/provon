@@ -5,7 +5,7 @@
 <h1 align="center">Provon</h1>
 
 <p align="center">
-  <b>Turn your coding agent into a Super Agent.</b><br/>
+  <b>Turn your agent into a Super Agent.</b><br/>
   <sub>Give it the work. Get back to yours.</sub>
 </p>
 
@@ -27,18 +27,13 @@ You ask your agent to fix a bug and go back to your work. The agent commits the 
 rejects the push because its credentials expired. Here’s the kind of handoff you can see in
 [Tasks](./docs/tasks/index.md#when-a-task-needs-you):
 
-> **Needs you: GitHub rejected the push.**
+> **Needs you: Restore Git push access to continue.**
 >
-> - **Last confirmed:** The fix is committed locally at `4b7c1e2`.
-> - **To continue:** Restore push access, then select **Continue task**.
+> - **Last confirmed:** commit `4b7c1e2`.
+> - **Next:** Restore access on the runner, then select **Continue task**.
 
 Provon passes the recorded commit to the next run and resumes the previous session when the
 agent supports it. If the runner reported no checkpoint, the task says so.
-
-Once the pull request is open, attach it to the same task. When your GitHub integration forwards
-a review comment or a failed CI check, Provon can send the original request and the update back
-to the agent in a follow-up run. You can review the new result or ask for changes on the same
-task.
 
 ## Answer once, carry the decision forward
 
@@ -47,7 +42,7 @@ memory or a previous answer from you or a teammate. If the evidence is missing o
 the agent still asks a person. This works for dispatched tasks and supported question prompts
 in connected coding agents.
 
-In **Tasks**, an automatic answer lets the agent pick up the same task. Choose **Why?** in the
+In an open task, an automatic answer lets the agent pick up the same task. Choose **Why?** in the
 task thread to see the evidence, or **Change answer** to correct it. Answers from people can
 become [project memory](./docs/memory/index.md#who-writes-memory), so a later agent can reuse
 the decision.
@@ -75,15 +70,17 @@ You can [explore the demo](https://demo.provon.dev) or run a task with your own 
    **Agents on This Computer**. For a terminal setup, open a managed or
    [self-hosted Workbench](./docs/get-started/install.md), then follow the
    [CLI runner guide](./docs/cli/index.md#task-runner).
-2. **Give it a task.** In **Tasks**, add a repository folder on the runner’s machine and choose
-   your agent. Try: “Inspect this repository’s tests. Before recommending a change, ask me whether
-   to prioritize faster feedback or more coverage. Leave the files untouched.”
-3. **Follow the question.** In **Tasks**, choose **Answer and continue** if it is still open,
-   or **Why?** if Provon answered it. The next run uses the answer and reports its recommendation
-   in the same task.
+2. **Give it a task.** Select **New task** in the sidebar, add a repository folder on the
+   runner’s machine, and choose your agent. Try: “Inspect this repository’s tests. Before
+   recommending a change, ask me whether to prioritize faster feedback or more coverage. Leave
+   the files untouched.”
+3. **Follow the question.** Open the task from the sidebar and choose **Answer and continue** if
+   it is still open, or **Why?** if Provon answered it. The next run uses the answer and reports
+   its recommendation in the same task.
 
-Keep the runner online while work is executing. To get notified when a task needs you, enable
-[task alerts](./docs/tasks/index.md#task-alerts) and leave the project open in Workbench.
+Keep the runner online while work is executing. To get notified when a task needs you, open
+[Needs you notifications](./docs/tasks/index.md#needs-you-notifications) in Project Settings and
+keep the project open in Workbench.
 
 ## Learn more
 

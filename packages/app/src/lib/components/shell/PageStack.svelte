@@ -5,11 +5,13 @@
     maxWidth = '8xl',
     gap = 'default',
     overflow = 'page',
+    bleed = false,
     children,
   }: {
     maxWidth?: '5xl' | '6xl' | '7xl' | '8xl';
     gap?: 'default' | 'compact' | 'relaxed';
     overflow?: 'page' | 'contained';
+    bleed?: boolean;
     children?: Snippet;
   } = $props();
 
@@ -28,6 +30,11 @@
   const heightClass = $derived(
     overflow === 'contained' ? 'min-h-0 overflow-hidden' : 'min-h-min',
   );
+  const frameClass = $derived(
+    bleed
+      ? `flex h-full w-full flex-col ${gapClass} ${heightClass}`
+      : `mx-auto flex h-full w-full flex-col px-6 pt-4 pb-6 lg:px-8 lg:pt-6 lg:pb-8 ${gapClass} ${maxWidthClass} ${heightClass}`,
+  );
 </script>
 
 <!--
@@ -44,6 +51,13 @@
   consoles that render their own flex column mirror the same `gap-6` between
   toolbar and body.
 -->
-<div class="mx-auto flex h-full w-full flex-col px-6 pt-4 pb-6 lg:px-8 lg:pt-6 lg:pb-8 {gapClass} {maxWidthClass} {heightClass}">
+<div
+  class={frameClass}
+  data-slot="page-stack"
+  data-scroll={overflow}
+  data-bleed={bleed ? '' : undefined}
+  data-window-drag-controls
+>
+  <div class="page-stack-drag-band" data-window-drag aria-hidden="true"></div>
   {@render children?.()}
 </div>

@@ -60,7 +60,6 @@ function memoryMemoryStore(initial: MemoryRecord[] = []): MemoryStore & { rows: 
       const scope = filter.status ?? 'active';
       const matched = rows
         .filter((row) => row.projectId === projectId)
-        .filter((row) => !filter.kind || row.kind === filter.kind)
         .filter((row) => scope === 'all' || row.status === scope)
         .sort((a, b) => {
           if (filter.pinnedFirst && Number(b.pinned) !== Number(a.pinned)) {
@@ -79,21 +78,14 @@ function memoryMemoryStore(initial: MemoryRecord[] = []): MemoryStore & { rows: 
       const row = rows[index]!;
       const next: MemoryRecord = {
         ...row,
-        ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
         ...(patch.content !== undefined ? { content: patch.content } : {}),
-        ...(patch.title !== undefined
-          ? patch.title === null
-            ? { title: undefined }
-            : { title: patch.title }
-          : {}),
         ...(patch.topics !== undefined ? { topics: [...patch.topics] } : {}),
         ...(patch.citations !== undefined ? { citations: structuredClone(patch.citations) } : {}),
         ...(patch.fingerprint !== undefined ? { fingerprint: patch.fingerprint } : {}),
         updatedAt: patch.updatedAt,
       };
-      if (next.title === undefined) delete next.title;
       rows[index] = next;
       return structuredClone(next);
     },
@@ -109,11 +101,10 @@ function memoryMemoryStore(initial: MemoryRecord[] = []): MemoryStore & { rows: 
 function record(overrides: Partial<MemoryRecord> & { id: string; content: string }): MemoryRecord {
   return {
     projectId: PROJECT,
-    kind: 'workflow',
     status: 'active',
     pinned: false,
     topics: [],
-    fingerprint: memoryFingerprint(overrides.kind ?? 'workflow', overrides.content),
+    fingerprint: memoryFingerprint(overrides.content),
     citations: [],
     createdAt: 1,
     updatedAt: 1,
@@ -217,7 +208,6 @@ describe('MemoryReconciliationExecutor', () => {
           },
           {
             op: 'create',
-            kind: 'workflow',
             content: 'Deploy with pnpm run deploy.',
             confidence: 0.9,
             citations: [{ conversationId: 'c1', excerpt: 'we deploy with pnpm run deploy' }],
@@ -254,7 +244,7 @@ describe('MemoryReconciliationExecutor', () => {
     expect(spanSink.record).not.toHaveBeenCalled();
     const call = extract.mock.calls[0]![0] as { system: string; prompt: string; trace?: unknown };
     expect(call.system).toContain('reconcile a project shared memory library');
-    expect(call.prompt).toContain('id=mmem_old kind=workflow :: Deploy with npm run deploy.');
+    expect(call.prompt).toContain('id=mmem_old :: Deploy with npm run deploy.');
     expect(call.prompt).toContain('c1');
     expect(call.trace).toEqual({
       traceId: 'trace_1',
@@ -301,7 +291,6 @@ describe('MemoryReconciliationExecutor', () => {
           { op: 'archive', id: 'mmem_dup', reason: 'duplicate', duplicateOf: 'mmem_keep' },
           {
             op: 'create',
-            kind: 'workflow',
             content: 'Deploy with pnpm run deploy.',
             confidence: 0.9,
             citations: [{ conversationId: 'c1', excerpt: 'we deploy with pnpm run deploy' }],
@@ -405,7 +394,6 @@ describe('MemoryReconciliationExecutor', () => {
               },
               {
                 op: 'create',
-                kind: 'workflow',
                 content: 'Deploy with pnpm run deploy.',
                 confidence: 0.9,
                 citations: [
@@ -414,7 +402,6 @@ describe('MemoryReconciliationExecutor', () => {
               },
               {
                 op: 'create',
-                kind: 'workflow',
                 content: 'Low confidence statement about deploying.',
                 confidence: 0.2,
                 citations: [{ conversationId: 'c1', excerpt: 'we deploy with pnpm run deploy' }],
@@ -636,13 +623,10 @@ describe('MemoryReconciliationExecutor', () => {
 describe('buildReconciliationPrompt', () => {
   it('lists focus points and requires conversation-addressed citations', () => {
     const prompt = buildReconciliationPrompt(['build commands', 'coding conventions']);
-    const user = prompt.user(
-      '- id=mmem_1 kind=workflow pinned :: Run pnpm test.',
-      '## Conversation c1',
-    );
+    const user = prompt.user('- id=mmem_1 pinned :: Run pnpm test.', '## Conversation c1');
     expect(user).toContain('1. build commands');
     expect(user).toContain('2. coding conventions');
-    expect(user).toContain('id=mmem_1 kind=workflow pinned :: Run pnpm test.');
+    expect(user).toContain('id=mmem_1 pinned :: Run pnpm test.');
     expect(prompt.system).toContain('Never archive a pinned memory');
     expect(prompt.system).toContain('conversationId');
     expect(prompt.system).toContain('{"ops":[]}');

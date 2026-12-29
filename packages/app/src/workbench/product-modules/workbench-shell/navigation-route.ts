@@ -1,4 +1,4 @@
-import type { BreadcrumbSection, RouteMatchMode } from './navigation-types';
+import type { NavRoute, RouteMatchMode } from './navigation-types';
 
 /** Pathname portion of an href, ignoring query, hash, and the leading origin. */
 export function hrefPathname(href: string): string {
@@ -42,8 +42,8 @@ export function workspaceRouteScope(pathname: string): WorkspaceRouteScope {
   return 'project';
 }
 
-/** Whether a navigation/breadcrumb section is active for the given pathname. */
-export function matchesRouteSection(section: BreadcrumbSection, pathname: string): boolean {
+/** Whether a navigation section is active for the given pathname. */
+export function matchesRouteSection(section: NavRoute, pathname: string): boolean {
   if (
     section.href &&
     workspaceRouteScope(hrefPathname(section.href)) !== workspaceRouteScope(pathname)
@@ -60,23 +60,4 @@ export function matchesRouteSection(section: BreadcrumbSection, pathname: string
     sectionPathname,
     section.match ?? defaultMatchMode(sectionPathname),
   );
-}
-
-/**
- * More specific (longer) routes win; exact matchers receive a bonus so they
- * outrank a prefix parent on the same path.
- */
-export function routeSectionScore(section: BreadcrumbSection): number {
-  const exactMatchBonus = section.match === 'exact' ? 1_000 : 0;
-  return (section.href?.length ?? 0) + exactMatchBonus;
-}
-
-/** Return the most specific active section, or undefined when none match. */
-export function selectActiveSection<T extends BreadcrumbSection>(
-  sections: readonly T[],
-  pathname: string,
-): T | undefined {
-  return sections
-    .filter((section) => matchesRouteSection(section, pathname))
-    .sort((a, b) => routeSectionScore(b) - routeSectionScore(a))[0];
 }

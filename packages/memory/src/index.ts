@@ -1,4 +1,3 @@
-export * from './memory-kinds.js';
 export * from './memory-ids.js';
 export * from './memory-secrets.js';
 export * from './memory-record.js';

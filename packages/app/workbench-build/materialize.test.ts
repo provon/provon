@@ -69,10 +69,9 @@ describe('Workbench materialization', () => {
     expectRouteFile(workbench.routes, 'projects/[projectId]/dashboard/+page.svelte');
     expectRouteFile(workbench.routes, 'projects/[projectId]/findings/+page.svelte');
     expectRouteFile(workbench.routes, 'projects/[projectId]/findings/[findingId]/+page.svelte');
-    expectRouteFile(
-      workbench.routes,
-      'projects/[projectId]/sessions/[conversationId]/spans/[spanId]/+page.svelte',
-    );
+    expectRouteFile(workbench.routes, 'projects/[projectId]/tasks/[taskId]/+page.svelte');
+    expect(existsSync(join(workbench.routes, 'projects/[projectId]/sessions'))).toBe(false);
+    expect(existsSync(join(workbench.routes, 'projects/[projectId]/users'))).toBe(false);
     expect(existsSync(join(workbench.routes, 'projects/[projectId]/models/catalog'))).toBe(false);
     expectRouteFile(workbench.routes, 'account/+layout.ts');
     expectRouteFile(workbench.routes, 'account/+layout.svelte');
@@ -100,9 +99,10 @@ describe('Workbench materialization', () => {
         '../routes/node/**/*.svelte',
       ]),
     });
-    expect(
-      existsSync(join(workbench.routes, 'projects/[projectId]/api-keys/LimitEditor.svelte')),
-    ).toBe(false);
+    // API keys moved into the Settings → API keys section; the standalone route is gone.
+    expect(existsSync(join(workbench.routes, 'projects/[projectId]/api-keys'))).toBe(false);
+    // Memories moved into the Settings → Memories section; the standalone routes are gone.
+    expect(existsSync(join(workbench.routes, 'projects/[projectId]/memories'))).toBe(false);
   });
 
   it('only projects development routes when enabled, then prunes them for production', () => {
@@ -138,13 +138,35 @@ describe('Workbench materialization', () => {
 
   it('forwards route snapshots through each Host page wrapper', () => {
     const { generatedRoutesRoot } = tempGeneratedRoots();
-    for (const host of ['node', 'worker']) {
-      const result = materializeWorkbenchRoutes(host, { workbenchRoot, generatedRoutesRoot });
-      const traces = readGenerated(result.routes, 'projects/[projectId]/sessions/+page.svelte');
-      expect(traces).toContain('export const snapshot: Snapshot');
-      expect(traces).toContain('route?.snapshot.capture()');
-      expect(traces).toContain('route?.snapshot.restore(state)');
-      expect(traces).toContain('bind:this={route}');
+    for (const host of ['node', 'worker'] as const) {
+      const testWorkbenchRoot = tempWorkbenchRootForHost(host);
+      writeWorkbenchRouteFile(testWorkbenchRoot, 'workbench-shell', '', 'layout.svelte');
+      writeWorkbenchRouteFile(
+        testWorkbenchRoot,
+        'observability',
+        'projects/[projectId]/snapshot-demo',
+        'page.svelte',
+        '<script lang="ts">\n  export const snapshot = { capture: () => null, restore: () => {} };\n</script>\n<p>snapshot</p>',
+      );
+      writeWorkbenchRouteFile(
+        testWorkbenchRoot,
+        'authentication',
+        'login',
+        'page.svelte',
+        '<p>login</p>',
+      );
+      const result = materializeWorkbenchRoutes(host, {
+        workbenchRoot: testWorkbenchRoot,
+        generatedRoutesRoot,
+      });
+      const snapshotPage = readGenerated(
+        result.routes,
+        'projects/[projectId]/snapshot-demo/+page.svelte',
+      );
+      expect(snapshotPage).toContain('export const snapshot: Snapshot');
+      expect(snapshotPage).toContain('route?.snapshot.capture()');
+      expect(snapshotPage).toContain('route?.snapshot.restore(state)');
+      expect(snapshotPage).toContain('bind:this={route}');
       expect(readGenerated(result.routes, 'login/+page.svelte')).not.toContain(
         'export const snapshot',
       );
@@ -197,7 +219,7 @@ describe('Workbench materialization', () => {
     }
   });
 
-  it('projects the MCP management routes on both Node and Worker hosts', () => {
+  it('keeps the MCP management UI inside Project Settings on both hosts', () => {
     const { generatedRoutesRoot } = tempGeneratedRoots();
 
     for (const hostName of ['node', 'worker'] as const) {
@@ -205,14 +227,8 @@ describe('Workbench materialization', () => {
         workbenchRoot,
         generatedRoutesRoot,
       });
-      // The HTTP-only MCP page stays visible on both runtimes.
-      expect(existsSync(join(workbench.routes, 'projects/[projectId]/mcp/+page.svelte'))).toBe(
-        true,
-      );
-      expect(existsSync(join(workbench.routes, 'projects/[projectId]/mcp/+page.ts'))).toBe(true);
-      expect(
-        existsSync(join(workbench.routes, 'projects/[projectId]/mcp/[mcpId]/+page.svelte')),
-      ).toBe(true);
+      // MCP moved into the Settings → MCP section; no standalone project route remains.
+      expect(existsSync(join(workbench.routes, 'projects/[projectId]/mcp'))).toBe(false);
       const hostModule = readFileSync(workbench.host, 'utf-8');
       expect(hostModule).toContain('"mcp": false');
     }

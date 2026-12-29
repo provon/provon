@@ -123,5 +123,5 @@ The Workbench equivalent is [Trace exploration](../tracing/explore.md).
 <CardGrid columns="3">
   <Card title="Check locally" icon="stethoscope" href="./check.md" desc="Run check rules over an exported bundle."/>
   <Card title="Findings" icon="radar" href="./findings.md" desc="Review clustered failures from settled traces."/>
-  <Card title="Explore traces" icon="book-open" href="../tracing/explore.md" desc="The interactive Sessions view."/>
+  <Card title="Explore traces" icon="book-open" href="../tracing/explore.md" desc="The Sessions drawer and investigation workflow."/>
 </CardGrid>

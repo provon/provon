@@ -30,7 +30,6 @@ function runtimeConfig(dir: string, over: Partial<Config> = {}): Config {
     guardTimeoutMs: 1000,
     flushIntervalMs: 60_000,
     spoolDir: join(dir, 'spool'),
-    workbenchUrl: '',
     memoryMode: 'off',
     ...over,
   } as Config;

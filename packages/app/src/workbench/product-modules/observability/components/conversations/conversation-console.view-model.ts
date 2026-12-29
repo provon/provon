@@ -1,13 +1,11 @@
 /**
- * View-model for the Sessions (conversation) console.
+ * View-model for the conversation (trace) console.
  *
  * Pure data shaping split out of the component: one row per conversation
  * instead of one per trace. The conversation list is the entry point into the
- * fused trace/conversation detail view, which opens in the Trajectory view.
+ * trace detail view, which opens in the Trajectory view.
  */
 import {
-  applyTypedFilterState,
-  applyDataViewFilters,
   buildOptions,
   defaultVisibleColumnIds,
   displayValueList,
@@ -27,13 +25,11 @@ import {
 import {
   encodeFilterState,
   type FilterColumnDef,
-  type FilterFieldValue,
   type FilterState,
 } from '@provon/observability/list-filter';
 import type { ListConversationsParams } from '$lib/api/traces';
 import type { TraceStatus } from '@provon/observability/conversation/trace-snapshot';
 import type { ConversationListItem } from '$lib/api/observability-read-model';
-import type { TraceLevelFilter } from '@provon/observability/trace-summary/read-model';
 
 export type ConversationConsoleViewState = 'loading' | 'empty' | 'data';
 
@@ -222,96 +218,6 @@ export function conversationFacetStateToFilterState(
     );
   }
   return { filters };
-}
-
-const TRACE_LEVEL_FILTERS = new Set<string>(['ok', 'error', 'unknown']);
-
-/**
- * Conversation facets that also narrow the trace-stats panel: conversation
- * status maps to the trace level filter, while model and user stay structured
- * filters understood by the trace summary query.
- */
-export function conversationFacetStateToTraceStatsQuery(state: FacetState): {
-  level?: TraceLevelFilter[];
-  filters: FilterState;
-} {
-  const levels = [
-    ...new Set(
-      (state.level ?? [])
-        .map((value) => value.trim().toLowerCase())
-        .filter((value): value is TraceLevelFilter => TRACE_LEVEL_FILTERS.has(value)),
-    ),
-  ];
-  const filters: FilterState = [];
-  const models = normalizeFacetValues(state.model);
-  if (models) {
-    filters.push({ type: 'arrayOptions', column: 'model', operator: 'any of', value: models });
-  }
-  const userIds = normalizeFacetValues(state.userId);
-  if (userIds) {
-    filters.push({ type: 'stringOptions', column: 'userId', operator: 'any of', value: userIds });
-  }
-  return { level: levels.length > 0 ? levels : undefined, filters };
-}
-
-export function conversationFilterValue(
-  row: ConversationConsoleRow,
-  column: string,
-): FilterFieldValue {
-  switch (column) {
-    case 'conversationId':
-    case 'conversation_id':
-      return row.conversationId;
-    case 'model':
-    case 'models':
-      return row.modelValues;
-    case 'userId':
-    case 'user_id':
-      return row.userValues;
-    case 'status':
-      return row.status;
-    case 'duration_ms':
-      return row.latencyMs;
-    case 'total_cost_usd':
-      return row.cost;
-    case 'total_tokens':
-      return row.totalTokens;
-    case 'input_tokens':
-      return row.inputTokens;
-    case 'output_tokens':
-      return row.outputTokens;
-    case 'trace_count':
-      return row.traceCount;
-    case 'span_count':
-      return row.spanCount;
-    case 'error_span_count':
-      return row.errorSpanCount;
-    case 'started_at':
-      return row.startedAt;
-    default:
-      return null;
-  }
-}
-
-export function applyConversationFilters(
-  rows: readonly ConversationConsoleRow[],
-  options: {
-    query: string;
-    dateRange: string;
-    facetState: FacetState;
-    filterState?: FilterState;
-    facets: readonly FacetSpec<ConversationConsoleRow>[];
-  },
-): ConversationConsoleRow[] {
-  const filteredRows = applyDataViewFilters(rows, {
-    query: options.query,
-    dateRange: options.dateRange,
-    facetState: options.facetState,
-    facets: options.facets,
-    matchesQuery: (row, normalizedQuery) => row.searchable.includes(normalizedQuery),
-    getStartedAt: (row) => row.startedAt,
-  });
-  return applyTypedFilterState(filteredRows, options.filterState ?? [], conversationFilterValue);
 }
 
 export function conversationsToRows(

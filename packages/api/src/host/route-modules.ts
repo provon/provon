@@ -156,6 +156,7 @@ export function createApiHostRouteModules(
                 taskQuestionId,
                 actor,
                 question.answer.text,
+                [],
                 { notifyQuestionResponder: false },
               );
               return;
@@ -183,6 +184,7 @@ export function createApiHostRouteModules(
   if (analysisStores.taskStore) {
     taskService = new TaskService({
       store: analysisStores.taskStore,
+      ...(opts.blobStore ? { blobStore: opts.blobStore } : {}),
       ...(taskQuestionResponder ? { questionResponder: taskQuestionResponder } : {}),
     });
   }
@@ -343,6 +345,7 @@ export function createApiHostRouteModules(
           tasks: {
             authResolver: routeAuthResolver,
             store: analysisStores.taskStore,
+            ...(opts.blobStore ? { blobStore: opts.blobStore } : {}),
             service: taskService,
           },
         }

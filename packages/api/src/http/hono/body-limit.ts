@@ -6,10 +6,14 @@ export const PUBLIC_AUTH_BODY_LIMIT_BYTES = 64 * 1024;
 export const AUTH_PROTOCOL_BODY_LIMIT_BYTES = 1024 * 1024;
 /** Synchronous pending tool-call guard decisions. */
 export const GUARD_BODY_LIMIT_BYTES = 512 * 1024;
+/** Task messages accept up to four 5 MiB images plus multipart overhead. */
+export const TASK_MESSAGE_BODY_LIMIT_BYTES = 24 * 1024 * 1024;
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const OTLP_INGEST_ROUTE = /^\/v1\/(?:traces|logs|metrics)$/;
 const GUARD_ROUTE = /^\/v1\/guard(?:\/|$)|^\/v1\/projects\/[^/]+\/guard$/;
+const TASK_MESSAGE_ROUTE =
+  /^\/v1\/projects\/[^/]+\/tasks(?:\/[^/]+\/(?:comments|request-changes|continue|questions\/[^/]+\/answer))?$/;
 const PUBLIC_AUTH_BODY_LIMIT_PATHS: ReadonlySet<string> = new Set([
   '/v1/auth/email-verifications',
   '/v1/auth/email-verification-requests',
@@ -53,6 +57,7 @@ export function bodyLimitForRoute(request: Request): number | null {
   if (!pathname.startsWith('/v1/')) return null;
   if (OTLP_INGEST_ROUTE.test(pathname)) return null;
   if (GUARD_ROUTE.test(pathname)) return GUARD_BODY_LIMIT_BYTES;
+  if (TASK_MESSAGE_ROUTE.test(pathname)) return TASK_MESSAGE_BODY_LIMIT_BYTES;
 
   const publicAuthLimit = publicAuthBodyLimitForPath(pathname);
   if (publicAuthLimit !== null) return publicAuthLimit;

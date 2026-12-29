@@ -11,6 +11,7 @@ import type {
   TaskRunnerCapabilities,
   TaskRunnerStatus,
   AgentTaskContextRef,
+  AgentTaskAttachment,
   AgentTaskCommentKind,
   AgentTaskMessageKind,
   AgentTaskQuestionStatus,
@@ -18,17 +19,9 @@ import type {
   AgentTaskStage,
   TaskSourceFolder,
 } from '@provon/tasks/tasks';
-import type {
-  TaskEventAction,
-  TaskEventActorKind,
-  TaskWatchEventDecision,
-  TaskWatchEventReason,
-  TaskWatchKind,
-  TaskWatchPauseReason,
-  TaskWatchProvider,
-  TaskWatchStatus,
-} from '@provon/tasks/task-watch';
-import { projects } from './tenancy.js';
+import type { TaskAttentionNotificationScope } from '@provon/tasks/attention-notifications';
+import type { TaskAttentionKind } from '@provon/tasks/task-attention';
+import { projects, users } from './tenancy.js';
 
 export const projectTaskSourceFolders = sqliteTable(
   'project_task_source_folders',
@@ -84,6 +77,10 @@ export const agentTasks = sqliteTable(
     projectId: text('project_id').notNull(),
     id: text('id').notNull(),
     prompt: text('prompt').notNull(),
+    attachments: text('attachments', { mode: 'json' })
+      .$type<AgentTaskAttachment[]>()
+      .notNull()
+      .default([]),
     contextRefs: text('context_refs', { mode: 'json' })
       .$type<AgentTaskContextRef[]>()
       .notNull()
@@ -204,6 +201,10 @@ export const agentTaskComments = sqliteTable(
     authorType: text('author_type').notNull(),
     authorId: text('author_id').notNull(),
     body: text('body').notNull(),
+    attachments: text('attachments', { mode: 'json' })
+      .$type<AgentTaskAttachment[]>()
+      .notNull()
+      .default([]),
     createdAt: integer('created_at').notNull(),
   },
   (table) => ({
@@ -222,6 +223,25 @@ export const agentTaskComments = sqliteTable(
   }),
 );
 
+export const projectAttentionNotifications = sqliteTable(
+  'project_attention_notifications',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    scope: text('scope').$type<TaskAttentionNotificationScope>().notNull().default('mine'),
+    kinds: text('kinds', { mode: 'json' }).$type<Record<TaskAttentionKind, boolean>>().notNull(),
+    system: integer('system', { mode: 'boolean' }).notNull().default(false),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.projectId, table.userId] }),
+  }),
+);
+
 export const agentTaskQuestions = sqliteTable(
   'agent_task_questions',
   {
@@ -235,6 +255,10 @@ export const agentTaskQuestions = sqliteTable(
     askedById: text('asked_by_id').notNull(),
     askedAt: integer('asked_at').notNull(),
     answer: text('answer'),
+    answerAttachments: text('answer_attachments', { mode: 'json' })
+      .$type<AgentTaskAttachment[]>()
+      .notNull()
+      .default([]),
     answeredByType: text('answered_by_type'),
     answeredById: text('answered_by_id'),
     answeredAt: integer('answered_at'),
@@ -251,97 +275,6 @@ export const agentTaskQuestions = sqliteTable(
       table.projectId,
       table.taskId,
       table.askedAt,
-    ),
-  }),
-);
-
-export const agentTaskWatches = sqliteTable(
-  'agent_task_watches',
-  {
-    projectId: text('project_id').notNull(),
-    id: text('id').notNull(),
-    taskId: text('task_id').notNull(),
-    provider: text('provider').$type<TaskWatchProvider>().notNull(),
-    kind: text('kind').$type<TaskWatchKind>().notNull(),
-    repo: text('repo').notNull(),
-    number: integer('number').notNull(),
-    status: text('status').$type<TaskWatchStatus>().notNull(),
-    draft: integer('draft', { mode: 'boolean' }),
-    headSha: text('head_sha'),
-    lastEventAt: integer('last_event_at'),
-    fixCycles: integer('fix_cycles').notNull().default(0),
-    commentWakes: integer('comment_wakes').notNull().default(0),
-    pausedReason: text('paused_reason').$type<TaskWatchPauseReason>(),
-    createdAt: integer('created_at').notNull(),
-    updatedAt: integer('updated_at').notNull(),
-  },
-  (table) => ({
-    pk: primaryKey({ columns: [table.projectId, table.id] }),
-    taskFk: foreignKey({
-      columns: [table.projectId, table.taskId],
-      foreignColumns: [agentTasks.projectId, agentTasks.id],
-    })
-      .onDelete('cascade')
-      .onUpdate('cascade'),
-    taskPullRequestUnique: uniqueIndex('idx_agent_task_watches_task_pull_request').on(
-      table.projectId,
-      table.taskId,
-      table.provider,
-      table.kind,
-      table.repo,
-      table.number,
-    ),
-    pullRequestIdx: index('idx_agent_task_watches_pull_request').on(
-      table.projectId,
-      table.provider,
-      table.kind,
-      table.repo,
-      table.number,
-    ),
-  }),
-);
-
-export const agentTaskWatchEvents = sqliteTable(
-  'agent_task_watch_events',
-  {
-    projectId: text('project_id').notNull(),
-    id: text('id').notNull(),
-    taskId: text('task_id').notNull(),
-    watchId: text('watch_id').notNull(),
-    provider: text('provider').$type<TaskWatchProvider>().notNull(),
-    kind: text('kind').$type<TaskWatchKind>().notNull(),
-    repo: text('repo').notNull(),
-    number: integer('number').notNull(),
-    action: text('action').$type<TaskEventAction>().notNull(),
-    headSha: text('head_sha'),
-    draft: integer('draft', { mode: 'boolean' }),
-    actor: text('actor'),
-    actorKind: text('actor_kind').$type<TaskEventActorKind>().notNull(),
-    detail: text('detail'),
-    occurredAt: integer('occurred_at').notNull(),
-    receivedAt: integer('received_at').notNull(),
-    decision: text('decision').$type<TaskWatchEventDecision>().notNull(),
-    reason: text('reason').$type<TaskWatchEventReason>().notNull(),
-    runId: text('run_id'),
-  },
-  (table) => ({
-    pk: primaryKey({ columns: [table.projectId, table.id] }),
-    taskFk: foreignKey({
-      columns: [table.projectId, table.taskId],
-      foreignColumns: [agentTasks.projectId, agentTasks.id],
-    })
-      .onDelete('cascade')
-      .onUpdate('cascade'),
-    watchFk: foreignKey({
-      columns: [table.projectId, table.watchId],
-      foreignColumns: [agentTaskWatches.projectId, agentTaskWatches.id],
-    })
-      .onDelete('cascade')
-      .onUpdate('cascade'),
-    taskReceivedIdx: index('idx_agent_task_watch_events_task_received').on(
-      table.projectId,
-      table.taskId,
-      table.receivedAt,
     ),
   }),
 );

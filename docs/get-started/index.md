@@ -35,7 +35,7 @@ flowchart TB
   <Card title="Remember" icon="database" href="../memory/index.md" desc="Extract durable conventions, decisions, and preferences, then inject them into later sessions."/>
 </CardGrid>
 
-All three are configured on the same **Rules** surface (`/rules`) and stored as one rule document
+All three are configured on the same **Settings → Rules** surface and stored as one rule document
 with three owners: `guardrails`, `checks`, `memory`.
 
 ## Where Provon sits
@@ -55,7 +55,7 @@ with three owners: `guardrails`, `checks`, `memory`.
     Install hooks, use an SDK, or add the DSH plugin. Authenticate with a project API key.
   </Step>
   <Step title="Add one rule">
-    Enable a deterministic term-block rule in **Rules → Guardrails** — no model provider key needed.
+    Enable a deterministic term-block rule in **Settings → Rules → Guardrails** — no model provider key needed.
   </Step>
   <Step title="Enforce and capture">
     A matching call is denied before it runs; every decision is recorded as a trace span.
@@ -66,7 +66,7 @@ with three owners: `guardrails`, `checks`, `memory`.
   </Step>
   <Step title="Repair and review">
     Confirm or dismiss Findings, hand them to GitHub / GitLab / Linear / Jira, and edit memories
-    in the Memory library.
+    in **Settings → Memories**.
   </Step>
   <Step title="Verify on new traces">
     Run the agent again. New evidence shows whether the change worked; rules and context improve

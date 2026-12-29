@@ -227,8 +227,6 @@ Memory `configuration` keys:
 | `focusPoints`     | string array of what is worth remembering (up to 200 entries, each ≤ 200 chars); empty falls back to recommended defaults |
 | `extractionModel` | extraction-model ref, or `null` to route through Auto Router                                                              |
 
-The five memory kinds (`user_preference`, `project_convention`, `architecture_decision`,
-`environment_fact`, `workflow`) are the extractor's output vocabulary, not configuration keys.
 An omitted/empty `focusPoints` list restores the recommended starting set rather than disabling
 extraction; disable the rule via `status: disabled` instead.
 

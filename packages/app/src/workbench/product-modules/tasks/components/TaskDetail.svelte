@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { invalidate, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import CircleStop from '@lucide/svelte/icons/circle-stop';
-  import Cpu from '@lucide/svelte/icons/cpu';
-  import Folder from '@lucide/svelte/icons/folder';
-  import GitPullRequest from '@lucide/svelte/icons/git-pull-request';
-  import ListTodo from '@lucide/svelte/icons/list-todo';
-  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import Send from '@lucide/svelte/icons/send';
+  import CornerUpLeft from '@lucide/svelte/icons/corner-up-left';
+  import MessageCirclePlus from '@lucide/svelte/icons/message-circle-plus';
+  import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
+  import PanelRight from '@lucide/svelte/icons/panel-right';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
   import WifiOff from '@lucide/svelte/icons/wifi-off';
-  import { checkTaskBlocker } from '@provon/checks/task-blocker';
+  import type { ProjectMember } from '@provon/api/workbench/api-types';
+  import { taskAttentionFor } from '@provon/tasks/task-attention';
   import {
     primaryTaskSourceFolder,
     taskSourceFolderLabel,
@@ -21,16 +21,10 @@
     type AgentTaskView,
     type AgentTaskRun,
     type AgentTaskMessage,
+    type AgentTaskAttachment,
     type AgentTaskComment,
     type AgentTaskQuestion,
   } from '@provon/tasks/tasks';
-  import {
-    TASK_WATCH_MAX_COMMENT_WAKES,
-    TASK_WATCH_MAX_FIX_CYCLES,
-    taskWatchPauseNote,
-    type TaskWatch,
-    type TaskWatchEventRecord,
-  } from '@provon/tasks/task-watch';
   import type { Question as ProjectQuestion } from '@provon/questions/questions';
   import {
     answerProjectQuestion,
@@ -42,39 +36,44 @@
     answerAgentTaskQuestion,
     cancelAgentTask,
     continueAgentTask,
-    createTaskWatch,
     getAgentTask,
     getAgentTaskThread,
-    listTaskWatchEvents,
-    listTaskWatches,
     listAgentTaskMessages,
     listAgentTaskRuns,
     listTaskRunners,
     requestAgentTaskChanges,
-    resumeTaskWatch,
-    stopTaskWatch,
   } from '$lib/api/tasks';
   import { apiClient } from '$lib/api/browser-client';
-  import { presetViewTabClass } from '$lib/components/data-views/PresetViewTabs.svelte';
-  import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
-  import { Input } from '$lib/components/ui/input';
+  import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import { Spinner } from '$lib/components/ui/spinner';
   import { Textarea } from '$lib/components/ui/textarea';
   import { desktopAgentDefinition } from '$lib/desktop-agents/catalog';
-  import { cn } from '$lib/utils';
-  import { setPageBreadcrumb } from '$lib/workspace/breadcrumbs';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { cn, identityTileClass } from '$lib/utils';
   import AgentIcon from './AgentIcon.svelte';
+  import TaskAttachmentGallery from './TaskAttachmentGallery.svelte';
   import TaskChangesCard from './TaskChangesCard.svelte';
+  import TaskColumnResizeHandle from './TaskColumnResizeHandle.svelte';
+  import TaskCommentComposer from './TaskCommentComposer.svelte';
+  import TaskCopyButton from './TaskCopyButton.svelte';
+  import TaskFollowUpComposer from './TaskFollowUpComposer.svelte';
   import TaskMarkdown from './TaskMarkdown.svelte';
+  import TaskMentionText from './TaskMentionText.svelte';
   import TaskReasoningRow from './TaskReasoningRow.svelte';
+  import TaskRunTracePanel from './TaskRunTracePanel.svelte';
   import TaskRunningStatus from './TaskRunningStatus.svelte';
-  import TaskStageBadge from './TaskStageBadge.svelte';
   import TaskTodoDock from './TaskTodoDock.svelte';
   import TaskToolRow from './TaskToolRow.svelte';
   import TaskTurnActions from './TaskTurnActions.svelte';
   import TaskUserMessage from './TaskUserMessage.svelte';
+  import {
+    TASK_DETAIL_DEFAULT_WIDTH,
+    TASK_DETAIL_MIN_WIDTH,
+    loadTaskDetailWidth,
+    saveTaskDetailWidth,
+    taskDetailMaxWidthFor,
+  } from './task-column-widths';
+  import { taskThreadAuthor } from './task-thread';
   import { buildTaskTranscript, visibleTranscriptItems } from './task-transcript';
   import {
     AGENT_TASK_RUN_STATUS_LABELS,
@@ -89,28 +88,38 @@
     promptExcerpt,
   } from './task-view';
 
+  type TaskDetailView = 'chat' | 'trajectory' | 'tree';
+
+  const TASK_DETAIL_VIEWS: readonly { id: TaskDetailView; label: string }[] = [
+    { id: 'chat', label: 'Chat' },
+    { id: 'trajectory', label: 'Trajectory' },
+    { id: 'tree', label: 'Tree' },
+  ];
+
+  type FollowUpMode = 'answer' | 'continue' | 'changes' | 'running' | 'waiting' | 'closed';
+
+  function parseTaskDetailView(value: string | null): TaskDetailView {
+    return value === 'trajectory' || value === 'tree' ? value : 'chat';
+  }
+
   let {
     projectId,
-    projectSlug,
     initialTask,
     initialMessages = [],
     initialComments = [],
     initialQuestions = [],
     initialRuns = [],
-    initialWatches = [],
-    initialWatchEvents = [],
     runners = [],
+    members = [],
   }: {
     projectId: string;
-    projectSlug: string;
     initialTask: AgentTaskView;
     initialMessages?: AgentTaskMessage[];
     initialComments?: AgentTaskComment[];
     initialQuestions?: AgentTaskQuestion[];
     initialRuns?: AgentTaskRun[];
-    initialWatches?: TaskWatch[];
-    initialWatchEvents?: TaskWatchEventRecord[];
     runners?: TaskRunnerView[];
+    members?: ProjectMember[];
   } = $props();
 
   const POLL_INTERVAL_MS = 1_500;
@@ -130,12 +139,6 @@
   let messages = $state<AgentTaskMessage[]>(untrack(() => initialMessages));
   let comments = $state<AgentTaskComment[]>(untrack(() => initialComments));
   let questions = $state<AgentTaskQuestion[]>(untrack(() => initialQuestions));
-  let watches = $state<TaskWatch[]>(untrack(() => initialWatches));
-  let watchEvents = $state<TaskWatchEventRecord[]>(untrack(() => initialWatchEvents));
-  let watchRepo = $state('');
-  let watchNumber = $state('');
-  let watchingBusy = $state(false);
-  let updatingWatchId = $state<string | null>(null);
   let lastSeq = untrack(() =>
     initialMessages.reduce((max, message) => Math.max(max, message.seq), 0),
   );
@@ -145,19 +148,29 @@
   let canceling = $state(false);
   let accepting = $state(false);
   let rejecting = $state(false);
-  let changeRequestOpen = $state(false);
-  let changeRequestDraft = $state('');
   let answering = $state(false);
-  let answerDraft = $state('');
   let questionBasis = $state<Record<string, ProjectQuestion | null>>({});
   let basisOpen = $state<Record<string, boolean>>({});
   let overridingQuestionId = $state<string | null>(null);
   let overrideDraft = $state('');
   let overrideBusy = $state(false);
   let continuing = $state(false);
-  let continueDraft = $state('');
-  let commenting = $state(false);
-  let commentDraft = $state('');
+  let followUpDraft = $state('');
+  let commentOpen = $state(false);
+  let replyTarget = $state<{ id: string; label: string } | null>(null);
+  let composerNonce = $state(0);
+  let activeView = $state<TaskDetailView>(
+    untrack(() => parseTaskDetailView(page.url.searchParams.get('view'))),
+  );
+  let sidePanelPreference = $state<boolean | null>(null);
+  let detailContainerWidth = $state(0);
+  let sidePanelWidth = $state(TASK_DETAIL_DEFAULT_WIDTH);
+  const sidePanelMaxWidth = $derived(taskDetailMaxWidthFor(detailContainerWidth));
+  const renderedSidePanelWidth = $derived(Math.min(sidePanelWidth, sidePanelMaxWidth));
+
+  onMount(() => {
+    sidePanelWidth = loadTaskDetailWidth();
+  });
 
   const latestRun = $derived(task.latest_run);
   const sourceFolders = $derived(task.source_folders);
@@ -167,19 +180,25 @@
     if (selectedRunId) return runs.find((run) => run.id === selectedRunId) ?? latestRun;
     return latestRun;
   });
-  const viewingLatest = $derived(selectedRun !== null && selectedRun.id === latestRun?.id);
   const currentRunners = $derived(refreshedRunners ?? runners);
   const runner = $derived(currentRunners.find((candidate) => candidate.id === selectedRun?.runner_id) ?? null);
-  const blocker = $derived(checkTaskBlocker(
-    task,
-    currentRunners.find((candidate) => candidate.id === latestRun?.runner_id),
-  ));
+  const latestRunner = $derived(
+    currentRunners.find((candidate) => candidate.id === latestRun?.runner_id) ?? null,
+  );
+  const attention = $derived(taskAttentionFor(task, latestRunner));
   const agentId = $derived(selectedRun?.agent ?? latestRun?.agent ?? '');
   const agentLabel = $derived(agentId ? desktopAgentDefinition(agentId).label : 'Task');
   const modelLabel = $derived(agentTaskModelLabel(selectedRun, runner));
+  const composerAgent = $derived(latestRun?.agent ?? agentId);
+  const composerModelLabel = $derived(agentTaskModelLabel(latestRun, latestRunner));
   const active = $derived(selectedRun !== null && !isTerminalAgentTaskRunStatus(selectedRun.status));
-  const transcript = $derived(buildTaskTranscript(selectedRun, messages));
-  const breadcrumbLabel = $derived(promptExcerpt(task.prompt, 64) || 'Task');
+  const selectedRunMessages = $derived(
+    selectedRun ? messages.filter((message) => message.run_id === selectedRun.id) : messages,
+  );
+  const transcript = $derived(buildTaskTranscript(selectedRun, selectedRunMessages));
+  const traceSessionId = $derived(
+    selectedRun ? (transcript.sessionId ?? selectedRun.resume_session_id ?? null) : null,
+  );
   const baseCommit = $derived(
     transcript.baseCommit ??
       (typeof selectedRun?.result?.['base_commit'] === 'string'
@@ -191,12 +210,7 @@
       ? selectedRun.result['error']
       : null,
   );
-  const selectedSessionId = $derived(
-    typeof selectedRun?.result?.['session_id'] === 'string' &&
-      selectedRun.result['session_id'].trim()
-      ? selectedRun.result['session_id'].trim()
-      : null,
-  );
+  const selectedSessionId = $derived(traceSessionId);
   const processFoldable = $derived(selectedRun?.status === 'completed' && transcript.hasProcess);
   const processFolded = $derived(processFoldable && !processExpanded);
   const visibleItems = $derived(visibleTranscriptItems(transcript, { folded: processFolded }));
@@ -210,7 +224,7 @@
   const processHeaderLabel = $derived.by(() => {
     if (!selectedRun) return '';
     if (selectedRun.status === 'failed') return 'Failed';
-    if (selectedRun.status === 'cancelled') return 'Stopped';
+    if (selectedRun.status === 'cancelled') return 'Canceled';
     return transcript.durationMs !== null
       ? `Completed in ${formatRunDuration(transcript.durationMs)}`
       : 'Completed';
@@ -224,6 +238,48 @@
   );
   const closed = $derived(isClosedAgentTaskStage(task.stage));
   const canCancel = $derived(!closed);
+  const followUpBusy = $derived(answering || continuing || rejecting);
+  const followUpMode = $derived.by((): FollowUpMode => {
+    if (task.open_question) return 'answer';
+    if (task.stage === 'needs_you') return 'continue';
+    if (task.stage === 'review') return 'changes';
+    if (task.stage === 'waiting') return 'waiting';
+    if (task.stage === 'planned' || task.stage === 'working') return 'running';
+    return 'closed';
+  });
+  const showFollowUp = $derived(
+    followUpMode === 'answer' || followUpMode === 'continue' || followUpMode === 'changes',
+  );
+  const followUpPlaceholder = $derived.by(() => {
+    switch (followUpMode) {
+      case 'answer':
+        return 'Answer the question so the task can continue…';
+      case 'continue':
+        return 'Tell the agent what to do next…';
+      case 'changes':
+        return 'Describe what should change, or accept the run above…';
+      default:
+        return '';
+    }
+  });
+  const footerVisible = $derived(
+    Boolean(error || task.stage === 'waiting' || attention || showFollowUp),
+  );
+  const failureCoveredByAttention = $derived(
+    selectedRun?.status === 'failed' && selectedRun.id === latestRun?.id && attention !== null,
+  );
+  const followUpActionLabel = $derived.by(() => {
+    switch (followUpMode) {
+      case 'answer':
+        return 'Answer and continue';
+      case 'continue':
+        return 'Continue task';
+      case 'changes':
+        return 'Request changes';
+      default:
+        return 'Send';
+    }
+  });
   const threadItems = $derived.by(() => {
     type Entry =
       | {
@@ -231,6 +287,7 @@
           at: number;
           kind: 'comment' | 'rejection';
           body: string;
+          attachments: AgentTaskAttachment[];
           authorType: string;
           authorId: string;
         }
@@ -240,8 +297,10 @@
           kind: 'question';
           body: string;
           answer: string | null;
+          answerAttachments: AgentTaskAttachment[];
           answerStatus: AgentTaskQuestion['status'];
           answeredByType: string | null;
+          answeredById: string | null;
         };
     const entries: Entry[] = [
       ...comments.map(
@@ -250,6 +309,7 @@
           at: comment.created_at,
           kind: comment.kind,
           body: comment.body,
+          attachments: comment.attachments,
           authorType: comment.author_type,
           authorId: comment.author_id,
         }),
@@ -263,18 +323,25 @@
             kind: 'question',
             body: question.text,
             answer: question.answer,
+            answerAttachments: question.answer_attachments,
             answerStatus: question.status,
             answeredByType: question.answered_by_type,
+            answeredById: question.answered_by_id,
           }),
         ),
     ];
     return entries.sort((left, right) => left.at - right.at || left.id.localeCompare(right.id));
   });
+  const sidePanelOpen = $derived(sidePanelPreference ?? threadItems.length > 0);
 
-  $effect(() => {
-    setPageBreadcrumb({ label: breadcrumbLabel, pathname: page.url.pathname });
-  });
-  onDestroy(() => setPageBreadcrumb(null));
+  function selectView(next: TaskDetailView): void {
+    if (activeView === next) return;
+    activeView = next;
+    const url = new URL(page.url);
+    if (next === 'chat') url.searchParams.delete('view');
+    else url.searchParams.set('view', next);
+    replaceState(url, page.state);
+  }
 
   /** The run the detail view currently renders; a null selection follows the latest run. */
   function viewedRunId(): string | null {
@@ -282,10 +349,18 @@
   }
 
   async function applyTaskView(next: AgentTaskView): Promise<void> {
+    const previousStage = task.stage;
     const previousLatestId = task.latest_run?.id ?? null;
+    const previousLatestStatus = task.latest_run?.status ?? null;
     const nextLatestId = next.latest_run?.id ?? null;
+    const nextLatestStatus = next.latest_run?.status ?? null;
     const latestChanged = nextLatestId !== previousLatestId;
+    const listChanged =
+      next.stage !== previousStage ||
+      latestChanged ||
+      nextLatestStatus !== previousLatestStatus;
     task = next;
+    if (listChanged) void invalidate('provon:tasks');
     if (!latestChanged) return;
     const client = apiClient.withProject(projectId);
     const selection = selectedRunId;
@@ -343,17 +418,13 @@
     let cancelled = false;
     const timer = setInterval(async () => {
       try {
-        const [taskResult, thread, watchResult, eventResult] = await Promise.all([
+        const [taskResult, thread] = await Promise.all([
           getAgentTask(client, task.id),
           getAgentTaskThread(client, task.id),
-          listTaskWatches(client, task.id),
-          listTaskWatchEvents(client, task.id, { limit: 8 }),
         ]);
         if (cancelled) return;
         comments = thread.comments;
         questions = thread.questions;
-        watches = watchResult.watches;
-        watchEvents = eventResult.events;
         const previousLatestId = untrack(() => task.latest_run?.id ?? null);
         const next = taskResult.task;
         const latestChanged = (next.latest_run?.id ?? null) !== previousLatestId;
@@ -434,10 +505,10 @@
     }
   }
 
-  async function submitAnswer(): Promise<void> {
+  async function submitAnswerText(answer: string, images: readonly File[] = []): Promise<void> {
     const question = task.open_question;
-    const answer = answerDraft.trim();
-    if (!question || !answer || answering) return;
+    const trimmed = answer.trim();
+    if (!question || (!trimmed && images.length === 0) || answering) return;
     answering = true;
     error = null;
     try {
@@ -445,13 +516,14 @@
         apiClient.withProject(projectId),
         task.id,
         question.id,
-        answer,
+        trimmed,
+        images,
       );
-      answerDraft = '';
+      followUpDraft = '';
       await applyTaskView(result.task);
       await refreshThread();
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not send the answer.';
+      throw cause instanceof Error ? cause : new Error('Could not send the answer.');
     } finally {
       answering = false;
     }
@@ -512,7 +584,10 @@
     }
   }
 
-  async function submitContinue(): Promise<void> {
+  async function submitContinueText(
+    note: string,
+    images: readonly File[] = [],
+  ): Promise<void> {
     if (continuing) return;
     continuing = true;
     error = null;
@@ -520,15 +595,56 @@
       const result = await continueAgentTask(
         apiClient.withProject(projectId),
         task.id,
-        continueDraft.trim() || null,
+        note.trim() || null,
+        images,
       );
-      continueDraft = '';
+      followUpDraft = '';
       await applyTaskView(result.task);
       await refreshThread();
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not continue the task.';
+      throw cause instanceof Error ? cause : new Error('Could not continue the task.');
     } finally {
       continuing = false;
+    }
+  }
+
+  async function requestChangesWithFeedback(
+    feedback: string,
+    images: readonly File[] = [],
+  ): Promise<void> {
+    const trimmed = feedback.trim();
+    if ((!trimmed && images.length === 0) || rejecting) return;
+    rejecting = true;
+    error = null;
+    try {
+      const result = await requestAgentTaskChanges(
+        apiClient.withProject(projectId),
+        task.id,
+        trimmed,
+        images,
+      );
+      followUpDraft = '';
+      await applyTaskView(result.task);
+      await refreshThread();
+    } catch (cause) {
+      throw cause instanceof Error ? cause : new Error('Could not request changes.');
+    } finally {
+      rejecting = false;
+    }
+  }
+
+  async function submitFollowUp(text: string, images: readonly File[] = []): Promise<void> {
+    if ((!text.trim() && images.length === 0) || followUpBusy) return;
+    if (task.open_question) {
+      await submitAnswerText(text, images);
+      return;
+    }
+    if (task.stage === 'needs_you') {
+      await submitContinueText(text, images);
+      return;
+    }
+    if (task.stage === 'review') {
+      await requestChangesWithFeedback(text, images);
     }
   }
 
@@ -546,764 +662,689 @@
     }
   }
 
-  async function requestChanges(): Promise<void> {
-    const feedback = changeRequestDraft.trim();
-    if (!feedback || rejecting) return;
-    rejecting = true;
-    error = null;
-    try {
-      const result = await requestAgentTaskChanges(
-        apiClient.withProject(projectId),
-        task.id,
-        feedback,
-      );
-      changeRequestDraft = '';
-      changeRequestOpen = false;
-      await applyTaskView(result.task);
-      await refreshThread();
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not request changes.';
-    } finally {
-      rejecting = false;
-    }
+  function openCommentComposer(): void {
+    replyTarget = null;
+    commentOpen = true;
+    composerNonce += 1;
   }
 
-  async function submitComment(): Promise<void> {
-    const body = commentDraft.trim();
-    if (!body || commenting) return;
-    commenting = true;
-    error = null;
-    try {
-      const result = await addAgentTaskComment(
-        apiClient.withProject(projectId),
-        task.id,
-        body,
-      );
-      commentDraft = '';
-      task = result.task;
-      comments = [...untrack(() => comments), result.comment];
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not add the comment.';
-    } finally {
-      commenting = false;
-    }
+  function replyToComment(entry: { id: string; authorType: string; authorId: string }): void {
+    const author = taskThreadAuthor(entry.authorType, entry.authorId, members);
+    replyTarget = { id: entry.id, label: author.label };
+    commentOpen = true;
+    composerNonce += 1;
   }
 
-  function threadAuthor(entry: { authorType?: string; authorId?: string }): string {
-    if (!entry.authorType) return 'Agent';
-    if (entry.authorType === 'system') return 'Provon';
-    return entry.authorType === 'user' ? 'Team' : 'API';
+  function closeCommentComposer(): void {
+    commentOpen = false;
+    replyTarget = null;
   }
 
-  function watchStatusLabel(status: TaskWatch['status']): string {
-    switch (status) {
-      case 'watching':
-        return 'Watching';
-      case 'paused':
-        return 'Paused';
-      case 'stopped':
-        return 'Stopped';
-      case 'merged':
-        return 'Merged';
-      case 'closed':
-        return 'Closed';
-    }
-  }
-
-  function watchStatusDotClass(status: TaskWatch['status']): string {
-    if (status === 'watching') return 'bg-success';
-    if (status === 'paused') return 'bg-warning';
-    return 'bg-muted-foreground/40';
-  }
-
-  function watchDecisionLabel(decision: TaskWatchEventRecord['decision']): string {
-    switch (decision) {
-      case 'wake':
-        return 'Woke the task';
-      case 'pause':
-        return 'Paused the watch';
-      case 'drop':
-        return 'Ignored';
-    }
-  }
-
-  async function addWatch(): Promise<void> {
-    const repo = watchRepo.trim();
-    const number = Number.parseInt(watchNumber.trim(), 10);
-    if (!repo || !Number.isInteger(number) || number < 1 || watchingBusy) return;
-    watchingBusy = true;
-    error = null;
-    try {
-      const result = await createTaskWatch(apiClient.withProject(projectId), task.id, {
-        provider: 'github',
-        kind: 'pull_request',
-        repo,
-        number,
-      });
-      watches = [
-        ...untrack(() => watches).filter((watch) => watch.id !== result.watch.id),
-        result.watch,
-      ];
-      watchRepo = '';
-      watchNumber = '';
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not watch this pull request.';
-    } finally {
-      watchingBusy = false;
-    }
-  }
-
-  async function toggleWatch(watch: TaskWatch, action: 'stop' | 'resume'): Promise<void> {
-    if (updatingWatchId) return;
-    updatingWatchId = watch.id;
-    error = null;
-    try {
-      const client = apiClient.withProject(projectId);
-      const result =
-        action === 'stop'
-          ? await stopTaskWatch(client, task.id, watch.id)
-          : await resumeTaskWatch(client, task.id, watch.id);
-      watches = untrack(() => watches).map((candidate) =>
-        candidate.id === result.watch.id ? result.watch : candidate,
-      );
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not update the watch.';
-    } finally {
-      updatingWatchId = null;
-    }
+  async function submitComment(body: string, images: readonly File[] = []): Promise<void> {
+    const result = await addAgentTaskComment(
+      apiClient.withProject(projectId),
+      task.id,
+      body,
+      images,
+    );
+    closeCommentComposer();
+    task = result.task;
+    comments = [...untrack(() => comments), result.comment];
+    void invalidate('provon:tasks');
   }
 </script>
 
-<div class="flex w-full min-w-0 flex-col gap-6">
-  <header class="flex flex-col gap-3">
-    <div class="flex min-w-0 items-center gap-2.5">
-      <Button
-        href={workspaceProjectRoutes.tasks(projectSlug)}
-        variant="ghost"
-        size="icon"
-        class="size-8 shrink-0 rounded-full text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-        aria-label="Back to tasks"
-        title="Back to tasks"
-      >
-        <ChevronLeft class="size-4" />
-      </Button>
-      <span
-        class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground"
-      >
-        <ListTodo class="size-4" aria-hidden="true" />
-      </span>
-      <div class="flex min-w-0 flex-1 items-center gap-2">
-        <h1 class="min-w-0 truncate text-title-lg font-medium tracking-tight-title text-foreground">
-          {promptExcerpt(task.prompt, 120) || 'Task'}
-        </h1>
-        <TaskStageBadge stage={task.stage} />
-        {#if isAgentTaskCanceling(task)}
-          <Badge variant="outline" class="hidden shrink-0 text-muted-foreground sm:inline-flex">
-            <span class="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
-            Cancellation requested
-          </Badge>
-        {/if}
-      </div>
-      {#if canCancel}
+{#snippet sidePanel()}
+  <div class="flex min-h-0 flex-1 flex-col">
+    <div class="flex shrink-0 items-center justify-between gap-2 px-4" data-window-chrome-row>
+      <h2 class="m-0 min-w-0 truncate whitespace-nowrap text-label font-medium text-muted-foreground">
+        Task thread
+      </h2>
+      {#if !commentOpen}
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
-          class="shrink-0 gap-1.5"
-          disabled={canceling || Boolean(task.latest_run?.cancel_requested_at)}
-          onclick={() => void cancel()}
+          class="h-7 shrink-0 gap-1.5 px-2 text-caption text-muted-foreground hover:text-foreground"
+          onclick={openCommentComposer}
         >
-          {#if canceling}
-            <Spinner class="size-3.5" />
-          {:else}
-            <CircleStop class="size-3.5" />
-          {/if}
-          {task.latest_run?.cancel_requested_at ? 'Cancelling…' : 'Cancel task'}
-        </Button>
-      {/if}
-    </div>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-caption text-muted-foreground">
-      <span class="tabular-nums">Created {formatTaskTimestamp(task.created_at)}</span>
-      {#if task.stage === 'accepted' && task.accepted_at}
-        <span class="tabular-nums">Accepted {formatTaskTimestamp(task.accepted_at)}</span>
-      {/if}
-      <span class="inline-flex min-w-0 items-center gap-1.5" title={sourceFolderTitle}>
-        <Folder class="size-3.5 shrink-0" aria-hidden="true" />
-        <span class="break-all">
-          {primarySourceFolder ? taskSourceFolderLabel(primarySourceFolder.path) : 'No source folders'}
-          {#if sourceFolders.length > 1}
-            <span class="text-muted-foreground"> +{sourceFolders.length - 1}</span>
-          {/if}
-          {#if baseCommit}
-            <span class="font-mono" title={baseCommit}> · {baseCommit.slice(0, 7)}</span>
-          {/if}
-        </span>
-      </span>
-      {#if selectedRun}
-        <span class="inline-flex items-center gap-1.5" title={agentLabel}>
-          <AgentIcon agent={selectedRun.agent} class="size-3.5" />
-          {#if runner}
-            <span>{runner.device_name}</span>
-          {/if}
-        </span>
-        {#if modelLabel}
-          <span class="inline-flex items-center gap-1.5">
-            <Cpu class="size-3.5" aria-hidden="true" />
-            {modelLabel}{selectedRun.reasoning_effort ? ` (${selectedRun.reasoning_effort})` : ''}
-          </span>
-        {/if}
-        {#if selectedSessionId}
-          <span class="inline-flex items-center gap-1.5" title={selectedSessionId}>
-            Session <span class="font-mono">{selectedSessionId.slice(0, 8)}</span>
-          </span>
-        {/if}
-      {/if}
-    </div>
-  </header>
-
-  {#if error}
-    <div
-      class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
-      role="alert"
-    >
-      <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <span class="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{error}</span>
-    </div>
-  {/if}
-
-  {#if task.stage === 'waiting'}
-    <div
-      class="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3 text-label"
-      role="status"
-    >
-      <WifiOff class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span class="text-foreground">
-        {task.wait_note ?? 'Waiting for the next step before this task can continue.'}
-      </span>
-    </div>
-  {/if}
-
-  {#if blocker}
-    <section
-      id="task-blocker"
-      class="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
-      aria-labelledby="task-blocker-title"
-    >
-      <div class="flex items-start gap-2.5">
-        <CircleAlert class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <div class="min-w-0" aria-live="polite">
-          <h2 id="task-blocker-title" class="m-0 text-body font-semibold text-foreground">{blocker.title}</h2>
-          <p class="m-0 mt-1 text-label text-muted-foreground">
-            {#if blocker.localCommit}
-              The runner last saw local commit <code>{blocker.localCommit.slice(0, 12)}</code>.
-              {#if blocker.sessionRecorded}The agent session was recorded.{/if}
-            {:else if blocker.sessionRecorded}
-              The agent session was recorded. No new local commit was confirmed.
-            {:else}
-              The runner did not report a checkpoint. Check the workspace for existing changes.
-            {/if}
-          </p>
-          <p class="m-0 mt-1 text-label text-foreground">{blocker.nextStep}</p>
-        </div>
-      </div>
-      {#if task.open_question}
-        <div class="min-w-0 rounded-md bg-muted px-3 py-2">
-          <p class="m-0 mt-1 whitespace-pre-wrap break-words text-body text-foreground [overflow-wrap:anywhere]">
-            {task.open_question.text}
-          </p>
-        </div>
-        <Textarea
-          bind:value={answerDraft}
-          rows={2}
-          aria-label="Answer the question"
-          placeholder="Answer the agent so it can continue…"
-          class="min-h-16"
-        />
-        <div class="flex justify-end">
-          <Button
-            size="sm"
-            class="gap-1.5"
-            disabled={!answerDraft.trim() || answering}
-            onclick={() => void submitAnswer()}
-          >
-            {#if answering}
-              <Spinner class="size-3.5" />
-            {:else}
-              <Send class="size-3.5" />
-            {/if}
-            Answer and continue
-          </Button>
-        </div>
-      {:else if task.stage === 'needs_you'}
-        <Textarea
-          bind:value={continueDraft}
-          rows={2}
-          aria-label="Note for the next run"
-          placeholder="Optional note for the next run…"
-          class="min-h-16"
-        />
-        <div class="flex justify-end">
-          <Button
-            size="sm"
-            class="gap-1.5"
-            disabled={continuing}
-            onclick={() => void submitContinue()}
-          >
-            {#if continuing}
-              <Spinner class="size-3.5" />
-            {:else}
-              <RotateCcw class="size-3.5" />
-            {/if}
-            Continue task
-          </Button>
-        </div>
-      {/if}
-    </section>
-  {/if}
-
-  {#if task.stage === 'review'}
-    <section
-      class="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
-      aria-label="Review the result"
-    >
-      <div class="flex flex-wrap items-center justify-end gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={rejecting || accepting}
-          onclick={() => (changeRequestOpen = !changeRequestOpen)}
-        >
-          Request changes
-        </Button>
-        <Button size="sm" class="gap-1.5" disabled={accepting || rejecting} onclick={() => void accept()}>
-          {#if accepting}
-            <Spinner class="size-3.5" />
-          {:else}
-            <Check class="size-3.5" />
-          {/if}
-          Accept
-        </Button>
-      </div>
-      {#if changeRequestOpen}
-        <div class="flex flex-col gap-2">
-          <Textarea
-            bind:value={changeRequestDraft}
-            rows={2}
-            aria-label="Requested changes"
-            placeholder="What should the next run change?"
-            class="min-h-16"
-          />
-          <div class="flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={rejecting}
-              onclick={() => {
-                changeRequestOpen = false;
-                changeRequestDraft = '';
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              class="gap-1.5"
-              disabled={!changeRequestDraft.trim() || rejecting}
-              onclick={() => void requestChanges()}
-            >
-              {#if rejecting}
-                <Spinner class="size-3.5" />
-              {/if}
-              Send request
-            </Button>
-          </div>
-        </div>
-      {/if}
-    </section>
-  {/if}
-
-  {#if runs.length > 1}
-    <div class="flex flex-wrap items-center gap-1" aria-label="Runs">
-      {#each runs as run, index (run.id)}
-        <button
-          type="button"
-          class={presetViewTabClass(selectedRun?.id === run.id)}
-          onclick={() => void selectRun(run.id === task.latest_run?.id ? null : run.id)}
-        >
-          <span>Run {index + 1}</span>
-          <span class="text-caption font-normal text-muted-foreground">
-            {AGENT_TASK_RUN_STATUS_LABELS[run.status]}
-            {#if run.resume_session_id}
-              · resumed
-            {/if}
-            {#if run.id === task.latest_run?.id}
-              · latest
-            {/if}
-          </span>
-        </button>
-      {/each}
-    </div>
-  {/if}
-
-  <section
-    class="flex flex-col gap-4 rounded-lg border border-border bg-card p-4"
-    aria-label="Task run"
-  >
-    <TaskUserMessage prompt={task.prompt} at={task.created_at} />
-
-    {#if showProcessHeader}
-      <button
-        type="button"
-        class={cn(
-          'inline-flex w-fit items-center gap-1 border-0 bg-transparent p-0 text-left text-label text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
-          processFoldable && 'cursor-pointer hover:text-foreground',
-          !processFoldable && 'cursor-default',
-        )}
-        disabled={!processFoldable}
-        aria-expanded={processFoldable ? !processFolded : undefined}
-        onclick={() => {
-          if (processFoldable) processExpanded = !processExpanded;
-        }}
-      >
-        <span>{processHeaderLabel}</span>
-        {#if processFoldable}
-          <ChevronDown
-            class={cn('size-3.5 shrink-0 transition-transform', !processFolded && 'rotate-180')}
-            aria-hidden="true"
-          />
-        {/if}
-      </button>
-    {/if}
-
-    {#if visibleItems.length > 0}
-      <div class="flex flex-col">
-        {#each visibleItems as item (item.id)}
-          {#if item.kind === 'reasoning'}
-            <div class="mt-1 first:mt-0">
-              <TaskReasoningRow
-                text={item.text}
-                running={selectedRun?.status === 'running' && lastItemId === item.id}
-              />
-            </div>
-          {:else if item.kind === 'tool'}
-            <div class="mt-1 first:mt-0">
-              <TaskToolRow {item} />
-            </div>
-          {:else if item.kind === 'text'}
-            <div class="mt-3 first:mt-0">
-              <TaskMarkdown text={item.text} />
-            </div>
-          {:else if item.kind === 'error'}
-            {#if !(selectedRun?.status === 'failed' && failureMessage && failureMessage === item.message)}
-              <div
-                class="mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
-                role="alert"
-              >
-                <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span class="min-w-0 whitespace-pre-wrap break-words">{item.message}</span>
-              </div>
-            {/if}
-          {/if}
-        {/each}
-      </div>
-    {/if}
-
-    {#if active && selectedRun}
-      <TaskRunningStatus run={selectedRun} />
-    {/if}
-
-    {#if noMessages}
-      <p class="m-0 text-label text-muted-foreground">This run reported no messages.</p>
-    {/if}
-
-    {#if selectedRun?.status === 'failed'}
-      <div
-        class="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive-muted p-3 text-label text-destructive-muted-foreground"
-        role="alert"
-      >
-        <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <div class="min-w-0">
-          <p class="m-0 font-medium">
-            {agentTaskFailureLabel(selectedRun.failure_reason) ?? 'Run failed'}
-          </p>
-          {#if failureMessage}
-            <p class="m-0 mt-0.5 break-words text-caption">{failureMessage}</p>
-          {/if}
-        </div>
-      </div>
-    {/if}
-
-    {#if transcript.changes && transcript.changes.files.length > 0}
-      <TaskChangesCard changes={transcript.changes} />
-    {/if}
-
-    {#if selectedRun?.status === 'completed'}
-      <TaskTurnActions
-        text={transcript.finalText}
-        usage={transcript.usage}
-        {modelLabel}
-        at={selectedRun.completed_at}
-      />
-    {/if}
-  </section>
-
-  {#if transcript.todos && transcript.todos.length > 0}
-    <TaskTodoDock todos={transcript.todos} />
-  {/if}
-
-  <section class="flex flex-col gap-3" aria-label="Task thread">
-    <h2 class="text-title font-medium">Task thread</h2>
-    {#if threadItems.length > 0}
-      <ul class="m-0 list-none overflow-hidden rounded-lg border border-border bg-card p-0">
-        {#each threadItems as entry (entry.id)}
-          <li class="border-b border-border-subtle px-3.5 py-2.5 last:border-b-0">
-            {#if entry.kind === 'question'}
-              <div class="flex items-center justify-between gap-2 text-caption text-muted-foreground">
-                <span class="font-medium text-foreground">Agent question</span>
-                <span class="tabular-nums">{formatMessageClock(entry.at)}</span>
-              </div>
-              <p class="m-0 mt-1 whitespace-pre-wrap break-words text-body text-foreground [overflow-wrap:anywhere]">
-                {entry.body}
-              </p>
-              {#if entry.answerStatus === 'answered' && entry.answer}
-                <p class="m-0 mt-2 whitespace-pre-wrap break-words rounded-md bg-muted/50 px-2.5 py-1.5 text-label text-foreground [overflow-wrap:anywhere]">
-                  <span class="font-medium text-muted-foreground">
-                    {entry.answeredByType === 'provon' ? 'Provon answer (automatic):' : 'Team answer:'}
-                  </span>
-                  {entry.answer}
-                </p>
-                {#if entry.answeredByType === 'provon'}
-                  <div class="mt-1.5 flex flex-wrap items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="h-7 px-2 text-caption"
-                      onclick={() => void toggleQuestionBasis(entry.id)}
-                    >
-                      {basisOpen[entry.id] ? 'Hide basis' : 'Why?'}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="h-7 px-2 text-caption"
-                      onclick={() => startQuestionOverride(entry.id)}
-                    >
-                      Change answer
-                    </Button>
-                  </div>
-                  {#if basisOpen[entry.id]}
-                    {@const ledger = questionBasis[entry.id] ?? null}
-                    <div class="mt-1.5 rounded-md border border-border-subtle bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">
-                      {#if ledger}
-                        {#if ledger.answer_confidence !== null}
-                          <p class="m-0">Confidence {Math.round(ledger.answer_confidence * 100)}%</p>
-                        {/if}
-                        {#if ledger.answer_evidence.length > 0}
-                          <ul class="m-0 mt-1 list-none space-y-1 p-0">
-                            {#each ledger.answer_evidence as evidence}
-                              <li>
-                                <span class="font-medium text-foreground">
-                                  {evidence.kind}{evidence.label ? ` · ${evidence.label}` : ''}:
-                                </span>
-                                {evidence.excerpt}
-                              </li>
-                            {/each}
-                          </ul>
-                        {:else}
-                          <p class="m-0 mt-1">No basis was recorded for this answer.</p>
-                        {/if}
-                      {:else}
-                        <p class="m-0">No question record was found for this answer.</p>
-                      {/if}
-                    </div>
-                  {/if}
-                  {#if overridingQuestionId === entry.id}
-                    <div class="mt-2 flex flex-col gap-2">
-                      <Textarea
-                        bind:value={overrideDraft}
-                        rows={2}
-                        aria-label="Correct the automatic answer"
-                        placeholder="Write the answer the team would give…"
-                        class="min-h-16"
-                      />
-                      <div class="flex justify-end gap-2">
-                        <Button variant="ghost" size="sm" onclick={cancelQuestionOverride}>
-                          Cancel
-                        </Button>
-                        <Button
-                          size="sm"
-                          disabled={!overrideDraft.trim() || overrideBusy}
-                          onclick={() => void submitQuestionOverride(entry.id)}
-                        >
-                          {#if overrideBusy}
-                            <Spinner class="size-3.5" />
-                          {/if}
-                          Save corrected answer
-                        </Button>
-                      </div>
-                    </div>
-                  {/if}
-                {/if}
-              {:else if entry.answerStatus === 'withdrawn'}
-                <p class="m-0 mt-1 text-caption text-muted-foreground">Replaced by a newer question.</p>
-              {/if}
-            {:else}
-              <div class="flex items-center justify-between gap-2 text-caption text-muted-foreground">
-                <span class="font-medium text-foreground">
-                  {entry.kind === 'rejection' ? 'Requested changes' : 'Comment'}
-                  <span class="font-normal text-muted-foreground" title={entry.authorId}>
-                    · {threadAuthor(entry)}
-                  </span>
-                </span>
-                <span class="tabular-nums">{formatMessageClock(entry.at)}</span>
-              </div>
-              <p class="m-0 mt-1 whitespace-pre-wrap break-words text-body text-foreground [overflow-wrap:anywhere]">
-                {entry.body}
-              </p>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <div class="flex flex-col gap-2">
-      <Textarea
-        bind:value={commentDraft}
-        rows={2}
-        aria-label="Add a comment"
-        placeholder="Add a comment for the team or the next run…"
-        class="min-h-16"
-      />
-      <div class="flex justify-end">
-        <Button
-          variant="outline"
-          size="sm"
-          class="gap-1.5"
-          disabled={!commentDraft.trim() || commenting}
-          onclick={() => void submitComment()}
-        >
-          {#if commenting}
-            <Spinner class="size-3.5" />
-          {:else}
-            <Send class="size-3.5" />
-          {/if}
+          <MessageCirclePlus class="size-3.5" />
           Add comment
         </Button>
-      </div>
+      {/if}
     </div>
-  </section>
 
-  <section class="flex flex-col gap-3" aria-label="Pull requests">
-    <h2 class="text-title font-medium">Pull requests</h2>
-    {#if watches.length > 0}
-      <ul class="m-0 flex list-none flex-col gap-2 p-0">
-        {#each watches as watch (watch.id)}
-          <li class="rounded-lg border border-border bg-card px-3.5 py-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <a
-                href={`https://github.com/${watch.repo}/pull/${watch.number}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-1.5 text-body font-medium text-foreground underline-offset-2 hover:underline"
-              >
-                <GitPullRequest class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {watch.repo}#{watch.number}
-              </a>
-              <div class="flex shrink-0 items-center gap-2">
-                <Badge variant="outline" class="text-muted-foreground">
-                  <span
-                    class={cn('size-1.5 shrink-0 rounded-full', watchStatusDotClass(watch.status))}
-                    aria-hidden="true"
-                  ></span>
-                  {watchStatusLabel(watch.status)}
-                </Badge>
-                {#if watch.status === 'paused' || watch.status === 'stopped'}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={updatingWatchId === watch.id}
-                    onclick={() => void toggleWatch(watch, 'resume')}
-                  >
-                    Resume
-                  </Button>
-                {/if}
-                {#if watch.status === 'watching' || watch.status === 'paused'}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={updatingWatchId === watch.id}
-                    onclick={() => void toggleWatch(watch, 'stop')}
-                  >
-                    Stop
-                  </Button>
-                {/if}
-              </div>
-            </div>
-            <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
-              <span>Fix cycles {watch.fix_cycles}/{TASK_WATCH_MAX_FIX_CYCLES}</span>
-              <span>Comment wakes {watch.comment_wakes}/{TASK_WATCH_MAX_COMMENT_WAKES}</span>
-              {#if watch.head_sha}
-                <span class="font-mono">{watch.head_sha.slice(0, 7)}</span>
+    <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4" data-slot="task-detail-side-scroll">
+      {#if threadItems.length > 0}
+        <ul class="m-0 flex list-none flex-col gap-4 p-0">
+          {#each threadItems as entry (entry.id)}
+            <li class="group flex items-start gap-3">
+              {#if entry.kind === 'question'}
+                <span
+                  class="flex size-8 shrink-0 items-center justify-center rounded-full bg-info-muted text-info-muted-foreground"
+                  aria-hidden="true"
+                >
+                  <Sparkles class="size-4" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex min-w-0 items-start justify-between gap-2">
+                    <div class="flex min-w-0 items-baseline gap-2">
+                      <span class="min-w-0 truncate text-label font-medium text-foreground">
+                        Agent question
+                      </span>
+                      <time
+                        class="shrink-0 whitespace-nowrap text-caption tabular-nums text-muted-foreground"
+                        datetime={new Date(entry.at).toISOString()}
+                        title={formatTaskTimestamp(entry.at)}
+                      >
+                        {formatMessageClock(entry.at)}
+                      </time>
+                    </div>
+                    <div class="-mr-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                      <TaskCopyButton text={entry.body} label="Copy question" />
+                    </div>
+                  </div>
+                  <p class="m-0 mt-0.5 whitespace-pre-wrap break-words text-body leading-body text-foreground [overflow-wrap:anywhere]">
+                    <TaskMentionText text={entry.body} {members} />
+                  </p>
+                  {#if entry.answerStatus === 'answered' && (entry.answer || entry.answerAttachments.length > 0)}
+                    <div class="mt-2 border-l-2 border-border pl-2.5">
+                      <p class="m-0 text-caption font-medium text-muted-foreground">
+                        {entry.answeredByType === 'provon'
+                          ? 'Provon answered automatically'
+                          : `${taskThreadAuthor(entry.answeredByType ?? 'user', entry.answeredById ?? '', members).label} answered`}
+                      </p>
+                      {#if entry.answer}
+                        <p class="m-0 mt-0.5 whitespace-pre-wrap break-words text-label leading-[1.4] text-foreground [overflow-wrap:anywhere]">
+                          <TaskMentionText text={entry.answer} {members} />
+                        </p>
+                      {/if}
+                      <TaskAttachmentGallery
+                        class="mt-1.5"
+                        {projectId}
+                        taskId={task.id}
+                        attachments={entry.answerAttachments}
+                      />
+                    </div>
+                    {#if entry.answeredByType === 'provon'}
+                      <div class="mt-1 flex flex-wrap items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="h-7 px-2 text-caption"
+                          onclick={() => void toggleQuestionBasis(entry.id)}
+                        >
+                          {basisOpen[entry.id] ? 'Hide basis' : 'Why?'}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="h-7 px-2 text-caption"
+                          onclick={() => startQuestionOverride(entry.id)}
+                        >
+                          Change answer
+                        </Button>
+                      </div>
+                      {#if basisOpen[entry.id]}
+                        {@const ledger = questionBasis[entry.id] ?? null}
+                        <div class="mt-1.5 rounded-md border border-border-subtle bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">
+                          {#if ledger}
+                            {#if ledger.answer_confidence !== null}
+                              <p class="m-0">Confidence {Math.round(ledger.answer_confidence * 100)}%</p>
+                            {/if}
+                            {#if ledger.answer_evidence.length > 0}
+                              <ul class="m-0 mt-1 list-none space-y-1 p-0">
+                                {#each ledger.answer_evidence as evidence}
+                                  <li>
+                                    <span class="font-medium text-foreground">
+                                      {evidence.kind}{evidence.label ? ` · ${evidence.label}` : ''}:
+                                    </span>
+                                    {evidence.excerpt}
+                                  </li>
+                                {/each}
+                              </ul>
+                            {:else}
+                              <p class="m-0 mt-1">No basis was recorded for this answer.</p>
+                            {/if}
+                          {:else}
+                            <p class="m-0">No question record was found for this answer.</p>
+                          {/if}
+                        </div>
+                      {/if}
+                      {#if overridingQuestionId === entry.id}
+                        <div class="mt-2 flex flex-col gap-2">
+                          <Textarea
+                            bind:value={overrideDraft}
+                            rows={2}
+                            aria-label="Correct the automatic answer"
+                            placeholder="Write the answer the team would give…"
+                            class="min-h-16"
+                          />
+                          <div class="flex justify-end gap-2">
+                            <Button variant="ghost" size="sm" onclick={cancelQuestionOverride}>
+                              Cancel
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={!overrideDraft.trim() || overrideBusy}
+                              onclick={() => void submitQuestionOverride(entry.id)}
+                            >
+                              {#if overrideBusy}
+                                <Spinner class="size-3.5" />
+                              {/if}
+                              Save corrected answer
+                            </Button>
+                          </div>
+                        </div>
+                      {/if}
+                    {/if}
+                  {:else if entry.answerStatus === 'withdrawn'}
+                    <p class="m-0 mt-1 text-caption text-muted-foreground">Replaced by a newer question.</p>
+                  {/if}
+                </div>
+              {:else}
+                {@const author = taskThreadAuthor(entry.authorType, entry.authorId, members)}
+                <span
+                  class={cn(
+                    'flex size-8 shrink-0 items-center justify-center rounded-full text-caption font-medium',
+                    identityTileClass(entry.authorId || entry.id),
+                  )}
+                  aria-hidden="true"
+                  title={author.detail}
+                >
+                  {author.initials}
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex min-w-0 items-start justify-between gap-2">
+                    <div class="flex min-w-0 items-baseline gap-2">
+                      <span
+                        class="min-w-0 truncate text-label font-medium text-foreground"
+                        title={author.detail}
+                      >
+                        {author.label}
+                      </span>
+                      <time
+                        class="shrink-0 whitespace-nowrap text-caption tabular-nums text-muted-foreground"
+                        datetime={new Date(entry.at).toISOString()}
+                        title={formatTaskTimestamp(entry.at)}
+                      >
+                        {formatMessageClock(entry.at)}
+                      </time>
+                    </div>
+                    <div class="-mr-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                      <button
+                        type="button"
+                        class="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+                        aria-label={`Reply to ${author.label}`}
+                        title={`Reply to ${author.label}`}
+                        onclick={() => replyToComment(entry)}
+                      >
+                        <CornerUpLeft class="size-3.5" aria-hidden="true" />
+                      </button>
+                      {#if entry.body.trim().length > 0}
+                        <TaskCopyButton text={entry.body} label="Copy comment" />
+                      {/if}
+                    </div>
+                  </div>
+                  {#if entry.kind === 'rejection'}
+                    <span
+                      class="mt-1 inline-flex h-5 w-fit shrink-0 items-center whitespace-nowrap rounded-full bg-warning-muted px-2 text-micro font-medium leading-none text-warning-muted-foreground"
+                    >
+                      Requested changes
+                    </span>
+                  {/if}
+                  {#if entry.body.trim().length > 0}
+                    <p class="m-0 mt-0.5 whitespace-pre-wrap break-words text-body leading-body text-foreground [overflow-wrap:anywhere]">
+                      <TaskMentionText text={entry.body} {members} />
+                    </p>
+                  {/if}
+                  <TaskAttachmentGallery
+                    class="mt-2"
+                    {projectId}
+                    taskId={task.id}
+                    attachments={entry.attachments}
+                  />
+                </div>
               {/if}
-            </div>
-            {#if watch.status === 'paused' && watch.paused_reason}
-              <p class="m-0 mt-1.5 whitespace-pre-wrap break-words text-label text-foreground [overflow-wrap:anywhere]">
-                {taskWatchPauseNote(watch, watch.paused_reason)}
-              </p>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <form
-      class="flex flex-wrap items-center gap-2"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void addWatch();
-      }}
-    >
-      <Input
-        aria-label="Repository"
-        placeholder="owner/repo"
-        bind:value={watchRepo}
-        class="h-8 w-44 font-mono text-label"
-      />
-      <span class="text-label text-muted-foreground">#</span>
-      <Input
-        inputmode="numeric"
-        aria-label="Pull request number"
-        placeholder="123"
-        bind:value={watchNumber}
-        class="h-8 w-24 font-mono text-label"
-      />
-      <Button
-        type="submit"
-        variant="outline"
-        size="sm"
-        class="h-8"
-        disabled={!watchRepo.trim() || !watchNumber.trim() || watchingBusy}
-      >
-        Watch pull request
-      </Button>
-    </form>
-    {#if watchEvents.length > 0}
-      <div class="flex flex-col gap-1.5">
-        <h3 class="m-0 text-caption font-medium text-muted-foreground">
-          Recent activity
-        </h3>
-        <ul class="m-0 flex list-none flex-col gap-1 p-0">
-          {#each watchEvents as event (event.id)}
-            <li class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-caption text-muted-foreground">
-              <span class="min-w-0 flex-1 break-words text-foreground [overflow-wrap:anywhere]">
-                {watchDecisionLabel(event.decision)} · {event.action} · {event.reason}
-                <span class="text-muted-foreground"> · {event.repo}#{event.number}</span>
-                {#if event.detail}
-                  <span class="block truncate text-muted-foreground" title={event.detail}>{event.detail}</span>
-                {/if}
-              </span>
-              <span class="tabular-nums">{formatMessageClock(event.received_at)}</span>
             </li>
           {/each}
         </ul>
+      {:else if !commentOpen}
+        <div class="flex flex-col items-center px-4 py-10 text-center">
+          <MessageCirclePlus class="size-5 text-muted-foreground/60" aria-hidden="true" />
+          <p class="m-0 mt-2 text-label font-medium text-foreground">No comments yet</p>
+          <p class="m-0 mt-1 text-caption leading-4 text-muted-foreground">
+            Leave feedback for the team or mention someone with @.
+          </p>
+        </div>
+      {/if}
+    </div>
+
+    {#if commentOpen}
+      <div class="shrink-0 px-4 pt-2 pb-4">
+        {#key composerNonce}
+          <TaskCommentComposer
+            {members}
+            initialText={replyTarget ? `@${replyTarget.label} ` : ''}
+            submitLabel={replyTarget ? 'Reply' : 'Send'}
+            onSubmit={submitComment}
+            onCancel={closeCommentComposer}
+          />
+        {/key}
       </div>
     {/if}
-  </section>
+  </div>
+{/snippet}
+
+<div
+  class="flex h-full min-h-0 w-full min-w-0 bg-card"
+  bind:clientWidth={detailContainerWidth}
+>
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+  <header class="flex shrink-0 flex-col border-b border-border-subtle">
+    <div
+      class="flex min-w-0 items-center gap-2 px-4 pt-3 pb-1.5 sm:px-5"
+      data-window-chrome-leading
+      data-window-chrome-row
+    >
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <h1 class="min-w-0 truncate whitespace-nowrap text-subhead font-medium text-foreground">
+          {promptExcerpt(task.prompt, 120) || 'Task'}
+        </h1>
+        {#if isAgentTaskCanceling(task)}
+          <span class="hidden shrink-0 items-center gap-1.5 text-caption text-muted-foreground sm:inline-flex">
+            <span class="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
+            Cancelling…
+          </span>
+        {/if}
+      </div>
+      <div class="flex shrink-0 items-center gap-0.5">
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                variant="ghost"
+                size="icon-sm"
+                class="text-muted-foreground hover:text-foreground"
+                aria-label="Task actions and details"
+                title="Task actions and details"
+              >
+                <MoreHorizontal class="size-4" />
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" sideOffset={6} class="z-(--z-popover) w-72">
+            {#if runs.length > 1}
+              <DropdownMenu.Label class="text-caption text-muted-foreground">Runs</DropdownMenu.Label>
+              {#each runs as run, index (run.id)}
+                <DropdownMenu.Item
+                  class="cursor-pointer rounded-md text-label"
+                  onclick={() => void selectRun(run.id === task.latest_run?.id ? null : run.id)}
+                >
+                  <span class="flex w-full min-w-0 items-center justify-between gap-2">
+                    <span class="min-w-0 truncate">
+                      Run {index + 1} · {AGENT_TASK_RUN_STATUS_LABELS[run.status]}
+                      {run.id === task.latest_run?.id ? ' · latest' : ''}
+                      {run.resume_session_id ? ' · resumed' : ''}
+                    </span>
+                    {#if run.id === selectedRun?.id}
+                      <Check class="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
+                    {/if}
+                  </span>
+                </DropdownMenu.Item>
+              {/each}
+              <DropdownMenu.Separator />
+            {/if}
+            {#if canCancel}
+              <DropdownMenu.Item
+                class="cursor-pointer rounded-md text-label text-destructive"
+                disabled={canceling || Boolean(task.latest_run?.cancel_requested_at)}
+                onclick={() => void cancel()}
+              >
+                {#if canceling}
+                  <Spinner class="size-3.5" />
+                {:else}
+                  <CircleStop class="size-3.5" />
+                {/if}
+                <span>{task.latest_run?.cancel_requested_at ? 'Cancelling…' : 'Cancel task'}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator />
+            {/if}
+            <div class="flex flex-col gap-1.5 px-1 py-1.5 text-caption">
+              <div class="flex items-start justify-between gap-3">
+                <span class="shrink-0 text-muted-foreground">Created</span>
+                <span class="min-w-0 text-right text-foreground tabular-nums">
+                  {formatTaskTimestamp(task.created_at)}
+                </span>
+              </div>
+              {#if task.stage === 'accepted' && task.accepted_at}
+                <div class="flex items-start justify-between gap-3">
+                  <span class="shrink-0 text-muted-foreground">Accepted</span>
+                  <span class="min-w-0 text-right text-foreground tabular-nums">
+                    {formatTaskTimestamp(task.accepted_at)}
+                  </span>
+                </div>
+              {/if}
+              <div class="flex items-start justify-between gap-3">
+                <span class="shrink-0 text-muted-foreground">Folder</span>
+                <span class="min-w-0 truncate text-right text-foreground" title={sourceFolderTitle}>
+                  {primarySourceFolder ? taskSourceFolderLabel(primarySourceFolder.path) : 'No source folders'}
+                  {#if sourceFolders.length > 1}
+                    <span class="text-muted-foreground"> +{sourceFolders.length - 1}</span>
+                  {/if}
+                  {#if baseCommit}
+                    <span class="font-mono"> · {baseCommit.slice(0, 7)}</span>
+                  {/if}
+                </span>
+              </div>
+              {#if selectedRun}
+                <div class="flex items-start justify-between gap-3">
+                  <span class="shrink-0 text-muted-foreground">Agent</span>
+                  <span class="flex min-w-0 items-center justify-end gap-1.5 text-right text-foreground">
+                    <AgentIcon agent={selectedRun.agent} class="size-3.5 shrink-0" />
+                    <span class="min-w-0 truncate" title={agentLabel}>
+                      {agentLabel}{#if runner}<span class="text-muted-foreground"> · {runner.device_name}</span>{/if}
+                    </span>
+                  </span>
+                </div>
+                {#if modelLabel}
+                  <div class="flex items-start justify-between gap-3">
+                    <span class="shrink-0 text-muted-foreground">Model</span>
+                    <span class="min-w-0 truncate text-right text-foreground">
+                      {modelLabel}{selectedRun.reasoning_effort ? ` (${selectedRun.reasoning_effort})` : ''}
+                    </span>
+                  </div>
+                {/if}
+                {#if selectedSessionId}
+                  <div class="flex items-start justify-between gap-3">
+                    <span class="shrink-0 text-muted-foreground">Agent session ID</span>
+                    <span class="min-w-0 truncate text-right font-mono text-foreground" title={selectedSessionId}>
+                      {selectedSessionId}
+                    </span>
+                  </div>
+                {/if}
+              {/if}
+            </div>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="rounded-md {sidePanelOpen
+            ? 'bg-foreground/[0.06] text-foreground'
+            : 'text-muted-foreground'} hover:text-foreground"
+          aria-label={sidePanelOpen ? 'Hide task details' : 'Show task details'}
+          aria-pressed={sidePanelOpen}
+          title={sidePanelOpen ? 'Hide task details' : 'Show task details'}
+          onclick={() => (sidePanelPreference = !sidePanelOpen)}
+        >
+          <PanelRight class="size-4" />
+        </Button>
+      </div>
+    </div>
+    <div class="flex items-center gap-5 px-4 sm:px-5" role="tablist" aria-label="Task views">
+      {#each TASK_DETAIL_VIEWS as view (view.id)}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === view.id}
+          class={cn(
+            '-mb-px inline-flex h-9 items-center border-b-2 px-0 text-label font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
+            activeView === view.id
+              ? 'border-foreground text-foreground'
+              : 'border-transparent text-muted-foreground hover:text-foreground',
+          )}
+          onclick={() => selectView(view.id)}
+        >
+          {view.label}
+        </button>
+      {/each}
+    </div>
+  </header>
+
+  <div class="min-h-0 min-w-0 flex-1 overflow-hidden">
+    {#if activeView === 'chat'}
+      <div class="h-full overflow-y-auto overscroll-contain bg-card">
+        <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 pt-6 pb-12 sm:px-6">
+          <TaskUserMessage
+            {projectId}
+            taskId={task.id}
+            prompt={task.prompt}
+            at={task.created_at}
+            attachments={task.attachments}
+          />
+
+          {#if showProcessHeader}
+            <button
+              type="button"
+              class={cn(
+                'inline-flex w-fit items-center gap-1 border-0 bg-transparent p-0 text-left text-label text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
+                processFoldable && 'cursor-pointer hover:text-foreground',
+                !processFoldable && 'cursor-default',
+              )}
+              disabled={!processFoldable}
+              aria-expanded={processFoldable ? !processFolded : undefined}
+              onclick={() => {
+                if (processFoldable) processExpanded = !processExpanded;
+              }}
+            >
+              <span>{processHeaderLabel}</span>
+              {#if processFoldable}
+                <ChevronDown
+                  class={cn('size-3.5 shrink-0 transition-transform', !processFolded && 'rotate-180')}
+                  aria-hidden="true"
+                />
+              {/if}
+            </button>
+          {/if}
+
+          {#if visibleItems.length > 0}
+            <div class="flex flex-col">
+              {#each visibleItems as item (item.id)}
+                {#if item.kind === 'reasoning'}
+                  <div class="mt-1.5 first:mt-0">
+                    <TaskReasoningRow
+                      text={item.text}
+                      running={selectedRun?.status === 'running' && lastItemId === item.id}
+                    />
+                  </div>
+                {:else if item.kind === 'tool'}
+                  <div class="mt-1.5 first:mt-0">
+                    <TaskToolRow {item} />
+                  </div>
+                {:else if item.kind === 'text'}
+                  <div class="mt-4 first:mt-0">
+                    <TaskMarkdown text={item.text} />
+                  </div>
+                {:else if item.kind === 'error'}
+                  {#if !(selectedRun?.status === 'failed' && failureMessage && failureMessage === item.message)}
+                    <div
+                      class="mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
+                      role="alert"
+                    >
+                      <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      <span class="min-w-0 whitespace-pre-wrap break-words">{item.message}</span>
+                    </div>
+                  {/if}
+                {/if}
+              {/each}
+            </div>
+          {/if}
+
+          {#if active && selectedRun}
+            <TaskRunningStatus run={selectedRun} />
+          {/if}
+
+          {#if noMessages}
+            <p class="m-0 text-label text-muted-foreground">This run reported no messages.</p>
+          {/if}
+
+          {#if selectedRun?.status === 'failed' && !failureCoveredByAttention}
+            <div
+              class="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive-muted p-3 text-label text-destructive-muted-foreground"
+              role="alert"
+            >
+              <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <div class="min-w-0">
+                <p class="m-0 font-medium">
+                  {agentTaskFailureLabel(selectedRun.failure_reason) ?? 'Run failed'}
+                </p>
+                {#if failureMessage}
+                  <p class="m-0 mt-0.5 break-words text-caption">{failureMessage}</p>
+                {/if}
+              </div>
+            </div>
+          {/if}
+
+          {#if transcript.changes && transcript.changes.files.length > 0}
+            <TaskChangesCard changes={transcript.changes} />
+          {/if}
+
+          {#if selectedRun?.status === 'completed'}
+            <TaskTurnActions
+              text={transcript.finalText}
+              usage={transcript.usage}
+              {modelLabel}
+              at={selectedRun.completed_at}
+            />
+          {/if}
+
+          {#if transcript.todos && transcript.todos.length > 0}
+            <TaskTodoDock todos={transcript.todos} />
+          {/if}
+
+        </div>
+      </div>
+    {:else}
+      <TaskRunTracePanel
+        {projectId}
+        run={selectedRun}
+        sessionId={traceSessionId}
+        view={activeView === 'tree' ? 'tree' : 'trajectory'}
+      />
+    {/if}
+  </div>
+
+  {#if footerVisible}
+  <footer class="shrink-0 bg-card px-4 pt-2 pb-4 sm:px-6">
+    <div class="mx-auto flex w-full max-w-3xl flex-col gap-3">
+      {#if error}
+        <div
+          class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
+          role="alert"
+        >
+          <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span class="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{error}</span>
+        </div>
+      {/if}
+
+      {#if task.stage === 'waiting'}
+        <div
+          class="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3 text-label"
+          role="status"
+        >
+          <WifiOff class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span class="text-foreground">
+            {task.wait_note ?? 'Waiting for the next step before this task can continue.'}
+          </span>
+        </div>
+      {/if}
+
+      {#if attention}
+        <section
+          id="task-attention"
+          class="flex flex-col gap-2 rounded-xl border border-border bg-card px-3.5 py-3"
+          aria-labelledby="task-attention-title"
+        >
+          <div class="flex items-start gap-2.5">
+            <CircleAlert class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div class="min-w-0 flex-1" aria-live="polite">
+              <h2 id="task-attention-title" class="m-0 text-label font-semibold text-foreground">{attention.headline}</h2>
+              {#if attention.guidance}
+                <p class="m-0 mt-1 text-label text-foreground">{attention.guidance}</p>
+              {/if}
+              {#if attention.kind !== 'review'}
+                {#if attention.progress.length > 0}
+                  <p class="m-0 mt-1 text-caption text-muted-foreground">
+                    Last confirmed: {attention.progress
+                      .map((item) => `${item.label} ${item.value}`)
+                      .join(' · ')}{#if attention.continuesContext} · Continuing keeps the recorded context.{/if}
+                  </p>
+                {:else if attention.kind === 'unblock' || attention.kind === 'reconnect' || attention.kind === 'decide'}
+                  <p class="m-0 mt-1 text-caption text-muted-foreground">
+                    No confirmed progress reported.{#if attention.continuesContext} Continuing keeps the recorded context.{/if}
+                  </p>
+                {:else if attention.continuesContext}
+                  <p class="m-0 mt-1 text-caption text-muted-foreground">
+                    Continuing keeps the recorded context.
+                  </p>
+                {/if}
+              {/if}
+              {#if selectedRun?.status === 'failed' && selectedRun.id === latestRun?.id && failureMessage}
+                <details class="mt-2 text-caption text-muted-foreground">
+                  <summary class="cursor-pointer select-none hover:text-foreground">Error details</summary>
+                  <p class="m-0 mt-1 whitespace-pre-wrap break-words font-mono text-caption text-destructive-muted-foreground">{failureMessage}</p>
+                </details>
+              {/if}
+            </div>
+            {#if attention.kind === 'review'}
+              <Button
+                size="sm"
+                class="shrink-0 gap-1.5"
+                disabled={accepting || rejecting}
+                onclick={() => void accept()}
+              >
+                {#if accepting}
+                  <Spinner class="size-3.5" />
+                {:else}
+                  <Check class="size-3.5" />
+                {/if}
+                Accept
+              </Button>
+            {/if}
+          </div>
+          {#if task.open_question}
+            <div class="min-w-0 rounded-lg bg-muted px-3 py-2 text-label text-foreground">
+              <span class="font-medium text-muted-foreground">Agent question: </span>
+              <span class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{task.open_question.text}</span>
+            </div>
+          {/if}
+        </section>
+      {/if}
+
+      {#if showFollowUp}
+        <TaskFollowUpComposer
+          bind:value={followUpDraft}
+          placeholder={followUpPlaceholder}
+          busy={followUpBusy}
+          actionLabel={followUpActionLabel}
+          agent={composerAgent}
+          runnerName={latestRunner?.device_name ?? ''}
+          modelLabel={composerModelLabel ?? ''}
+          onSubmit={submitFollowUp}
+        />
+      {/if}
+    </div>
+  </footer>
+  {/if}
+  </div>
+
+  {#if sidePanelOpen}
+    <TaskColumnResizeHandle
+      width={renderedSidePanelWidth}
+      min={TASK_DETAIL_MIN_WIDTH}
+      max={sidePanelMaxWidth}
+      side="end"
+      label="Resize task details"
+      onResize={(width) => (sidePanelWidth = width)}
+      onCommit={(width) => saveTaskDetailWidth(width)}
+    />
+    <aside
+      class="flex min-h-0 shrink-0 flex-col bg-background"
+      style="width: {renderedSidePanelWidth}px"
+      aria-label="Task details"
+    >
+      {@render sidePanel()}
+    </aside>
+  {/if}
 </div>

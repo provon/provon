@@ -1,8 +1,6 @@
 import {
   MEMORY_CONTENT_MAX_LENGTH,
-  MEMORY_TITLE_MAX_LENGTH,
   normalizeMemoryTopics,
-  type MemoryKind,
   type MemoryRecord,
 } from '@provon/memory';
 import {
@@ -50,7 +48,6 @@ export function createQuestionMemorySource(memory: MemoryService): QuestionMemor
         kind: 'memory' as const,
         ref: record.id,
         excerpt: boundQuestionText(record.content, MAX_QUESTION_EVIDENCE_EXCERPT_LENGTH) ?? '',
-        label: record.kind,
       }));
     },
 
@@ -62,9 +59,7 @@ export function createQuestionMemorySource(memory: MemoryService): QuestionMemor
         {
           now,
           candidate: {
-            kind: inferQuestionAnswerMemoryKind(questionText, answer.text),
             content,
-            title: boundQuestionText(questionText, MEMORY_TITLE_MAX_LENGTH) ?? 'Team answer',
             topics: normalizeMemoryTopics(['questions']),
             confidence: 1,
             citations: [
@@ -83,7 +78,7 @@ export function createQuestionMemorySource(memory: MemoryService): QuestionMemor
 
 function memoryMatchScore(record: MemoryRecord, terms: readonly string[]): number {
   const haystack = record.content.normalize('NFKC').toLowerCase();
-  const extra = `${record.title ?? ''} ${record.topics.join(' ')}`.normalize('NFKC').toLowerCase();
+  const extra = record.topics.join(' ').normalize('NFKC').toLowerCase();
   let score = 0;
   for (const term of terms) {
     if (haystack.includes(term)) score += 2;
@@ -101,40 +96,4 @@ export function answerMemoryStatement(questionText: string, answerText: string):
   return statement.length > MEMORY_CONTENT_MAX_LENGTH
     ? statement.slice(0, MEMORY_CONTENT_MAX_LENGTH)
     : statement;
-}
-
-/**
- * Deterministic memory-kind classification for a human answer. Mirrors the
- * closed memory vocabulary; defaults to a project convention.
- */
-export function inferQuestionAnswerMemoryKind(
-  questionText: string,
-  answerText: string,
-): MemoryKind {
-  const text = `${questionText} ${answerText}`.toLowerCase();
-  if (/\b(prefer|preference|prefers|rather|favorite|favourite)\b/.test(text)) {
-    return 'user_preference';
-  }
-  if (
-    /\b(architecture|architectural|design|pattern|framework|library|database|orm|stack|approach|structure|trade-?off)\b/.test(
-      text,
-    )
-  ) {
-    return 'architecture_decision';
-  }
-  if (
-    /\b(run|command|install|build|test|lint|format|deploy|script|workflow|pipeline|step|release)\b/.test(
-      text,
-    )
-  ) {
-    return 'workflow';
-  }
-  if (
-    /\b(version|port|path|directory|folder|env|environment variable|node|python|os|machine|host|url|endpoint|sdk)\b/.test(
-      text,
-    )
-  ) {
-    return 'environment_fact';
-  }
-  return 'project_convention';
 }

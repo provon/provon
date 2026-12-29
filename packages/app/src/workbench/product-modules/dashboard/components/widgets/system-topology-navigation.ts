@@ -12,6 +12,9 @@ export function systemTopologyHref(
   projectSlug: string,
   destination: SystemTopologyDestination,
 ): string {
+  if (destination === 'traces') {
+    throw new Error('The traces topology node opens the Sessions drawer');
+  }
   if (destination === 'routing') {
     return workspaceProjectRoutes.models(projectSlug, {
       search: new URLSearchParams({ panel: 'routing' }),
@@ -21,7 +24,7 @@ export function systemTopologyHref(
   if (destination === 'providers') {
     return workspaceProjectRoutes.models(projectSlug);
   }
-  // The guardrail topology node opens the unified Rules page.
+  // The guardrail topology node opens the unified Rules settings section.
   if (destination === 'guardrails') {
     return workspaceProjectRoutes.rules(projectSlug);
   }

@@ -1,26 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { resolveProjectSearchHref } from './project-search-navigation';
+import { resolveProjectSearchFilters } from './project-search-navigation';
 
 describe('project search navigation', () => {
-  it('does not navigate for an empty query', () => {
-    expect(resolveProjectSearchHref('project-slug', 'auto', '   ')).toBeNull();
+  it('does not open a list for an empty query', () => {
+    expect(resolveProjectSearchFilters('auto', '   ')).toBeNull();
   });
 
-  it('opens a full trace id directly in auto mode', () => {
-    expect(
-      resolveProjectSearchHref('project-slug', 'auto', '0123456789abcdef0123456789abcdef'),
-    ).toBe('/projects/project-slug/sessions/0123456789abcdef0123456789abcdef');
+  it('searches a full trace id in auto mode', () => {
+    expect(resolveProjectSearchFilters('auto', '0123456789abcdef0123456789abcdef')).toMatchObject({
+      query: '0123456789abcdef0123456789abcdef',
+      searchMode: 'all',
+      dateRange: '24h',
+    });
   });
 
   it('uses an all-fields trace search for ambiguous auto queries', () => {
-    expect(resolveProjectSearchHref('project-slug', 'auto', 'conversation-42')).toBe(
-      '/projects/project-slug/sessions?q=conversation-42&range=24h',
-    );
+    expect(resolveProjectSearchFilters('auto', 'conversation-42')).toMatchObject({
+      query: 'conversation-42',
+      searchMode: 'all',
+      dateRange: '24h',
+    });
   });
 
   it('preserves an explicit search scope', () => {
-    expect(resolveProjectSearchHref('project-slug', 'conversation-id', 'conversation-42')).toBe(
-      '/projects/project-slug/sessions?q=conversation-42&scope=conversation-id&range=24h',
-    );
+    expect(resolveProjectSearchFilters('conversation-id', 'conversation-42')).toMatchObject({
+      query: 'conversation-42',
+      searchMode: 'conversation-id',
+      dateRange: '24h',
+    });
   });
 });

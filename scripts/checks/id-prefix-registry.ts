@@ -173,9 +173,8 @@ export const ID_PREFIX_DOMAINS: readonly IdPrefixDomain[] = [
       { entity: 'agent task run', prefix: 'atrn', kind: 'random' },
       { entity: 'agent task message', prefix: 'atms', kind: 'random' },
       { entity: 'agent task comment', prefix: 'atcm', kind: 'random' },
+      { entity: 'agent task comment attachment', prefix: 'atca', kind: 'random' },
       { entity: 'agent task question', prefix: 'atqu', kind: 'random' },
-      { entity: 'agent task watch', prefix: 'atwt', kind: 'random' },
-      { entity: 'agent task watch event', prefix: 'atev', kind: 'random' },
     ],
   },
   {

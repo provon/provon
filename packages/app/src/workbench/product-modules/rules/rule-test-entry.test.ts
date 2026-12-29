@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string): string => readFileSync(resolve(here, name), 'utf8');
 
-const workspace = read('./RulesWorkspace.svelte');
+const panel = read('./RulesPanel.svelte');
 const ruleCard = read('./RuleCard.svelte');
 const toolbar = read('./guardrails/GuardrailToolbar.svelte');
 const menuItems = read('./guardrails/GuardrailMenuItems.svelte');
@@ -21,9 +21,9 @@ describe('per-rule test entry contract', () => {
   });
 
   it('wires a focused test for every guardrail and check card', () => {
-    expect(workspace).toContain('onTest={() => gc.openRuleTest(def)}');
-    expect(workspace).toContain('onTest={() => (checkTestRule = rule)}');
-    expect(workspace).toContain('<CheckTestPanel');
+    expect(panel).toContain('onTest={() => gc.openRuleTest(def)}');
+    expect(panel).toContain('onTest={() => (checkTestRule = rule)}');
+    expect(panel).toContain('<CheckTestPanel');
   });
 
   it('removes every global test-all entry because each card owns its test', () => {
@@ -37,6 +37,15 @@ describe('per-rule test entry contract', () => {
   it('check test panel calls the synchronous dry-run API', () => {
     expect(checkPanel).toContain('runCheckRuleDryRun');
   });
+
+  it('opens add-rule and test surfaces as dialogs above the settings overlay', () => {
+    expect(panel).not.toContain('ResizableDetailDrawer');
+    expect(panel).toContain('<AddRuleDialog');
+    expect(panel).toContain('z-(--z-popover)');
+    const addDialog = read('./AddRuleDialog.svelte');
+    expect(addDialog).toContain('<Dialog.Content');
+    expect(addDialog).not.toContain('<Sheet');
+  });
 });
 
 describe('rule family tile contract', () => {
@@ -48,15 +57,15 @@ describe('rule family tile contract', () => {
   });
 
   it('does not pass per-rule icons into the cards', () => {
-    expect(workspace).not.toContain('icon={def.icon}');
-    expect(workspace).not.toContain('icon={entry.icon}');
+    expect(panel).not.toContain('icon={def.icon}');
+    expect(panel).not.toContain('icon={entry.icon}');
   });
 
-  it('renders the family glyph on Add Rule catalog tiles', () => {
-    const addSheet = read('./AddRuleSheet.svelte');
-    expect(addSheet).toContain('RULE_FAMILY_ICONS[entry.family]');
-    expect(addSheet).not.toContain('RuleFamilyBadge');
-    expect(addSheet).not.toContain('entry.icon');
+  it('renders the family glyph on Add Rule dialog catalog tiles', () => {
+    const addDialog = read('./AddRuleDialog.svelte');
+    expect(addDialog).toContain('RULE_FAMILY_ICONS[entry.family]');
+    expect(addDialog).not.toContain('RuleFamilyBadge');
+    expect(addDialog).not.toContain('entry.icon');
   });
 });
 

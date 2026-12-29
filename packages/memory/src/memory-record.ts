@@ -1,4 +1,3 @@
-import { isMemoryKind, type MemoryKind } from './memory-kinds.js';
 import { looksLikeMemorySecret } from './memory-secrets.js';
 
 /**
@@ -37,17 +36,14 @@ export interface MemoryCitation {
 export interface MemoryRecord {
   id: string;
   projectId: string;
-  kind: MemoryKind;
   /** Lifecycle state; `archived` rows are retained but excluded from retrieval. */
   status: MemoryStatus;
   /** Human-curated top-layer marker: pinned rows are injected first and never auto-archived. */
   pinned: boolean;
   /** Concise, self-contained statement an agent can act on next session. */
   content: string;
-  /** Optional short title for lists and retrieval. */
-  title?: string;
   topics: string[];
-  /** Content+kind fingerprint used for idempotent dedup. */
+  /** Content fingerprint used for idempotent dedup. */
   fingerprint: string;
   citations: MemoryCitation[];
   createdAt: number;
@@ -56,11 +52,9 @@ export interface MemoryRecord {
 
 export interface MemoryRecordInput {
   projectId: string;
-  kind: MemoryKind;
   status?: MemoryStatus;
   pinned?: boolean;
   content: string;
-  title?: string;
   topics?: readonly string[];
   fingerprint: string;
   citations: readonly MemoryCitation[];
@@ -69,7 +63,6 @@ export interface MemoryRecordInput {
 
 export const MEMORY_CONTENT_MIN_LENGTH = 8;
 export const MEMORY_CONTENT_MAX_LENGTH = 1_000;
-export const MEMORY_TITLE_MAX_LENGTH = 160;
 export const MEMORY_TOPIC_MAX_LENGTH = 80;
 export const MEMORY_TOPIC_MAX_COUNT = 12;
 export const MEMORY_CITATION_MAX_COUNT = 8;
@@ -137,11 +130,9 @@ export function createMemoryRecord(input: MemoryRecordInput): MemoryRecord {
   return {
     id: '',
     projectId: input.projectId,
-    kind: input.kind,
     status: input.status ?? 'active',
     pinned: input.pinned ?? false,
     content: input.content,
-    ...(input.title?.trim() ? { title: input.title.trim() } : {}),
     topics: [...(input.topics ?? [])].slice(0, MEMORY_TOPIC_MAX_COUNT),
     fingerprint: input.fingerprint,
     citations: [...input.citations].slice(0, MEMORY_CITATION_MAX_COUNT),
@@ -158,7 +149,6 @@ export function isMemoryRecord(value: unknown): value is MemoryRecord {
     typeof record.id === 'string' &&
     typeof record.projectId === 'string' &&
     typeof record.content === 'string' &&
-    isMemoryKind(record.kind) &&
     isMemoryStatus(record.status) &&
     typeof record.pinned === 'boolean' &&
     Array.isArray(record.citations)

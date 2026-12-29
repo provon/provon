@@ -9,6 +9,7 @@ import {
   taskRunnerView,
   validateAgentTaskSelection,
   type AgentTask,
+  type AgentTaskAttachment,
   type AgentTaskComment,
   type AgentTaskContextRef,
   type AgentTaskMessage,
@@ -25,20 +26,15 @@ import {
   type TaskSourceFolder,
   type TaskSourceFolders,
 } from '@provon/tasks/tasks';
-import {
-  buildTaskWatchEventPrompt,
-  decideTaskWatchEvent,
-  type TaskEventAction,
-  type TaskEventActorKind,
-  type TaskWatch,
-  type TaskWatchEventDecision,
-  type TaskWatchEventInput,
-  type TaskWatchEventReason,
-  type TaskWatchKind,
-  type TaskWatchProvider,
-} from '@provon/tasks/task-watch';
+import type { BlobBody, BlobStore } from '@provon/observability/blob-store';
+import { createAgentTaskAttachmentId } from '@provon/tasks/task-ids';
+import { taskAttachmentBlobKey, validateTaskImages, type TaskImageInput } from './task-images.js';
 import type { TaskQuestionResponder } from './question-responder.js';
-import { checkTaskBlocker, type TaskBlockerNotice } from '@provon/checks/task-blocker';
+import { taskAttentionFor, type TaskAttentionNotice } from '@provon/tasks/task-attention';
+import {
+  defaultAttentionNotificationPreferences,
+  type AttentionNotificationPreferences,
+} from '@provon/tasks/attention-notifications';
 
 /** Domain error mapped by the route module onto a JSON error response. */
 export class TaskError extends Error {
@@ -76,6 +72,7 @@ export interface CreateAgentTaskCommand {
   model: string | null;
   reasoningEffort: string | null;
   contextRefs: AgentTaskContextRef[];
+  images?: readonly TaskImageInput[];
 }
 
 export interface ClaimAgentTaskRunsCommand {
@@ -105,44 +102,12 @@ export interface ReportAgentTaskMessagesCommand {
 
 export interface TaskServiceOptions {
   store: AgentTaskStore;
+  /** Blob storage for task image attachments; absent rejects image uploads. */
+  blobStore?: BlobStore;
   /** Question-answering bridge; absent keeps every question waiting for a person. */
   questionResponder?: TaskQuestionResponder;
   now?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
-}
-
-export interface CreateTaskWatchCommand {
-  projectId: string;
-  taskId: string;
-  provider: TaskWatchProvider;
-  kind: TaskWatchKind;
-  repo: string;
-  number: number;
-}
-
-export interface IngestTaskWatchEventCommand {
-  projectId: string;
-  provider: TaskWatchProvider;
-  kind: TaskWatchKind;
-  repo: string;
-  number: number;
-  action: TaskEventAction;
-  headSha: string | null;
-  draft: boolean | null;
-  actor: string | null;
-  actorKind: TaskEventActorKind;
-  reviewBot: boolean;
-  detail: string | null;
-  occurredAt: number | null;
-}
-
-export interface TaskWatchEventOutcome {
-  watch_id: string;
-  task_id: string;
-  decision: TaskWatchEventDecision;
-  reason: TaskWatchEventReason;
-  run_id: string | null;
-  handoff_note: string | null;
 }
 
 /**
@@ -153,12 +118,14 @@ export interface TaskWatchEventOutcome {
  */
 export class TaskService {
   private readonly store: AgentTaskStore;
+  private readonly blobStore?: BlobStore;
   private readonly questionResponder?: TaskQuestionResponder;
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
 
   constructor(options: TaskServiceOptions) {
     this.store = options.store;
+    this.blobStore = options.blobStore;
     this.questionResponder = options.questionResponder;
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? sleepFor;
@@ -241,24 +208,34 @@ export class TaskService {
         `Add source folders on ${runner.device_name} before running tasks.`,
       );
     }
+    const images = command.images ?? [];
+    const invalid = validateTaskImages(images);
+    if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
     const now = this.now();
-    const waitNote = runnerWaitNote(runner, now);
-    const { task, run } = await this.store.createTask({
-      projectId: command.projectId,
-      runnerId: command.runnerId,
-      agent: runner.agent,
-      createdByType: command.actorType,
-      createdById: command.actorId,
-      prompt: command.prompt,
-      model: command.model,
-      reasoningEffort: command.reasoningEffort,
-      contextRefs: command.contextRefs,
-      sourceFolders: binding.folders,
-      stage: waitNote === null ? 'planned' : 'waiting',
-      waitNote,
-      now,
-    });
-    return { ...task, latest_run: run, open_question: null };
+    const { attachments, blobKeys } = await this.storeTaskImages(command.projectId, now, images);
+    try {
+      const waitNote = runnerWaitNote(runner, now);
+      const { task, run } = await this.store.createTask({
+        projectId: command.projectId,
+        runnerId: command.runnerId,
+        agent: runner.agent,
+        createdByType: command.actorType,
+        createdById: command.actorId,
+        prompt: command.prompt,
+        attachments,
+        model: command.model,
+        reasoningEffort: command.reasoningEffort,
+        contextRefs: command.contextRefs,
+        sourceFolders: binding.folders,
+        stage: waitNote === null ? 'planned' : 'waiting',
+        waitNote,
+        now,
+      });
+      return { ...task, latest_run: run, open_question: null };
+    } catch (error) {
+      await this.deleteTaskImages(blobKeys);
+      throw error;
+    }
   }
 
   async listTasks(
@@ -272,31 +249,54 @@ export class TaskService {
     return this.viewsFor(tasks);
   }
 
-  async listTaskBlockers(projectId: string, userId: string): Promise<TaskBlockerNotice[]> {
+  async listTaskAttention(projectId: string, userId: string): Promise<TaskAttentionNotice[]> {
+    const preferences =
+      (await this.store.getAttentionNotificationPreferences(projectId, userId)) ??
+      defaultAttentionNotificationPreferences();
     const tasks = await this.store.listTasks(projectId, {
-      stages: ['working', 'needs_you'],
-      createdByUserId: userId,
+      stages: ['working', 'needs_you', 'review'],
+      ...(preferences.scope === 'mine' ? { createdByUserId: userId } : {}),
       limit: 100,
     });
     if (tasks.length === 0) return [];
-    const [views, runners] = await Promise.all([
-      this.viewsFor(tasks),
-      tasks.some((task) => task.stage === 'working') ? this.listRunners(projectId) : [],
-    ]);
+    const [views, runners] = await Promise.all([this.viewsFor(tasks), this.listRunners(projectId)]);
     const runnerById = new Map(runners.map((runner) => [runner.id, runner]));
     return views.flatMap((task) => {
       const runner = task.latest_run ? runnerById.get(task.latest_run.runner_id) : undefined;
-      const blocker = checkTaskBlocker(task, runner);
-      return blocker
+      const attention = taskAttentionFor(task, runner);
+      return attention
         ? [
             {
               taskId: task.id,
-              taskTitle: task.prompt.replace(/\s+/g, ' ').trim().slice(0, 100),
-              blocker,
+              taskTitle: task.prompt.replace(/\s+/g, ' ').trim().slice(0, 100) || 'Task',
+              attention,
             },
           ]
         : [];
     });
+  }
+
+  async getAttentionNotificationPreferences(
+    projectId: string,
+    userId: string,
+  ): Promise<AttentionNotificationPreferences> {
+    return (
+      (await this.store.getAttentionNotificationPreferences(projectId, userId)) ??
+      defaultAttentionNotificationPreferences()
+    );
+  }
+
+  async updateAttentionNotificationPreferences(
+    projectId: string,
+    userId: string,
+    preferences: AttentionNotificationPreferences,
+  ): Promise<AttentionNotificationPreferences> {
+    return this.store.setAttentionNotificationPreferences(
+      projectId,
+      userId,
+      preferences,
+      this.now(),
+    );
   }
 
   async getTask(projectId: string, taskId: string): Promise<AgentTaskView> {
@@ -346,19 +346,145 @@ export class TaskService {
     taskId: string,
     actor: TaskActor,
     body: string,
+    images: readonly TaskImageInput[] = [],
   ): Promise<{ comment: AgentTaskComment; task: AgentTaskView }> {
     await this.getTask(projectId, taskId);
-    const comment = await this.store.addComment({
-      projectId,
-      taskId,
-      kind: 'comment',
-      authorType: actor.type,
-      authorId: actor.id,
-      body,
-      now: this.now(),
-    });
-    if (!comment) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
+    const now = this.now();
+    const invalid = validateTaskImages(images);
+    if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
+    const { attachments, blobKeys } = await this.storeTaskImages(projectId, now, images);
+    let comment: AgentTaskComment | null;
+    try {
+      comment = await this.store.addComment({
+        projectId,
+        taskId,
+        kind: 'comment',
+        authorType: actor.type,
+        authorId: actor.id,
+        body,
+        attachments,
+        now,
+      });
+    } catch (error) {
+      await this.deleteTaskImages(blobKeys);
+      throw error;
+    }
+    if (!comment) {
+      await this.deleteTaskImages(blobKeys);
+      throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
+    }
     return { comment, task: await this.getTask(projectId, taskId) };
+  }
+
+  async getTaskAttachment(
+    projectId: string,
+    taskId: string,
+    attachmentId: string,
+  ): Promise<{ attachment: AgentTaskAttachment; body: BlobBody }> {
+    const task = await this.getTask(projectId, taskId);
+    for (const attachment of task.attachments) {
+      if (attachment.id === attachmentId) {
+        return this.readTaskAttachment(projectId, task.created_at, attachment);
+      }
+    }
+    const [comments, questions] = await Promise.all([
+      this.store.listComments(projectId, taskId),
+      this.store.listQuestions(projectId, taskId),
+    ]);
+    for (const comment of comments) {
+      const attachment = comment.attachments.find((candidate) => candidate.id === attachmentId);
+      if (attachment) {
+        return this.readTaskAttachment(projectId, comment.created_at, attachment);
+      }
+    }
+    for (const question of questions) {
+      const attachment = question.answer_attachments.find(
+        (candidate) => candidate.id === attachmentId,
+      );
+      if (attachment && question.answered_at !== null) {
+        return this.readTaskAttachment(projectId, question.answered_at, attachment);
+      }
+    }
+    throw new TaskError(404, 'ATTACHMENT_NOT_FOUND', 'Attachment not found.');
+  }
+
+  async getRunAttachment(
+    projectId: string,
+    runnerId: string,
+    runId: string,
+    attachmentId: string,
+  ): Promise<{ attachment: AgentTaskAttachment; body: BlobBody }> {
+    const run = await this.requireRunnerRun(projectId, runnerId, runId);
+    return this.getTaskAttachment(projectId, run.task_id, attachmentId);
+  }
+
+  private async readTaskAttachment(
+    projectId: string,
+    createdAt: number,
+    attachment: AgentTaskAttachment,
+  ): Promise<{ attachment: AgentTaskAttachment; body: BlobBody }> {
+    const blobStore = this.blobStore;
+    if (!blobStore) {
+      throw new TaskError(
+        503,
+        'IMAGE_STORAGE_UNAVAILABLE',
+        'Image uploads are not configured for this deployment.',
+      );
+    }
+    const key = taskAttachmentBlobKey({
+      projectId,
+      createdAt,
+      attachmentId: attachment.id,
+    });
+    const body = await blobStore.get(key);
+    if (body === null) {
+      throw new TaskError(404, 'ATTACHMENT_NOT_FOUND', 'Attachment not found.');
+    }
+    return { attachment, body };
+  }
+
+  private async storeTaskImages(
+    projectId: string,
+    now: number,
+    images: readonly TaskImageInput[],
+  ): Promise<{ attachments: AgentTaskAttachment[]; blobKeys: string[] }> {
+    if (images.length === 0) return { attachments: [], blobKeys: [] };
+    const blobStore = this.blobStore;
+    if (!blobStore) {
+      throw new TaskError(
+        503,
+        'IMAGE_STORAGE_UNAVAILABLE',
+        'Image uploads are not configured for this deployment.',
+      );
+    }
+    const attachments: AgentTaskAttachment[] = [];
+    const blobKeys: string[] = [];
+    try {
+      for (const image of images) {
+        const id = createAgentTaskAttachmentId();
+        const key = taskAttachmentBlobKey({ projectId, createdAt: now, attachmentId: id });
+        await blobStore.put({ key, body: image.bytes });
+        blobKeys.push(key);
+        attachments.push({
+          id,
+          kind: 'image',
+          mime_type: image.mimeType.toLowerCase(),
+          size_bytes: image.bytes.byteLength,
+          filename: image.filename,
+        });
+      }
+      return { attachments, blobKeys };
+    } catch (error) {
+      await this.deleteTaskImages(blobKeys);
+      throw error;
+    }
+  }
+
+  private async deleteTaskImages(keys: readonly string[]): Promise<void> {
+    if (!this.blobStore?.delete) return;
+    for (const key of keys) {
+      await this.blobStore.delete(key).catch(() => undefined);
+    }
   }
 
   async acceptTask(
@@ -391,6 +517,7 @@ export class TaskService {
     taskId: string,
     actor: TaskActor,
     feedback: string,
+    images: readonly TaskImageInput[] = [],
   ): Promise<AgentTaskView> {
     const task = await this.store.getTask(projectId, taskId);
     if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
@@ -403,48 +530,58 @@ export class TaskService {
     }
     const latest = await this.latestRun(task);
     if (!latest) throw new TaskError(409, 'TASK_HAS_NO_RUNS', 'Task has no runs to follow up.');
+    const invalid = validateTaskImages(images);
+    if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
     const now = this.now();
-    const pendingComment: AgentTaskComment = {
-      id: 'pending',
-      task_id: taskId,
-      kind: 'rejection',
-      author_type: actor.type,
-      author_id: actor.id,
-      body: feedback,
-      created_at: now,
-    };
-    const prompt = await this.promptForRun({ task, pendingComment });
-    const waitNote = await this.waitNoteFor(latest, now);
-    const result = await this.store.enqueueRun({
-      projectId,
-      taskId,
-      expectedStage: 'review',
-      nextStage: waitNote === null ? 'planned' : 'waiting',
-      waitNote,
-      comment: {
+    const { attachments, blobKeys } = await this.storeTaskImages(projectId, now, images);
+    try {
+      const pendingComment: AgentTaskComment = {
+        id: 'pending',
+        task_id: taskId,
         kind: 'rejection',
-        authorType: actor.type,
-        authorId: actor.id,
+        author_type: actor.type,
+        author_id: actor.id,
         body: feedback,
-      },
-      run: {
-        runnerId: latest.runner_id,
-        agent: latest.agent,
-        model: latest.model,
-        reasoningEffort: latest.reasoning_effort,
-        prompt,
-        resumeSessionId: agentTaskRunSessionId(latest),
-      },
-      now,
-    });
-    if (!result) {
-      throw new TaskError(
-        409,
-        'TASK_NOT_IN_REVIEW',
-        'Only a task in review can receive requested changes.',
-      );
+        attachments,
+        created_at: now,
+      };
+      const prompt = await this.promptForRun({ task, pendingComment });
+      const waitNote = await this.waitNoteFor(latest, now);
+      const result = await this.store.enqueueRun({
+        projectId,
+        taskId,
+        expectedStage: 'review',
+        nextStage: waitNote === null ? 'planned' : 'waiting',
+        waitNote,
+        comment: {
+          kind: 'rejection',
+          authorType: actor.type,
+          authorId: actor.id,
+          body: feedback,
+          attachments,
+        },
+        run: {
+          runnerId: latest.runner_id,
+          agent: latest.agent,
+          model: latest.model,
+          reasoningEffort: latest.reasoning_effort,
+          prompt,
+          resumeSessionId: agentTaskRunSessionId(latest),
+        },
+        now,
+      });
+      if (!result) {
+        throw new TaskError(
+          409,
+          'TASK_NOT_IN_REVIEW',
+          'Only a task in review can receive requested changes.',
+        );
+      }
+      return { ...result.task, latest_run: result.run, open_question: null };
+    } catch (error) {
+      await this.deleteTaskImages(blobKeys);
+      throw error;
     }
-    return { ...result.task, latest_run: result.run, open_question: null };
   }
 
   async answerQuestion(
@@ -453,6 +590,7 @@ export class TaskService {
     questionId: string,
     actor: TaskActor,
     answer: string,
+    images: readonly TaskImageInput[] = [],
     options: { notifyQuestionResponder?: boolean } = {},
   ): Promise<AgentTaskView> {
     const task = await this.store.getTask(projectId, taskId);
@@ -469,48 +607,59 @@ export class TaskService {
     }
     const latest = await this.latestRun(task);
     if (!latest) throw new TaskError(409, 'TASK_HAS_NO_RUNS', 'Task has no runs to follow up.');
+    const invalid = validateTaskImages(images);
+    if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
     const now = this.now();
-    const answeredQuestion: AgentTaskQuestion = {
-      ...question,
-      status: 'answered',
-      answer,
-      answered_by_type: actor.type,
-      answered_by_id: actor.id,
-      answered_at: now,
-    };
-    const prompt = await this.promptForRun({
-      task,
-      pendingAnsweredQuestion: answeredQuestion,
-      resumeFrom: latest,
-    });
-    const waitNote = await this.waitNoteFor(latest, now);
-    const result = await this.store.answerQuestion({
-      projectId,
-      taskId,
-      questionId,
-      answer,
-      answeredByType: actor.type,
-      answeredById: actor.id,
-      nextStage: waitNote === null ? 'planned' : 'waiting',
-      waitNote,
-      run: {
-        runnerId: latest.runner_id,
-        agent: latest.agent,
-        model: latest.model,
-        reasoningEffort: latest.reasoning_effort,
-        prompt,
-        resumeSessionId: agentTaskRunSessionId(latest),
-      },
-      now,
-    });
-    if (!result) {
-      throw new TaskError(
-        409,
-        'TASK_QUESTION_NOT_OPEN',
-        'This question is no longer waiting for an answer.',
-      );
+    const { attachments, blobKeys } = await this.storeTaskImages(projectId, now, images);
+    let result: Awaited<ReturnType<AgentTaskStore['answerQuestion']>>;
+    try {
+      const answeredQuestion: AgentTaskQuestion = {
+        ...question,
+        status: 'answered',
+        answer,
+        answer_attachments: attachments,
+        answered_by_type: actor.type,
+        answered_by_id: actor.id,
+        answered_at: now,
+      };
+      const prompt = await this.promptForRun({
+        task,
+        pendingAnsweredQuestion: answeredQuestion,
+        resumeFrom: latest,
+      });
+      const waitNote = await this.waitNoteFor(latest, now);
+      result = await this.store.answerQuestion({
+        projectId,
+        taskId,
+        questionId,
+        answer,
+        attachments,
+        answeredByType: actor.type,
+        answeredById: actor.id,
+        nextStage: waitNote === null ? 'planned' : 'waiting',
+        waitNote,
+        run: {
+          runnerId: latest.runner_id,
+          agent: latest.agent,
+          model: latest.model,
+          reasoningEffort: latest.reasoning_effort,
+          prompt,
+          resumeSessionId: agentTaskRunSessionId(latest),
+        },
+        now,
+      });
+      if (!result) {
+        throw new TaskError(
+          409,
+          'TASK_QUESTION_NOT_OPEN',
+          'This question is no longer waiting for an answer.',
+        );
+      }
+    } catch (error) {
+      await this.deleteTaskImages(blobKeys);
+      throw error;
     }
-    if (options.notifyQuestionResponder !== false && this.questionResponder) {
+    if (answer.trim() && options.notifyQuestionResponder !== false && this.questionResponder) {
       try {
         await this.questionResponder.recordHumanAnswer({
           projectId,
@@ -531,6 +680,7 @@ export class TaskService {
     taskId: string,
     actor: TaskActor,
     note: string | null,
+    images: readonly TaskImageInput[] = [],
   ): Promise<AgentTaskView> {
     const task = await this.store.getTask(projectId, taskId);
     if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
@@ -551,247 +701,70 @@ export class TaskService {
     }
     const latest = await this.latestRun(task);
     if (!latest) throw new TaskError(409, 'TASK_HAS_NO_RUNS', 'Task has no runs to follow up.');
+    const invalid = validateTaskImages(images);
+    if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
     const now = this.now();
-    const pendingComment: AgentTaskComment | null = note
-      ? {
-          id: 'pending',
-          task_id: taskId,
-          kind: 'comment',
-          author_type: actor.type,
-          author_id: actor.id,
-          body: note,
-          created_at: now,
-        }
-      : null;
-    const prompt = await this.promptForRun({ task, pendingComment, resumeFrom: latest });
-    const waitNote = await this.waitNoteFor(latest, now);
-    const result = await this.store.enqueueRun({
-      projectId,
-      taskId,
-      expectedStage: task.stage,
-      nextStage: waitNote === null ? 'planned' : 'waiting',
-      waitNote,
-      comment: pendingComment
-        ? {
-            kind: 'comment',
-            authorType: actor.type,
-            authorId: actor.id,
-            body: pendingComment.body,
-          }
-        : null,
-      run: {
-        runnerId: latest.runner_id,
-        agent: latest.agent,
-        model: latest.model,
-        reasoningEffort: latest.reasoning_effort,
-        prompt,
-        resumeSessionId: agentTaskRunSessionId(latest),
-      },
-      now,
-    });
-    if (!result) {
-      throw new TaskError(
-        409,
-        'TASK_NOT_CONTINUABLE',
-        'Only a task waiting on the team can continue with a new run.',
-      );
+    const { attachments, blobKeys } = await this.storeTaskImages(projectId, now, images);
+    try {
+      const noteText = note ?? '';
+      const pendingComment: AgentTaskComment | null =
+        noteText.length > 0 || attachments.length > 0
+          ? {
+              id: 'pending',
+              task_id: taskId,
+              kind: 'comment',
+              author_type: actor.type,
+              author_id: actor.id,
+              body: noteText,
+              attachments,
+              created_at: now,
+            }
+          : null;
+      const prompt = await this.promptForRun({ task, pendingComment, resumeFrom: latest });
+      const waitNote = await this.waitNoteFor(latest, now);
+      const result = await this.store.enqueueRun({
+        projectId,
+        taskId,
+        expectedStage: task.stage,
+        nextStage: waitNote === null ? 'planned' : 'waiting',
+        waitNote,
+        comment: pendingComment
+          ? {
+              kind: 'comment',
+              authorType: actor.type,
+              authorId: actor.id,
+              body: pendingComment.body,
+              attachments,
+            }
+          : null,
+        run: {
+          runnerId: latest.runner_id,
+          agent: latest.agent,
+          model: latest.model,
+          reasoningEffort: latest.reasoning_effort,
+          prompt,
+          resumeSessionId: agentTaskRunSessionId(latest),
+        },
+        now,
+      });
+      if (!result) {
+        throw new TaskError(
+          409,
+          'TASK_NOT_CONTINUABLE',
+          'Only a task waiting on the team can continue with a new run.',
+        );
+      }
+      return { ...result.task, latest_run: result.run, open_question: null };
+    } catch (error) {
+      await this.deleteTaskImages(blobKeys);
+      throw error;
     }
-    return { ...result.task, latest_run: result.run, open_question: null };
   }
 
   async cancelTask(projectId: string, taskId: string): Promise<AgentTaskView> {
     const result = await this.store.requestTaskCancel(projectId, taskId, this.now());
     if (!result) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
     return this.viewFor(result.task);
-  }
-
-  async createTaskWatch(command: CreateTaskWatchCommand): Promise<TaskWatch> {
-    const task = await this.store.getTask(command.projectId, command.taskId);
-    if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
-    return this.store.createTaskWatch({
-      projectId: command.projectId,
-      taskId: command.taskId,
-      provider: command.provider,
-      kind: command.kind,
-      repo: command.repo,
-      number: command.number,
-      now: this.now(),
-    });
-  }
-
-  async listTaskWatches(projectId: string, taskId: string): Promise<TaskWatch[]> {
-    await this.getTask(projectId, taskId);
-    return this.store.listTaskWatches(projectId, taskId);
-  }
-
-  async listTaskWatchEvents(
-    projectId: string,
-    taskId: string,
-    options: { limit: number },
-  ): Promise<Awaited<ReturnType<AgentTaskStore['listTaskWatchEvents']>>> {
-    await this.getTask(projectId, taskId);
-    return this.store.listTaskWatchEvents(projectId, taskId, options);
-  }
-
-  async stopTaskWatch(projectId: string, taskId: string, watchId: string): Promise<TaskWatch> {
-    const watch = await this.requireWatch(projectId, taskId, watchId);
-    if (watch.status === 'stopped') return watch;
-    return this.store.saveTaskWatch({
-      ...watch,
-      status: 'stopped',
-      updated_at: this.now(),
-    });
-  }
-
-  async resumeTaskWatch(projectId: string, taskId: string, watchId: string): Promise<TaskWatch> {
-    const watch = await this.requireWatch(projectId, taskId, watchId);
-    if (watch.status === 'merged' || watch.status === 'closed') {
-      throw new TaskError(409, 'TASK_WATCH_TERMINAL', 'This pull request watch is finished.');
-    }
-    if (watch.status === 'watching') return watch;
-    return this.store.saveTaskWatch({
-      ...watch,
-      status: 'watching',
-      paused_reason: null,
-      fix_cycles: 0,
-      comment_wakes: 0,
-      updated_at: this.now(),
-    });
-  }
-
-  /**
-   * Apply one pull-request event to every watch on that pull request. Each
-   * watch's pure rule decides wake, silent drop, or pause; the decision and the
-   * resulting run id are always recorded for audit.
-   */
-  async ingestTaskWatchEvent(
-    command: IngestTaskWatchEventCommand,
-  ): Promise<TaskWatchEventOutcome[]> {
-    const now = this.now();
-    const event: TaskWatchEventInput = {
-      provider: command.provider,
-      kind: command.kind,
-      repo: command.repo,
-      number: command.number,
-      action: command.action,
-      head_sha: command.headSha,
-      draft: command.draft,
-      actor: command.actor,
-      actor_kind: command.actorKind,
-      review_bot: command.reviewBot,
-      detail: command.detail,
-      occurred_at: command.occurredAt ?? now,
-    };
-    const watches = await this.store.listWatchesForPullRequest(command.projectId, {
-      provider: event.provider,
-      kind: event.kind,
-      repo: event.repo,
-      number: event.number,
-    });
-    const outcomes: TaskWatchEventOutcome[] = [];
-    for (const watch of watches) {
-      const task = await this.store.getTask(command.projectId, watch.task_id);
-      if (!task) continue;
-      const decision = decideTaskWatchEvent({
-        watch,
-        event,
-        taskStage: task.stage,
-        now,
-      });
-      let finalDecision: TaskWatchEventDecision = decision.decision;
-      let finalReason: TaskWatchEventReason = decision.reason;
-      let savedWatch = decision.watch;
-      let runId: string | null = null;
-      let handoffNote = decision.handoff_note;
-      if (decision.decision === 'wake') {
-        const latest = await this.latestRun(task);
-        if (!latest) {
-          finalDecision = 'drop';
-          finalReason = 'task_busy';
-          savedWatch = watch;
-          handoffNote = null;
-        } else {
-          const [comments, questions] = await Promise.all([
-            this.store.listComments(command.projectId, task.id),
-            this.store.listQuestions(command.projectId, task.id),
-          ]);
-          const prompt = buildTaskWatchEventPrompt({
-            prompt: task.prompt,
-            comments,
-            questions,
-            watch,
-            event,
-          });
-          const waitNote = await this.waitNoteFor(latest, now);
-          const enqueued = await this.store.enqueueRun({
-            projectId: command.projectId,
-            taskId: task.id,
-            expectedStage: 'review',
-            nextStage: waitNote === null ? 'planned' : 'waiting',
-            waitNote,
-            comment: null,
-            run: {
-              runnerId: latest.runner_id,
-              agent: latest.agent,
-              model: latest.model,
-              reasoningEffort: latest.reasoning_effort,
-              prompt,
-              resumeSessionId: agentTaskRunSessionId(latest),
-            },
-            now,
-          });
-          if (enqueued) {
-            runId = enqueued.run.id;
-          } else {
-            finalDecision = 'drop';
-            finalReason = 'task_busy';
-            savedWatch = watch;
-            handoffNote = null;
-          }
-        }
-      }
-      await this.store.saveTaskWatch(savedWatch);
-      if (finalDecision === 'pause' && handoffNote) {
-        await this.store.addComment({
-          projectId: command.projectId,
-          taskId: task.id,
-          kind: 'comment',
-          authorType: 'system',
-          authorId: 'watch',
-          body: handoffNote,
-          now,
-        });
-      }
-      await this.store.recordTaskWatchEvent({
-        project_id: command.projectId,
-        task_id: watch.task_id,
-        watch_id: watch.id,
-        provider: event.provider,
-        kind: event.kind,
-        repo: event.repo,
-        number: event.number,
-        action: event.action,
-        head_sha: event.head_sha,
-        draft: event.draft,
-        actor: event.actor,
-        actor_kind: event.actor_kind,
-        detail: event.detail,
-        occurred_at: event.occurred_at,
-        received_at: now,
-        decision: finalDecision,
-        reason: finalReason,
-        run_id: runId,
-      });
-      outcomes.push({
-        watch_id: watch.id,
-        task_id: watch.task_id,
-        decision: finalDecision,
-        reason: finalReason,
-        run_id: runId,
-        handoff_note: handoffNote,
-      });
-    }
-    return outcomes;
   }
 
   /**
@@ -931,6 +904,7 @@ export class TaskService {
             answered.question.id,
             auto.actor,
             auto.answer,
+            [],
             { notifyQuestionResponder: false },
           );
           const questions = await this.store.listQuestions(projectId, answered.task.id);
@@ -988,18 +962,6 @@ export class TaskService {
     return runs[runs.length - 1] ?? null;
   }
 
-  private async requireWatch(
-    projectId: string,
-    taskId: string,
-    watchId: string,
-  ): Promise<TaskWatch> {
-    const watch = await this.store.getTaskWatch(projectId, watchId);
-    if (!watch || watch.task_id !== taskId) {
-      throw new TaskError(404, 'TASK_WATCH_NOT_FOUND', 'Task watch not found.');
-    }
-    return watch;
-  }
-
   private async promptForRun(input: {
     task: AgentTask;
     pendingComment?: AgentTaskComment | null;
@@ -1024,17 +986,16 @@ export class TaskService {
       questions: allQuestions,
     });
     if (!input.resumeFrom) return prompt;
-    const blocker = checkTaskBlocker({
+    const attention = taskAttentionFor({
       ...input.task,
       open_question: input.pendingAnsweredQuestion ?? null,
       latest_run: input.resumeFrom,
     });
-    if (!blocker) return prompt;
+    if (!attention) return prompt;
+    const progress = attention.progress.map((item) => `${item.label} ${item.value}`).join(', ');
     const instructions = [
       'This continues an interrupted task. Inspect the existing workspace and preserve completed work.',
-      ...(blocker.localCommit
-        ? [`The runner last observed local commit ${blocker.localCommit}.`]
-        : []),
+      ...(progress ? [`Last confirmed progress: ${progress}.`] : []),
       'Verify the result of any previous external write before repeating it.',
     ];
     return `${prompt}\n\nResume instructions:\n${instructions.join(' ')}`;

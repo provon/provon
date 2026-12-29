@@ -348,7 +348,7 @@
                     <div class="flex w-5 shrink-0 items-center justify-center">
                       {#if node.hasChildren && !isRoot}
                         <button
-                          class="rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground {isSelectedRow ? 'text-primary hover:bg-primary/20 hover:text-primary' : ''}"
+                          class="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground {isSelectedRow ? 'text-primary hover:bg-primary/20 hover:text-primary' : ''}"
                           onclick={(event) => onToggleExpand?.(treeKey, event)}
                           aria-label={node.isExpanded ? 'Collapse' : 'Expand'}
                         >

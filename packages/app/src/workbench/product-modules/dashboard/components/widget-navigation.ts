@@ -3,29 +3,35 @@ import type {
   QueryWidgetDefinition,
 } from '@provon/observability/dashboards/definition';
 import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+import type { TraceExplorerListFilters } from '$lib/observability/trace-explorer.svelte';
 import {
-  buildDashboardDrilldownHref,
+  buildDashboardDrilldownFilters,
   normalizeDashboardRange,
   type DashboardPageFilters,
 } from './dashboard-filter-model';
 
+export type WidgetDrilldownTarget =
+  | { kind: 'href'; href: string }
+  | { kind: 'trace-list'; filters: TraceExplorerListFilters };
+
 /** Navigation follows the data source and dimensions, not the display. */
-export function widgetDrilldownHref(input: {
+export function widgetDrilldown(input: {
   projectSlug: string;
   range: string;
   pageFilters: DashboardPageFilters;
   widget: QueryWidgetDefinition;
   row?: Record<string, unknown>;
-}): string {
+}): WidgetDrilldownTarget {
   if (input.widget.config.query.view !== 'findings') {
-    return buildDashboardDrilldownHref({ ...input, projectId: input.projectSlug });
+    return { kind: 'trace-list', filters: buildDashboardDrilldownFilters(input) };
   }
   const dimensions = input.widget.config.query.dimensions ?? [];
   const findingIndex = dimensions.indexOf('finding');
   if (findingIndex >= 0 && input.row) {
     const id =
       input.row.finding ?? input.row[`dimension_${findingIndex}_key`] ?? input.row.group_key;
-    if (id) return workspaceProjectRoutes.finding(input.projectSlug, String(id));
+    if (id)
+      return { kind: 'href', href: workspaceProjectRoutes.finding(input.projectSlug, String(id)) };
   }
   const search = new URLSearchParams({ range: normalizeDashboardRange(input.range) });
   const filters: MetricFilter[] = [...(input.widget.config.query.filters ?? [])];
@@ -41,5 +47,5 @@ export function widgetDrilldownHref(input: {
       search.set(filter.column, String(filter.value));
     }
   }
-  return workspaceProjectRoutes.findings(input.projectSlug, { search });
+  return { kind: 'href', href: workspaceProjectRoutes.findings(input.projectSlug, { search }) };
 }

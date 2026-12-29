@@ -10,10 +10,8 @@ func memoryRecordFixture(overrides map[string]any) map[string]any {
 	record := map[string]any{
 		"id":          "mmem_1",
 		"projectId":   "proj_1",
-		"kind":        "workflow",
 		"status":      "active",
 		"content":     "Run the release steps in order.",
-		"title":       "Release",
 		"topics":      []any{"release"},
 		"fingerprint": "fp_1",
 		"citations": []any{
@@ -62,7 +60,7 @@ func TestMemoriesContextSendsLimitAndParsesRecords(t *testing.T) {
 		t.Fatalf("memories = %d, want 1", len(contextResult.Memories))
 	}
 	record := contextResult.Memories[0]
-	if record.ID != "mmem_1" || record.Kind != MemoryKindWorkflow || record.Title != "Release" {
+	if record.ID != "mmem_1" || record.Content != "Run the release steps in order." {
 		t.Fatalf("record = %+v", record)
 	}
 
@@ -113,13 +111,12 @@ func TestMemoriesContextEmptyResultErrorsAndValidation(t *testing.T) {
 
 func TestMemoriesListMapsQueryParams(t *testing.T) {
 	server, rec := newRecordingServer(t, jsonHandler(http.StatusOK, map[string]any{
-		"memories": []any{memoryRecordFixture(map[string]any{"title": nil})},
+		"memories": []any{memoryRecordFixture(nil)},
 	}))
 	client := newTestClient(t, server.URL)
 	ctx := context.Background()
 
 	list, err := client.Memories.List(ctx, MemoryListRequest{
-		Kind:   MemoryKindWorkflow,
 		Status: "active",
 		Query:  "  release  ",
 		Limit:  intPtr(5),
@@ -133,11 +130,14 @@ func TestMemoriesListMapsQueryParams(t *testing.T) {
 		t.Fatalf("path = %q", listRequest.path)
 	}
 	listQuery := queryValues(t, listRequest.rawQuery)
-	if listQuery["kind"] != "workflow" || listQuery["status"] != "active" || listQuery["q"] != "release" || listQuery["limit"] != "5" || listQuery["offset"] != "10" {
+	if _, ok := listQuery["kind"]; ok {
+		t.Fatalf("unexpected kind param: %#v", listQuery)
+	}
+	if listQuery["status"] != "active" || listQuery["q"] != "release" || listQuery["limit"] != "5" || listQuery["offset"] != "10" {
 		t.Fatalf("list query = %#v", listQuery)
 	}
-	if list.Memories[0].Title != "" {
-		t.Fatalf("title = %q, want empty", list.Memories[0].Title)
+	if list.Memories[0].Content != "Run the release steps in order." {
+		t.Fatalf("content = %q", list.Memories[0].Content)
 	}
 
 	_, err = client.Memories.List(ctx, MemoryListRequest{Status: "gone"})
@@ -155,11 +155,8 @@ func TestMemoriesCreateGetUpdateDeleteRoutes(t *testing.T) {
 	client := newTestClient(t, server.URL)
 	ctx := context.Background()
 
-	title := "Release"
 	created, err := client.Memories.Create(ctx, MemoryCreateRequest{
-		Kind:    MemoryKindWorkflow,
 		Content: "Run the release steps in order.",
-		Title:   &title,
 		Topics:  []string{"release"},
 	})
 	if err != nil {
@@ -173,9 +170,7 @@ func TestMemoriesCreateGetUpdateDeleteRoutes(t *testing.T) {
 		t.Fatalf("create request = %s %s", createRequest.method, createRequest.path)
 	}
 	assertJSONEqual(t, createRequest.body, map[string]any{
-		"kind":    "workflow",
 		"content": "Run the release steps in order.",
-		"title":   "Release",
 		"topics":  []any{"release"},
 	})
 
@@ -193,7 +188,6 @@ func TestMemoriesCreateGetUpdateDeleteRoutes(t *testing.T) {
 
 	updated, err := client.Memories.Update(ctx, "mmem_1", MemoryUpdateRequest{
 		Content: stringPtr("Use pnpm release after CI is green."),
-		Title:   NullString(),
 		Status:  MemoryStatusArchived,
 	})
 	if err != nil {
@@ -208,7 +202,6 @@ func TestMemoriesCreateGetUpdateDeleteRoutes(t *testing.T) {
 	}
 	assertJSONEqual(t, updateRequest.body, map[string]any{
 		"content": "Use pnpm release after CI is green.",
-		"title":   nil,
 		"status":  "archived",
 	})
 
@@ -223,9 +216,6 @@ func TestMemoriesCreateGetUpdateDeleteRoutes(t *testing.T) {
 	if deleteRequest.method != http.MethodDelete || deleteRequest.path != "/v1/memories/mmem_1" {
 		t.Fatalf("delete request = %s %s", deleteRequest.method, deleteRequest.path)
 	}
-
-	_, err = client.Memories.Create(ctx, MemoryCreateRequest{Kind: MemoryKind("nope"), Content: "valid statement"})
-	assertErrorCode(t, err, CodeInvalidRequest)
 }
 
 func TestMemoriesStrictResponseValidation(t *testing.T) {

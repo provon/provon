@@ -19,7 +19,7 @@ export type McpConnectionController = {
   readonly canManage: boolean;
   readonly callable: boolean;
   readonly usageReady: boolean;
-  readonly serversHref: string;
+  readonly onBack: () => void;
   readonly syncing: boolean;
   readonly testing: boolean;
   readonly catalogSyncedAt: number | null;

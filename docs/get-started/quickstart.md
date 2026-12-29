@@ -1,5 +1,5 @@
 ---
-description: Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Sessions, Findings, and Memory.
+description: Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Traces, Findings, and Memory.
 updated: 2026-12-24
 ---
 
@@ -24,7 +24,7 @@ flowchart LR
 ## 1. Create an API key
 
 Onboarding creates a project and shows the key once. If you skipped it, create one under
-**API keys** in the project sidebar and export it:
+**Settings → API keys** and export it:
 
 ```bash
 export PROVON_API_KEY="your_project_api_key"
@@ -50,7 +50,7 @@ provon hook install --agent claude-code
 ```
 
 Writes a synchronous `PreToolUse` decision hook plus `PostToolUse`/`Stop` evidence capture.
-Configure enforced rules in **Workbench → Rules**. See [Agent hooks](../connect/agent-hooks.md)
+Configure enforced rules in **Settings → Rules**. See [Agent hooks](../connect/agent-hooks.md)
 for host events, memory injection, and fail modes.
 
 </Tab>
@@ -148,7 +148,7 @@ Full SDK guides: [TypeScript](../connect/typescript-sdk.md),
 
 ## 3. Add one deterministic rule
 
-In **Rules → Guardrails**, enable **Custom policy terms** and set:
+In **Settings → Rules → Guardrails**, enable **Custom policy terms** and set:
 
 | Field  | Value          |
 | ------ | -------------- |
@@ -175,17 +175,17 @@ sample containing the term — the result must read **blocked**. Full parameters
 
 ## 5. Confirm the trace
 
-Open **Sessions** and select the new run. Hook, DSH and SDK runs record a
-`provon.guard.tool_call` span (or `provon.guard.match` events) with the rule that fired, and the
-stable conversation id groups multi-turn work. For full transcript evidence from your own runtime,
-upload OTLP spans — see [OpenTelemetry](../tracing/opentelemetry.md).
+Open the new task's run trace (or the Dashboard Sessions list) and select the run. Hook, DSH and SDK
+runs record a `provon.guard.tool_call` span (or `provon.guard.match` events) with the rule that
+fired, and the stable conversation id groups multi-turn work. For full transcript evidence from
+your own runtime, upload OTLP spans — see [OpenTelemetry](../tracing/opentelemetry.md).
 
 ## 6. Turn repetition into Findings and Memory
 
-- Enable a [check rule](../checks/rules.md) under **Rules → Checks**. After a conversation settles, checks
+- Enable a [check rule](../checks/rules.md) under **Settings → Rules → Checks**. After a conversation settles, checks
   cluster repeated same-kind issues into one **Finding** with an occurrence count. Healthy
   traffic producing no Finding is expected.
-- Enable a memory rule under **Rules → Memory** to extract durable conventions and preferences.
+- Enable a memory rule under **Settings → Rules → Memory** to extract durable conventions and preferences.
   Review them in **Memory**, then inject them into future sessions.
 
 See [Findings](../findings/index.md), [Memory](../memory/index.md), and
@@ -195,7 +195,7 @@ See [Findings](../findings/index.md), [Memory](../memory/index.md), and
 
 <CardGrid columns="2">
   <Card title="Rule blocks" icon="shield-check" desc="Inline test returns blocked; a real run returns deny or an audited would_block."/>
-  <Card title="Evidence lands" icon="radar" desc="Sessions contains the run with the guard decision and a stable conversation id."/>
+  <Card title="Evidence lands" icon="radar" desc="The task run trace shows the run with the guard decision and a stable conversation id."/>
   <Card title="Improvement starts" icon="stethoscope" desc="Repeated failures cluster into a Finding after check runs."/>
   <Card title="Context persists" icon="database" desc="Settled conversations produce cited memories you can review and inject."/>
 </CardGrid>

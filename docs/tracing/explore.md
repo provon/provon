@@ -1,6 +1,6 @@
 ---
-description: Read traces in the Workbench and CLI — Sessions list, Trajectory conversations, Users, search, and the check investigation flow.
-updated: 2026-12-19
+description: Read traces in the Workbench and CLI — the Sessions drawer, Trajectory and Tree views, user activity, search, and the check investigation flow.
+updated: 2026-12-29
 ---
 
 # Explore traces
@@ -10,25 +10,46 @@ when the cause crosses trace boundaries.
 
 ```mermaid
 flowchart LR
-  S["Symptom · id/error/latency"] --> L["Sessions list"] --> D["Session trajectory"]
-  D --> F["First unexpected span"] --> T["Tree · span forest"]
+  S["Symptom · widget / finding / task"] --> L["Sessions drawer"]
+  L --> D["Trace · Trajectory"] --> T["Tree · span forest"]
+  D --> U["User view"]
 ```
 
-**Sessions** lists the project's sessions (conversations) in the Workbench; open a **User ID** for
-one user's sessions. Programmatic: [Tracing CLI](../cli/traces.md) · [Trace read API](../api/traces.md).
+Traces have no standalone page. One **Sessions drawer** opens over the current view and keeps
+an internal view stack — Sessions → Trace → User. **Back** returns to the previous view with its filters
+intact; **Close** dismisses the drawer. Programmatic read-back:
+[Tracing CLI](../cli/traces.md) · [Trace read API](../api/traces.md).
 
 > [!NOTE]
 > An empty list means no retained records match the filter/time range — not that the system is
 > healthy. Check [intake prerequisites](./index.md#evidence-prerequisites) first.
 
-## Sessions list
+## Where traces open
 
-The session index lists conversations by conversation id, start time, duration, turn count, model,
-token totals (input, output, reasoning, cache), cost, and user identity.
+| Entry point                                    | Opens                                                                              |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Task detail → run trace                        | Trajectory / Tree inline for the run's conversation; a User ID opens the user view |
+| Dashboard query widget (spans, conversations)  | Sessions filtered by the widget's dimensions, metric semantics, and time range     |
+| Dashboard **Search** widget                    | Sessions for the chosen search scope                                               |
+| Dashboard system map → Traces                  | Sessions for the project                                                           |
+| **Settings → Rules → Guardrails** rule hits    | Sessions filtered by that rule                                                     |
+| **Findings** evidence or affected conversation | Trace view for that conversation, starting in **Trajectory**                       |
+| **Memory** citation                            | Trace view anchored at the cited conversation                                      |
 
-Open a session row to read its **Trajectory** — the whole conversation across all traces sharing
-`gen_ai.conversation.id` or an alias. **Trajectory** is the first, default view; switch to **Tree**
-for the causal span forest:
+Findings widgets on the Dashboard navigate to Findings instead of the Sessions list.
+
+## Sessions
+
+The list shows one row per conversation: conversation id, start time, duration, turn count, model,
+token totals (input, output, reasoning, cache), cost, and user identity. Narrow it with the search
+box, time range, facets, and typed filters. Open a row for its **Trajectory**; a **User ID** pushes
+the user view.
+
+## Trajectory and Tree
+
+**Trajectory** is the first, default view — every turn across all traces sharing
+`gen_ai.conversation.id` or an alias. **Tree** shows the causal span forest of every trace in the
+conversation (one root per turn):
 
 ```text
 invoke-agent
@@ -39,22 +60,19 @@ invoke-agent
 ```
 
 Select a span for status, timing, attributes, resource attributes, events, retained content, and
-attachments.
+attachments. Use the toolbar to search spans, expand or collapse branches, toggle metrics, and step
+through a trajectory (`J` / `K`).
 
-## Sessions and Trajectory
+Scoped to a conversation, **Tree** shows the span forest of every trace — views never silently
+narrow to one trace. Use it when the run depends on an earlier constraint, prior tool result,
+another participant's handoff, a later recovery, or several turns for one outcome. If related turns
+split, fix the identity — do not merge in the UI.
 
-Click a session row (drawer opens in **Trajectory**), or switch **Trajectory → Tree** in any
-session detail. Trajectory shows every turn across all traces sharing `gen_ai.conversation.id` or
-an alias. Scoped to a conversation, **Tree** shows the span forest of every trace (one root per
-turn) — views never silently narrow to one trace. Use it when the run depends on an earlier
-constraint, prior tool result, another participant's handoff, a later recovery, or several turns for
-one outcome. If related turns split, fix the identity — do not merge in the UI.
+## User view
 
-## Users
-
-Aggregates by observed `user.id` — your app's users, not Provon workspace members. Compare trace,
-conversation, error, model, token, cost, and environment dimensions per user under your privacy
-policy; the user detail page has a **Sessions** tab.
+Aggregates by observed `user.id` — your app's users, not Provon workspace members. The user view
+lists that user's conversations over their observed activity window; open a row to push a trace
+view. Observed user data is subject to your privacy policy and retention window.
 
 ## Search
 
@@ -141,6 +159,8 @@ Fix the source with [Check-ready tracing](./best-practices.md).
 
 Previews show one anchor message per trace; full payloads open on demand within retention bounds.
 Search matches retained content only. Read views cannot recover spans the source never emitted.
+The Workbench has no shareable URL for one conversation or trace — use the CLI or read API for
+links and exports.
 
 ## Next
 

@@ -74,8 +74,7 @@
     handoffProviderName,
   } from '../../../../components/finding-handoff-providers';
   import { conversationTraceStub } from '$lib/observability/conversation-trace-stub';
-  import TraceDetailDrawer from '../../../../../observability/components/traces/TraceDetailDrawer.svelte';
-  import type { TraceListItem } from '$lib/api/observability-read-model';
+  import { openTraceExplorerTrace } from '$lib/observability/trace-explorer.svelte';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
   import * as Tooltip from '$lib/components/ui/tooltip';
@@ -282,7 +281,6 @@
   let visibleColumnIds = $state(columns.filter((c) => c.defaultVisible).map((c) => c.id));
   let columnOrderIds = $state(columns.map((c) => c.id));
   let activeFindingPreviewKey = $state<string | null>(null);
-  let openedConversationTrace = $state<TraceListItem | null>(null);
   let dismissDialogOpen = $state(false);
   let pendingDismissFindings = $state<Finding[]>([]);
   let minConfidence = $state<number | null>(untrack(() => data.initialMinConfidence ?? null));
@@ -773,10 +771,10 @@
     traceId: string | null,
     startedAt: number | null,
   ): void {
-    openedConversationTrace = conversationTraceStub(
-      conversationId,
-      traceId,
-      startedAt ?? Date.now(),
+    openTraceExplorerTrace(
+      data.projectId,
+      conversationTraceStub(conversationId, traceId, startedAt ?? Date.now()),
+      'trajectory',
     );
   }
 
@@ -1144,9 +1142,10 @@
   />
 {/snippet}
 
-<div class="flex h-full min-h-0 w-full flex-col gap-6 overflow-hidden">
+<div class="flex h-full min-h-0 w-full flex-col gap-2 overflow-hidden">
   <!-- Header / Toolbar -->
   <PageToolbar
+    windowChromeRow
     bind:searchValue={searchText}
     searchPlaceholder="Search findings..."
     searchAriaLabel="Search findings"
@@ -1157,10 +1156,6 @@
     {columns}
     bind:visibleColumnIds
     bind:columnOrderIds
-    onRefresh={() => void refreshFindings()}
-    refreshing={refreshingFindings}
-    refreshAriaLabel="Refresh findings"
-    refreshLabel="Refresh findings"
   >
     {#snippet actionsStart()}
       <TimeRangeSelect
@@ -1752,13 +1747,3 @@
   projectId={data.projectId}
   endpoint={webhookFormEndpoint}
 />
-
-<!-- Conversation (trace) detail drawer -->
-{#if openedConversationTrace}
-  <TraceDetailDrawer
-    projectId={data.projectId}
-    trace={openedConversationTrace}
-    requestedView="trajectory"
-    onClose={() => (openedConversationTrace = null)}
-  />
-{/if}

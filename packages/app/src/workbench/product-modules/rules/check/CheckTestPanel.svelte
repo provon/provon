@@ -9,6 +9,7 @@
   import type { CheckRule } from '@provon/checks/rules/definitions';
   import { findingTypeDescriptor } from '@provon/checks/taxonomy/finding-types';
   import { Button } from '$lib/components/ui/button';
+  import * as Dialog from '$lib/components/ui/dialog';
   import * as Select from '$lib/components/ui/select';
   import { cn } from '$lib/utils';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -58,7 +59,7 @@
     $props();
 
   const templates = $derived(templatesForRule(rule));
-  // The drawer mounts fresh per rule, so seed once without referencing the
+  // The dialog mounts fresh per rule, so seed once without referencing the
   // reactive prop inside the $state initializers.
   const initial = untrack(() => {
     const first = templatesForRule(rule)[0];
@@ -122,7 +123,7 @@
 
 <div class="flex h-full min-h-0 flex-col bg-card">
   <header class="flex h-14 shrink-0 items-center gap-2 border-b border-border/60 px-5">
-    <h2 class="min-w-0 flex-1 truncate text-title-lg font-medium">Test · {rule.name}</h2>
+    <Dialog.Title class="min-w-0 flex-1 truncate text-title-lg font-medium">Test · {rule.name}</Dialog.Title>
     <Button
       variant="ghost"
       size="icon-sm"

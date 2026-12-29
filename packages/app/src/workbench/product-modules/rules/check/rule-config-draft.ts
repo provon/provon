@@ -1,7 +1,7 @@
 /**
- * Per-rule draft state for the check rules drawer.
+ * Per-rule draft state for the check rules editor.
  *
- * The drawer owns one editor for every rule and batches all changes into a
+ * The Rules panel owns one editor for every rule and batches all changes into a
  * single Save action. These pure helpers build the draft from a persisted
  * rule, validate numeric thresholds, detect unsaved changes, and reconstruct
  * the full configuration payload the API expects.

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '$lib/api/client';
-import { loadGuardrailHits, ruleHitsHref } from './guardrail-hits';
-import { readTraceQueryState } from '$lib/observability/trace-query-state';
+import { loadGuardrailHits, ruleHitsFilters } from './guardrail-hits';
 
 describe('guardrail hit navigation', () => {
   it('uses one aggregation request without listing traces or reading spans', async () => {
@@ -16,16 +15,16 @@ describe('guardrail hit navigation', () => {
     expect(String(fetch.mock.calls[0]?.[0])).toContain('/traces/guardrail-stats?');
   });
   it('carries only predicate and fixed time bounds', () => {
-    const href = ruleHitsHref('demo', 'provon.guard.max-completion-tokens', {
+    const filters = ruleHitsFilters('provon.guard.max-completion-tokens', {
       startMs: 100,
       endMs: 200,
     });
-    const url = new URL(href, 'http://example.test');
-    expect(url.searchParams.has('traceIds')).toBe(false);
-    expect(url.searchParams.has('range')).toBe(false);
-    expect(url.searchParams.has('guardrail')).toBe(false);
-    expect(url.searchParams.get('issue')).toBe('guardrails');
-    expect(readTraceQueryState(url.searchParams)).toMatchObject({
+    expect(filters).toMatchObject({
+      query: '',
+      searchMode: 'all',
+      dateRange: '100-200',
+      facetState: {},
+      issue: 'guardrails',
       filterState: [
         {
           type: 'arrayOptions',
@@ -34,7 +33,6 @@ describe('guardrail hit navigation', () => {
           value: ['provon.guard.max-completion-tokens'],
         },
       ],
-      dateRange: '100-200',
     });
   });
 });

@@ -56,14 +56,13 @@ export function hashBuiltinMemoryRuleId(projectId: string, key: string): string 
 }
 
 /**
- * Dedup fingerprint for one remembered statement. The kind is mixed in so the
- * same wording under different categories is not collapsed. Content is
- * NFKC-normalized and whitespace-collapsed before hashing so trivial formatting
- * drift does not create duplicate memories. Lowercasing is locale-independent
- * on purpose: the fingerprint is computed on both Node and Cloudflare runtimes
- * and must stay stable across default locales.
+ * Dedup fingerprint for one remembered statement. Content is NFKC-normalized
+ * and whitespace-collapsed before hashing so trivial formatting drift does not
+ * create duplicate memories; the same statement always merges into one row.
+ * Lowercasing is locale-independent on purpose: the fingerprint is computed on
+ * both Node and Cloudflare runtimes and must stay stable across default locales.
  */
-export function memoryFingerprint(kind: string, content: string): string {
+export function memoryFingerprint(content: string): string {
   const normalized = content.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
-  return digest(['memory', kind, normalized]);
+  return digest(['memory', normalized]);
 }

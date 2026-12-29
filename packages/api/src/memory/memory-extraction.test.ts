@@ -71,7 +71,6 @@ describe('MemoryExtractionExecutor', () => {
       JSON.stringify({
         memories: [
           {
-            kind: 'user_preference',
             content: 'The team prefers pnpm over npm for all commands.',
             confidence: 0.92,
             citations: [{ excerpt: 'I always use pnpm instead of npm' }],
@@ -122,13 +121,11 @@ describe('MemoryExtractionExecutor', () => {
           JSON.stringify({
             memories: [
               {
-                kind: 'user_preference',
                 content: 'Some fabricated preference with no supporting evidence here.',
                 confidence: 0.99,
                 citations: [{ excerpt: 'deploy on kubernetes nightly cluster' }],
               },
               {
-                kind: 'workflow',
                 content: 'Run the build before lunch every day.',
                 confidence: 0.4,
                 citations: [{ excerpt: 'a short unrelated conversation about lunch' }],

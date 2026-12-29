@@ -99,6 +99,8 @@
     showOverflowMenu = true,
     /** Wide-only hairline before the secondary action group (columns/actions/refresh). */
     showActionsSeparator = true,
+    /** Desktop window chrome: centre this toolbar on the shared top band. */
+    windowChromeRow = false,
     // Snippets
     leading,
     actionsStart,
@@ -140,6 +142,8 @@
     showOverflowMenu?: boolean;
     /** Hide the wide-only hairline separating query controls from secondary actions. */
     showActionsSeparator?: boolean;
+    /** Mark this toolbar as the page's desktop chrome row (top-level pages only). */
+    windowChromeRow?: boolean;
     leading?: Snippet;
     actionsStart?: Snippet;
     actions?: Snippet;
@@ -206,7 +210,11 @@
   );
 </script>
 
-<header class="toolbar-bar shrink-0">
+<header
+  class="toolbar-bar shrink-0"
+  data-window-chrome-leading
+  data-window-chrome-row={windowChromeRow ? '' : undefined}
+>
   <!--
     Responsive toolbar: one non-wrapping row at every width. The leading
     cluster flexes and absorbs overflow through its own scroll tracks; the
@@ -307,7 +315,7 @@
                 </ToolbarChip>
               {/snippet}
             </Tooltip.Trigger>
-            <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">Search</Tooltip.Content>
+            <Tooltip.Content side="bottom" sideOffset={6} class="z-(--z-popover) text-caption">Search</Tooltip.Content>
           </Tooltip.Root>
           {/if}
         {/if}
@@ -337,7 +345,7 @@
                   </ToolbarChip>
                 {/snippet}
               </Tooltip.Trigger>
-              <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">
+              <Tooltip.Content side="bottom" sideOffset={6} class="z-(--z-popover) text-caption">
                 {activeFilterCount > 0
                   ? `${filtersToggleLabel} · ${activeFilterCount} active`
                   : filtersToggleLabel}
@@ -399,7 +407,7 @@
                     </ToolbarChip>
                   {/snippet}
                 </Tooltip.Trigger>
-                <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">
+                <Tooltip.Content side="bottom" sideOffset={6} class="z-(--z-popover) text-caption">
                   {refreshLabel}
                 </Tooltip.Content>
               </Tooltip.Root>

@@ -44,8 +44,8 @@ export class TraceManager {
   /**
    * Feeds the review window without projecting spans. Guards need conversation
    * evidence even when trace capture is disabled. Workspace cwd is session
-   * metadata, not trace content, so it is captured on this path too for
-   * session links regardless of the traceEnabled setting.
+   * metadata, not trace content, so it is captured on this path too for guard
+   * evaluation regardless of the traceEnabled setting.
    */
   observe(session: Session, event: SessionEvent): void {
     this.captureCwd(session, event);

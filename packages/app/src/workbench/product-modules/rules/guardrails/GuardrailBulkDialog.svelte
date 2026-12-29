@@ -28,7 +28,7 @@
     if (!open) c.closeBulk();
   }}
 >
-  <AlertDialog.Content>
+  <AlertDialog.Content class="z-(--z-popover)">
     <AlertDialog.Header>
       <AlertDialog.Title>{title}</AlertDialog.Title>
       <AlertDialog.Description>{description}</AlertDialog.Description>

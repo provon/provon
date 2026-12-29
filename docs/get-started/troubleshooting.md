@@ -14,7 +14,7 @@ a Finding, and a tracker handoff are separate stages.
 | ----------------- | ------------------------------------------------------------------ |
 | Sign-in           | Succeeds; the selected project exists                              |
 | Decision / ingest | Guard returns `allow`/`deny`, or OTLP returns `200`/accepted       |
-| Sessions          | Recent evidence with a stable conversation id                      |
+| Traces            | Recent evidence with a stable conversation id                      |
 | Rules             | Enabled Rules publish candidates or stay silent on healthy traffic |
 | Handoff           | Tracker items exist and resolve back to the Finding after closure  |
 
@@ -25,7 +25,7 @@ a Finding, and a tracker handoff are separate stages.
 | Cannot sign in or create a workspace (managed) | Wrong deployment URL                 | Confirm you are on the Workbench URL for your deployment                                                                         |
 | Same (self-hosted)                             | Server down or origin mismatch       | Confirm the server runs and the Workbench origin matches `PROVON_WORKBENCH_ORIGINS`                                              |
 | Behind a reverse proxy                         | Missing forwarding headers           | Forward the original `Host` and `X-Forwarded-Proto`                                                                              |
-| Onboarding baseline check is **allowed**       | Baseline rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Rules → Guardrails**                                  |
+| Onboarding baseline check is **allowed**       | Baseline rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Settings → Rules → Guardrails**                       |
 | Findings discovery fails in local dev          | CLI/API points at the Workbench port | `PROVON_API_URL` must use the API port (`3001` by default), not `3000`                                                           |
 | Workbench loads but API calls fail             | Origin override or proxy             | Read `pnpm dev` origins; check `PROVON_API_ORIGIN`; forward host/scheme; confirm project membership                              |
 | `provon` not found after install               | PATH not updated                     | Reopen shell or source the installer `env`; from source run `pnpm --filter @provon/cli build` then `node cli/dist/bin.js --help` |

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Spinner } from '$lib/components/ui/spinner';
   import type { AgentTaskRun } from '@provon/tasks/tasks';
   import { formatRunDuration } from './task-view';
+  import TaskProgressRing from './TaskProgressRing.svelte';
 
   let {
     run,
@@ -37,7 +37,7 @@
   aria-live="polite"
   aria-atomic="true"
 >
-  <Spinner class="size-3.5 shrink-0" />
+  <TaskProgressRing class="size-3.5" />
   <span class="task-running-pulse font-medium tabular-nums">{label}</span>
 </div>
 

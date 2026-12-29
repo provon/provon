@@ -46,6 +46,7 @@ import {
 
   let {
     widgets,
+    projectId = '',
     projectSlug,
     widgetData,
     systemMapState,
@@ -62,6 +63,7 @@ import {
     onDrillDown,
   } = $props<{
     widgets: WidgetDefinition[];
+    projectId?: string;
     projectSlug: string;
     widgetData: Record<string, WidgetDataCache>;
     systemMapState: DashboardSystemMapState;
@@ -355,9 +357,9 @@ import {
 
         <CardContent class="relative flex min-h-0 flex-1 flex-col {widgetContentPresentation(display).contentClass}">
           {#if widget.kind === 'search'}
-            <SearchWidget {widget} {projectSlug} />
+            <SearchWidget {projectId} {widget} />
           {:else if widget.kind === 'system-topology'}
-            <SystemTopologyWidget {projectSlug} state={systemMapState} onRetry={onRetrySystemMap} />
+            <SystemTopologyWidget {projectId} {projectSlug} state={systemMapState} onRetry={onRetrySystemMap} />
           {:else}
             <WidgetRenderer {widget} {dataCache} {range} {mode} onDrillDown={(row) => onDrillDown(widget, row)} />
           {/if}

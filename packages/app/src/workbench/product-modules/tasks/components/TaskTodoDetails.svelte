@@ -1,8 +1,8 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { cn } from '$lib/utils';
   import type { TodoCardItem, TodoDetails } from './task-tools';
+  import TaskProgressRing from './TaskProgressRing.svelte';
 
   let { details }: { details: TodoDetails } = $props();
 
@@ -49,7 +49,7 @@
             {#if item.status === 'completed'}
               <Check class="size-3.5 text-success" />
             {:else if item.status === 'in_progress'}
-              <LoaderCircle class="size-3.5 animate-spin text-info" />
+              <TaskProgressRing class="size-3.5 text-info" />
             {:else}
               <span class="size-1.5 rounded-full bg-muted-foreground"></span>
             {/if}

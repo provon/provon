@@ -24,11 +24,9 @@ describe('memory identities', () => {
     for (const id of ids) expect(id).toMatch(/^mmem[0-9a-z]{13}$/);
   });
 
-  it('normalizes fingerprints for formatting drift and kind', () => {
-    const a = memoryFingerprint('user_preference', 'Run  pnpm test\nBefore commit');
-    const b = memoryFingerprint('user_preference', 'run pnpm test before commit');
-    const c = memoryFingerprint('workflow', 'Run  pnpm test\nBefore commit');
+  it('normalizes fingerprints for formatting drift', () => {
+    const a = memoryFingerprint('Run  pnpm test\nBefore commit');
+    const b = memoryFingerprint('run pnpm test before commit');
     expect(a).toBe(b);
-    expect(a).not.toBe(c);
   });
 });

@@ -16,29 +16,56 @@ describe('AppSidebar navigation', () => {
       source.indexOf('{#each navigation as item (item.id)}'),
     );
   });
+
+  it('marks the primary action active on its own route', () => {
+    expect(source).toContain('primaryActive');
+    expect(source).toContain("aria-current={primaryActive ? 'page' : undefined}");
+  });
+
+  it('renders the task list below the navigation list and above the footer', () => {
+    expect(source).toContain('{@render taskList?.()}');
+    expect(source.indexOf('{@render taskList?.()}')).toBeGreaterThan(
+      source.indexOf('{#each navigation as item (item.id)}'),
+    );
+    expect(source.indexOf('{@render taskList?.()}')).toBeLessThan(
+      source.indexOf('<Sidebar.Footer>'),
+    );
+  });
 });
 
-describe('AppSidebar account menu', () => {
-  it('places the account menu in the sidebar footer', () => {
-    expect(source).toContain('<Sidebar.Footer>');
-    expect(source).toContain('<AccountMenu');
-    expect(source).toContain('variant="sidebar"');
-    expect(source).not.toContain('NavigationLayoutSwitch');
+describe('AppSidebar header', () => {
+  it('places the project switcher and sidebar collapse trigger in the header', () => {
+    const header = source.slice(
+      source.indexOf('<Sidebar.Header'),
+      source.indexOf('<Sidebar.Content>'),
+    );
+    expect(header).toContain('{@render workspaceSwitcher?.()}');
+    expect(header).toContain('<Sidebar.Trigger');
+    expect(header).not.toContain('NavigationLayoutSwitch');
+  });
+});
+
+describe('AppSidebar footer', () => {
+  it('places the account menu, footer actions and setup card in the footer', () => {
+    const footer = source.slice(source.indexOf('<Sidebar.Footer>'));
+    expect(footer).toContain('{@render setupCard?.()}');
+    expect(footer).toContain('<AccountMenu');
+    expect(footer).toContain('organizationSwitcher={accountOrganizationSwitcher}');
+    expect(footer).toContain('{@render footerActions?.()}');
+    expect(footer).not.toContain('variant="sidebar"');
+  });
+
+  it('places the update status pill above the account row', () => {
+    expect(source).toContain('<DesktopUpdateIndicator />');
+    expect(source.indexOf('<DesktopUpdateIndicator')).toBeGreaterThan(
+      source.indexOf('<Sidebar.Footer>'),
+    );
+    expect(source.indexOf('<DesktopUpdateIndicator')).toBeLessThan(source.indexOf('<AccountMenu'));
   });
 });
 
 describe('AppSidebar desktop window chrome', () => {
   it('marks the sidebar header as a window drag row', () => {
-    expect(source).toContain('<Sidebar.Header data-window-drag>');
-  });
-});
-
-describe('AppSidebar desktop update indicator', () => {
-  it('places the update status pill above the account row', () => {
-    expect(source).toContain('<DesktopUpdateIndicator variant="sidebar" />');
-    expect(source.indexOf('<DesktopUpdateIndicator')).toBeGreaterThan(
-      source.indexOf('<Sidebar.Footer>'),
-    );
-    expect(source.indexOf('<DesktopUpdateIndicator')).toBeLessThan(source.indexOf('<AccountMenu'));
+    expect(source).toContain('<Sidebar.Header data-window-drag');
   });
 });

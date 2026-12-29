@@ -156,6 +156,21 @@ describe('task transcript assembly', () => {
     expect(transcript.sessionId).toBe('sess-9');
   });
 
+  it('reads the live session id reported while the run is still active', () => {
+    const transcript = buildTaskTranscript(run({ status: 'running', completed_at: null }), [
+      message(1, 'session', { cwd: '/tmp/workspaces/atrn_1' }),
+      message(2, 'session', { session_id: 'sess-live' }),
+      message(3, 'text', { text: 'Working' }),
+    ]);
+    expect(transcript.sessionId).toBe('sess-live');
+    expect(transcript.cwd).toBe('/tmp/workspaces/atrn_1');
+
+    const resolved = buildTaskTranscript(run({ result: { session_id: 'sess-final' } }), [
+      message(1, 'session', { session_id: 'sess-live' }),
+    ]);
+    expect(resolved.sessionId).toBe('sess-final');
+  });
+
   it('carries the latest todo list and workspace changes', () => {
     const transcript = buildTaskTranscript(
       run({

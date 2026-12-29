@@ -8,28 +8,19 @@ import pytest
 from provon import MemoryContext, ProvonError
 from tests.helpers import RecordingTransport, json_response
 
-_OMIT = object()
-
-
 def memory_record(**overrides: Any) -> Dict[str, Any]:
     record: Dict[str, Any] = {
         "id": "mmem_1",
         "projectId": "proj_1",
-        "kind": "workflow",
         "status": "active",
         "content": "Run the release steps in order.",
-        "title": "Release",
         "topics": ["release"],
         "fingerprint": "fp_1",
         "citations": [{"conversationId": "conv_1"}],
         "createdAt": 1700000000000,
         "updatedAt": 1700000000001,
     }
-    for key, value in overrides.items():
-        if value is _OMIT:
-            record.pop(key, None)
-        else:
-            record[key] = value
+    record.update(overrides)
     return record
 
 
@@ -48,8 +39,7 @@ def test_memories_context_sends_limit_and_parses_records() -> None:
     assert result.context == "framed context"
     assert len(result.memories) == 1
     assert result.memories[0].id == "mmem_1"
-    assert result.memories[0].kind == "workflow"
-    assert result.memories[0].title == "Release"
+    assert result.memories[0].content == "Run the release steps in order."
 
     client.memories.context(project_id="proj 1")
     assert (
@@ -88,11 +78,10 @@ def test_memories_context_empty_result_errors_and_validation() -> None:
 
 def test_memories_list_maps_query_params() -> None:
     recorder = RecordingTransport(
-        lambda _: json_response({"memories": [memory_record(title=_OMIT)]})
+        lambda _: json_response({"memories": [memory_record()]})
     )
     client = recorder.client()
     listed = client.memories.list(
-        kind="workflow",
         status="active",
         query="  release  ",
         limit=5,
@@ -100,13 +89,12 @@ def test_memories_list_maps_query_params() -> None:
     )
     assert recorder.requests[0].url.path == "/v1/memories"
     assert recorder.query(0) == {
-        "kind": "workflow",
         "status": "active",
         "q": "release",
         "limit": "5",
         "offset": "10",
     }
-    assert listed.memories[0].title is None
+    assert listed.memories[0].content == "Run the release steps in order."
 
     with pytest.raises(ProvonError) as invalid:
         client.memories.list(status="gone")
@@ -123,18 +111,14 @@ def test_memories_create_get_update_delete_routes() -> None:
     client = recorder.client()
 
     created = client.memories.create(
-        kind="workflow",
         content="Run the release steps in order.",
-        title="Release",
         topics=["release"],
     )
     assert created.id == "mmem_1"
     assert recorder.requests[0].method == "POST"
     assert recorder.requests[0].url.path == "/v1/memories"
     assert recorder.body(0) == {
-        "kind": "workflow",
         "content": "Run the release steps in order.",
-        "title": "Release",
         "topics": ["release"],
     }
 
@@ -146,7 +130,6 @@ def test_memories_create_get_update_delete_routes() -> None:
     updated = client.memories.update(
         "mmem_1",
         content="Use pnpm release after CI is green.",
-        title=None,
         status="archived",
     )
     assert updated.id == "mmem_1"
@@ -154,7 +137,6 @@ def test_memories_create_get_update_delete_routes() -> None:
     assert recorder.requests[2].url.path == "/v1/memories/mmem_1"
     assert recorder.body(2) == {
         "content": "Use pnpm release after CI is green.",
-        "title": None,
         "status": "archived",
     }
 
@@ -164,7 +146,7 @@ def test_memories_create_get_update_delete_routes() -> None:
     assert recorder.requests[3].url.path == "/v1/memories/mmem_1"
 
     with pytest.raises(ProvonError) as invalid:
-        client.memories.create(kind="nope", content="valid statement")
+        client.memories.create(content=123)  # type: ignore[arg-type]
     assert invalid.value.code == "invalid_request"
 
 

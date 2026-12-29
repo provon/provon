@@ -4,8 +4,7 @@ import type {
   QueryWidgetDefinition,
   WidgetDefinition,
 } from '@provon/observability/dashboards/definition';
-import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-import { writeTraceQueryState } from '$lib/observability/trace-query-state';
+import type { TraceExplorerListFilters } from '$lib/observability/trace-explorer.svelte';
 import { defaultTimeRange, normalizeTimeRangeValue } from '@provon/observability/time-range';
 import {
   cloneWidget,
@@ -51,6 +50,7 @@ const metricFilterToTraceFacet: Record<string, string> = {
 const metricToTraceFilters: Record<string, MetricFilter[]> = {
   error_count: [{ column: 'status', operator: 'eq', value: 'ERROR' }],
   error_rate: [{ column: 'status', operator: 'eq', value: 'ERROR' }],
+  failed_conversations: [{ column: 'status', operator: 'eq', value: 'ERROR' }],
   llm_span_count: [{ column: 'span_type', operator: 'eq', value: 'llm' }],
   tool_span_count: [{ column: 'span_type', operator: 'eq', value: 'tool' }],
 };
@@ -138,15 +138,6 @@ export function updateDashboardPageFilterColumn(
   };
 }
 
-export function dashboardPageFilterLabel(filter: MetricFilter): string {
-  const column =
-    filterColumnOptions.find((option) => option.value === filter.column)?.label ?? filter.column;
-  const operator =
-    filterOperatorsForColumn(filter.column).find((option) => option.value === filter.operator)
-      ?.label ?? filter.operator;
-  return `${column} ${operator} ${String(filter.value)}`;
-}
-
 export function applyPageFiltersToWidgets(
   widgets: WidgetDefinition[],
   pageFilters: DashboardPageFilters,
@@ -165,14 +156,12 @@ export function applyPageFiltersToWidgets(
   });
 }
 
-export function buildDashboardDrilldownHref(options: {
-  projectId: string;
+export function buildDashboardDrilldownFilters(options: {
   range: string;
   pageFilters: DashboardPageFilters;
   widget: QueryWidgetDefinition;
   row?: Record<string, unknown>;
-}): string {
-  const params = new URLSearchParams();
+}): TraceExplorerListFilters {
   const range = normalizeDashboardRange(options.range);
   const facetState = filtersToTraceFacets([
     ...normalizeDashboardPageFilters(options.pageFilters),
@@ -181,15 +170,14 @@ export function buildDashboardDrilldownHref(options: {
     ...dimensionRowFilters(options.widget, options.row),
   ]);
 
-  writeTraceQueryState(params, {
+  return {
     query: '',
     searchMode: 'all',
     dateRange: range,
     facetState,
     filterState: [],
-  });
-
-  return workspaceProjectRoutes.traces(options.projectId, { search: params });
+    issue: 'all',
+  };
 }
 
 function metricSemanticFilters(widget: QueryWidgetDefinition): MetricFilter[] {

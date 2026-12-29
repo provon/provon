@@ -1,8 +1,6 @@
-import { isMemoryKind, type MemoryKind } from './memory-kinds.js';
 import {
   MEMORY_CITATION_MAX_COUNT,
   MEMORY_CONTENT_MAX_LENGTH,
-  MEMORY_TITLE_MAX_LENGTH,
   normalizeMemoryTopics,
   type MemoryCitation,
 } from './memory-record.js';
@@ -17,9 +15,7 @@ import { looksLikeMemorySecret } from './memory-secrets.js';
  */
 
 export interface MemoryExtractionCandidate {
-  kind: MemoryKind;
   content: string;
-  title: string | null;
   topics: string[];
   confidence: number;
   citations: MemoryCitation[];
@@ -37,8 +33,6 @@ export interface ParsedMemoryExtraction {
 
 export interface ParseMemoryExtractionOptions {
   conversationId: string;
-  /** Kinds the rule is allowed to write; defaults to every kind. */
-  allowedKinds?: readonly MemoryKind[];
   /** Hard cap on accepted candidates from one response. */
   maxCandidates?: number;
 }
@@ -82,7 +76,6 @@ export function parseMemoryExtraction(
       rejected: [{ index: -1, reasons: ['response has no memory candidates array'] }],
     };
 
-  const allowed = options.allowedKinds ? new Set(options.allowedKinds) : null;
   const max = options.maxCandidates ?? 100;
   const accepted: MemoryExtractionCandidate[] = [];
 
@@ -95,22 +88,12 @@ export function parseMemoryExtraction(
     }
     const record = item as Record<string, unknown>;
 
-    const kind = record['kind'];
-    if (!isMemoryKind(kind)) reasons.push('kind is not a known memory kind');
-    else if (allowed && !allowed.has(kind))
-      reasons.push(`kind '${kind}' is not allowed by this rule`);
-
     const content = typeof record['content'] === 'string' ? record['content'].trim() : '';
     if (content.length < 8) reasons.push('content is too short');
     if (content.length > MEMORY_CONTENT_MAX_LENGTH) reasons.push('content exceeds maximum length');
     if (content.length >= 8 && looksLikeMemorySecret(content)) {
       reasons.push('content looks like a secret');
     }
-
-    const title =
-      typeof record['title'] === 'string' && record['title'].trim()
-        ? record['title'].trim().slice(0, MEMORY_TITLE_MAX_LENGTH)
-        : null;
 
     const topics = normalizeMemoryTopics(record['topics']);
     const confidence = normalizeConfidence(record['confidence']);
@@ -120,11 +103,8 @@ export function parseMemoryExtraction(
       rejected.push({ index, reasons });
       return;
     }
-    if (!isMemoryKind(kind)) return; // narrowing for the accepted branch
     accepted.push({
-      kind,
       content,
-      title,
       topics,
       confidence,
       citations,

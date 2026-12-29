@@ -3,14 +3,13 @@
  * produced by extraction and team curation; this module mirrors the
  * `/v1/projects/:projectId/memories` routes in `@provon/api`.
  */
-import type { MemoryKind, MemoryRecord, MemoryStatus } from '@provon/memory';
+import type { MemoryRecord, MemoryStatus } from '@provon/memory';
 import type { ApiClient } from './client';
 
-export type { MemoryKind, MemoryStatus, MemoryRecord };
+export type { MemoryStatus, MemoryRecord };
 
 export interface ListMemoriesParams {
   q?: string;
-  kind?: MemoryKind;
   status?: MemoryStatus | 'all';
   limit?: number;
   offset?: number;
@@ -25,14 +24,10 @@ export interface MemoryResponse {
 }
 
 export interface CreateMemoryInput {
-  kind: MemoryKind;
   content: string;
-  title?: string | null;
 }
 
 export interface UpdateMemoryInput {
-  kind?: MemoryKind;
-  title?: string | null;
   content?: string;
   status?: MemoryStatus;
   pinned?: boolean;
@@ -48,7 +43,6 @@ export function listMemories(
   return client
     .get<MemoryListResponse>('/memories', {
       ...(params.q?.trim() ? { q: params.q.trim() } : {}),
-      ...(params.kind ? { kind: params.kind } : {}),
       ...(params.status ? { status: params.status } : {}),
       ...(params.limit ? { limit: params.limit } : {}),
       ...(params.offset ? { offset: params.offset } : {}),

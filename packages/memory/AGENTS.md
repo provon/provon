@@ -4,9 +4,8 @@ Project-scoped durable memory extracted from settled conversations and curated b
 
 ## Owns
 
-- The memory vocabulary (`MemoryKind`), the `MemoryRecord` lifecycle and shape
-  (`active` / `archived`), content validation, and the project-scoped
-  `MemoryStore` port.
+- The `MemoryRecord` lifecycle and shape (`active` / `archived`), content
+  validation, and the project-scoped `MemoryStore` port.
 - Product-facing `MemoryRule` configuration, built-in definitions, normalization,
   and the lossless projection to the neutral `@provon/rules` `Rule` contract.
 - Untrusted extractor output parsing, candidate validation, and citation grounding.

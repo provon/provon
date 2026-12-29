@@ -22,7 +22,7 @@
   <Button
     variant="ghost"
     size="icon-xs"
-    class="detail-row-copy text-muted-foreground hover:bg-transparent hover:text-foreground {copied ? 'text-success' : ''}"
+    class="detail-row-copy text-muted-foreground hover:text-foreground {copied ? 'text-success' : ''}"
     title={copied ? 'Copied' : label}
     aria-label={copied ? `${label.replace(/^Copy /, '')} copied` : label}
     {onclick}

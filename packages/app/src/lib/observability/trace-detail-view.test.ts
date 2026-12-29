@@ -1,16 +1,14 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import {
   TRACE_DETAIL_VIEW_STORAGE_KEY,
-  isTraceDetailViewMode,
   readStoredTraceDetailViewMode,
   resolveTraceDetailViewMode,
   storeTraceDetailViewMode,
 } from './trace-detail-view';
 
 /**
- * The trace detail page (?view=) and the trace drawer (requestedView) must
- * resolve Tree vs Trajectory the same way, so the rule lives here and both
- * views call it.
+ * A one-off `requestedView` and the persisted toggle preference resolve Tree
+ * vs Trajectory in one place so every trace detail surface agrees.
  */
 
 describe('resolveTraceDetailViewMode', () => {
@@ -38,16 +36,6 @@ describe('resolveTraceDetailViewMode', () => {
 
   it('a requested tree view overrides a stored trajectory preference', () => {
     expect(resolveTraceDetailViewMode({ requested: 'tree', stored: 'trajectory' })).toBe('tree');
-  });
-});
-
-describe('isTraceDetailViewMode', () => {
-  it('accepts only the two known views', () => {
-    expect(isTraceDetailViewMode('tree')).toBe(true);
-    expect(isTraceDetailViewMode('trajectory')).toBe(true);
-    for (const value of ['Trajectory', '', 'spans', null, undefined, 1]) {
-      expect(isTraceDetailViewMode(value)).toBe(false);
-    }
   });
 });
 

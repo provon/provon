@@ -1,40 +1,23 @@
-import { matchMemoryKindToken, validateMemoryContent, type MemoryKind } from '@provon/memory';
+import { validateMemoryContent } from '@provon/memory';
 import type { CommandResult } from './dsh-types.js';
 import type { ProvonRuntime } from './runtime.js';
 
-export const DEFAULT_REMEMBER_KIND: MemoryKind = 'project_convention';
-
 export interface ParsedRememberInput {
-  kind: MemoryKind;
   content: string;
 }
 
 /**
- * Parse `/provon remember [kind] <statement>`. The kind is optional; when the
- * first token is not a recognized category key/label it is treated as part of
- * the statement and the default category is used.
+ * Parse `/provon remember <statement>`. The whole input is the statement; there
+ * is no category prefix.
  */
 export function parseRememberInput(raw: string): ParsedRememberInput | { error: string } {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return {
-      error:
-        'Usage: /provon remember [user_preference|project_convention|architecture_decision|environment_fact|workflow] <statement>',
-    };
+  const content = raw.trim();
+  if (!content) {
+    return { error: 'Usage: /provon remember <statement>' };
   }
-  const space = trimmed.search(/\s/);
-  const first = space === -1 ? trimmed : trimmed.slice(0, space);
-  const rest = space === -1 ? '' : trimmed.slice(space + 1).trim();
-
-  const kind = matchMemoryKindToken(first);
-  // A recognized category only consumes the token when a statement follows; a
-  // bare category word is validated as content below and rejected if too short.
-  const resolvedKind = kind ?? DEFAULT_REMEMBER_KIND;
-  const content = kind ? rest : trimmed;
-
   const validationError = validateMemoryContent(content);
   if (validationError) return { error: validationError };
-  return { kind: resolvedKind, content };
+  return { content };
 }
 
 function errorStatus(error: unknown): number | undefined {
@@ -69,10 +52,10 @@ export async function runRememberCommand(
   if ('error' in parsed) return { kind: 'error', text: parsed.error };
 
   try {
-    const memory = await runtime.rememberMemory(parsed);
+    await runtime.rememberMemory(parsed);
     return {
       kind: 'success',
-      text: `Remembered [${memory.kind}] in the project memory library. It is shared with the team; the current session keeps its frozen context.`,
+      text: 'Remembered in the project memory library. It is shared with the team; the current session keeps its frozen context.',
     };
   } catch (error) {
     return { kind: 'error', text: `Could not add memory: ${writeError(error)}` };
@@ -86,13 +69,13 @@ export async function runMemoryListCommand(runtime: ProvonRuntime): Promise<Comm
     if (memories.length === 0) {
       return {
         kind: 'success',
-        text: 'No memories in this project yet. Add one with /provon remember [kind] <statement>.',
+        text: 'No memories in this project yet. Add one with /provon remember <statement>.',
       };
     }
     const lines = memories.map((memory, index) => {
       const content =
         memory.content.length > 140 ? `${memory.content.slice(0, 137)}…` : memory.content;
-      return `${index + 1}. [${memory.kind}] ${content}`;
+      return `${index + 1}. ${content}`;
     });
     return {
       kind: 'success',

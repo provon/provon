@@ -3,13 +3,12 @@
  *
  * Holds the input/output/metadata section model, the preview-extraction rules
  * that pull a span's human-readable payload out of gen_ai/attributes, the
- * message-array coercion used by the message renderer, status presentation and
- * the conversation/user entity link helpers. No DOM, no Svelte.
+ * message-array coercion used by the message renderer, and status presentation.
+ * No DOM, no Svelte.
  */
 import type { JsonValue, OTelSpan } from '@provon/telemetry-schema';
 import CircleCheck from '@lucide/svelte/icons/circle-check';
 import CircleAlert from '@lucide/svelte/icons/circle-alert';
-import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
 import { firstPresent, spanAttributeValue } from './span-tree-model';
 
 export type DetailSection = 'input' | 'output' | 'metadata';
@@ -163,21 +162,6 @@ export function isPlaceholderEntity(value: string | null | undefined): boolean {
     normalized === 'anonymous / uninstrumented' ||
     normalized === 'unlinked'
   );
-}
-
-export function entityHref(
-  kind: 'conversation' | 'user',
-  value: string | null | undefined,
-  projectSlug: string | null,
-): string | null {
-  const text = value?.trim();
-  if (!text || isPlaceholderEntity(text)) return null;
-  if (!projectSlug) {
-    return `/${kind === 'conversation' ? 'sessions' : 'users'}/${encodeURIComponent(text)}`;
-  }
-  return kind === 'conversation'
-    ? workspaceProjectRoutes.session(projectSlug, text)
-    : workspaceProjectRoutes.users(projectSlug, text);
 }
 
 export function asText(value: JsonValue | unknown): string | null {

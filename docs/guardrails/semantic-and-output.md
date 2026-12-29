@@ -84,5 +84,5 @@ copy. Same bounds/rules as [tool arguments](./tool-governance.md#tool-argument-v
 Input tokens are estimates; API-key token policies do their own admission reservation and settle
 against provider-reported usage — complementary, not replacements. `max-completion-tokens` is the
 only budget rule with **Transform**, rewriting the completion parameter to the cap. Hard resource
-ceilings and rate/spend budgets belong under **API keys → Limits**; see
+ceilings and rate/spend budgets belong under **Settings → API keys → Limits**; see
 [API keys CLI](../cli/api-keys.md#usage-policies).

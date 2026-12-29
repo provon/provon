@@ -67,6 +67,7 @@ function task(overrides: Partial<AgentTask> = {}): AgentTask {
     id: 'attk_1',
     project_id: 'project-1',
     prompt: 'Fix the failing test',
+    attachments: [],
     context_refs: [],
     source_folders: [{ path: '/workspace/project', primary: true }],
     stage: 'planned',
@@ -319,6 +320,7 @@ describe('task stage transitions', () => {
         author_type: 'user',
         author_id: 'user-2',
         body: 'The failure is timezone-specific.',
+        attachments: [],
         created_at: 2_000,
       },
       {
@@ -328,6 +330,7 @@ describe('task stage transitions', () => {
         author_type: 'user',
         author_id: 'user-1',
         body: 'Add a regression test.',
+        attachments: [],
         created_at: 5_000,
       },
     ];
@@ -342,6 +345,7 @@ describe('task stage transitions', () => {
         asked_by_id: 'atrt_1',
         asked_at: 3_000,
         answer: 'UTC+8',
+        answer_attachments: [],
         answered_by_type: 'user',
         answered_by_id: 'user-2',
         answered_at: 4_000,
@@ -360,6 +364,56 @@ describe('task stage transitions', () => {
         '- Question: Which timezone should I reproduce with?',
         '- Team answer: UTC+8',
         '- Requested changes: Add a regression test.',
+      ].join('\n'),
+    );
+  });
+
+  it('names attached images in the prompt, including image-only follow-ups', () => {
+    const attachment = {
+      id: 'atca_1',
+      kind: 'image' as const,
+      mime_type: 'image/png',
+      size_bytes: 10,
+      filename: 'screenshot.png',
+    };
+    const comments: AgentTaskComment[] = [
+      {
+        id: 'atcm_1',
+        task_id: 'attk_1',
+        kind: 'rejection',
+        author_type: 'user',
+        author_id: 'user-1',
+        body: '',
+        attachments: [attachment],
+        created_at: 2_000,
+      },
+    ];
+    const questions: AgentTaskQuestion[] = [
+      {
+        id: 'atqu_1',
+        task_id: 'attk_1',
+        run_id: 'atrn_1',
+        text: 'Which layout?',
+        status: 'answered',
+        asked_by_type: 'runner',
+        asked_by_id: 'atrt_1',
+        asked_at: 1_000,
+        answer: '',
+        answer_attachments: [attachment],
+        answered_by_type: 'user',
+        answered_by_id: 'user-2',
+        answered_at: 3_000,
+      },
+    ];
+    const prompt = buildAgentTaskRunPrompt({ prompt: 'Fix it', comments, questions });
+    expect(prompt).toBe(
+      [
+        'Fix it',
+        '',
+        'Follow-up from the team (oldest first):',
+        '- Question: Which layout?',
+        '- Requested changes: [attached image: screenshot.png]',
+        '- Team answer: [attached image: screenshot.png]',
       ].join('\n'),
     );
   });

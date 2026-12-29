@@ -70,6 +70,6 @@
     aria-label="Resize sidebar"
     title="Drag to resize; drag fully left to collapse"
     onpointerdown={handlePointerdown}
-    class="fixed inset-y-0 left-(--sidebar-width) z-(--z-overlay) hidden w-2 -translate-x-1/2 cursor-col-resize touch-none appearance-none select-none border-0 bg-transparent p-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] after:-translate-x-1/2 after:transition-colors hover:after:bg-sidebar-border active:after:bg-sidebar-border focus-visible:after:bg-primary focus-visible:outline-none md:block"
+    class="fixed inset-y-0 left-(--sidebar-width) z-(--z-overlay) hidden w-2 -translate-x-1/2 cursor-col-resize touch-none appearance-none select-none border-0 bg-transparent p-0 after:absolute after:inset-y-0 after:left-1/2 after:w-px after:-translate-x-1/2 after:transition-colors hover:after:bg-primary/50 active:after:bg-primary focus-visible:after:bg-primary/70 focus-visible:outline-none md:block"
   ></button>
 {/if}

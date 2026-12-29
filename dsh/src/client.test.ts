@@ -494,18 +494,19 @@ describe('ProvonClient project memories', () => {
 
   it('creates a memory through the shared library endpoint', async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
-      jsonResponse({ memory: { id: 'mmem_1', kind: 'workflow', content: 'A valid statement.' } }),
+      jsonResponse({ memory: { id: 'mmem_1', content: 'A valid statement.' } }),
     );
     vi.stubGlobal('fetch', fetchMock);
     const memory = await client().createMemory({
-      kind: 'workflow',
       content: 'A sufficiently long workflow statement.',
     });
     expect(memory.id).toBe('mmem_1');
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toContain('/v1/projects/project-1/memories');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(String(init.body))).toMatchObject({ kind: 'workflow' });
+    expect(JSON.parse(String(init.body))).toEqual({
+      content: 'A sufficiently long workflow statement.',
+    });
   });
 
   it('fetches the server-rendered memory context', async () => {
@@ -540,7 +541,7 @@ describe('ProvonClient project memories', () => {
       vi.fn(async () => jsonResponse({}, 403)),
     );
     await expect(
-      client().createMemory({ kind: 'workflow', content: 'A sufficiently long statement.' }),
+      client().createMemory({ content: 'A sufficiently long statement.' }),
     ).rejects.toMatchObject({ status: 403 });
   });
 

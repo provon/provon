@@ -292,7 +292,6 @@ if err == nil && memoryContext.Context != nil {
 }
 
 page, err := client.Memories.List(ctx, provon.MemoryListRequest{
-	Kind:   provon.MemoryKindWorkflow,
 	Status: "active",
 })
 if err == nil && len(page.Memories) > 0 {
@@ -307,8 +306,8 @@ Methods: `Context`, `List`, `Create`, `Get`, `Update`, `Delete`.
 seconds. Pass
 `provon.ProjectOptions{ProjectID: "proj_1"}` for the project-qualified route.
 API and transport errors return `*provon.Error`; responses are strictly
-validated. For `Update`, `Title: provon.NullString()` sends `title: null` and
-`Title: provon.SomeString("Release")` sets it.
+validated. `Create` sends `Content` and `Topics`; `Update` patches `Content`,
+`Topics` and `Status` when set.
 
 ## Traces
 

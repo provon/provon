@@ -1,12 +1,9 @@
 import { Hono, type Context } from 'hono';
 import { defaultAuthResolver, type AuthResolver } from '@provon/auth/resolver';
 import {
-  isMemoryKind,
   isMemoryStatus,
-  MEMORY_TITLE_MAX_LENGTH,
   normalizeMemoryTopics,
   validateMemoryContent,
-  type MemoryKind,
   type MemoryStatus,
 } from '@provon/memory';
 import {
@@ -72,10 +69,6 @@ export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
     return async (c: Context) => {
       const ctx = await resolveAccess(c, 'read', scope);
       if (isResponse(ctx)) return ctx;
-      const kind = parseKind(c.req.query('kind'));
-      if (c.req.query('kind') && !kind) {
-        return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory kind');
-      }
       const status = parseStatusScope(c.req.query('status'));
       if (c.req.query('status') && status === undefined) {
         return jsonErrorResponse(400, 'INVALID_MEMORY_REQUEST', 'Unknown memory status');
@@ -84,7 +77,6 @@ export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
       const limit = parseLimit(c.req.query('limit'), 100);
       const offset = parseOffset(c.req.query('offset'));
       const memories = await service.list(ctx.projectId, {
-        ...(kind ? { kind } : {}),
         // The management list defaults to every lifecycle state; agent callers
         // pass status=active explicitly.
         status: status ?? 'all',
@@ -212,11 +204,6 @@ export function createMemoryRoutes(options: MemoryRoutesOptions): Hono {
   return app;
 }
 
-function parseKind(value: string | undefined): MemoryKind | undefined {
-  if (!value) return undefined;
-  return isMemoryKind(value) ? value : undefined;
-}
-
 function parseStatusScope(value: string | undefined): MemoryStatus | 'all' | undefined {
   if (!value) return undefined;
   if (value === 'all') return 'all';
@@ -238,22 +225,15 @@ function parseOffset(value: string | undefined): number {
 function parseCreateBody(
   body: Record<string, unknown>,
 ): { input: MemoryCreateInput } | { error: string } {
-  if (!isMemoryKind(body['kind'])) {
-    return { error: 'kind must be a known memory kind' };
-  }
   if (typeof body['content'] !== 'string') return { error: 'content must be a string' };
   const content = body['content'].trim();
   const invalid = validateMemoryContent(content);
   if (invalid) return { error: invalid };
-  const parsed = parseTitle(body['title']);
-  if (parsed.error) return { error: parsed.error };
   const pinned = parseOptionalBoolean(body['pinned']);
   if (pinned === 'invalid') return { error: 'pinned must be a boolean' };
   const input: MemoryCreateInput = {
-    kind: body['kind'],
     content,
     ...(pinned === undefined ? {} : { pinned }),
-    ...(parsed.title !== undefined ? { title: parsed.title } : {}),
     topics: normalizeMemoryTopics(body['topics']),
   };
   return { input };
@@ -263,10 +243,6 @@ function parsePatchBody(
   body: Record<string, unknown>,
 ): { input: MemoryReviseInput } | { error: string } {
   const input: MemoryReviseInput = {};
-  if (body['kind'] !== undefined) {
-    if (!isMemoryKind(body['kind'])) return { error: 'kind must be a known memory kind' };
-    input.kind = body['kind'];
-  }
   if (body['status'] !== undefined) {
     if (!isMemoryStatus(body['status'])) {
       return { error: 'status must be one of: active, archived' };
@@ -285,11 +261,6 @@ function parsePatchBody(
     const invalid = validateMemoryContent(content);
     if (invalid) return { error: invalid };
     input.content = content;
-  }
-  if (body['title'] !== undefined) {
-    const parsed = parseTitle(body['title']);
-    if (parsed.error) return { error: parsed.error };
-    if (parsed.title !== undefined) input.title = parsed.title;
   }
   if (body['topics'] !== undefined) {
     if (
@@ -324,15 +295,4 @@ function parseReconcileBody(
     input.sinceMs = Math.floor(sinceMs);
   }
   return { input };
-}
-
-function parseTitle(value: unknown): { title?: string | null; error?: string } {
-  if (value === undefined) return {};
-  if (value === null) return { title: null };
-  if (typeof value !== 'string') return { error: 'title must be a string or null' };
-  const title = value.trim();
-  if (title.length > MEMORY_TITLE_MAX_LENGTH) {
-    return { error: `title must be at most ${MEMORY_TITLE_MAX_LENGTH} characters` };
-  }
-  return { title: title ? title : null };
 }

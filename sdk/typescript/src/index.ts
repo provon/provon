@@ -52,7 +52,6 @@ export type {
   GuardEvaluation,
   GuardEnforcementError,
   GuardVerdict,
-  MemoryKind,
   MemoryStatus,
   MemoryCitation,
   MemoryRecord,

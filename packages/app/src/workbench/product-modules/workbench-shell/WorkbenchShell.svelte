@@ -3,16 +3,13 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/stores';
-  import Plus from '@lucide/svelte/icons/plus';
+  import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus';
   import AppShell from './components/AppShell.svelte';
-  import type {
-    BreadcrumbSection,
-    NavItem,
-  } from './navigation-types';
-  import { hydrateNavigationLayout } from './navigation-layout';
+  import type { NavItem } from './navigation-types';
+  import WorkspaceProjectSwitcher from './components/workspace/WorkspaceProjectSwitcher.svelte';
+  import AccountOrganizationSwitcher from './components/workspace/AccountOrganizationSwitcher.svelte';
+  import CreateOrganizationFlowDialog from './components/workspace/CreateOrganizationFlowDialog.svelte';
   import ProjectQuickstart from './components/ProjectQuickstart.svelte';
-  import TopbarProjectSwitcher from './components/workspace/TopbarProjectSwitcher.svelte';
-  import SidebarWorkspaceSwitcher from './components/SidebarWorkspaceSwitcher.svelte';
   import {
     projectRouteOrFallback,
     workspaceProjectRoutes,
@@ -21,8 +18,11 @@
   import { workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
   import { createWorkspaceNavigation } from './navigation';
   import { workspaceRouteScope } from './navigation-route';
-  import { buildNavigationExtension } from '$workbench/navigation-extension';
   import SettingsOverlay from '../settings/components/SettingsOverlay.svelte';
+  import AttentionCenter from '../tasks/components/AttentionCenter.svelte';
+  import SidebarTaskList from '../tasks/components/SidebarTaskList.svelte';
+  import TraceExplorerDrawer from '../observability/components/TraceExplorerDrawer.svelte';
+  import type { AgentTaskView } from '@provon/tasks/tasks';
   import { accountSettingsHref } from '../settings/settings-route';
   import { openSettings } from '../settings/settings-url';
   import type { WorkbenchPageData } from '$lib/workspace/route-context';
@@ -31,7 +31,6 @@
     activeOrgProjects,
     activeOrganization,
     activeProject,
-    appMeta,
     bootstrapStoredSelection,
     isHostWorkspace,
     organizations,
@@ -50,6 +49,9 @@
   }
 
   interface ShellData extends WorkbenchPageData {
+    projectSlug?: string;
+    tasks?: AgentTaskView[];
+    tasksError?: string | null;
     projectQuickstart?: ShellQuickstart;
     gatewayStatus?: unknown;
   }
@@ -68,8 +70,9 @@
     shellOverlayExtension?: Snippet;
   }>();
 
+  let createOrganizationDialogOpen = $state(false);
+
   onMount(() => {
-    hydrateNavigationLayout();
     bootstrapStoredSelection();
     syncActiveOrganizationFromRoute();
   });
@@ -182,117 +185,37 @@
     return projectRouteOrFallback($activeProject?.slug, pathname);
   }
 
-  /** Neutral path builder passed to navigation extensions (no commercial fields). */
-  function organizationPath(pathname: string): string {
-    return $activeOrganization?.slug
-      ? `/organizations/${encodeURIComponent($activeOrganization.slug)}${pathname}`
-      : '#';
-  }
-
-  /** Settings-scoped path builder for host-contributed in-overlay sections. */
-  function organizationSettingsPath(pathname: string): string {
-    return $activeOrganization?.slug
-      ? `/settings/organizations/${encodeURIComponent($activeOrganization.slug)}${pathname}`
-      : '#';
-  }
-
   const routeScope = $derived(workspaceRouteScope($page.url.pathname));
+  const attentionUserId = $derived($page.data.session?.user?.id ?? '');
   const sidebarPrimaryAction = $derived(
     routeScope === 'project' && $activeProject
-      ? { href: workspaceProjectRoutes.home($activeProject.slug), label: 'New task', icon: Plus }
+      ? { href: workspaceProjectRoutes.home($activeProject.slug), label: 'New task', icon: MessageSquarePlus }
       : undefined,
   );
 
-  const profileContext = $derived({
-    projectHref,
-    modelsSettingsHref: () =>
-      $activeProject?.slug ? workspaceProjectRoutes.models($activeProject.slug) : '#',
-  });
-  const workspaceNavigation = $derived(createWorkspaceNavigation(profileContext));
+  const workspaceNavigation = $derived(createWorkspaceNavigation({ projectHref }));
   const navigation = $derived(workspaceNavigation.navigation satisfies NavItem[]);
-  const navigationExtension = $derived(
-    buildNavigationExtension({
-      organizationRole: $activeOrganization?.role ?? null,
-      organizationPath,
-      organizationSettingsPath,
-    }),
-  );
-  const breadcrumbSections = $derived(
-    ([] as BreadcrumbSection[]).concat(
-      workspaceNavigation.breadcrumbSections,
-      navigationExtension.breadcrumbItems,
-    ),
-  );
-  // The account menu carries account-level entries only; host settingsItems are
-  // settings-overlay navigation and must not surface as account-menu actions.
   const settingsMenuGroups = $derived(workspaceNavigation.settingsMenuGroups);
 </script>
 
 <AppShell
   {navigation}
-  {breadcrumbSections}
   {sidebarPrimaryAction}
   {settingsMenuGroups}
-  {appMeta}
-  isHostWorkspace={$isHostWorkspace}
   authActionsEnabled={workbenchHostCapabilities.authentication}
-  accountMenuExtension={accountMenuExtension}
-  shellOverlayExtension={shellOverlayExtension}
+  {accountMenuExtension}
+  {shellOverlayExtension}
 >
-  {#snippet launcherSwitcher()}
-    {#if routeScope === 'account'}
-      <a href="/" class="px-2 text-body font-semibold text-foreground no-underline">Provon</a>
-    {:else}
-    <div class="flex min-w-0 items-center gap-1">
-      <SidebarWorkspaceSwitcher
-        projects={$activeOrgProjects}
-        activeProject={$activeProject}
-        isHostWorkspace={$isHostWorkspace}
-        organizations={$organizations}
-        activeOrganization={$activeOrganization}
-        onOrganizationSelect={handleOrganizationSelect}
-        onProjectSelect={handleProjectSelect}
-      />
-      {#if !$isHostWorkspace && routeScope === 'project'}
-        <span class="text-muted-foreground">/</span>
-        <TopbarProjectSwitcher
-          projects={$activeOrgProjects}
-          activeProject={$activeProject}
-          activeOrganization={$activeOrganization}
-          isHostWorkspace={$isHostWorkspace}
-          onProjectSelect={handleProjectSelect}
-        />
-      {/if}
-    </div>
-    {/if}
-  {/snippet}
-
   {#snippet sidebarHeaderSwitcher()}
-    <SidebarWorkspaceSwitcher
-      variant="sidebar"
+    <WorkspaceProjectSwitcher
       projects={$activeOrgProjects}
       activeProject={$activeProject}
-      isHostWorkspace={$isHostWorkspace}
-      organizations={$organizations}
       activeOrganization={$activeOrganization}
-      onOrganizationSelect={handleOrganizationSelect}
       onProjectSelect={handleProjectSelect}
     />
   {/snippet}
 
-  {#snippet sidebarProjectSwitcher()}
-    {#if routeScope === 'project'}
-    <TopbarProjectSwitcher
-      projects={$activeOrgProjects}
-      activeProject={$activeProject}
-      activeOrganization={$activeOrganization}
-      isHostWorkspace={$isHostWorkspace}
-      onProjectSelect={handleProjectSelect}
-    />
-    {/if}
-  {/snippet}
-
-  {#snippet topbarActions()}
+  {#snippet sidebarSetupCard()}
     {#if routeScope === 'project' && data?.projectQuickstart}
       {#key data.projectQuickstart.projectId}
         <ProjectQuickstart
@@ -300,12 +223,51 @@
           projectActivatedAt={data.projectQuickstart.activatedAt}
           apiBaseUrl={data.projectQuickstart.apiBaseUrl}
           maskedApiKey={data.projectQuickstart.maskedApiKey}
+          userId={attentionUserId}
         />
       {/key}
+    {/if}
+  {/snippet}
+
+  {#snippet taskList()}
+    {#if routeScope === 'project' && data?.projectSlug}
+      <SidebarTaskList
+        projectSlug={data.projectSlug}
+        tasks={data.tasks ?? []}
+        error={data.tasksError ?? null}
+        activeTaskId={$page.params.taskId ?? null}
+      />
+    {/if}
+  {/snippet}
+
+  {#snippet sidebarFooterActions()}
+    {#if routeScope === 'project' && $activeProject && attentionUserId}
+      <AttentionCenter
+        projectId={$activeProject.id}
+        projectSlug={$activeProject.slug}
+        userId={attentionUserId}
+      />
+    {/if}
+  {/snippet}
+
+  {#snippet accountOrganizationSwitcher()}
+    {#if !$isHostWorkspace}
+      <AccountOrganizationSwitcher
+        organizations={$organizations}
+        activeOrganization={$activeOrganization}
+        onOrganizationSelect={handleOrganizationSelect}
+        onCreateOrganization={() => (createOrganizationDialogOpen = true)}
+      />
     {/if}
   {/snippet}
 
   {@render children?.()}
 </AppShell>
 
+<CreateOrganizationFlowDialog
+  bind:open={createOrganizationDialogOpen}
+  onProjectCreated={(project) => handleProjectSelect(project.id)}
+/>
+
 <SettingsOverlay workspace={data?.workspace ?? null} />
+<TraceExplorerDrawer projectId={$activeProject?.id ?? null} />

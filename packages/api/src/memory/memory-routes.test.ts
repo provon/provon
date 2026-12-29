@@ -17,12 +17,11 @@ function record(overrides: Partial<MemoryRecord>): MemoryRecord {
   return {
     id: 'mmem_1',
     projectId: PROJECT,
-    kind: 'user_preference',
     status: 'active',
     pinned: false,
     content: 'Prefer concise replies.',
     topics: [],
-    fingerprint: memoryFingerprint('user_preference', 'Prefer concise replies.'),
+    fingerprint: memoryFingerprint('Prefer concise replies.'),
     citations: [],
     createdAt: 1,
     updatedAt: 1,
@@ -53,12 +52,9 @@ function inMemoryStore(rows: MemoryRecord[]): MemoryStore & { rows: MemoryRecord
       const query = filter.query?.toLowerCase();
       return rows
         .filter((r) => r.projectId === p)
-        .filter((r) => !filter.kind || r.kind === filter.kind)
         .filter((r) => scope === 'all' || r.status === scope)
         .filter((r) =>
-          !query
-            ? true
-            : `${r.title ?? ''} ${r.content} ${r.topics.join(' ')}`.toLowerCase().includes(query),
+          !query ? true : `${r.content} ${r.topics.join(' ')}`.toLowerCase().includes(query),
         )
         .sort((a, b) => {
           if (filter.pinnedFirst && Number(b.pinned) !== Number(a.pinned)) {
@@ -75,21 +71,14 @@ function inMemoryStore(rows: MemoryRecord[]): MemoryStore & { rows: MemoryRecord
       const row = rows[index]!;
       const next: MemoryRecord = {
         ...row,
-        ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
         ...(patch.content !== undefined ? { content: patch.content } : {}),
-        ...(patch.title !== undefined
-          ? patch.title === null
-            ? { title: undefined }
-            : { title: patch.title }
-          : {}),
         ...(patch.topics !== undefined ? { topics: [...patch.topics] } : {}),
         ...(patch.citations !== undefined ? { citations: structuredClone(patch.citations) } : {}),
         ...(patch.fingerprint !== undefined ? { fingerprint: patch.fingerprint } : {}),
         updatedAt: patch.updatedAt,
       };
-      if (next.title === undefined) delete next.title;
       rows[index] = next;
       return cloneRecord(next);
     },
@@ -167,18 +156,16 @@ describe('memory routes list and create', () => {
       });
 
     const first = await create({
-      kind: 'workflow',
       content: 'Run the release steps in dependency order.',
       topics: ['release', 'release'],
     });
     expect(first.status).toBe(200);
     const created = (await first.json()).memory as MemoryRecord;
-    expect(created.kind).toBe('workflow');
+    expect(created.content).toBe('Run the release steps in dependency order.');
     expect(created.topics).toEqual(['release']);
     expect(rows).toHaveLength(1);
 
     const second = await create({
-      kind: 'workflow',
       content: 'Run the release steps in dependency order.',
     });
     expect((await second.json()).memory.id).toBe(created.id);
@@ -193,25 +180,20 @@ describe('memory routes list and create', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       });
-    expect((await post({ kind: 'nope', content: 'A valid enough statement.' })).status).toBe(400);
-    expect((await post({ kind: 'workflow', content: 'short' })).status).toBe(400);
+    expect((await post({ content: 3 })).status).toBe(400);
+    expect((await post({ content: 'short' })).status).toBe(400);
     expect(
       (
         await post({
-          kind: 'workflow',
           content: 'Deploy with token ghp_abcdefghijklmnopqrstuvwxyz0123456789',
         })
       ).status,
-    ).toBe(400);
-    expect(
-      (await post({ kind: 'workflow', content: 'A valid statement long enough.', title: 3 }))
-        .status,
     ).toBe(400);
   });
 });
 
 describe('memory routes revise and delete', () => {
-  it('rejects over-length content and title with 400', async () => {
+  it('rejects over-length content with 400', async () => {
     const app = appWith([record()]);
     const content = await app.request(`/v1/projects/${PROJECT}/memories/mmem_1`, {
       method: 'PATCH',
@@ -219,19 +201,13 @@ describe('memory routes revise and delete', () => {
       body: JSON.stringify({ content: 'x'.repeat(1001) }),
     });
     expect(content.status).toBe(400);
-    const title = await app.request(`/v1/projects/${PROJECT}/memories/mmem_1`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ title: 't'.repeat(161) }),
-    });
-    expect(title.status).toBe(400);
   });
 
   it('returns 409 when an edited statement collides with another memory', async () => {
     const target = 'A brand new corrected statement long enough.';
     const app = appWith([
       record({ id: 'mmem_1' }),
-      record({ id: 'mmem_2', fingerprint: memoryFingerprint('user_preference', target) }),
+      record({ id: 'mmem_2', fingerprint: memoryFingerprint(target) }),
     ]);
     const res = await app.request(`/v1/projects/${PROJECT}/memories/mmem_1`, {
       method: 'PATCH',
@@ -310,7 +286,7 @@ describe('memory context route', () => {
         id: 'mmem_archived',
         status: 'archived',
         content: 'Archived statement long enough.',
-        fingerprint: memoryFingerprint('user_preference', 'Archived statement long enough.'),
+        fingerprint: memoryFingerprint('Archived statement long enough.'),
       }),
     ]);
     const response = await app.request(`/v1/projects/${PROJECT}/memories/context?limit=4`);
@@ -344,7 +320,6 @@ describe('memory public key-derived routes', () => {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            kind: 'workflow',
             content: 'Run release steps in order now.',
           }),
         })
@@ -374,7 +349,7 @@ describe('memory public key-derived routes', () => {
         await readOnlyApp.request('/v1/memories', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ kind: 'workflow', content: 'A statement long enough.' }),
+          body: JSON.stringify({ content: 'A statement long enough.' }),
         })
       ).status,
     ).toBe(403);
@@ -406,7 +381,6 @@ describe('memory pinned updates', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        kind: 'workflow',
         content: 'Pinned on creation statement.',
         pinned: true,
       }),

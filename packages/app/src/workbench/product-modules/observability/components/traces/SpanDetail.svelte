@@ -7,8 +7,7 @@
   import type { OTelSpan } from '@provon/telemetry-schema';
   import type { TraceListItem } from '$lib/api/observability-read-model';
   import type { GatewayProviderCatalog } from '$lib/gateway/provider-catalog';
-  import { activeProject, activeProjectId } from '$lib/workspace/state';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { activeProjectId } from '$lib/workspace/state';
   import { prettyJson } from '$lib/utils/format';
   import Activity from '@lucide/svelte/icons/activity';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -25,7 +24,6 @@
   import { getSpanVisualInfo, firstPresent, isEditableKeyboardTarget } from './span-tree-model';
   import {
     DETAIL_SECTIONS,
-    entityHref,
     extractSpanInput,
     extractSpanOutput,
     extractSpanToolDefinitions,
@@ -52,13 +50,12 @@
     providerCatalog,
     error = null,
     showSkeleton = false,
-    presentation,
     effectiveTraceId,
     selectedSpanId,
     toolCallsById,
-    traceHref = null,
     loading = false,
     onClose = null,
+    onOpenUser = null,
     terminalAnswerSpanId = null,
     onOpenTerminalAnswer = null,
   }: {
@@ -67,13 +64,12 @@
     providerCatalog: GatewayProviderCatalog;
     error?: string | null;
     showSkeleton?: boolean;
-    presentation: 'page' | 'drawer';
     effectiveTraceId: string | null;
     selectedSpanId: string | null;
     toolCallsById: ReturnType<typeof toolCallContextById>;
-    traceHref?: string | null;
     loading?: boolean;
     onClose?: (() => void) | null;
+    onOpenUser?: ((userId: string) => void) | null;
     terminalAnswerSpanId?: string | null;
     onOpenTerminalAnswer?: (() => void) | null;
   } = $props();
@@ -100,18 +96,6 @@
     firstPresent([entityIds.conversationId, fallbackTrace?.conversationId]) ?? '—',
   );
   const hasUserIdentity = $derived(!isPlaceholderEntity(userId));
-  const conversationHref = $derived(
-    entityHref('conversation', spanConversationId, $activeProject?.slug ?? null),
-  );
-  const userHref = $derived(entityHref('user', userId, $activeProject?.slug ?? null));
-  const spanSessionId = $derived(
-    spanConversationId === '—' ? effectiveTraceId : spanConversationId,
-  );
-  const spanHref = $derived(
-    spanSessionId && span?.span_id && $activeProject
-      ? workspaceProjectRoutes.sessionSpan($activeProject.slug, spanSessionId, span.span_id)
-      : null,
-  );
 
   const ownOutput = $derived(span ? extractSpanOutput(span) : null);
   const isTraceRootSpan = $derived(Boolean(span && !span.parent_span_id));
@@ -277,19 +261,14 @@
               <span>{statusInfo.label}</span>
             </span>
           {/if}
-          {#if presentation === 'drawer'}
-            <TraceIdentifiersPopover
-              traceId={effectiveTraceId}
-              conversationId={spanConversationId === '—' ? null : spanConversationId}
-              spanId={span.span_id}
-              userId={hasUserIdentity ? userId : null}
-              {traceHref}
-              {conversationHref}
-              {spanHref}
-              {userHref}
-            />
-          {/if}
-          {#if presentation === 'drawer' && onClose}
+          <TraceIdentifiersPopover
+            traceId={effectiveTraceId}
+            conversationId={spanConversationId === '—' ? null : spanConversationId}
+            spanId={span.span_id}
+            userId={hasUserIdentity ? userId : null}
+            {onOpenUser}
+          />
+          {#if onClose}
             <Tooltip.Root>
               <Tooltip.Trigger>
                 {#snippet child({ props })}

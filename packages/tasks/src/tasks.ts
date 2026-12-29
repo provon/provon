@@ -1,11 +1,3 @@
-import type {
-  TaskWatch,
-  TaskWatchEventRecord,
-  TaskWatchEventRecordInput,
-  TaskWatchKind,
-  TaskWatchProvider,
-} from './task-watch.js';
-
 /**
  * Agent Tasks domain model.
  *
@@ -19,6 +11,8 @@ import type {
  * Runs are bound to the runner chosen when the task is created, so work for an
  * offline machine waits in the queue until that machine comes back.
  */
+
+import type { AttentionNotificationPreferences } from './attention-notifications.js';
 
 /** What the team needs to know about a task right now. */
 export type AgentTaskStage =
@@ -181,6 +175,36 @@ export const AGENT_TASK_MESSAGE_KINDS: readonly AgentTaskMessageKind[] = [
 
 export const AGENT_TASK_COMMENT_KINDS: readonly AgentTaskCommentKind[] = ['comment', 'rejection'];
 
+export const AGENT_TASK_ATTACHMENT_IMAGE_MIME_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+] as const;
+
+export type AgentTaskAttachmentImageMimeType =
+  (typeof AGENT_TASK_ATTACHMENT_IMAGE_MIME_TYPES)[number];
+
+export const MAX_AGENT_TASK_ATTACHMENT_IMAGES = 4;
+export const MAX_AGENT_TASK_ATTACHMENT_IMAGE_BYTES = 5 * 1024 * 1024;
+
+export function isAgentTaskAttachmentImageMimeType(
+  value: string,
+): value is AgentTaskAttachmentImageMimeType {
+  return (AGENT_TASK_ATTACHMENT_IMAGE_MIME_TYPES as readonly string[]).includes(
+    value.toLowerCase(),
+  );
+}
+
+/** One image file attached to a team comment or a question answer. */
+export interface AgentTaskAttachment {
+  id: string;
+  kind: 'image';
+  mime_type: string;
+  size_bytes: number;
+  filename: string | null;
+}
+
 export const AGENT_TASK_QUESTION_STATUSES: readonly AgentTaskQuestionStatus[] = [
   'open',
   'answered',
@@ -263,6 +287,7 @@ export interface AgentTask {
   id: string;
   project_id: string;
   prompt: string;
+  attachments: AgentTaskAttachment[];
   context_refs: AgentTaskContextRef[];
   source_folders: TaskSourceFolder[];
   stage: AgentTaskStage;
@@ -308,6 +333,8 @@ export interface AgentTaskRun {
 export interface AgentTaskRunClaim extends AgentTaskRun {
   context_refs: AgentTaskContextRef[];
   source_folders: TaskSourceFolder[];
+  /** Images attached anywhere in the task thread, so the runner can make them readable. */
+  attachments: AgentTaskAttachment[];
 }
 
 export interface AgentTaskComment {
@@ -317,6 +344,7 @@ export interface AgentTaskComment {
   author_type: string;
   author_id: string;
   body: string;
+  attachments: AgentTaskAttachment[];
   created_at: number;
 }
 
@@ -330,6 +358,7 @@ export interface AgentTaskQuestion {
   asked_by_id: string;
   asked_at: number;
   answer: string | null;
+  answer_attachments: AgentTaskAttachment[];
   answered_by_type: string | null;
   answered_by_id: string | null;
   answered_at: number | null;
@@ -432,6 +461,7 @@ export interface CreateAgentTaskInput {
   createdByType: string;
   createdById: string;
   prompt: string;
+  attachments?: AgentTaskAttachment[];
   model: string | null;
   reasoningEffort: string | null;
   contextRefs: AgentTaskContextRef[];
@@ -456,6 +486,7 @@ export interface AddAgentTaskCommentInput {
   authorType: string;
   authorId: string;
   body: string;
+  attachments?: AgentTaskAttachment[];
   now: number;
 }
 
@@ -480,6 +511,7 @@ export interface EnqueueAgentTaskRunInput {
     authorType: string;
     authorId: string;
     body: string;
+    attachments?: AgentTaskAttachment[];
   } | null;
   run: {
     runnerId: string;
@@ -497,6 +529,7 @@ export interface AnswerAgentTaskQuestionInput {
   taskId: string;
   questionId: string;
   answer: string;
+  attachments?: AgentTaskAttachment[];
   answeredByType: string;
   answeredById: string;
   nextStage: 'planned' | 'waiting';
@@ -539,23 +572,6 @@ export interface AcceptAgentTaskInput {
   actorId: string;
   comment: string | null;
   now: number;
-}
-
-export interface CreateTaskWatchInput {
-  projectId: string;
-  taskId: string;
-  provider: TaskWatchProvider;
-  kind: TaskWatchKind;
-  repo: string;
-  number: number;
-  now: number;
-}
-
-export interface ListPullRequestWatchesInput {
-  provider: TaskWatchProvider;
-  kind: TaskWatchKind;
-  repo: string;
-  number: number;
 }
 
 export interface TaskRunnerHeartbeatResult {
@@ -669,20 +685,16 @@ export interface AgentTaskStore {
     taskId: string,
     now: number,
   ): Promise<{ task: AgentTask; run: AgentTaskRun | null } | null>;
-  createTaskWatch(input: CreateTaskWatchInput): Promise<TaskWatch>;
-  listTaskWatches(projectId: string, taskId: string): Promise<TaskWatch[]>;
-  getTaskWatch(projectId: string, watchId: string): Promise<TaskWatch | null>;
-  listWatchesForPullRequest(
+  getAttentionNotificationPreferences(
     projectId: string,
-    input: ListPullRequestWatchesInput,
-  ): Promise<TaskWatch[]>;
-  saveTaskWatch(watch: TaskWatch): Promise<TaskWatch>;
-  recordTaskWatchEvent(input: TaskWatchEventRecordInput): Promise<TaskWatchEventRecord>;
-  listTaskWatchEvents(
+    userId: string,
+  ): Promise<AttentionNotificationPreferences | null>;
+  setAttentionNotificationPreferences(
     projectId: string,
-    taskId: string,
-    options?: { limit?: number },
-  ): Promise<TaskWatchEventRecord[]>;
+    userId: string,
+    preferences: AttentionNotificationPreferences,
+    now: number,
+  ): Promise<AttentionNotificationPreferences>;
 }
 
 export function isAgentTaskStage(value: unknown): value is AgentTaskStage {
@@ -994,6 +1006,21 @@ export function applyAgentTaskEnqueued(
   };
 }
 
+function attachmentPromptNote(attachments: readonly AgentTaskAttachment[]): string {
+  if (attachments.length === 0) return '';
+  const names = attachments.map((attachment) => attachment.filename?.trim() || 'image');
+  return `[attached ${attachments.length === 1 ? 'image' : 'images'}: ${names.join(', ')}]`;
+}
+
+function promptLine(
+  label: string,
+  text: string,
+  attachments: readonly AgentTaskAttachment[],
+): string {
+  const note = attachmentPromptNote(attachments);
+  return `- ${label}: ${[text, note].filter(Boolean).join(' ')}`;
+}
+
 /**
  * Prompt for one run: the task's goal plus everything the team has added since
  * the task started (comments, questions, answers, requested changes), oldest first.
@@ -1008,27 +1035,34 @@ export function buildAgentTaskRunPrompt(input: {
   for (const comment of input.comments) {
     const label = comment.kind === 'rejection' ? 'Requested changes' : 'Team comment';
     const body = comment.body.trim();
-    if (!body) continue;
-    entries.push({ at: comment.created_at, order: order++, line: `- ${label}: ${body}` });
+    if (!body && comment.attachments.length === 0) continue;
+    entries.push({
+      at: comment.created_at,
+      order: order++,
+      line: promptLine(label, body, comment.attachments),
+    });
   }
   for (const question of input.questions) {
     const text = question.text.trim();
     if (text) {
       entries.push({ at: question.asked_at, order: order++, line: `- Question: ${text}` });
     }
-    if (question.status === 'answered' && question.answer?.trim()) {
+    const answer = question.answer?.trim() ?? '';
+    if (question.status === 'answered' && (answer || question.answer_attachments.length > 0)) {
       entries.push({
         at: question.answered_at ?? question.asked_at,
         order: order++,
-        line: `- Team answer: ${question.answer.trim()}`,
+        line: promptLine('Team answer', answer, question.answer_attachments),
       });
     }
   }
   if (entries.length === 0) return input.prompt;
   entries.sort((left, right) => left.at - right.at || left.order - right.order);
-  return `${input.prompt}\n\nFollow-up from the team (oldest first):\n${entries
+  const followUps = `Follow-up from the team (oldest first):\n${entries
     .map((entry) => entry.line)
     .join('\n')}`;
+  const base = input.prompt.trim() ? input.prompt : '';
+  return base ? `${base}\n\n${followUps}` : followUps;
 }
 
 /** The agent session id a run reported, when its result carries one. */

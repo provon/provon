@@ -7,7 +7,7 @@ updated: 2026-12-28
 
 Checks review recorded agent runs for problems you can act on. They can point to a failed
 handoff, a verification step the agent skipped, or a write during a read-only task. Configure
-what Provon checks in **Rules → Checks**. Use [Findings](../findings/index.md) to review the
+what Provon checks in **Settings → Rules → Checks**. Use [Findings](../findings/index.md) to review the
 problems that Checks surface, see where they recur, and hand off a repair.
 
 ## Set up your first check
@@ -15,7 +15,7 @@ problems that Checks surface, see where they recur, and hand off a repair.
 1. **Capture a representative run.** A useful trace includes a stable `gen_ai.conversation.id`,
    the task goal and constraints, ordered tool and model events, tool inputs and outputs, and an
    outcome. See [check-ready tracing](../tracing/best-practices.md).
-2. **Enable a rule.** In **Rules → Checks**, choose [Run blockers, Execution checks, or Constraint
+2. **Enable a rule.** In **Settings → Rules → Checks**, choose [Run blockers, Execution checks, or Constraint
    violations](./rules.md#finding-types-covered-by-built-in-rules). Set the scope, thresholds, and
    review model if needed. Disabling all rules stops automatic scheduling.
 3. **Review the result.** A qualifying conversation runs after it settles. If Checks find a

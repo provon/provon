@@ -311,16 +311,16 @@ context = client.memories.context(limit=40)
 if context.context:
     inject_additional_context(context.context)
 
-page = client.memories.list(kind="workflow", status="active")
+page = client.memories.list(status="active")
 if page.memories:
     client.memories.update(page.memories[0].id, status="archived")
 ```
 
 Methods: `context`, `list`, `create`, `get`, `update`, `delete`.
 `context` accepts an optional `limit` and defaults the request timeout to 4
-seconds. Pass `project_id="proj_1"` for the project-qualified route. `update`
-takes keyword-only `kind`, `content`, `title` (`None` clears the title),
-`topics`, and `status`; omitted fields are not sent.
+seconds. Pass `project_id="proj_1"` for the project-qualified route. `create`
+and `update` take keyword-only `content`, `topics`, and `status`; omitted fields
+are not sent.
 API and transport errors raise `ProvonError`; responses are strictly validated.
 
 ## Traces

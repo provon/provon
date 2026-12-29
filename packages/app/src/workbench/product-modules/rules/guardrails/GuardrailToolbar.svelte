@@ -66,7 +66,7 @@
           </ToolbarChip>
         {/snippet}
       </Tooltip.Trigger>
-      <Tooltip.Content side="bottom" sideOffset={6} class="max-w-72">
+      <Tooltip.Content side="bottom" sideOffset={6} class="z-(--z-popover) max-w-72">
         <span class="flex flex-col gap-1">
           <span class="flex items-center gap-1.5">
             <span

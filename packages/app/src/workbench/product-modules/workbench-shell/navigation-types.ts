@@ -3,9 +3,8 @@ import type { IconSource } from '$lib/components/ui/icon/icon-source';
 /**
  * Navigation model shared by the workbench shell views.
  *
- * The same model is rendered in two navigation layouts: the top-bar app
- * launcher grid and the persistent sidebar. These types describe the model
- * only; they carry no Svelte or persistence concerns.
+ * These types describe the model only; they carry no Svelte or persistence
+ * concerns.
  */
 
 export type NavIcon = IconSource;
@@ -13,16 +12,14 @@ export type NavIcon = IconSource;
 export type RouteMatchMode = 'exact' | 'prefix';
 export type RouteMatcher = RouteMatchMode | ((pathname: string) => boolean);
 
-export type BreadcrumbSection = {
-  label: string;
-  breadcrumbLabel?: string;
+export type NavRoute = {
   href?: string;
-  icon?: NavIcon;
   match?: RouteMatcher;
 };
 
-export type NavItem = BreadcrumbSection & {
+export type NavItem = NavRoute & {
   id: string;
+  label: string;
   href: string;
   icon: NavIcon;
   /** Optional one-line explanation surfaced in menus and tooltips. */

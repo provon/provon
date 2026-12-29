@@ -21,8 +21,8 @@ flowchart LR
 ## One context block
 
 `GET /v1/projects/:projectId/memories/context` renders active memories through one shared
-contract (`@provon/memory` `planMemoryInjection`): the same header, humanized kind labels, line
-shape, budget and omission note for every host. Selection order is **pinned first**, then
+contract (`@provon/memory` `planMemoryInjection`): the same header, one bullet per statement,
+budget and omission note for every host. Selection order is **pinned first**, then
 newest-updated, so a small human-curated top layer stays in the block while the rest stays below
 it for on-demand lookup through the Memory API. The block is bounded to 6,000 characters; a single
 oversized first entry is clipped and dropped entries are reported in an
@@ -56,7 +56,7 @@ unreachable API contributes no block and never blocks the turn.
 The plugin manages the shared library directly through the project API:
 
 ```text
-/provon remember [kind] <statement>   # add to the shared project library
+/provon remember <statement>          # add to the shared project library
 /provon memories                     # list active memories with numbers
 /provon forget <number>              # delete one memory for everyone
 ```
@@ -96,8 +96,8 @@ mode; it is idempotent and replaces only Provon-owned entries.
 
 ## Verify
 
-1. Enable a memory rule and wait for a settled-conversation extraction run, or add a memory in the
-   Memory library / with `/provon remember`.
+1. Enable a memory rule and wait for a settled-conversation extraction run, or add a memory in
+   **Settings → Memories** / with `/provon remember`.
 2. Run `provon plugin install dsh --memory-mode inject` (or `provon hook install --memory-mode inject`)
    and start a new session in the project.
 3. On the first turn the agent receives the framed project memory block. Archive or delete a memory
@@ -105,10 +105,10 @@ mode; it is idempotent and replaces only Provon-owned entries.
 
 ## Troubleshooting
 
-| Symptom                               | Cause                                                              | Fix                                                                                   |
-| ------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| No context appears in dsh             | Mode is `off`, the library is empty, or the project key is invalid | Reinstall with `--memory-mode inject`; check `/provon status` and the Memory library. |
-| Changes do not appear mid-session     | The block is frozen for prefix-cache stability                     | Start a new session to observe library changes.                                       |
-| `/provon remember` reports 403        | Project key lacks `memory:write`                                   | Use a key with `memory:write` (the default project key includes it).                  |
-| Hook seems slow at startup            | Context fetch waits up to 4s                                       | Expected bounded wait; failures return immediately.                                   |
-| Codex/OpenCode/Pi get no auto context | No verified stdout context contract                                | Query the Memory REST API (`/v1/memories?status=active`).                             |
+| Symptom                               | Cause                                                              | Fix                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| No context appears in dsh             | Mode is `off`, the library is empty, or the project key is invalid | Reinstall with `--memory-mode inject`; check `/provon status` and **Settings → Memories**. |
+| Changes do not appear mid-session     | The block is frozen for prefix-cache stability                     | Start a new session to observe library changes.                                            |
+| `/provon remember` reports 403        | Project key lacks `memory:write`                                   | Use a key with `memory:write` (the default project key includes it).                       |
+| Hook seems slow at startup            | Context fetch waits up to 4s                                       | Expected bounded wait; failures return immediately.                                        |
+| Codex/OpenCode/Pi get no auto context | No verified stdout context contract                                | Query the Memory REST API (`/v1/memories?status=active`).                                  |

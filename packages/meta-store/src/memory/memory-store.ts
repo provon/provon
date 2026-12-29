@@ -43,7 +43,6 @@ export class DrizzleMemoryStore implements MemoryStore {
 
   async listMemories(projectId: string, filter: MemoryListFilter = {}): Promise<MemoryRecord[]> {
     const conditions: SQL[] = [eq(memories.projectId, projectId)];
-    if (filter.kind) conditions.push(eq(memories.kind, filter.kind));
     pushStatusCondition(conditions, filter.status);
     if (filter.query?.trim()) {
       conditions.push(memoryTextCondition(filter.query.trim().slice(0, 200)));
@@ -70,11 +69,9 @@ export class DrizzleMemoryStore implements MemoryStore {
     patch: Parameters<MemoryStore['updateMemory']>[2],
   ): Promise<MemoryRecord | null> {
     const set: Record<string, unknown> = { updatedAt: patch.updatedAt };
-    if (patch.kind !== undefined) set['kind'] = patch.kind;
     if (patch.status !== undefined) set['status'] = patch.status;
     if (patch.pinned !== undefined) set['pinned'] = patch.pinned;
     if (patch.content !== undefined) set['content'] = patch.content;
-    if (patch.title !== undefined) set['title'] = patch.title;
     if (patch.topics !== undefined) set['topicsJson'] = patch.topics;
     if (patch.citations !== undefined) set['citationsJson'] = patch.citations;
     if (patch.fingerprint !== undefined) set['fingerprint'] = patch.fingerprint;
@@ -96,7 +93,7 @@ export class DrizzleMemoryStore implements MemoryStore {
 }
 
 /**
- * Case-insensitive-ish substring match over title/content/topics. LIKE
+ * Case-insensitive-ish substring match over content/topics. LIKE
  * metacharacters in the term are escaped with `!` so `%`/`_`/`!` are treated
  * as literals rather than wildcards.
  */
@@ -105,7 +102,6 @@ function memoryTextCondition(term: string) {
   const pattern = `%${escaped}%`;
   return or(
     sql`${memories.content} like ${pattern} escape '!'`,
-    sql`${memories.title} like ${pattern} escape '!'`,
     sql`${memories.topicsJson} like ${pattern} escape '!'`,
   )!;
 }

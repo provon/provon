@@ -88,13 +88,15 @@ describe('TraceDetailView composition', () => {
     expect(src).not.toContain('trajectoryStepKeys.filter((key) => key !== selectedKey)');
   });
 
-  it('J/K dispatches by view (Tree=adjacent trace, Trajectory=adjacent step)', () => {
+  it('J/K navigates adjacent trajectory steps', () => {
     const src = source();
     expect(src).toContain('if (isTrajectoryView) {');
     expect(src).toContain('onNextStep?.()');
     expect(src).toContain('onPrevStep?.()');
     expect(src).toContain('canNavigateNextStep');
     expect(src).toContain('canNavigatePrevStep');
+    expect(src).not.toContain('onNextTrace');
+    expect(src).not.toContain('onPreviousTrace');
   });
 
   it('TrajectoryPane is rendered in trajectory view', () => {
@@ -130,7 +132,7 @@ describe('TraceViewToolbar presentation', () => {
     const src = source(TOOLBAR_PATH);
     expect(src).toContain("import { Segmented } from '$lib/components/ui/segmented'");
     expect(src).toContain('<Segmented');
-    expect(src).toContain('ariaLabel="Session view"');
+    expect(src).toContain('ariaLabel="Trace view"');
     expect(src).toContain("value: 'tree'");
     expect(src).toContain("label: 'Tree'");
     expect(src).toContain("value: 'trajectory'");
@@ -174,12 +176,13 @@ describe('TraceViewToolbar presentation', () => {
     expect(src).toContain('<Kbd>{kbd}</Kbd>');
   });
 
-  it('drawer trace navigation + page permalink render only on the drawer presentation', () => {
+  it('has no adjacent-trace navigation or page permalink', () => {
     const src = source(TOOLBAR_PATH);
-    expect(src).toContain("presentation === 'drawer'");
-    expect(src).toContain('Previous session');
-    expect(src).toContain('Next session');
-    expect(src).toContain('Open session page');
+    expect(src).not.toContain('onPreviousTrace');
+    expect(src).not.toContain('Previous trace');
+    expect(src).not.toContain('Next trace');
+    expect(src).not.toContain('Open session page');
+    expect(src).not.toContain('detailHref');
     // No density switch / outline permalink variant remains.
     expect(src).not.toContain('density');
     expect(src).not.toContain('Permalink</Button>');
@@ -198,9 +201,10 @@ describe('close button ownership (SpanDetail)', () => {
     expect(closeIdx).toBeLessThan(sectionsIdx);
   });
 
-  it('close button only renders in drawer mode with onClose', () => {
+  it('close button only renders with onClose', () => {
     const detail = source(SPAN_DETAIL_PATH);
-    expect(detail).toContain("{#if presentation === 'drawer' && onClose}");
+    expect(detail).toContain('{#if onClose}');
+    expect(detail).not.toContain("presentation === 'drawer'");
   });
 
   it('the composition view keeps no duplicate close button in its toolbars', () => {
@@ -220,8 +224,8 @@ describe('host drawer contracts', () => {
     expect(drawerSrc).toContain('onClose && !hideCloseButton');
   });
 
-  it('TraceDetailDrawer passes hideCloseButton={true} to outer drawer', () => {
-    const drawerSrc = source(resolve(__dirname, 'TraceDetailDrawer.svelte'));
+  it('TraceExplorerDrawer passes hideCloseButton={true} to the outer drawer', () => {
+    const drawerSrc = source(resolve(__dirname, '../TraceExplorerDrawer.svelte'));
     expect(drawerSrc).toContain('hideCloseButton={true}');
   });
 });

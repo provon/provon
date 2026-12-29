@@ -252,11 +252,11 @@ context = client.memories.context(limit=40)
 if context.context:
     inject_additional_context(context.context)
 
-page = client.memories.list(kind="workflow", status="active")
+page = client.memories.list(status="active")
 if page.memories:
     client.memories.update(page.memories[0].id, status="archived")
 created = client.memories.create(
-    kind="workflow", content="Run pnpm release after CI is green."
+    content="Run pnpm release after CI is green."
 )
 ```
 
@@ -270,8 +270,8 @@ created = client.memories.create(
 | `delete`  | `DELETE /v1/memories/:memoryId` |
 
 `context` accepts an optional `limit` and defaults the request timeout to 4 seconds. `create`
-accepts keyword-only `kind`, `content`, optional `title` and `topics`; `update` accepts
-keyword-only `kind`, `content`, `title` (`None` clears the title), `topics` and `status`. Pass
+accepts keyword-only `content` and optional `topics`; `update` accepts
+keyword-only `content`, `topics` and `status`. Pass
 `project_id="proj_1"` for the project-qualified route. Responses are strictly
 validated; API and transport errors raise `ProvonError`.
 

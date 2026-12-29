@@ -38,10 +38,22 @@ describe('AccountMenu shortcuts', () => {
   });
 });
 
-describe('AccountMenu trigger variants', () => {
-  it('opens relative to the trigger used by the current layout', () => {
-    expect(source).toContain("variant?: 'topbar' | 'sidebar'");
-    expect(source).toContain("align={variant === 'sidebar' ? 'start' : 'end'}");
-    expect(source).toContain("side={variant === 'sidebar' ? 'top' : 'bottom'}");
+describe('AccountMenu placement', () => {
+  it('opens above the sidebar account row', () => {
+    expect(source).toContain('align="start"');
+    expect(source).toContain('side="top"');
+    expect(source).not.toContain("variant?: 'topbar' | 'sidebar'");
+  });
+});
+
+describe('AccountMenu organization switcher', () => {
+  it('renders the organization switcher below the user name instead of an email', () => {
+    expect(source).toContain('organizationSwitcher');
+    expect(source).not.toContain('userEmail');
+  });
+
+  it('no longer exposes the navigation layout switch', () => {
+    expect(source).not.toContain('NavigationLayoutSwitch');
+    expect(source).not.toContain('Navigation');
   });
 });

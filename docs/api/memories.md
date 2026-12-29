@@ -29,35 +29,33 @@ automatically; POST is the explicit team-authoring path.
 ## List memories
 
 ```bash
-curl "$PROVON_API_URL/v1/memories?kind=workflow&q=release&status=active&limit=50" \
+curl "$PROVON_API_URL/v1/memories?q=release&status=active&limit=50" \
   -H "Authorization: Bearer $PROVON_API_KEY"
 ```
 
-| Query param | Rules                                                                                                |
-| ----------- | ---------------------------------------------------------------------------------------------------- |
-| `kind`      | `user_preference` · `project_convention` · `architecture_decision` · `environment_fact` · `workflow` |
-| `status`    | `active` · `archived` · `all`; defaults to `all` for the management list                             |
-| `q`         | Keyword substring match over title/content/topics; trimmed, max 200 chars                            |
-| `limit`     | Default `100`, maximum `200`                                                                         |
-| `offset`    | Default `0`                                                                                          |
+| Query param | Rules                                                                    |
+| ----------- | ------------------------------------------------------------------------ |
+| `status`    | `active` · `archived` · `all`; defaults to `all` for the management list |
+| `q`         | Keyword substring match over content/topics; trimmed, max 200 chars      |
+| `limit`     | Default `100`, maximum `200`                                             |
+| `offset`    | Default `0`                                                              |
 
-Response: `{ "memories": [ Memory, ... ] }`, newest-updated first. An unknown `kind` or `status`
-returns `400 INVALID_MEMORY_REQUEST`. Agent callers pass `status=active` to ignore archived rows.
+Response: `{ "memories": [ Memory, ... ] }`, newest-updated first. An unknown `status` returns
+`400 INVALID_MEMORY_REQUEST`. Agent callers pass `status=active` to ignore archived rows.
 
 ## Add a memory
 
 ```bash
 curl -X POST "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories" \
   -H "Authorization: Bearer $PROVON_API_KEY" -H "Content-Type: application/json" \
-  -d '{ "kind": "workflow", "content": "Run the release steps in dependency order.", "topics": ["release"] }'
+  -d '{ "content": "Run the release steps in dependency order.", "topics": ["release"] }'
 # { "memory": Memory }
 ```
 
-Body fields: `kind` (required), `content` (required, 8–1000 chars after trim, secret-looking
-content rejected), `title` (optional string ≤ 160 or `null`), `topics` (optional string array, max
-12), `pinned` (optional boolean, default `false`). The statement is deduplicated by
-`(kind, content)`: adding a statement that already exists returns the existing row, and adding an
-archived statement restores it to `active`.
+Body fields: `content` (required, 8–1000 chars after trim, secret-looking content rejected),
+`topics` (optional string array, max 12), `pinned` (optional boolean, default `false`). The
+statement is deduplicated by `content`: adding a statement that already exists returns the
+existing row, and adding an archived statement restores it to `active`.
 
 ## Injection context
 
@@ -71,7 +69,7 @@ block ready for `additionalContext` or a system-prompt slot, and `memories` are 
 actually represented in the block. An empty result yields `context: null`.
 
 Active memories are ordered **pinned first**, then newest-updated, and rendered through the one
-shared injection contract (header, humanized kind labels, line shape, 6,000-character budget,
+shared injection contract (header, one bullet per statement, 6,000-character budget,
 omission note). `limit` defaults to `40` and is capped at `100`; the character budget may still drop
 entries, in which case the block ends with an `… N more memories omitted …` note. There is no query
 or layer parameter; agents needing a specific fact query the list endpoint instead.
@@ -99,7 +97,7 @@ The model sees a bounded snapshot (pinned rows first, then least-recently-update
 memories) and a bounded evidence window (newest-first, up to 20 conversations), and may propose
 only two ops:
 
-- `create`: a grounded candidate using the extraction candidate shape (`kind`, `content`,
+- `create`: a grounded candidate using the extraction candidate shape (`content`,
   `confidence`, `citations` with `conversationId` plus `excerpt`/`evidenceRef`). Confidence must
   clear the 0.6 publishing floor and a citation must ground in the named conversation.
 - `archive`: an active memory id with `reason` `duplicate` (requires `duplicateOf`, merging the
@@ -117,7 +115,7 @@ on the newest evidence conversation's trace. A runtime without model access retu
 ## Get, revise, delete
 
 ```bash
-# Revise (any subset of kind, content, title, topics, status)
+# Revise (any subset of content, topics, pinned, status)
 curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/$MEMORY_ID" \
   -H "Authorization: Bearer $PROVON_API_KEY" -H "Content-Type: application/json" \
   -d '{ "content": "Deploy via pnpm release after CI is green." }'
@@ -133,29 +131,27 @@ curl -X DELETE "$PROVON_API_URL/v1/projects/$PROJECT_ID/memories/$MEMORY_ID" \
 # { "deleted": true }
 ```
 
-`PATCH` accepts `kind`, `content` (secret-looking content is rejected), `title` (string ≤ 160 or
-`null`), `topics` (string array), `pinned` (boolean), and `status` (`active` or `archived`). Editing
-`content` or `kind` recomputes the dedup fingerprint; if the new statement already exists as
-another memory the API returns `409 MEMORY_CONFLICT`. Unknown ids return `404 MEMORY_NOT_FOUND`;
-invalid bodies return `400 INVALID_MEMORY_REQUEST`.
+`PATCH` accepts `content` (secret-looking content is rejected), `topics` (string array), `pinned`
+(boolean), and `status` (`active` or `archived`). Editing `content` recomputes the dedup
+fingerprint; if the new statement already exists as another memory the API returns
+`409 MEMORY_CONFLICT`. Unknown ids return `404 MEMORY_NOT_FOUND`; invalid bodies return
+`400 INVALID_MEMORY_REQUEST`.
 
 `DELETE` permanently removes the memory for the whole project. Use archive when you only want to
 stop agents from using a memory; an archived statement is never revived by extraction.
 
 ## Memory record shape
 
-| Field                     | Type     | Description                                                              |
-| ------------------------- | -------- | ------------------------------------------------------------------------ |
-| `id`                      | string   | Memory id                                                                |
-| `kind`                    | enum     | One of the five [memory kinds](../memory/index.md#the-five-memory-kinds) |
-| `status`                  | enum     | `active` or `archived`; archived rows are hidden from context            |
-| `pinned`                  | boolean  | Injected first and never auto-archived by reconciliation                 |
-| `content`                 | string   | Self-contained statement (max 1000 chars)                                |
-| `title`                   | string?  | Optional short title                                                     |
-| `topics`                  | string[] | Search tags (max 12)                                                     |
-| `fingerprint`             | string   | Content+kind dedup hash                                                  |
-| `citations`               | object[] | Up to 8 `{ conversationId, traceId?, evidenceRef?, excerpt? }`           |
-| `createdAt` / `updatedAt` | number   | Epoch milliseconds                                                       |
+| Field                     | Type     | Description                                                    |
+| ------------------------- | -------- | -------------------------------------------------------------- |
+| `id`                      | string   | Memory id                                                      |
+| `status`                  | enum     | `active` or `archived`; archived rows are hidden from context  |
+| `pinned`                  | boolean  | Injected first and never auto-archived by reconciliation       |
+| `content`                 | string   | Self-contained statement (max 1000 chars)                      |
+| `topics`                  | string[] | Search tags (max 12)                                           |
+| `fingerprint`             | string   | Content dedup hash                                             |
+| `citations`               | object[] | Up to 8 `{ conversationId, traceId?, evidenceRef?, excerpt? }` |
+| `createdAt` / `updatedAt` | number   | Epoch milliseconds                                             |
 
 ## Related
 

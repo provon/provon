@@ -1,0 +1,113 @@
+<script lang="ts">
+  import type { McpCatalogToolView } from '@provon/mcp/catalog-view';
+  import McpAccessRulesSection from './McpAccessRulesSection.svelte';
+  import McpAccessRulesAdapter from './McpAccessRulesAdapter.svelte';
+  import McpConnectionController from './McpConnectionController.svelte';
+  import McpSetupStrip from './McpSetupStrip.svelte';
+  import McpSummaryAdapter from './McpSummaryAdapter.svelte';
+  import McpToolsCardAdapter from './McpToolsCardAdapter.svelte';
+  import McpCredentialsCard from './McpCredentialsCard.svelte';
+  import McpSummary from './McpSummary.svelte';
+  import McpToolsCard from './McpToolsCard.svelte';
+  import McpUsageActions from './McpUsageActions.svelte';
+  import type { McpDetailData } from './mcp-detail-data';
+  import {
+    mcpServerDisplayName,
+    mcpToolDetailsView,
+  } from '../mcp-view-model';
+
+  let {
+    data,
+    focusSection = null,
+    onBack,
+    onReload,
+    onDeleted,
+  }: {
+    data: McpDetailData;
+    focusSection?: 'tools' | 'access' | null;
+    onBack: () => void;
+    onReload: () => Promise<void>;
+    onDeleted: () => void;
+  } = $props();
+
+  const title = $derived(
+    data.kind === 'built_in' ? data.mcp.label : mcpServerDisplayName(data.server),
+  );
+  const canManage = $derived(data.project.role === 'OWNER' || data.project.role === 'ADMIN');
+
+  const builtInToolRows = $derived(
+    data.kind === 'built_in'
+      ? data.tools.map((tool: McpCatalogToolView) => mcpToolDetailsView(tool))
+      : [],
+  );
+
+  // The list can request a section ("Review tools" / "Review access") before the
+  // detail mounts, so scroll once the drilled-in panel is in the DOM.
+  $effect(() => {
+    if (!focusSection) return;
+    requestAnimationFrame(() => {
+      document.getElementById(focusSection)?.scrollIntoView({ block: 'start' });
+    });
+  });
+</script>
+
+<svelte:head>
+  <title>{title} · MCP · Settings · Provon</title>
+</svelte:head>
+
+<div class="space-y-6">
+{#if data.kind === 'built_in'}
+  <McpSummary title={data.mcp.label} {onBack} backLabel="Back to MCP">
+    {#snippet icon()}
+      <img class="size-5" src={data.mcp.iconHref} alt="" aria-hidden="true" />
+    {/snippet}
+    {#snippet metadata()}
+      <span class="inline-flex shrink-0 items-center gap-1.5">
+        <span class="size-1.5 rounded-full bg-success"></span>
+        Available
+      </span>
+      <span aria-hidden="true">·</span>
+      <span class="shrink-0">Built-in · Provon hosted</span>
+      <span aria-hidden="true">·</span>
+      <span class="min-w-0 truncate max-w-96">{data.mcp.description}</span>
+    {/snippet}
+    {#snippet actions()}
+      <McpUsageActions
+        projectSlug={data.projectSlug}
+        mcpLabel={data.mcp.label}
+        mcpConfigName={data.mcp.id}
+        tools={data.tools.map((tool: McpCatalogToolView) => ({
+          name: tool.normalizedToolName,
+          title: tool.title.trim() || tool.normalizedToolName,
+          description: tool.description,
+        }))}
+        ready={data.tools.length > 0}
+        blockedTitle="No tools are available yet"
+        blockedDescription="This MCP needs at least one registered tool before it can be used."
+      />
+    {/snippet}
+  </McpSummary>
+  <McpToolsCard
+    tools={builtInToolRows}
+    meta={`${data.tools.length} ${data.tools.length === 1 ? 'tool' : 'tools'}`}
+    emptyTitle="No tools"
+    emptyDescription="This MCP has no registered tools."
+  />
+  <McpAccessRulesSection
+    projectId={data.project.id}
+    mcpLabel={data.mcp.label}
+    policies={data.policies}
+    toolNames={data.tools.map((tool: McpCatalogToolView) => tool.normalizedToolName)}
+    {canManage}
+    {onReload}
+  />
+{:else}
+  <McpConnectionController {data} {onBack} {onReload} {onDeleted}>
+    <McpSummaryAdapter />
+    <McpSetupStrip />
+    <McpCredentialsCard />
+    <McpToolsCardAdapter />
+    <McpAccessRulesAdapter {onReload} />
+  </McpConnectionController>
+{/if}
+</div>

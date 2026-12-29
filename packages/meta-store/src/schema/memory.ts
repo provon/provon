@@ -8,7 +8,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
-import type { MemoryCitation, MemoryKind, MemoryRecord, MemoryStatus } from '@provon/memory';
+import type { MemoryCitation, MemoryRecord, MemoryStatus } from '@provon/memory';
 import { projects } from './tenancy.js';
 
 /**
@@ -24,10 +24,8 @@ export const memories = sqliteTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
     id: text('id').notNull(),
-    kind: text('kind').$type<MemoryKind>().notNull(),
     status: text('status').$type<MemoryStatus>().notNull().default('active'),
     pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
-    title: text('title'),
     content: text('content').notNull(),
     topicsJson: text('topics_json', { mode: 'json' }).$type<string[]>().notNull().default([]),
     fingerprint: text('fingerprint').notNull(),
@@ -49,10 +47,6 @@ export const memories = sqliteTable(
       table.status,
       table.updatedAt,
     ),
-    kindCheck: check(
-      'memories_kind_check',
-      sql`${table.kind} in ('user_preference', 'project_convention', 'architecture_decision', 'environment_fact', 'workflow')`,
-    ),
     statusCheck: check('memories_status_check', sql`${table.status} in ('active', 'archived')`),
   }),
 );
@@ -63,10 +57,8 @@ export function recordToMemoryRow(record: MemoryRecord): typeof memories.$inferI
   return {
     projectId: record.projectId,
     id: record.id,
-    kind: record.kind,
     status: record.status,
     pinned: record.pinned ?? false,
-    title: record.title ?? null,
     content: record.content,
     topicsJson: record.topics,
     fingerprint: record.fingerprint,
@@ -80,10 +72,8 @@ export function memoryRowToRecord(row: MemoryRow): MemoryRecord {
   return {
     id: row.id,
     projectId: row.projectId,
-    kind: row.kind,
     status: row.status,
     pinned: Boolean(row.pinned),
-    ...(row.title ? { title: row.title } : {}),
     content: row.content,
     topics: row.topicsJson ?? [],
     fingerprint: row.fingerprint,

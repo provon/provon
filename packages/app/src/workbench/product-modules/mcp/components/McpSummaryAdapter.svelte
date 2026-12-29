@@ -30,8 +30,8 @@
 
 <McpSummary
   title={mcpServerDisplayName(controller.data.server)}
-  backHref={controller.serversHref}
-  backLabel="Back to MCP gateway"
+  onBack={controller.onBack}
+  backLabel="Back to MCP"
 >
   {#snippet icon()}
     <Cable class="size-4" />
@@ -97,7 +97,7 @@
             </Button>
           {/snippet}
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="w-48">
+        <DropdownMenu.Content align="end" class="z-(--z-popover) w-48">
           <DropdownMenu.Item
             class="cursor-pointer gap-2 text-label"
             disabled={controller.testing}

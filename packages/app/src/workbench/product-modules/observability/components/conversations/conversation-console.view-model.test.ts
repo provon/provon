@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ConversationListItem } from '$lib/api/observability-read-model';
 import {
-  applyConversationFilters,
   buildConversationFacets,
   conversationColumns,
   conversationFacetStateToFilterState,
-  conversationFacetStateToTraceStatsQuery,
   conversationConsoleViewState,
   conversationFilterColumns,
   conversationFilterStateForApi,
@@ -109,30 +107,6 @@ describe('conversation console view-model', () => {
     expect(modelFacet?.match(rows[0]!, ['claude-sonnet'])).toBe(false);
   });
 
-  it('filters rows by query and facet selection', () => {
-    const rows = conversationsToRows([
-      conversation(),
-      conversation({ key: 'conversation:c-2', conversationId: 'c-2', models: ['claude-sonnet'] }),
-    ]);
-    const facets = buildConversationFacets(rows);
-
-    const byQuery = applyConversationFilters(rows, {
-      query: 'c-2',
-      dateRange: '',
-      facetState: {},
-      facets,
-    });
-    expect(byQuery.map((row) => row.conversationId)).toEqual(['c-2']);
-
-    const byFacet = applyConversationFilters(rows, {
-      query: '',
-      dateRange: '',
-      facetState: { model: ['gpt-4o'] },
-      facets,
-    });
-    expect(byFacet.map((row) => row.conversationId)).toEqual(['c-1']);
-  });
-
   it('scopes the API filter to the console user when the user has not filtered by user', () => {
     const scoped = conversationFilterStateForApi([], { fallbackUserId: 'user-1' });
     expect(scoped.filter).toBeDefined();
@@ -152,20 +126,6 @@ describe('conversation console view-model', () => {
 
     expect(filters).toEqual([
       { type: 'stringOptions', column: 'status', operator: 'any of', value: ['ERROR'] },
-    ]);
-  });
-
-  it('maps conversation facets onto the trace-stats query shape', () => {
-    const query = conversationFacetStateToTraceStatsQuery({
-      level: ['error'],
-      model: ['gpt-4o'],
-      userId: ['user-1'],
-    });
-
-    expect(query.level).toEqual(['error']);
-    expect(query.filters).toEqual([
-      { type: 'arrayOptions', column: 'model', operator: 'any of', value: ['gpt-4o'] },
-      { type: 'stringOptions', column: 'userId', operator: 'any of', value: ['user-1'] },
     ]);
   });
 

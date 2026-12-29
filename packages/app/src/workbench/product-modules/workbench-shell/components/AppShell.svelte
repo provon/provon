@@ -1,114 +1,82 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import type { AppMeta } from '$lib/workspace/state';
   import * as Sidebar from '$lib/components/ui/sidebar/index.js';
-  import TopNav from './TopNav.svelte';
   import AppSidebar from './AppSidebar.svelte';
   import SidebarResizeHandle from './SidebarResizeHandle.svelte';
+  import SidebarReopenTrigger from './SidebarReopenTrigger.svelte';
   import type {
-    BreadcrumbSection,
     NavItem,
     SettingsMenuGroup,
     SidebarPrimaryAction,
   } from '../navigation-types';
-  import { navigationLayout } from '../navigation-layout';
   import { hydrateSidebarWidth, sidebarResizing, sidebarWidth } from '../sidebar-width';
 
   let {
     navigation = [],
-    breadcrumbSections = [],
     sidebarPrimaryAction,
+    taskList,
     settingsMenuGroups = [],
-    appMeta,
-    isHostWorkspace = false,
     authActionsEnabled = true,
     accountMenuExtension,
     shellOverlayExtension,
-    launcherSwitcher,
     sidebarHeaderSwitcher,
-    sidebarProjectSwitcher,
-    topbarActions,
+    sidebarSetupCard,
+    sidebarFooterActions,
+    accountOrganizationSwitcher,
     children,
   } = $props<{
     navigation?: NavItem[];
-    breadcrumbSections?: BreadcrumbSection[];
     sidebarPrimaryAction?: SidebarPrimaryAction;
+    /** Project task list rendered inside the sidebar below the navigation. */
+    taskList?: Snippet;
     settingsMenuGroups?: SettingsMenuGroup[];
-    appMeta: AppMeta;
-    isHostWorkspace?: boolean;
     authActionsEnabled?: boolean;
     /** Optional extra entries rendered at the end of the account menu. */
     accountMenuExtension?: Snippet;
     /** Optional root-level overlay (dialogs, global controls) outside page content. */
     shellOverlayExtension?: Snippet;
-    /** Workspace + project switcher cluster rendered in the launcher top bar. */
-    launcherSwitcher?: Snippet;
-    /** Workspace switcher rendered in the sidebar header. */
+    /** Project switcher rendered in the sidebar header. */
     sidebarHeaderSwitcher?: Snippet;
-    /** Project switcher rendered in the sidebar-mode top bar. */
-    sidebarProjectSwitcher?: Snippet;
-    topbarActions?: Snippet;
+    /** Dismissible project setup card rendered above the sidebar account row. */
+    sidebarSetupCard?: Snippet;
+    /** Project-scoped actions rendered beside the sidebar account row (e.g. Needs you). */
+    sidebarFooterActions?: Snippet;
+    /** Organization switcher rendered below the account name inside the account menu. */
+    accountOrganizationSwitcher?: Snippet;
     children?: Snippet;
   }>();
 
   onMount(hydrateSidebarWidth);
 </script>
 
-{#if $navigationLayout === 'sidebar'}
-  <Sidebar.Provider
-    class="h-svh min-h-0 overflow-hidden bg-background"
-    style="--sidebar-width: {$sidebarWidth}px"
-    data-sidebar-resizing={$sidebarResizing ? '' : undefined}
-  >
-    <SidebarResizeHandle />
+<Sidebar.Provider
+  class="h-svh min-h-0 overflow-hidden bg-background"
+  style="--sidebar-width: {$sidebarWidth}px"
+  data-sidebar-resizing={$sidebarResizing ? '' : undefined}
+>
+  <AppSidebar
+    {navigation}
+    workspaceSwitcher={sidebarHeaderSwitcher}
+    primaryAction={sidebarPrimaryAction}
+    {taskList}
+    {settingsMenuGroups}
+    {authActionsEnabled}
+    {accountMenuExtension}
+    {accountOrganizationSwitcher}
+    setupCard={sidebarSetupCard}
+    footerActions={sidebarFooterActions}
+  />
 
-    <AppSidebar
-      {navigation}
-      workspaceSwitcher={sidebarHeaderSwitcher}
-      primaryAction={sidebarPrimaryAction}
-      {settingsMenuGroups}
-      {authActionsEnabled}
-      {accountMenuExtension}
-    />
-
-    <Sidebar.Inset class="min-h-0 overflow-hidden bg-background">
-      <TopNav
-        layout="sidebar"
-        {navigation}
-        {breadcrumbSections}
-        {settingsMenuGroups}
-        {appMeta}
-        {isHostWorkspace}
-        {authActionsEnabled}
-        accountMenuExtension={accountMenuExtension}
-        sidebarProjectSwitcher={sidebarProjectSwitcher}
-        {topbarActions}
-      />
-
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-        {@render children?.()}
-      </div>
-    </Sidebar.Inset>
-  </Sidebar.Provider>
-{:else}
-  <div class="flex h-svh min-h-0 flex-col overflow-hidden bg-background">
-    <TopNav
-      layout="launcher"
-      {navigation}
-      {breadcrumbSections}
-      {settingsMenuGroups}
-      {appMeta}
-      {isHostWorkspace}
-      {authActionsEnabled}
-      accountMenuExtension={accountMenuExtension}
-      launcherSwitcher={launcherSwitcher}
-      {topbarActions}
-    />
-
-    <main class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+  <Sidebar.Inset class="min-h-0 overflow-hidden bg-background">
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
       {@render children?.()}
-    </main>
-  </div>
-{/if}
+    </div>
+    <SidebarReopenTrigger primaryAction={sidebarPrimaryAction} />
+  </Sidebar.Inset>
+
+  <!-- Fixed chrome controls follow the drag rows in document order so their
+       no-drag boxes win over page chrome drag geometry. -->
+  <SidebarResizeHandle />
+</Sidebar.Provider>
 
 {@render shellOverlayExtension?.()}

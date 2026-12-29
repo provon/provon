@@ -1,10 +1,9 @@
 import { error } from '@sveltejs/kit';
+import { getProject } from '$lib/api/projects';
 import {
   getAgentTask,
   getAgentTaskThread,
   listTaskRunners,
-  listTaskWatchEvents,
-  listTaskWatches,
   listAgentTaskMessages,
   listAgentTaskRuns,
 } from '$lib/api/tasks';
@@ -19,23 +18,15 @@ export const load = (async ({ parent, fetch, params }) => {
   const taskId = params.taskId ?? '';
   const client = new ApiClient({ fetch }).withProject(projectId);
 
-  const [
-    taskResult,
-    messagesResult,
-    runsResult,
-    threadResult,
-    runnersResult,
-    watchesResult,
-    watchEventsResult,
-  ] = await Promise.all([
-    getAgentTask(client, taskId).catch(() => null),
-    listAgentTaskMessages(client, taskId, { limit: 500 }).catch(() => ({ messages: [] })),
-    listAgentTaskRuns(client, taskId).catch(() => ({ runs: [] })),
-    getAgentTaskThread(client, taskId).catch(() => ({ comments: [], questions: [] })),
-    listTaskRunners(client).catch(() => ({ runners: [] })),
-    listTaskWatches(client, taskId).catch(() => ({ watches: [] })),
-    listTaskWatchEvents(client, taskId, { limit: 8 }).catch(() => ({ events: [] })),
-  ]);
+  const [taskResult, messagesResult, runsResult, threadResult, runnersResult, projectResult] =
+    await Promise.all([
+      getAgentTask(client, taskId).catch(() => null),
+      listAgentTaskMessages(client, taskId, { limit: 500 }).catch(() => ({ messages: [] })),
+      listAgentTaskRuns(client, taskId).catch(() => ({ runs: [] })),
+      getAgentTaskThread(client, taskId).catch(() => ({ comments: [], questions: [] })),
+      listTaskRunners(client).catch(() => ({ runners: [] })),
+      getProject(client).catch(() => null),
+    ]);
   if (!taskResult) error(404, 'Task not found');
 
   return {
@@ -47,7 +38,8 @@ export const load = (async ({ parent, fetch, params }) => {
     initialComments: threadResult.comments,
     initialQuestions: threadResult.questions,
     runners: runnersResult.runners,
-    initialWatches: watchesResult.watches,
-    initialWatchEvents: watchEventsResult.events,
+    members: projectResult?.members ?? [],
+    scrollMode: 'contained' as const,
+    fullBleed: true as const,
   };
 }) satisfies Load<Record<string, string>>;

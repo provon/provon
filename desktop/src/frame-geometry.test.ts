@@ -30,6 +30,9 @@ describe('frameGeometry', () => {
   it('scales the vertical inset from the title strip for any chrome row', () => {
     const taller = frameGeometry({ chromeRowHeight: 80 });
     expect(taller.trafficLights.y + TRAFFIC_LIGHT_SIZE / 2).toBe(40);
+    expect(taller.chromeRowHeight).toBe(80);
+    expect(mainWindowFrame.chromeRowHeight).toBe(56);
+    expect(agentsWindowFrame.chromeRowHeight).toBe(TITLEBAR_HEIGHT);
     expect(taller.insetTop).toBe(mainWindowFrame.insetTop);
     expect(taller.insetLeading).toBe(mainWindowFrame.insetLeading);
   });
@@ -44,6 +47,7 @@ describe('frameInsetsArgument', () => {
       top: mainWindowFrame.insetTop,
       leading: mainWindowFrame.insetLeading,
       chromeBottom: mainWindowFrame.chromeBottom,
+      chromeRowHeight: mainWindowFrame.chromeRowHeight,
     });
   });
 });

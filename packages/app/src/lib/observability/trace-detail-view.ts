@@ -1,11 +1,11 @@
 /**
- * Left-pane view selection for trace detail views (page and drawer).
+ * Left-pane view selection for trace detail views.
  *
- * Both views answer the same question — Tree or Trajectory — from the same
- * three inputs, in this order:
+ * The view answers one question — Tree or Trajectory — from three inputs, in
+ * this order:
  *
- *   1. a per-navigation request (the page reads `?view=`; the drawer receives
- *      `requestedView` from whatever opened it, e.g. the conversation ID cell);
+ *   1. a per-navigation request (`requestedView` from whatever opened the
+ *      drawer, e.g. the conversation ID cell);
  *   2. the persisted toggle preference;
  *   3. Trajectory.
  *
@@ -17,10 +17,6 @@
 export type TraceDetailViewMode = 'tree' | 'trajectory';
 
 export const TRACE_DETAIL_VIEW_STORAGE_KEY = 'provon:session-detail:view';
-
-export function isTraceDetailViewMode(value: unknown): value is TraceDetailViewMode {
-  return value === 'tree' || value === 'trajectory';
-}
 
 export function readStoredTraceDetailViewMode(): TraceDetailViewMode {
   if (typeof localStorage === 'undefined') return 'trajectory';

@@ -23,16 +23,12 @@
     projects,
     activeProject,
     activeOrganization,
-    isHostWorkspace,
     onProjectSelect,
-    variant = 'topbar',
   }: {
     projects: Project[];
     activeProject: Project | undefined;
     activeOrganization: Organization | undefined;
-    isHostWorkspace: boolean;
     onProjectSelect: (projectId: string) => void;
-    variant?: 'topbar' | 'sidebar';
   } = $props();
 
   let createProjectDialogOpen = $state(false);
@@ -41,26 +37,9 @@
   let createProjectIntentConsumed = $state(false);
 
   const activeProjectLabel = $derived(activeProject?.name || 'All Projects');
-  const triggerClass = $derived(
-    variant === 'sidebar'
-      ? 'h-9 w-full justify-start gap-2.5 rounded-md border-0 px-3 text-body font-medium text-sidebar-foreground shadow-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground'
-      : 'h-9 max-w-56 gap-2 rounded-md px-2.5 text-body font-medium text-sidebar-foreground/80 shadow-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground',
-  );
-  const contentClass = $derived(
-    variant === 'sidebar'
-      ? 'w-[--bits-dropdown-menu-anchor-width] min-w-56 overflow-hidden'
-      : 'w-64 overflow-hidden',
-  );
-  const labelClass = $derived(
-    variant === 'sidebar'
-      ? 'min-w-0 flex-1 truncate text-left leading-none'
-      : 'min-w-0 truncate text-left leading-none',
-  );
-  const chevronClass = $derived(
-    variant === 'sidebar'
-      ? 'ml-auto size-3.5 shrink-0 text-muted-foreground'
-      : 'size-4 shrink-0 text-muted-foreground',
-  );
+  const triggerClass =
+    'workspace-project-trigger h-9 w-full justify-start gap-2.5 rounded-md border-0 px-3 text-body font-medium text-sidebar-foreground shadow-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground';
+  const contentClass = 'w-[--bits-dropdown-menu-anchor-width] min-w-56 overflow-hidden';
   const projectGate = $derived($capacityGate);
   const projectBlocked = $derived(!projectGate.canCreateProject);
   const createProjectLabel = $derived(
@@ -145,14 +124,14 @@
       >
         <span
           class={cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-full',
+            'workspace-project-tile flex size-6 shrink-0 items-center justify-center rounded-full',
             identityTileClass(activeProject?.id ?? activeProjectLabel),
           )}
         >
           <GalleryVerticalEnd class="size-3" />
         </span>
-        <span class={labelClass}>{activeProjectLabel}</span>
-        <ChevronsUpDown class={chevronClass} />
+        <span class="min-w-0 flex-1 truncate text-left leading-none">{activeProjectLabel}</span>
+        <ChevronsUpDown class="workspace-project-chevron ml-auto size-3.5 shrink-0 text-muted-foreground" />
       </Button>
     {/snippet}
   </DropdownMenu.Trigger>

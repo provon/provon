@@ -102,6 +102,44 @@ describe('DrizzleTaskStore', () => {
     expect(await store.listTaskSourceFolders('another-project')).toEqual([]);
   });
 
+  it('persists task prompt attachments and includes them in the next claim', async () => {
+    const runner = await registerRunner();
+    const attachment = {
+      id: 'atca_task',
+      kind: 'image' as const,
+      mime_type: 'image/png',
+      size_bytes: 4,
+      filename: 'header.png',
+    };
+    const { task } = await store.createTask({
+      projectId,
+      runnerId: runner.id,
+      agent: 'claude',
+      createdByType: 'user',
+      createdById: 'user-1',
+      prompt: 'Match the header to the screenshot.',
+      attachments: [attachment],
+      model: 'sonnet',
+      reasoningEffort: null,
+      contextRefs: [],
+      sourceFolders: [{ path: '/workspace/project', primary: true }],
+      stage: 'planned',
+      waitNote: null,
+      now: 2_000,
+    });
+    expect(task.attachments).toEqual([attachment]);
+    expect(await store.getTask(projectId, task.id)).toMatchObject({
+      attachments: [attachment],
+    });
+    const claimed = await store.claimNextRun({
+      projectId,
+      runnerId: runner.id,
+      now: 3_000,
+      leaseMs: 60_000,
+    });
+    expect(claimed?.attachments).toEqual([attachment]);
+  });
+
   it('registers a runner once per project, device, and agent and bumps wake_seq on enqueue', async () => {
     const first = await registerRunner(1_000);
     const second = await store.registerRunner({
@@ -214,6 +252,13 @@ describe('DrizzleTaskStore', () => {
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
     await store.completeRun(projectId, runner.id, run.id, { text: 'First attempt' }, 4_000);
 
+    const attachment = {
+      id: 'atca_1',
+      kind: 'image' as const,
+      mime_type: 'image/png',
+      size_bytes: 4,
+      filename: 'currency.png',
+    };
     const comment = await store.addComment({
       projectId,
       taskId: task.id,
@@ -221,9 +266,11 @@ describe('DrizzleTaskStore', () => {
       authorType: 'user',
       authorId: 'user-2',
       body: 'Also cover UTC+8.',
+      attachments: [attachment],
       now: 4_500,
     });
     expect(comment?.body).toBe('Also cover UTC+8.');
+    expect(comment?.attachments).toEqual([attachment]);
 
     const rejected = await store.enqueueRun({
       projectId,
@@ -236,6 +283,7 @@ describe('DrizzleTaskStore', () => {
         authorType: 'user',
         authorId: 'user-1',
         body: 'Add a regression test.',
+        attachments: [attachment],
       },
       run: {
         runnerId: runner.id,
@@ -248,7 +296,11 @@ describe('DrizzleTaskStore', () => {
       now: 5_000,
     });
     expect(rejected?.task.stage).toBe('planned');
-    expect(rejected?.comment).toMatchObject({ kind: 'rejection', body: 'Add a regression test.' });
+    expect(rejected?.comment).toMatchObject({
+      kind: 'rejection',
+      body: 'Add a regression test.',
+      attachments: [attachment],
+    });
     expect(rejected?.run).toMatchObject({ status: 'queued', task_id: task.id });
 
     expect(
@@ -304,6 +356,8 @@ describe('DrizzleTaskStore', () => {
 
     const comments = await store.listComments(projectId, task.id);
     expect(comments.map((entry) => entry.kind)).toEqual(['comment', 'rejection', 'comment']);
+    expect(comments[0]?.attachments).toEqual([attachment]);
+    expect(comments[1]?.attachments).toEqual([attachment]);
   });
 
   it('asks a question, resumes with the answer, and keeps question history', async () => {
@@ -331,11 +385,19 @@ describe('DrizzleTaskStore', () => {
       asked!.question.id,
     ]);
 
+    const answerAttachment = {
+      id: 'atca_answer',
+      kind: 'image' as const,
+      mime_type: 'image/png',
+      size_bytes: 8,
+      filename: 'answer.png',
+    };
     const answered = await store.answerQuestion({
       projectId,
       taskId: task.id,
       questionId: asked!.question.id,
       answer: 'UTC+8',
+      attachments: [answerAttachment],
       answeredByType: 'user',
       answeredById: 'user-2',
       nextStage: 'planned',
@@ -352,6 +414,7 @@ describe('DrizzleTaskStore', () => {
     expect(answered?.question).toMatchObject({
       status: 'answered',
       answer: 'UTC+8',
+      answer_attachments: [answerAttachment],
       answered_by_type: 'user',
       answered_by_id: 'user-2',
       answered_at: 4_000,
@@ -367,6 +430,7 @@ describe('DrizzleTaskStore', () => {
       leaseMs: 60_000,
     });
     expect(claimedSecond?.id).toBe(answered!.run.id);
+    expect(claimedSecond?.attachments).toEqual([answerAttachment]);
     await store.markRunRunning(projectId, runner.id, answered!.run.id, 4_600);
     const askedAgain = await store.askRunQuestion({
       projectId,
@@ -646,106 +710,25 @@ describe('DrizzleTaskStore', () => {
     expect(all.map((task) => task.id).sort()).toEqual([first.task.id, second.task.id].sort());
   });
 
-  it('stores one watch per task and pull request, saves state, and records event decisions', async () => {
-    const runner = await registerRunner(1_000);
-    const { task } = await createTask(runner.id, 2_000);
-    const created = await store.createTaskWatch({
-      projectId,
-      taskId: task.id,
-      provider: 'github',
-      kind: 'pull_request',
-      repo: 'acme/docs',
-      number: 12,
-      now: 2_500,
-    });
-    expect(created).toMatchObject({
-      task_id: task.id,
-      repo: 'acme/docs',
-      number: 12,
-      status: 'watching',
-      draft: null,
-      head_sha: null,
-      fix_cycles: 0,
-      comment_wakes: 0,
-      paused_reason: null,
-    });
-    const same = await store.createTaskWatch({
-      projectId,
-      taskId: task.id,
-      provider: 'github',
-      kind: 'pull_request',
-      repo: 'acme/docs',
-      number: 12,
-      now: 2_600,
-    });
-    expect(same.id).toBe(created.id);
-    expect((await store.listTaskWatches(projectId, task.id)).map((watch) => watch.id)).toEqual([
-      created.id,
-    ]);
-    expect(await store.getTaskWatch(projectId, created.id)).toMatchObject({ id: created.id });
-    expect(
-      await store.listWatchesForPullRequest(projectId, {
-        provider: 'github',
-        kind: 'pull_request',
-        repo: 'acme/docs',
-        number: 12,
-      }),
-    ).toHaveLength(1);
-    expect(
-      await store.listWatchesForPullRequest(projectId, {
-        provider: 'github',
-        kind: 'pull_request',
-        repo: 'acme/docs',
-        number: 13,
-      }),
-    ).toEqual([]);
-
-    const saved = await store.saveTaskWatch({
-      ...created,
-      head_sha: 'bbbb2222',
-      draft: false,
-      fix_cycles: 1,
-      last_event_at: 3_000,
-      updated_at: 3_000,
-    });
-    expect(saved).toMatchObject({
-      head_sha: 'bbbb2222',
-      draft: false,
-      fix_cycles: 1,
-      last_event_at: 3_000,
-    });
-
-    const eventBase = {
-      project_id: projectId,
-      task_id: task.id,
-      watch_id: created.id,
-      provider: 'github' as const,
-      kind: 'pull_request' as const,
-      repo: 'acme/docs',
-      number: 12,
-      action: 'synchronize' as const,
-      head_sha: 'bbbb2222',
-      draft: false,
-      actor: 'octocat',
-      actor_kind: 'agent' as const,
-      detail: null,
-      occurred_at: 3_000,
-      received_at: 3_100,
-      decision: 'wake' as const,
-      reason: 'woke' as const,
-      run_id: null,
+  it('stores attention notification preferences per project member', async () => {
+    await client.execute(
+      `INSERT INTO users (id, email, created_at, updated_at) VALUES ('user-1', 'a@example.test', 1, 1)`,
+    );
+    expect(await store.getAttentionNotificationPreferences(projectId, 'user-1')).toBeNull();
+    const preferences = {
+      scope: 'project' as const,
+      kinds: { answer: true, unblock: true, reconnect: false, decide: true, review: false },
+      system: true,
     };
-    const first = await store.recordTaskWatchEvent(eventBase);
-    const second = await store.recordTaskWatchEvent({
-      ...eventBase,
-      action: 'checks_passed',
-      decision: 'drop',
-      reason: 'no_action_needed',
-      occurred_at: 3_150,
-      received_at: 3_200,
-    });
-    expect(first.id.startsWith('atev')).toBe(true);
-    const events = await store.listTaskWatchEvents(projectId, task.id, { limit: 10 });
-    expect(events.map((event) => event.id)).toEqual([second.id, first.id]);
+    expect(
+      await store.setAttentionNotificationPreferences(projectId, 'user-1', preferences, 2_000),
+    ).toEqual(preferences);
+    expect(await store.getAttentionNotificationPreferences(projectId, 'user-1')).toEqual(
+      preferences,
+    );
+
+    const updated = { ...preferences, scope: 'mine' as const, system: false };
+    await store.setAttentionNotificationPreferences(projectId, 'user-1', updated, 3_000);
+    expect(await store.getAttentionNotificationPreferences(projectId, 'user-1')).toEqual(updated);
   });
 });

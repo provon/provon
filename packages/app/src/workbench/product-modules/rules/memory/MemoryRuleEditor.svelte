@@ -10,7 +10,7 @@
    * Body of the single Memory extraction RuleCard. Fully controlled: the
    * memory controller owns the draft, debounced persistence and save state,
    * mirroring CheckRuleEditor. The card chrome (title, switch, save foot)
-   * is provided by the shared RuleCard in RulesWorkspace.
+   * is provided by the shared RuleCard in RulesPanel.
    */
   let {
     rule,

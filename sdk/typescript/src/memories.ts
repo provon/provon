@@ -17,7 +17,6 @@ import type {
   MemoryContextRequest,
   MemoryCreateRequest,
   MemoryDeleteResult,
-  MemoryKind,
   MemoryList,
   MemoryListRequest,
   MemoryRecord,
@@ -26,13 +25,6 @@ import type {
   ProjectRequestOptions,
 } from './types.js';
 
-const MEMORY_KINDS = [
-  'user_preference',
-  'project_convention',
-  'architecture_decision',
-  'environment_fact',
-  'workflow',
-] as const;
 const MEMORY_STATUSES = ['active', 'archived'] as const;
 const MEMORY_CONTEXT_TIMEOUT_MS = 4_000;
 const MAX_QUERY_CHARS = 200;
@@ -70,14 +62,6 @@ function optionalQuery(request: { query?: string }): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function validateKind(kind: MemoryKind | undefined): MemoryKind | undefined {
-  if (kind === undefined) return undefined;
-  if (!(MEMORY_KINDS as readonly string[]).includes(kind)) {
-    throw invalidRequest(`kind must be one of: ${MEMORY_KINDS.join(', ')}.`);
-  }
-  return kind;
-}
-
 function validateLimit(limit: number | undefined): number | undefined {
   if (limit === undefined) return undefined;
   if (!Number.isInteger(limit) || limit <= 0) {
@@ -108,10 +92,9 @@ function parseCitation(value: unknown, path: string): MemoryCitation {
 
 function parseMemoryRecord(value: unknown, path: string): MemoryRecord {
   const raw = expectRecord(value, path);
-  const record: MemoryRecord = {
+  return {
     id: expectString(raw.id, `${path}.id`),
     projectId: expectString(raw.projectId, `${path}.projectId`),
-    kind: expectEnum(raw.kind, MEMORY_KINDS, `${path}.kind`),
     status: expectEnum(raw.status, MEMORY_STATUSES, `${path}.status`),
     content: expectString(raw.content, `${path}.content`),
     topics: expectStringArray(raw.topics, `${path}.topics`),
@@ -120,10 +103,6 @@ function parseMemoryRecord(value: unknown, path: string): MemoryRecord {
     createdAt: expectFiniteNumber(raw.createdAt, `${path}.createdAt`),
     updatedAt: expectFiniteNumber(raw.updatedAt, `${path}.updatedAt`),
   };
-  if (raw.title !== undefined && raw.title !== null) {
-    record.title = expectString(raw.title, `${path}.title`);
-  }
-  return record;
 }
 
 function expectArrayOfCitations(value: unknown, path: string): MemoryCitation[] {
@@ -177,7 +156,6 @@ export class MemoriesApiImpl implements MemoriesApi {
     request: MemoryListRequest = {},
     options: ProjectRequestOptions = {},
   ): Promise<MemoryList> {
-    const kind = validateKind(request.kind);
     if (
       request.status !== undefined &&
       request.status !== 'all' &&
@@ -192,7 +170,6 @@ export class MemoriesApiImpl implements MemoriesApi {
       method: 'GET',
       path: memoriesPath(resolveProjectId(options), ''),
       query: {
-        kind,
         status: request.status,
         q: optionalQuery(request),
         limit: validateLimit(request.limit),
@@ -209,16 +186,8 @@ export class MemoriesApiImpl implements MemoriesApi {
   ): Promise<MemoryRecord> {
     const raw = request as unknown;
     if (!isRecord(raw)) throw invalidRequest('memory create must be an object.');
-    const kind = validateKind(raw.kind as MemoryKind | undefined);
-    if (kind === undefined) throw invalidRequest('kind is required.');
     if (typeof raw.content !== 'string') throw invalidRequest('content must be a string.');
-    const body: Record<string, unknown> = { kind, content: raw.content };
-    if (raw.title !== undefined) {
-      if (raw.title !== null && typeof raw.title !== 'string') {
-        throw invalidRequest('title must be a string or null.');
-      }
-      body.title = raw.title;
-    }
+    const body: Record<string, unknown> = { content: raw.content };
     if (raw.topics !== undefined) {
       if (!Array.isArray(raw.topics) || raw.topics.some((topic) => typeof topic !== 'string')) {
         throw invalidRequest('topics must be an array of strings.');
@@ -257,20 +226,9 @@ export class MemoriesApiImpl implements MemoriesApi {
     const raw = request as unknown;
     if (!isRecord(raw)) throw invalidRequest('memory update must be an object.');
     const patch: Record<string, unknown> = {};
-    if (raw.kind !== undefined) {
-      const kind = validateKind(raw.kind as MemoryKind);
-      if (kind === undefined) throw invalidRequest('kind is required.');
-      patch.kind = kind;
-    }
     if (raw.content !== undefined) {
       if (typeof raw.content !== 'string') throw invalidRequest('content must be a string.');
       patch.content = raw.content;
-    }
-    if (raw.title !== undefined) {
-      if (raw.title !== null && typeof raw.title !== 'string') {
-        throw invalidRequest('title must be a string or null.');
-      }
-      patch.title = raw.title;
     }
     if (raw.topics !== undefined) {
       if (!Array.isArray(raw.topics) || raw.topics.some((topic) => typeof topic !== 'string')) {

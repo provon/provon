@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button';
+  import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
   import * as Select from '$lib/components/ui/select';
@@ -651,9 +652,9 @@
 
 <div class="flex h-full min-h-0 flex-col bg-card">
   <header class="flex h-14 shrink-0 items-center gap-2 border-b border-border/60 px-5">
-    <h2 class="min-w-0 flex-1 truncate text-title-lg font-medium">
+    <Dialog.Title class="min-w-0 flex-1 truncate text-title-lg font-medium">
       {focusLabel ? `Test · ${focusLabel}` : 'Test guardrails'}
-    </h2>
+    </Dialog.Title>
     <Button
       variant="ghost"
       size="icon-sm"

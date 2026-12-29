@@ -21,8 +21,9 @@ describe('DesktopUpdateIndicator', () => {
     expect(source).toContain('{copy.detail}');
   });
 
-  it('adapts width by placement in the sidebar footer or top bar', () => {
-    expect(source).toContain("variant === 'sidebar' ? 'w-full' : 'w-auto'");
-    expect(source).toContain("variant === 'sidebar' ? 'top' : 'bottom'");
+  it('renders full width in the sidebar footer and opens its tooltip above', () => {
+    expect(source).toContain('w-full');
+    expect(source).toContain('side="top"');
+    expect(source).not.toContain("variant?: 'sidebar' | 'topbar'");
   });
 });

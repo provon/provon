@@ -5,15 +5,18 @@
   let {
     title,
     backHref,
-    backLabel = 'Back to MCP gateway',
+    backLabel = 'Back to MCP',
+    onBack,
     icon,
     badges,
     metadata,
     actions,
   }: {
     title: string;
-    backHref: string;
+    backHref?: string;
     backLabel?: string;
+    /** In-overlay drill-in: render a button that returns to the MCP list. */
+    onBack?: () => void;
     icon: Snippet;
     badges?: Snippet;
     metadata: Snippet;
@@ -21,4 +24,4 @@
   } = $props();
 </script>
 
-<DetailSummary {title} {backHref} {backLabel} {icon} {badges} {metadata} {actions} />
+<DetailSummary {title} {backHref} {backLabel} {onBack} {icon} {badges} {metadata} {actions} />

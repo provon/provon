@@ -1,13 +1,11 @@
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
-  import { page } from '$app/state';
+  import { onMount, untrack } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { Kbd } from '$lib/components/ui/kbd';
   import { Label } from '$lib/components/ui/label';
   import { Segmented } from '$lib/components/ui/segmented';
   import { Textarea } from '$lib/components/ui/textarea';
   import ModelSelect from '$lib/components/ui/model-select/ModelSelect.svelte';
-  import { setPageBreadcrumb } from '$lib/workspace/breadcrumbs';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
   import { cn } from '$lib/utils';
@@ -71,15 +69,7 @@
   }
 
   onMount(() => {
-    setPageBreadcrumb({
-      label: 'Decision playground',
-      pathname: page.url.pathname,
-    });
     return () => play.dispose();
-  });
-
-  onDestroy(() => {
-    setPageBreadcrumb(null);
   });
 </script>
 
@@ -90,7 +80,7 @@
 <svelte:window onkeydown={handleKeydown} />
 
 <div class="@container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
-  <div class="flex min-h-10 shrink-0 items-center justify-between gap-3">
+  <div class="flex min-h-10 shrink-0 items-center justify-between gap-3" data-window-chrome-leading data-window-chrome-row>
     <h1 class="sr-only">Decision playground</h1>
     <PlaygroundModeSwitch projectSlug={initialProjectSlug} mode="decision" {onModeChange} />
   </div>

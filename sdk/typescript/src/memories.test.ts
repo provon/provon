@@ -47,10 +47,8 @@ function memoryRecord(overrides: Record<string, unknown> = {}): Record<string, u
   return {
     id: 'mmem_1',
     projectId: 'proj_1',
-    kind: 'workflow',
     status: 'active',
     content: 'Run the release steps in order.',
-    title: 'Release',
     topics: ['release'],
     fingerprint: 'fp_1',
     citations: [{ conversationId: 'conv_1' }],
@@ -72,7 +70,10 @@ describe('memories', () => {
     expect(url.searchParams.get('layer')).toBeNull();
     expect(context.context).toBe('framed context');
     expect(context.memories).toHaveLength(1);
-    expect(context.memories[0]).toMatchObject({ id: 'mmem_1', kind: 'workflow', title: 'Release' });
+    expect(context.memories[0]).toMatchObject({
+      id: 'mmem_1',
+      content: 'Run the release steps in order.',
+    });
 
     await provon.memories.context({}, { projectId: 'proj 1' });
     const projectUrl = new URL(requests[1]!.url);
@@ -104,11 +105,8 @@ describe('memories', () => {
   });
 
   it('list 映射查询参数并解析列表', async () => {
-    const { provon, requests } = createClient(() =>
-      jsonResponse({ memories: [memoryRecord({ title: undefined })] }),
-    );
+    const { provon, requests } = createClient(() => jsonResponse({ memories: [memoryRecord()] }));
     const list = await provon.memories.list({
-      kind: 'workflow',
       status: 'active',
       query: '  release  ',
       limit: 5,
@@ -116,12 +114,12 @@ describe('memories', () => {
     });
     const listUrl = new URL(requests[0]!.url);
     expect(listUrl.pathname).toBe('/v1/memories');
-    expect(listUrl.searchParams.get('kind')).toBe('workflow');
+    expect(listUrl.searchParams.get('kind')).toBeNull();
     expect(listUrl.searchParams.get('status')).toBe('active');
     expect(listUrl.searchParams.get('q')).toBe('release');
     expect(listUrl.searchParams.get('limit')).toBe('5');
     expect(listUrl.searchParams.get('offset')).toBe('10');
-    expect(list.memories[0]?.title).toBeUndefined();
+    expect(list.memories[0]?.content).toBe('Run the release steps in order.');
 
     await expect(provon.memories.list({ status: 'gone' as never })).rejects.toMatchObject({
       code: 'invalid_request',
@@ -135,18 +133,14 @@ describe('memories', () => {
     });
 
     const created = await provon.memories.create({
-      kind: 'workflow',
       content: 'Run the release steps in order.',
-      title: 'Release',
       topics: ['release'],
     });
     expect(created.id).toBe('mmem_1');
     expect(requests[0]!.method).toBe('POST');
     expect(new URL(requests[0]!.url).pathname).toBe('/v1/memories');
     expect(requests[0]!.body).toEqual({
-      kind: 'workflow',
       content: 'Run the release steps in order.',
-      title: 'Release',
       topics: ['release'],
     });
 
@@ -157,7 +151,6 @@ describe('memories', () => {
 
     const updated = await provon.memories.update('mmem_1', {
       content: 'Use pnpm release after CI is green.',
-      title: null,
       status: 'archived',
     });
     expect(updated.id).toBe('mmem_1');
@@ -165,7 +158,6 @@ describe('memories', () => {
     expect(new URL(requests[2]!.url).pathname).toBe('/v1/memories/mmem_1');
     expect(requests[2]!.body).toEqual({
       content: 'Use pnpm release after CI is green.',
-      title: null,
       status: 'archived',
     });
 
@@ -174,9 +166,9 @@ describe('memories', () => {
     expect(requests[3]!.method).toBe('DELETE');
     expect(new URL(requests[3]!.url).pathname).toBe('/v1/memories/mmem_1');
 
-    await expect(
-      provon.memories.create({ kind: 'nope' as never, content: 'valid' }),
-    ).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(provon.memories.create({ content: 3 } as never)).rejects.toMatchObject({
+      code: 'invalid_request',
+    });
   });
 
   it('严格校验响应形状', async () => {

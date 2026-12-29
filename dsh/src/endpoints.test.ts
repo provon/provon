@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  guardEndpoint,
-  normalizeApiOrigin,
-  otelOrigin,
-  resolveOtelOrigin,
-  sessionLink,
-} from './endpoints.js';
+import { guardEndpoint, normalizeApiOrigin, otelOrigin, resolveOtelOrigin } from './endpoints.js';
 
 describe('endpoints', () => {
   it('normalizes origins', () => {
@@ -33,11 +27,5 @@ describe('endpoints', () => {
 
   it('builds the key-derived guard endpoint', () => {
     expect(guardEndpoint('https://api.provon.dev')).toBe('https://api.provon.dev/v1/guard');
-  });
-
-  it('encodes session links', () => {
-    expect(sessionLink('https://provon.dev', 'demo/team', 'session/1')).toBe(
-      'https://provon.dev/projects/demo%2Fteam/sessions/session%2F1',
-    );
   });
 });

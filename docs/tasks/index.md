@@ -1,51 +1,60 @@
 ---
 description: Dispatch work to a coding agent, pick up from a blocker, and review the result in the same task.
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Tasks
 
-Use **Tasks** to hand work to a connected coding agent and follow it from assignment through
-review. A task keeps the request, runs, questions, and result together. You or a teammate with
-project access can open the same task to see where the work stands.
+Use **New task** in the sidebar to hand work to a connected coding agent, then open any task from
+the sidebar task list to follow it from assignment through review. A task keeps the request,
+runs, questions, and result together. You or a teammate with project access can open the same
+task to see where the work stands.
 
 ## Start a task
 
 1. Connect an agent in [Provon Desktop](../../desktop/README.md) or follow the
    [CLI runner guide](../cli/index.md#task-runner).
-2. In **Tasks**, select the agent and runner. A project admin can add the source folders on the
-   runner’s machine. The primary folder is the agent’s working directory.
+2. Select **New task** in the sidebar, then choose the agent and runner. A project admin can add
+   the source folders on the runner’s machine. The primary folder is the agent’s working
+   directory.
 3. Describe the result you want and dispatch the task. The runner must stay online while the
-   agent works. Reopen the task to see its progress or result.
+   agent works. Open the task from the sidebar to see its progress or result.
 
 ## When a task needs you
 
-Open the task to see what stopped the work, the last checkpoint the runner reported, and what
-you can do next. The agent might need an answer, lose contact with its runner, or hit a blocker
-such as a Git push rejected for authentication.
+Open the task to see one **Needs you** panel above the reply box. It explains what is needed,
+which progress was last confirmed, and what you can do next. The agent's reply and raw output
+stay in the conversation as evidence; open **Error details** in the panel when you need the
+original error.
 
 - If the agent asks a question, reply with **Answer and continue**.
-- If a blocker needs to be fixed first, fix it and then select **Continue task**.
+- If something outside the task must be fixed first, fix it and then select **Continue task**.
+- When the run finished, choose **Accept** or describe changes to send it back.
 
-Provon includes the last observed local commit in the next run when it has one. It resumes the
-saved session if the agent supports it. If the runner did not report a checkpoint, the task says
-so. If the runner went offline during an external write, verify whether the write took effect
-before repeating it.
+Provon carries confirmed progress into the next run when the runtime reported one. It resumes the
+saved session if the agent supports it. If no progress was confirmed, the panel says so. If the
+runner went offline during an external write, verify whether the write took effect before
+repeating it.
 
-## Task alerts
+## Needs you notifications
 
-In **Tasks**, select **Notify me when tasks get blocked** to receive system notifications for
-tasks you dispatched. Keep the project open in a background tab or desktop window. Notification
-previews omit task contents. If you close Provon, reopen **Tasks** to see outstanding blockers.
+Use the **Needs you** menu in the project header to see tasks that need a person. Its
+**Notification settings** entry opens **Project Settings → Notifications**, where you choose
+whether alerts cover tasks you dispatched or all tasks in the project, which kinds of handoffs
+alert you, and whether to use system notifications.
+
+Provon saves these preferences per project member. Keep the project open in a background tab or
+desktop window to receive alerts; system notifications also need permission from your browser or
+desktop. Notification previews omit task contents.
 
 ## Review and follow up
 
 Open a finished run in the task to review the result. Choose **Accept** when it meets the
 request, or **Request changes** to send feedback for another run on the same task.
 
-Use **Watch pull request** to link an open GitHub pull request. When your GitHub integration
-forwards an eligible review comment or failed CI check, Provon can start a follow-up run with
-the original task and the update.
+To share a screenshot, paste it into the **New task** prompt, the reply box, or the task thread
+comment box, or choose the image button in the **New task** prompt or reply box. Attached images
+stay in the task thread, and the runner downloads them for the agent on its next run.
 
 To investigate a problem that keeps recurring across runs, use [Checks](../checks/index.md)
 and review the evidence in [Findings](../findings/index.md).

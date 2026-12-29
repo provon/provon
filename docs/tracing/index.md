@@ -51,21 +51,21 @@ flowchart TD
 | Span              | Request, session root, tool call, step                   | Timing, model, tool, usage, errors |
 | Event / attribute | Messages, results, usage, status                         | Evidence payload on a span         |
 
-**Sessions** lists sessions (conversations) in the Workbench, with **Trajectory** and **Tree**
-detail views. See [Explore traces](./explore.md).
+Open a task run, a Dashboard widget, a Finding evidence link, or a guardrail rule's hits to read
+**Trajectory** and **Tree** in the Sessions drawer. See [Explore traces](./explore.md).
 
 ## Evidence prerequisites
 
 An empty view means records are missing, not that the system is healthy.
 
-| Prerequisite                         | Enables                                                                | Check                                                             |
-| ------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Key with `telemetry:ingest`          | OTLP/CLI uploads (`401`/`403` without)                                 | **API keys**; [`provon auth token set`](../cli/authentication.md) |
-| Key with `guard:invoke`              | Hook/Guard decisions (`403` without)                                   | [Agent hooks](../connect/agent-hooks.md)                          |
-| Reachable intake target              | Exporter points at Provon, not a debugger/third-party Collector        | [OpenTelemetry](./opentelemetry.md)                               |
-| Real boundary for guard facts        | Model review or real `PreToolUse`/guard decision                       | [SDKs](../connect/sdks.md) · [hooks](../connect/agent-hooks.md)   |
-| Conversation identity                | Shared Conversation via `x-otel-gen-ai-conversation-id` or alias       | [Trace model](./trace-model.md)                                   |
-| Enabled rules + settled conversation | Automatic Findings need a rule and the idle delay (default 10 minutes) | [Checks](../checks/index.md)                                      |
+| Prerequisite                         | Enables                                                                | Check                                                                        |
+| ------------------------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Key with `telemetry:ingest`          | OTLP/CLI uploads (`401`/`403` without)                                 | **Settings → API keys**; [`provon auth token set`](../cli/authentication.md) |
+| Key with `guard:invoke`              | Hook/Guard decisions (`403` without)                                   | [Agent hooks](../connect/agent-hooks.md)                                     |
+| Reachable intake target              | Exporter points at Provon, not a debugger/third-party Collector        | [OpenTelemetry](./opentelemetry.md)                                          |
+| Real boundary for guard facts        | Model review or real `PreToolUse`/guard decision                       | [SDKs](../connect/sdks.md) · [hooks](../connect/agent-hooks.md)              |
+| Conversation identity                | Shared Conversation via `x-otel-gen-ai-conversation-id` or alias       | [Trace model](./trace-model.md)                                              |
+| Enabled rules + settled conversation | Automatic Findings need a rule and the idle delay (default 10 minutes) | [Checks](../checks/index.md)                                                 |
 
 > [!NOTE]
 > Guardrail facts come from real model-call reviews or real tool-call decisions. A local transcript,
@@ -86,13 +86,13 @@ An empty view means records are missing, not that the system is healthy.
 
 <Steps>
   <Step title="Evidence exists">
-    A trace appears under **Sessions**.
+    A trace appears in the task run trace or Dashboard Sessions list.
   </Step>
   <Step title="Context is sufficient">
     Model, tools, timings, grouping visible; metadata-only traces miss Rule floors.
   </Step>
   <Step title="Rules enabled">
-    **Findings → Configure rules** (`/rules?family=checks`); disabled Rules publish nothing.
+    **Findings → Configure rules** (opens **Settings → Rules → Checks**); disabled Rules publish nothing.
   </Step>
   <Step title="Idle window passes">
     Checks run after inactivity (default 10 minutes); `provon traces summarize` does not run them.
@@ -130,5 +130,5 @@ An empty view means records are missing, not that the system is healthy.
 <CardGrid columns="3">
   <Card title="Send your first trace" icon="rocket" href="../get-started/quickstart.md" desc="Connect one path and see evidence land."/>
   <Card title="Trace model" icon="book-open" href="./trace-model.md" desc="Boundaries, identity, attributes."/>
-  <Card title="Explore traces" icon="radar" href="./explore.md" desc="Views, search, CLI read-back."/>
+  <Card title="Explore traces" icon="radar" href="./explore.md" desc="Sessions drawer, search, CLI read-back."/>
 </CardGrid>

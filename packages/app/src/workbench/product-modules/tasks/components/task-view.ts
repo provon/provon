@@ -63,6 +63,14 @@ export function isClosedAgentTaskStage(stage: AgentTaskStage): boolean {
   return stage === 'accepted' || stage === 'canceled';
 }
 
+/** Narrow the task list to one coarse status group; an empty filter keeps every task. */
+export function filterAgentTasksByStatusGroup<T extends Pick<AgentTaskView, 'stage'>>(
+  tasks: readonly T[],
+  status: AgentTaskStatusGroup | '',
+): readonly T[] {
+  return status ? tasks.filter((task) => agentTaskStatusGroup(task.stage) === status) : tasks;
+}
+
 /** A live task whose active run was asked to stop and is awaiting runner acknowledgment. */
 export function isAgentTaskCanceling(
   task: Pick<AgentTaskView, 'stage'> & {
@@ -192,6 +200,20 @@ export function formatTaskTimestamp(ms: number): string {
 export function formatTaskListTime(ms: number): string {
   const date = new Date(ms);
   return `${padTwo(date.getMonth() + 1)}/${padTwo(date.getDate())} ${padTwo(date.getHours())}:${padTwo(date.getMinutes())}`;
+}
+
+/** Compact list age: `now`, `5m`, `3h`, `4d`, `2mo`, `1y`. */
+export function formatTaskListAge(ms: number, now: number = Date.now()): string {
+  const diff = Math.max(0, now - ms);
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  if (diff < minute) return 'now';
+  if (diff < hour) return `${Math.floor(diff / minute)}m`;
+  if (diff < day) return `${Math.floor(diff / hour)}h`;
+  if (diff < 30 * day) return `${Math.floor(diff / day)}d`;
+  if (diff < 365 * day) return `${Math.floor(diff / (30 * day))}mo`;
+  return `${Math.floor(diff / (365 * day))}y`;
 }
 
 /** Compact local timestamp: `HH:mm` today, month/day for this year, full date otherwise. */

@@ -145,25 +145,6 @@ export function spanUsageInfo(span: OTelSpan): SpanUsageInfo {
   };
 }
 
-export function emptyUsageInfo(): SpanUsageInfo {
-  return {
-    inputTokens: null,
-    outputTokens: null,
-    reasoningOutputTokens: null,
-    cacheCreationInputTokens: null,
-    cacheReadInputTokens: null,
-    totalTokens: null,
-    inputCostUsd: null,
-    outputCostUsd: null,
-    reasoningOutputCostUsd: null,
-    cacheCreationInputCostUsd: null,
-    cacheReadInputCostUsd: null,
-    costUsd: null,
-    tokenTitle: 'No token usage recorded',
-    costTitle: 'No cost recorded',
-  };
-}
-
 export function spanUsageBreakdownRows(usage: SpanUsageInfo): SpanUsageBreakdownRow[] {
   const rows: SpanUsageBreakdownRow[] = [];
   const hasInput =

@@ -22,8 +22,7 @@ import { resolve } from 'node:path';
 const DETAIL_VIEW = resolve(__dirname, 'TraceDetailView.svelte');
 const SPAN_TREE = resolve(__dirname, 'SpanTree.svelte');
 const TREE_MODEL = resolve(__dirname, 'span-tree-model.ts');
-const DETAIL_PAGE = resolve(__dirname, '../TraceDetailPage.svelte');
-const DRAWER = resolve(__dirname, 'TraceDetailDrawer.svelte');
+const DETAIL_PANE = resolve(__dirname, 'TraceDetailPane.svelte');
 
 function source(path: string): string {
   return readFileSync(path, 'utf8');
@@ -70,22 +69,15 @@ describe('conversation-scoped span tree', () => {
     expect(view).toContain(': new Set();');
   });
 
-  it.each([
-    ['page', DETAIL_PAGE],
-    ['drawer', DRAWER],
-  ])(
-    'feeds the %s Tree from the single unified session (no post-mount source swap)',
-    (_presentation, path) => {
-      const src = source(path);
-
-      expect(src).toContain('createTraceDetailSession');
-      expect(src).toContain('spanSummaries={session.spanSummaries}');
-      // The old two-source design (single-trace overview swapped for a
-      // conversation forest after mount) must not return.
-      expect(src).not.toContain('createConversationSpanSession');
-      expect(src).not.toContain('usesConversationTree');
-    },
-  );
+  it('feeds the trace detail pane from the single unified session (no post-mount source swap)', () => {
+    const src = source(DETAIL_PANE);
+    expect(src).toContain('createTraceDetailSession');
+    expect(src).toContain('spanSummaries={session.spanSummaries}');
+    // The old two-source design (single-trace overview swapped for a
+    // conversation forest after mount) must not return.
+    expect(src).not.toContain('createConversationSpanSession');
+    expect(src).not.toContain('usesConversationTree');
+  });
 
   it('initializes every new forest expanded from structural branch keys', () => {
     const src = source(DETAIL_VIEW);

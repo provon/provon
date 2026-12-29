@@ -5,9 +5,8 @@ import {
   createAgentTaskRunId,
   createAgentTaskMessageId,
   createAgentTaskCommentId,
+  createAgentTaskAttachmentId,
   createAgentTaskQuestionId,
-  createAgentTaskWatchId,
-  createAgentTaskWatchEventId,
 } from './task-ids.js';
 
 /** Fixed test timestamp: 2025-01-01T00:00:00Z. */
@@ -48,16 +47,12 @@ describe('Agent Tasks identity IDs: fixed vector', () => {
     expect(createAgentTaskCommentId(fixedOptions())).toBe(`atcm${FIXED_BODY}`);
   });
 
+  it('atca attachment reproduces byte-for-byte', () => {
+    expect(createAgentTaskAttachmentId(fixedOptions())).toBe(`atca${FIXED_BODY}`);
+  });
+
   it('atqu question reproduces byte-for-byte', () => {
     expect(createAgentTaskQuestionId(fixedOptions())).toBe(`atqu${FIXED_BODY}`);
-  });
-
-  it('atwt watch reproduces byte-for-byte', () => {
-    expect(createAgentTaskWatchId(fixedOptions())).toBe(`atwt${FIXED_BODY}`);
-  });
-
-  it('atev watch event reproduces byte-for-byte', () => {
-    expect(createAgentTaskWatchEventId(fixedOptions())).toBe(`atev${FIXED_BODY}`);
   });
 });
 
@@ -69,9 +64,8 @@ describe('Agent Tasks identity IDs: generated bodies', () => {
       [createAgentTaskRunId, 'atrn'],
       [createAgentTaskMessageId, 'atms'],
       [createAgentTaskCommentId, 'atcm'],
+      [createAgentTaskAttachmentId, 'atca'],
       [createAgentTaskQuestionId, 'atqu'],
-      [createAgentTaskWatchId, 'atwt'],
-      [createAgentTaskWatchEventId, 'atev'],
     ] as const) {
       const id = factory();
       expect(id.startsWith(prefix)).toBe(true);

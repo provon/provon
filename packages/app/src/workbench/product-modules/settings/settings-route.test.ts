@@ -43,10 +43,35 @@ describe('settings route parsing', () => {
       projectId: 'checkout-api',
       section: 'access',
     });
+    expect(parseSettingsPath('/settings/projects/checkout-api/api-keys')).toEqual({
+      scope: 'project',
+      projectId: 'checkout-api',
+      section: 'api-keys',
+    });
     expect(parseSettingsPath('/settings/projects/checkout-api/models')).toEqual({
       scope: 'project',
       projectId: 'checkout-api',
       section: 'models',
+    });
+    expect(parseSettingsPath('/settings/projects/checkout-api/notifications')).toEqual({
+      scope: 'project',
+      projectId: 'checkout-api',
+      section: 'notifications',
+    });
+    expect(parseSettingsPath('/settings/projects/checkout-api/rules')).toEqual({
+      scope: 'project',
+      projectId: 'checkout-api',
+      section: 'rules',
+    });
+    expect(parseSettingsPath('/settings/projects/checkout-api/memories')).toEqual({
+      scope: 'project',
+      projectId: 'checkout-api',
+      section: 'memories',
+    });
+    expect(parseSettingsPath('/settings/projects/checkout-api/mcp')).toEqual({
+      scope: 'project',
+      projectId: 'checkout-api',
+      section: 'mcp',
     });
     expect(parseSettingsPath('/settings/projects/project%201/danger')).toEqual({
       scope: 'project',
@@ -87,6 +112,8 @@ describe('settings hrefs', () => {
         section: 'billing',
         extension: true,
       } as const,
+      { scope: 'project', projectId: 'checkout api', section: 'memories' } as const,
+      { scope: 'project', projectId: 'checkout api', section: 'mcp' } as const,
       { scope: 'project', projectId: 'checkout api', section: 'danger' } as const,
     ];
     for (const route of routes) {

@@ -32,6 +32,7 @@ describe('settings navigation', () => {
       organization,
       project,
       canDeleteProject: true,
+      mcpEnabled: true,
     });
     expect(groups.map((group) => group.label)).toEqual(['Account', 'Workspace', 'Project']);
     expect(groups[0]?.items.map((item) => item.label)).toEqual(['Profile', 'Security']);
@@ -39,9 +40,25 @@ describe('settings navigation', () => {
     expect(groups[2]?.items.map((item) => item.label)).toEqual([
       'General',
       'Access',
+      'API keys',
+      'Notifications',
       'Models',
+      'Rules',
+      'Memories',
+      'MCP',
       'Danger zone',
     ]);
+  });
+
+  it('hides MCP when the host does not enable the capability', () => {
+    const groups = buildSettingsNavigation({
+      accountSettingsEnabled: true,
+      organization,
+      project,
+      canDeleteProject: true,
+      mcpEnabled: false,
+    });
+    expect(groups[2]?.items.some((item) => item.id === 'mcp')).toBe(false);
   });
 
   it('keeps danger zone visible without depending on the active route', () => {
@@ -50,6 +67,7 @@ describe('settings navigation', () => {
       organization,
       project,
       canDeleteProject: true,
+      mcpEnabled: false,
     });
     expect(accountGroups[2]?.items.find((item) => item.id === 'danger')?.href).toBe(
       '/settings/projects/checkout/danger',
@@ -60,6 +78,7 @@ describe('settings navigation', () => {
       organization,
       project: { ...project, role: 'VIEWER' },
       canDeleteProject: false,
+      mcpEnabled: false,
     });
     expect(viewerGroups[2]?.items.some((item) => item.id === 'danger')).toBe(false);
   });
@@ -70,6 +89,7 @@ describe('settings navigation', () => {
       organization: null,
       project: null,
       canDeleteProject: false,
+      mcpEnabled: false,
     });
     expect(groups.map((group) => group.id)).toEqual(['account']);
   });
@@ -80,6 +100,7 @@ describe('settings navigation', () => {
       organization,
       project,
       canDeleteProject: true,
+      mcpEnabled: false,
       extensionItems: [
         {
           id: 'saas-billing',
@@ -108,6 +129,7 @@ describe('settings navigation', () => {
       organization,
       project,
       canDeleteProject: true,
+      mcpEnabled: false,
       extensionItems: [
         {
           id: 'saas-billing',
@@ -134,6 +156,7 @@ describe('settings navigation', () => {
       organization,
       project,
       canDeleteProject: true,
+      mcpEnabled: false,
     });
     expect(filterSettingsNavigation(groups, 'security').map((group) => group.id)).toEqual([
       'account',

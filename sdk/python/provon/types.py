@@ -258,7 +258,6 @@ class MemoryCitation:
 class MemoryRecord:
     id: str
     project_id: str
-    kind: str
     status: str
     content: str
     topics: List[str]
@@ -266,7 +265,6 @@ class MemoryRecord:
     citations: List[MemoryCitation]
     created_at: Number
     updated_at: Number
-    title: Optional[str] = None
 
 
 @dataclass

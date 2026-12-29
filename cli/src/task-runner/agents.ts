@@ -207,6 +207,7 @@ export function buildTaskPrompt(input: {
   prompt: string;
   contextRefs: readonly AgentTaskContextRef[];
   sourceFolders?: readonly TaskSourceFolder[];
+  attachments?: readonly { path: string; filename: string | null }[];
   questionFilePath?: string | null;
 }): string {
   const parts: string[] = [];
@@ -223,7 +224,16 @@ export function buildTaskPrompt(input: {
     );
     parts.push(`Source folders on this computer:\n${lines.join('\n')}`);
   }
-  parts.push(input.prompt);
+  if (input.attachments && input.attachments.length > 0) {
+    const lines = input.attachments.map((attachment) => {
+      const label = attachment.filename?.trim();
+      return `- ${attachment.path}${label ? ` (${label})` : ''}`;
+    });
+    parts.push(
+      `Images attached to the task thread (open these local files to view them):\n${lines.join('\n')}`,
+    );
+  }
+  if (input.prompt.trim()) parts.push(input.prompt);
   if (input.questionFilePath) {
     parts.push(
       `If you need a decision from the team before you can continue, write your one question (plain text) to ${input.questionFilePath} and finish your turn. The task will wait for the team's answer and continue in a new run.`,

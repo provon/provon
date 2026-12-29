@@ -332,19 +332,16 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
 </script>
 
 <!--
-  Borderless console toolbar shared with the Traces/Findings consoles:
+  Borderless console toolbar shared with the Sessions/Findings consoles:
   horizontal dashboard tabs lead the left cluster, the time-range select pins
   the front of the right action cluster, ghost icon actions + primary CTA
   follow, and operational actions fold into an overflow menu below `lg`.
 -->
 <PageToolbar
+  windowChromeRow
   showSearch={false}
   showFiltersToggle={false}
   showActionsSeparator={false}
-  {onRefresh}
-  refreshing={streamActive}
-  refreshAriaLabel="Refresh dashboard"
-  refreshLabel="Refresh dashboard"
 >
   {#snippet actionsStart()}
     <TimeRangeSelect

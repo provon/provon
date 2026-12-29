@@ -108,6 +108,12 @@ export function installPreloadDocumentState(surface: PreloadSurface): void {
     root.style.setProperty('--provon-frame-inset-top', px(frame.top));
     root.style.setProperty('--provon-frame-inset-leading', px(frame.leading));
     root.style.setProperty('--provon-frame-chrome-bottom', px(frame.chromeBottom));
+    // The chrome row survives fullscreen: the Workbench keeps its leading
+    // rows centred on the same band after the traffic lights hide.
+    const chromeRowHeight = Number(frame.chromeRowHeight);
+    if (chromeRowHeight > 0) {
+      root.style.setProperty('--provon-frame-chrome-row-height', `${chromeRowHeight}px`);
+    }
   }
 
   function markDocument(): void {

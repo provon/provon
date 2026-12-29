@@ -125,7 +125,7 @@ provon findings rules backfill <rule-id> \
 | `configure <id> <json>` | JSON **object** merged server-side; invalid JSON fails `findings.invalid_json` |
 | `backfill <id>`         | Required `--start` and `--end` (ms); optional `--max-conversations`            |
 
-The graphical Rules surface is **Rules → Checks**; see the [Findings guide](../findings/index.md).
+The graphical Rules surface is **Settings → Rules → Checks**; see the [Findings guide](../findings/index.md).
 
 ## Troubleshooting
 

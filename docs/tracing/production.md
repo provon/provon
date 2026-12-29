@@ -41,7 +41,7 @@ Model request retention is composed from two owned settings slices:
   through `POST /v1/projects/:projectId/gateway/observability`.
 - **Per-rule hits** always stay in the retained request/conversation trace; every enabled Guardrail or
   check rule additionally publishes confirmed hits as Findings. Rules are configured in Workbench
-  **Rules** and saved through `PATCH /v1/projects/:projectId/rules/:ruleId`. Supporting-evidence
+  **Settings → Rules** and saved through `PATCH /v1/projects/:projectId/rules/:ruleId`. Supporting-evidence
   toggles (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) are family settings
   saved via `PUT /v1/projects/:projectId/rules/family-settings/guardrails` (the compatible
   `PUT /v1/projects/:projectId/gateway/guardrails` profile endpoint writes the same store).

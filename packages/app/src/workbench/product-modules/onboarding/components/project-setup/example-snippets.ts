@@ -126,7 +126,7 @@ export function hooksExample(input: {
 # Point the CLI at this Workbench's API origin
 provon config set api-url ${shellQuote(apiBaseUrl)}
 
-# Save this project's API key for the CLI (Workbench → API keys)
+# Save this project's API key for the CLI (Workbench → Settings → API keys)
 provon auth token set --api-key ${apiKey} --project ${projectId}
 
 # Install the Agent Hook: tool-call decisions plus session evidence in one step
@@ -138,7 +138,7 @@ provon hook install
 # Keep the hooks scoped to this repository
 # provon hook install --project-dir .
 
-# Then configure rules in the Provon Workbench → Rules`;
+# Then configure rules in the Provon Workbench → Settings → Rules`;
 }
 
 function shellQuote(value: string): string {

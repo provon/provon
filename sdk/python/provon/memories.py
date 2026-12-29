@@ -25,13 +25,6 @@ from .types import (
     MemoryRecord,
 )
 
-MEMORY_KINDS = (
-    "user_preference",
-    "project_convention",
-    "architecture_decision",
-    "environment_fact",
-    "workflow",
-)
 MEMORY_STATUSES = ("active", "archived")
 MEMORY_CONTEXT_TIMEOUT = 4.0
 MAX_QUERY_CHARS = 200
@@ -78,14 +71,6 @@ def _optional_query(request_query: Any) -> Optional[str]:
     return trimmed if trimmed else None
 
 
-def _validate_kind(kind: Optional[str]) -> Optional[str]:
-    if kind is None:
-        return None
-    if not isinstance(kind, str) or kind not in MEMORY_KINDS:
-        raise _invalid_request(f"kind must be one of: {', '.join(MEMORY_KINDS)}.")
-    return kind
-
-
 def _validate_limit(limit: Optional[int]) -> Optional[int]:
     if limit is None:
         return None
@@ -125,9 +110,6 @@ def _parse_citation(value: Any, path: str) -> MemoryCitation:
 
 def _parse_memory_record(value: Any, path: str) -> MemoryRecord:
     record = expect_record(value, path)
-    title: Optional[str] = None
-    if "title" in record and record["title"] is not None:
-        title = require_string(record, "title", path)
     citation_items = require_array(record, "citations", path)
     citations = [
         _parse_citation(item, f"{path}.citations[{index}]")
@@ -136,10 +118,8 @@ def _parse_memory_record(value: Any, path: str) -> MemoryRecord:
     return MemoryRecord(
         id=require_string(record, "id", path),
         project_id=require_string(record, "projectId", path),
-        kind=require_enum(record, "kind", path, MEMORY_KINDS),
         status=require_enum(record, "status", path, MEMORY_STATUSES),
         content=require_string(record, "content", path),
-        title=title,
         topics=require_string_array(record, "topics", path),
         fingerprint=require_string(record, "fingerprint", path),
         citations=citations,
@@ -176,20 +156,10 @@ def _parse_memory_envelope(payload: Any) -> MemoryRecord:
     return _parse_memory_record(memory_value, "response.memory")
 
 
-def _build_create_body(
-    kind: Any,
-    content: Any,
-    title: Any,
-    topics: Any,
-) -> Dict[str, Any]:
-    parsed_kind = _validate_kind(kind)
-    if parsed_kind is None:
-        raise _invalid_request("kind is required.")
+def _build_create_body(content: Any, topics: Any) -> Dict[str, Any]:
     if not isinstance(content, str):
         raise _invalid_request("content must be a string.")
-    body: Dict[str, Any] = {"kind": parsed_kind, "content": content}
-    if title is not None:
-        body["title"] = title
+    body: Dict[str, Any] = {"content": content}
     parsed_topics = _validate_topics(topics)
     if parsed_topics is not None:
         body["topics"] = parsed_topics
@@ -199,27 +169,12 @@ def _build_create_body(
     return dict(normalized)
 
 
-def _build_update_body(
-    kind: Any,
-    content: Any,
-    title: Any,
-    status: Any,
-    topics: Any,
-) -> Dict[str, Any]:
+def _build_update_body(content: Any, status: Any, topics: Any) -> Dict[str, Any]:
     patch: Dict[str, Any] = {}
-    if kind is not UNSET:
-        parsed_kind = _validate_kind(kind)
-        if parsed_kind is None:
-            raise _invalid_request("kind is required.")
-        patch["kind"] = parsed_kind
     if content is not UNSET:
         if not isinstance(content, str):
             raise _invalid_request("content must be a string.")
         patch["content"] = content
-    if title is not UNSET:
-        if title is not None and not isinstance(title, str):
-            raise _invalid_request("title must be a string or null.")
-        patch["title"] = title
     if status is not UNSET:
         if not isinstance(status, str) or status not in MEMORY_STATUSES:
             raise _invalid_request("status must be 'active' or 'archived'.")
@@ -261,7 +216,6 @@ class MemoriesAPI:
     def list(
         self,
         *,
-        kind: Optional[str] = None,
         status: Optional[str] = None,
         query: Optional[str] = None,
         limit: Optional[int] = None,
@@ -271,14 +225,12 @@ class MemoriesAPI:
         headers: Optional[Mapping[str, str]] = None,
     ) -> MemoryList:
         resolved_project_id = _validate_project_id(project_id)
-        parsed_kind = _validate_kind(kind)
         if status is not None and status not in ("active", "archived", "all"):
             raise _invalid_request("status must be 'active', 'archived' or 'all'.")
         response = self._transport.request_json(
             method="GET",
             path=_memories_path(resolved_project_id, ""),
             query={
-                "kind": parsed_kind,
                 "status": status,
                 "q": _optional_query(query),
                 "limit": _validate_limit(limit),
@@ -292,16 +244,14 @@ class MemoriesAPI:
     def create(
         self,
         *,
-        kind: str,
         content: str,
-        title: Optional[str] = None,
         topics: Optional[Sequence[str]] = None,
         project_id: Optional[str] = None,
         timeout: Optional[float] = None,
         headers: Optional[Mapping[str, str]] = None,
     ) -> MemoryRecord:
         resolved_project_id = _validate_project_id(project_id)
-        body = _build_create_body(kind, content, title, topics)
+        body = _build_create_body(content, topics)
         response = self._transport.request_json(
             method="POST",
             path=_memories_path(resolved_project_id, ""),
@@ -333,9 +283,7 @@ class MemoriesAPI:
         self,
         memory_id: str,
         *,
-        kind: Any = UNSET,
         content: Any = UNSET,
-        title: Any = UNSET,
         status: Any = UNSET,
         topics: Any = UNSET,
         project_id: Optional[str] = None,
@@ -344,7 +292,7 @@ class MemoriesAPI:
     ) -> MemoryRecord:
         resolved_project_id = _validate_project_id(project_id)
         parsed_id = _require_memory_id(memory_id)
-        body = _build_update_body(kind, content, title, status, topics)
+        body = _build_update_body(content, status, topics)
         response = self._transport.request_json(
             method="PATCH",
             path=_memories_path(resolved_project_id, f"/{encode_path_segment(parsed_id)}"),
@@ -402,7 +350,6 @@ class AsyncMemoriesAPI:
     async def list(
         self,
         *,
-        kind: Optional[str] = None,
         status: Optional[str] = None,
         query: Optional[str] = None,
         limit: Optional[int] = None,
@@ -412,14 +359,12 @@ class AsyncMemoriesAPI:
         headers: Optional[Mapping[str, str]] = None,
     ) -> MemoryList:
         resolved_project_id = _validate_project_id(project_id)
-        parsed_kind = _validate_kind(kind)
         if status is not None and status not in ("active", "archived", "all"):
             raise _invalid_request("status must be 'active', 'archived' or 'all'.")
         response = await self._transport.request_json(
             method="GET",
             path=_memories_path(resolved_project_id, ""),
             query={
-                "kind": parsed_kind,
                 "status": status,
                 "q": _optional_query(query),
                 "limit": _validate_limit(limit),
@@ -433,16 +378,14 @@ class AsyncMemoriesAPI:
     async def create(
         self,
         *,
-        kind: str,
         content: str,
-        title: Optional[str] = None,
         topics: Optional[Sequence[str]] = None,
         project_id: Optional[str] = None,
         timeout: Optional[float] = None,
         headers: Optional[Mapping[str, str]] = None,
     ) -> MemoryRecord:
         resolved_project_id = _validate_project_id(project_id)
-        body = _build_create_body(kind, content, title, topics)
+        body = _build_create_body(content, topics)
         response = await self._transport.request_json(
             method="POST",
             path=_memories_path(resolved_project_id, ""),
@@ -474,9 +417,7 @@ class AsyncMemoriesAPI:
         self,
         memory_id: str,
         *,
-        kind: Any = UNSET,
         content: Any = UNSET,
-        title: Any = UNSET,
         status: Any = UNSET,
         topics: Any = UNSET,
         project_id: Optional[str] = None,
@@ -485,7 +426,7 @@ class AsyncMemoriesAPI:
     ) -> MemoryRecord:
         resolved_project_id = _validate_project_id(project_id)
         parsed_id = _require_memory_id(memory_id)
-        body = _build_update_body(kind, content, title, status, topics)
+        body = _build_update_body(content, status, topics)
         response = await self._transport.request_json(
             method="PATCH",
             path=_memories_path(resolved_project_id, f"/{encode_path_segment(parsed_id)}"),

@@ -327,13 +327,6 @@ export interface GuardVerdict {
 
 /* --------------------------------- Memory --------------------------------- */
 
-export type MemoryKind =
-  | 'user_preference'
-  | 'project_convention'
-  | 'architecture_decision'
-  | 'environment_fact'
-  | 'workflow';
-
 export type MemoryStatus = 'active' | 'archived';
 
 export interface MemoryCitation {
@@ -346,10 +339,8 @@ export interface MemoryCitation {
 export interface MemoryRecord {
   id: string;
   projectId: string;
-  kind: MemoryKind;
   status: MemoryStatus;
   content: string;
-  title?: string;
   topics: string[];
   fingerprint: string;
   citations: MemoryCitation[];
@@ -362,7 +353,6 @@ export interface MemoryContextRequest {
 }
 
 export interface MemoryListRequest {
-  kind?: MemoryKind;
   status?: MemoryStatus | 'all';
   query?: string;
   limit?: number;
@@ -370,16 +360,12 @@ export interface MemoryListRequest {
 }
 
 export interface MemoryCreateRequest {
-  kind: MemoryKind;
   content: string;
-  title?: string | null;
   topics?: string[];
 }
 
 export interface MemoryUpdateRequest {
-  kind?: MemoryKind;
   content?: string;
-  title?: string | null;
   status?: MemoryStatus;
   topics?: string[];
 }

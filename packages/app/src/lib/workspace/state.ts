@@ -26,8 +26,6 @@ import { WORKSPACE_DATA_DEPENDENCY } from '$lib/workspace/workspace-summary';
  */
 const rootClient = new ApiClient({ scope: 'root' });
 
-declare const __APP_VERSION__: string;
-
 export interface Organization {
   id: string;
   slug: string;
@@ -49,12 +47,6 @@ export interface Project {
 export interface WorkspaceSelection {
   organizationId: string;
   projectId: string;
-}
-
-export interface AppMeta {
-  name: string;
-  version: string;
-  versionLabel: string;
 }
 
 export type CreateOrganizationInput = {
@@ -86,12 +78,6 @@ export function signInHref(callbackUrl?: string): string {
     includeCallbackUrl: shouldExposeCallbackUrl(nextUrl),
   });
 }
-
-export const appMeta: AppMeta = {
-  name: 'Provon',
-  version: __APP_VERSION__,
-  versionLabel: `v${__APP_VERSION__}`,
-};
 
 export const organizations = writable<Organization[]>([]);
 export const projects = writable<Project[]>([]);

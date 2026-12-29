@@ -11,7 +11,6 @@
     key: 'trace' | 'conversation' | 'span' | 'user';
     label: string;
     value: string | null;
-    href: string | null;
   }
 
   let {
@@ -19,34 +18,23 @@
     conversationId = null,
     spanId = null,
     userId = null,
-    traceHref = null,
-    conversationHref = null,
-    spanHref = null,
-    userHref = null,
+    onOpenUser = null,
   } = $props<{
     traceId?: string | null;
     conversationId?: string | null;
     spanId?: string | null;
     userId?: string | null;
-    traceHref?: string | null;
-    conversationHref?: string | null;
-    spanHref?: string | null;
-    userHref?: string | null;
+    onOpenUser?: ((userId: string) => void) | null;
   }>();
 
   let copiedKey: IdentifierItem['key'] | null = $state(null);
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 
   const identifiers = $derived.by<IdentifierItem[]>(() => [
-    { key: 'trace', label: 'Trace ID', value: traceId, href: traceHref },
-    {
-      key: 'conversation',
-      label: 'Conversation ID',
-      value: conversationId,
-      href: conversationHref,
-    },
-    { key: 'span', label: 'Span ID', value: spanId, href: spanHref },
-    { key: 'user', label: 'User ID', value: userId, href: userHref },
+    { key: 'trace', label: 'Trace ID', value: traceId },
+    { key: 'conversation', label: 'Conversation ID', value: conversationId },
+    { key: 'span', label: 'Span ID', value: spanId },
+    { key: 'user', label: 'User ID', value: userId },
   ]);
 
   onDestroy(() => {
@@ -93,7 +81,7 @@
   <HoverCard.Content
     align="start"
     sideOffset={4}
-    class="w-[28rem] max-w-[calc(100vw-1rem)] gap-0 rounded-lg border border-border bg-card p-1 shadow-md"
+    class="w-[28rem] max-w-[calc(100vw - 1rem)] gap-0 rounded-lg border border-border bg-card p-1 shadow-md"
   >
     <span class="sr-only">Trace identifiers</span>
     <div class="grid min-w-0">
@@ -104,14 +92,15 @@
           <span class="whitespace-nowrap text-caption text-muted-foreground">{item.label}</span>
 
           {#if item.value}
-            {#if item.href}
-              <a
-                href={item.href}
-                class="min-w-0 truncate font-mono text-caption text-foreground underline-offset-4 hover:underline"
-                title={`Open ${item.label}: ${item.value}`}
+            {#if item.key === 'user' && onOpenUser}
+              <button
+                type="button"
+                class="min-w-0 truncate text-left font-mono text-caption text-foreground underline-offset-4 hover:underline"
+                title={`Open user ${item.value}`}
+                onclick={() => onOpenUser(item.value!)}
               >
                 {item.value}
-              </a>
+              </button>
             {:else}
               <code class="min-w-0 truncate text-caption text-foreground" title={item.value}>
                 {item.value}

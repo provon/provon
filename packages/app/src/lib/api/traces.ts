@@ -6,7 +6,6 @@ import type {
   ObservedUserSummary as ObservedUserWireSummary,
   TraceLevelFilter,
   TraceSearchType,
-  TraceSummary as TraceWireSummary,
   TraceStats,
 } from '@provon/observability/trace-summary/read-model';
 import type { TraceDetailSubject } from '@provon/observability/conversation/detail-subject';
@@ -19,7 +18,7 @@ import type {
   TrajectoryStepContentRef,
 } from '@provon/observability/conversation/trajectory-outline';
 import type { OTelSpan } from '@provon/telemetry-schema';
-import type { ConversationListItem, TraceListItem, UserSummary } from './observability-read-model';
+import type { ConversationListItem, UserSummary } from './observability-read-model';
 
 export interface ListTracesParams {
   limit?: number;
@@ -37,31 +36,6 @@ export interface ListTracesParams {
 export interface ListPagination {
   limit: number;
   nextCursor: string | null;
-}
-
-export interface ListTracesResponse {
-  traces: TraceListItem[];
-  pagination?: ListPagination;
-}
-
-export async function listTraces(
-  client: ApiClient,
-  params: ListTracesParams = {},
-): Promise<ListTracesResponse> {
-  const response = await client.get<{ traces: TraceWireSummary[]; pagination?: ListPagination }>(
-    '/traces',
-    {
-      limit: params.limit,
-      cursor: params.cursor || undefined,
-      query: params.query,
-      searchType: params.searchType?.join(','),
-      range: params.range || defaultTimeRange,
-      level: params.level?.join(','),
-      issue: params.issue,
-      filter: params.filter || undefined,
-    },
-  );
-  return { ...response, traces: response.traces.map(traceSummaryFromWire) };
 }
 
 export function getTraceStats(
@@ -110,29 +84,6 @@ export async function listConversations(
     ...response,
     conversations: response.conversations.map(conversationSummaryFromWire),
   };
-}
-
-export async function listUsers(
-  client: ApiClient,
-  params: {
-    limit?: number;
-    cursor?: string | null;
-    search?: string;
-    range?: string;
-    filter?: string;
-  } = {},
-): Promise<{ users: UserSummary[]; pagination?: ListPagination }> {
-  const response = await client.get<{
-    users: ObservedUserWireSummary[];
-    pagination?: ListPagination;
-  }>('/observed-users', {
-    limit: params.limit,
-    cursor: params.cursor || undefined,
-    search: params.search,
-    range: params.range || defaultTimeRange,
-    filter: params.filter || undefined,
-  });
-  return { ...response, users: response.users.map(userSummaryFromWire) };
 }
 
 export async function getObservedUser(client: ApiClient, userId: string): Promise<UserSummary> {
@@ -212,39 +163,6 @@ export function listConversationTrajectory(
     },
     { signal: params.signal },
   );
-}
-
-export interface ListTraceSpansParams {
-  cursor?: string | null;
-  limit?: number;
-  signal?: AbortSignal;
-}
-export interface ListTraceSpansResponse {
-  spans: OTelSpan[];
-  pagination: ListPagination;
-}
-
-export function listTraceSpansPage(
-  client: ApiClient,
-  traceId: string,
-  params: ListTraceSpansParams = {},
-): Promise<ListTraceSpansResponse> {
-  return client.get<ListTraceSpansResponse>(
-    `/traces/${encodeURIComponent(traceId)}/spans`,
-    { limit: params.limit, cursor: params.cursor || undefined },
-    { signal: params.signal },
-  );
-}
-
-export async function listTraceSpans(client: ApiClient, traceId: string): Promise<OTelSpan[]> {
-  const spans: OTelSpan[] = [];
-  let cursor: string | null | undefined = null;
-  do {
-    const page = await listTraceSpansPage(client, traceId, { cursor, limit: 500 });
-    spans.push(...page.spans);
-    cursor = page.pagination.nextCursor;
-  } while (cursor);
-  return spans;
 }
 
 export function getTraceOverview(
@@ -353,42 +271,6 @@ export function getTrajectoryContent(
   return client
     .post<{ contents: TrajectoryContentMap }>('/trajectory/content', { refs })
     .then((response) => response.contents);
-}
-
-function traceSummaryFromWire(summary: TraceWireSummary): TraceListItem {
-  return {
-    key: summary.trace_id,
-    traceId: summary.trace_id,
-    rootSpanId: summary.root_span_id,
-    rootSpanName: summary.root_span_name,
-    startedAt: summary.started_at,
-    durationMs: summary.duration_ms,
-    status: summary.status.toLowerCase() === 'error' ? 'error' : 'ok',
-    spanCount: summary.span_count,
-    errorSpanCount: summary.error_span_count,
-    totalCost: summary.total_cost_usd,
-    totalTokens: summary.total_tokens,
-    inputTokens: summary.input_tokens,
-    outputTokens: summary.output_tokens,
-    reasoningOutputTokens: summary.reasoning_output_tokens,
-    cacheCreationInputTokens: summary.cache_creation_input_tokens,
-    cacheReadInputTokens: summary.cache_read_input_tokens,
-    guardrailRules: Object.keys(summary.guardrail_hits),
-    environments: [...summary.environments],
-    types: [...summary.types],
-    models: [...summary.models],
-    providers: [...summary.providers],
-    agents: [...summary.agents],
-    workflows: [...summary.workflows],
-    userId: summary.user_id,
-    userHash: summary.user_hash,
-    conversationId: summary.conversation_id,
-    inputPreview: summary.input_preview,
-    outputPreview: summary.output_preview,
-    firstIngestedAt: summary.first_ingested_at,
-    lastIngestedAt: summary.last_ingested_at,
-    updatedAt: summary.updated_at,
-  };
 }
 
 function conversationSummaryFromWire(summary: ConversationWireSummary): ConversationListItem {

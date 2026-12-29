@@ -11,15 +11,15 @@
   <title>Task · Provon</title>
 </svelte:head>
 
-<TaskDetail
-  projectId={data.projectId}
-  projectSlug={data.projectSlug}
-  initialTask={data.initialTask}
-  initialMessages={data.initialMessages}
-  initialRuns={data.initialRuns}
-  initialComments={data.initialComments}
-  initialQuestions={data.initialQuestions}
-  initialWatches={data.initialWatches}
-  initialWatchEvents={data.initialWatchEvents}
-  runners={data.runners}
-/>
+{#key data.initialTask.id}
+  <TaskDetail
+    projectId={data.projectId}
+    initialTask={data.initialTask}
+    initialMessages={data.initialMessages}
+    initialRuns={data.initialRuns}
+    initialComments={data.initialComments}
+    initialQuestions={data.initialQuestions}
+    runners={data.runners}
+    members={data.members}
+  />
+{/key}

@@ -10,17 +10,25 @@ import type {
   TaskSourceFolder,
   TaskSourceFolders,
 } from '@provon/tasks/tasks';
-import type {
-  TaskWatch,
-  TaskWatchEventRecord,
-  TaskWatchKind,
-  TaskWatchProvider,
-} from '@provon/tasks/task-watch';
 import type { ApiClient } from './client';
-import type { TaskBlockerNotice } from '@provon/checks/task-blocker';
+import type { TaskAttentionNotice } from '@provon/tasks/task-attention';
+import type { AttentionNotificationPreferences } from '@provon/tasks/attention-notifications';
 
-export function listTaskBlockers(client: ApiClient): Promise<{ tasks: TaskBlockerNotice[] }> {
-  return client.get('/task-blockers');
+export function listTaskAttention(client: ApiClient): Promise<{ items: TaskAttentionNotice[] }> {
+  return client.get('/attention');
+}
+
+export function getAttentionNotificationPreferences(
+  client: ApiClient,
+): Promise<{ preferences: AttentionNotificationPreferences }> {
+  return client.get('/attention-notifications');
+}
+
+export function updateAttentionNotificationPreferences(
+  client: ApiClient,
+  preferences: AttentionNotificationPreferences,
+): Promise<{ preferences: AttentionNotificationPreferences }> {
+  return client.put('/attention-notifications', preferences);
 }
 
 export function getTaskSourceFolders(
@@ -98,8 +106,29 @@ export function getAgentTaskThread(
 export function createAgentTask(
   client: ApiClient,
   input: CreateAgentTaskRequest,
+  images: readonly File[] = [],
 ): Promise<{ task: AgentTaskView }> {
-  return client.post<{ task: AgentTaskView }>('/tasks', input);
+  return postTaskMessage<{ task: AgentTaskView }>(
+    client,
+    '/tasks',
+    {
+      runner_id: input.runner_id,
+      prompt: input.prompt,
+      model: input.model,
+      reasoning_effort: input.reasoning_effort,
+      context_refs: input.context_refs,
+    },
+    {
+      runner_id: input.runner_id,
+      prompt: input.prompt,
+      ...(input.model ? { model: input.model } : {}),
+      ...(input.reasoning_effort ? { reasoning_effort: input.reasoning_effort } : {}),
+      ...(input.context_refs.length > 0
+        ? { context_refs: JSON.stringify(input.context_refs) }
+        : {}),
+    },
+    images,
+  );
 }
 
 export function cancelAgentTask(
@@ -109,14 +138,37 @@ export function cancelAgentTask(
   return client.post<{ task: AgentTaskView }>(`/tasks/${encodeURIComponent(taskId)}/cancel`);
 }
 
+async function postTaskMessage<T>(
+  client: ApiClient,
+  path: string,
+  jsonBody: Record<string, unknown>,
+  textFields: Record<string, string>,
+  images: readonly File[],
+): Promise<T> {
+  if (images.length === 0) return client.post<T>(path, jsonBody);
+  const form = new FormData();
+  for (const [key, value] of Object.entries(textFields)) {
+    form.append(key, value);
+  }
+  for (const image of images) {
+    form.append('images', image, image.name);
+  }
+  const response = await client.rawRequest('POST', path, { body: form });
+  return client.parseResponse<T>(response);
+}
+
 export function addAgentTaskComment(
   client: ApiClient,
   taskId: string,
   body: string,
+  images: readonly File[] = [],
 ): Promise<{ comment: AgentTaskComment; task: AgentTaskView }> {
-  return client.post<{ comment: AgentTaskComment; task: AgentTaskView }>(
+  return postTaskMessage<{ comment: AgentTaskComment; task: AgentTaskView }>(
+    client,
     `/tasks/${encodeURIComponent(taskId)}/comments`,
     { body },
+    { body },
+    images,
   );
 }
 
@@ -134,12 +186,14 @@ export function requestAgentTaskChanges(
   client: ApiClient,
   taskId: string,
   feedback: string,
+  images: readonly File[] = [],
 ): Promise<{ task: AgentTaskView }> {
-  return client.post<{ task: AgentTaskView }>(
+  return postTaskMessage<{ task: AgentTaskView }>(
+    client,
     `/tasks/${encodeURIComponent(taskId)}/request-changes`,
-    {
-      feedback,
-    },
+    { feedback },
+    { feedback },
+    images,
   );
 }
 
@@ -147,10 +201,15 @@ export function continueAgentTask(
   client: ApiClient,
   taskId: string,
   note: string | null = null,
+  images: readonly File[] = [],
 ): Promise<{ task: AgentTaskView }> {
-  return client.post<{ task: AgentTaskView }>(`/tasks/${encodeURIComponent(taskId)}/continue`, {
-    ...(note ? { note } : {}),
-  });
+  return postTaskMessage<{ task: AgentTaskView }>(
+    client,
+    `/tasks/${encodeURIComponent(taskId)}/continue`,
+    { ...(note ? { note } : {}) },
+    { note: note ?? '' },
+    images,
+  );
 }
 
 export function answerAgentTaskQuestion(
@@ -158,62 +217,13 @@ export function answerAgentTaskQuestion(
   taskId: string,
   questionId: string,
   answer: string,
+  images: readonly File[] = [],
 ): Promise<{ task: AgentTaskView }> {
-  return client.post<{ task: AgentTaskView }>(
+  return postTaskMessage<{ task: AgentTaskView }>(
+    client,
     `/tasks/${encodeURIComponent(taskId)}/questions/${encodeURIComponent(questionId)}/answer`,
     { answer },
-  );
-}
-
-export function listTaskWatches(
-  client: ApiClient,
-  taskId: string,
-): Promise<{ watches: TaskWatch[] }> {
-  return client.get<{ watches: TaskWatch[] }>(`/tasks/${encodeURIComponent(taskId)}/watches`);
-}
-
-export function createTaskWatch(
-  client: ApiClient,
-  taskId: string,
-  input: {
-    provider: TaskWatchProvider;
-    kind: TaskWatchKind;
-    repo: string;
-    number: number;
-  },
-): Promise<{ watch: TaskWatch }> {
-  return client.post<{ watch: TaskWatch }>(`/tasks/${encodeURIComponent(taskId)}/watches`, input);
-}
-
-export function stopTaskWatch(
-  client: ApiClient,
-  taskId: string,
-  watchId: string,
-): Promise<{ watch: TaskWatch }> {
-  return client.post<{ watch: TaskWatch }>(
-    `/tasks/${encodeURIComponent(taskId)}/watches/${encodeURIComponent(watchId)}/stop`,
-  );
-}
-
-export function resumeTaskWatch(
-  client: ApiClient,
-  taskId: string,
-  watchId: string,
-): Promise<{ watch: TaskWatch }> {
-  return client.post<{ watch: TaskWatch }>(
-    `/tasks/${encodeURIComponent(taskId)}/watches/${encodeURIComponent(watchId)}/resume`,
-  );
-}
-
-export function listTaskWatchEvents(
-  client: ApiClient,
-  taskId: string,
-  options: { limit?: number } = {},
-): Promise<{ events: TaskWatchEventRecord[] }> {
-  return client.get<{ events: TaskWatchEventRecord[] }>(
-    `/tasks/${encodeURIComponent(taskId)}/watch-events`,
-    {
-      ...(options.limit !== undefined ? { limit: options.limit } : {}),
-    },
+    { answer },
+    images,
   );
 }

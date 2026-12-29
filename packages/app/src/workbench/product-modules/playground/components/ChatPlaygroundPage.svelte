@@ -1,9 +1,7 @@
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { toast } from 'svelte-sonner';
-  import { page } from '$app/state';
   import { Button } from '$lib/components/ui/button';
-  import { setPageBreadcrumb } from '$lib/workspace/breadcrumbs';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import ChatPlaygroundColumn from './ChatPlaygroundColumn.svelte';
   import ChatPlaygroundToolbar from './ChatPlaygroundToolbar.svelte';
@@ -67,15 +65,7 @@
   );
 
   onMount(() => {
-    setPageBreadcrumb({
-      label: 'Chat playground',
-      pathname: page.url.pathname,
-    });
     return () => play.close();
-  });
-
-  onDestroy(() => {
-    setPageBreadcrumb(null);
   });
 
   function addModel(model: string): void {

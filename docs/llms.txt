@@ -2,7 +2,7 @@
 
 > Provon is the decision layer for AI agents: synchronous allow/deny/ask decisions for model
 > calls and tool actions via Agent Hooks, the SDKs (TypeScript/Python/Go), or the
-> DeepSeek Harness plugin. Decisions and sessions become causal Traces; recurring failures cluster
+> DeepSeek Harness plugin. Decisions and agent runs become causal Traces; recurring failures cluster
 > into reviewable Findings; settled conversations yield cited Memories in one shared project library
 > that is injected into the next session. Self-host on Node.js or Cloudflare.
 
@@ -10,9 +10,9 @@
 
 - [Documentation home](./README.md): goal-based map to connect, guard, trace, check, remember, and self-host.
 - [What Provon does](./get-started/index.md): the enforce → learn → improve loop, three rule families, and integration boundaries.
-- [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Sessions, Findings, and Memory.
+- [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Traces, Findings, and Memory.
 - [Workbench onboarding](./get-started/workbench-onboarding.md): the built-in Workspace, Connect, and Rule flow.
-- [Core concepts](./get-started/core-concepts.md): project, conversation, trace, span, decision, rule, Finding, and Memory object model.
+- [Core concepts](./get-started/core-concepts.md): project, task, conversation, trace, span, decision, rule, Finding, and Memory object model.
 - [Install Provon](./get-started/install.md): managed instance, installer script, Docker Compose, and source development.
 - [Troubleshooting](./get-started/troubleshooting.md): setup, hook, key, trace, and onboarding failures with fixes.
 
@@ -29,11 +29,11 @@
 
 ## Tasks
 
-- [Tasks](./tasks/index.md): dispatch work, answer questions, resume blocked tasks, get alerts, and review results.
+- [Tasks](./tasks/index.md): dispatch work, answer questions, resume tasks that need you, get alerts, and review results.
 
 ## Guardrails
 
-> Guardrails, checks, and memory rules share the unified Rules surface (`/rules`) and the
+> Guardrails, checks, and memory rules share the unified **Settings → Rules** surface and the
 > `/v1/projects/:projectId/rules` API. These pages cover guardrail detection, tuning, and contracts.
 
 - [Guardrails overview](./guardrails/index.md): insertion points, actions, layered evaluation order, and the first rule.
@@ -48,7 +48,7 @@
 
 - [Tracing overview](./tracing/index.md): evidence captured per run and where it flows.
 - [Trace model](./tracing/trace-model.md): conversations, traces, spans, identity, and causality.
-- [Explore traces](./tracing/explore.md): Workbench investigation workflow.
+- [Explore traces](./tracing/explore.md): Sessions drawer, Trajectory and Tree views, and CLI read-back.
 - [Check-ready tracing](./tracing/best-practices.md): evidence quality for reliable checks.
 - [Multi-agent tracing](./tracing/multi-agent.md): participants, handoffs, and distributed context.
 - [Production tracing](./tracing/production.md): sampling, batching, privacy, and retention.
@@ -71,7 +71,7 @@
 
 ## Memory
 
-- [Memory](./memory/index.md): rule-driven durable facts from settled conversations — kinds, citations, pinned top layer, archive+create reconciliation, boundaries.
+- [Memory](./memory/index.md): rule-driven durable facts from settled conversations — statements, citations, pinned top layer, archive+create reconciliation, boundaries.
 - [Memory rules](./memory/rules.md): single memory policy, focus points, extraction model, and Rules PATCH API.
 - [Memory injection](./memory/injection.md): one shared session-start context block for hooks and DSH; pinned-first order; modes off/inject.
 

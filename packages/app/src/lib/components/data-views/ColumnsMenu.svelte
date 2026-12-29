@@ -178,7 +178,7 @@
 </script>
 
 {#snippet menuContent()}
-  <DropdownMenu.Content align="end" class="w-64 overflow-hidden rounded-lg border-border bg-popover p-0">
+  <DropdownMenu.Content align="end" class="z-(--z-popover) w-64 overflow-hidden rounded-lg border-border bg-popover p-0">
     <div class="max-h-[320px] overflow-y-auto overscroll-contain bg-popover p-1.5">
       <DropdownMenu.Label class="px-2 py-1.5 text-label font-medium">Toggle columns</DropdownMenu.Label>
       <DropdownMenu.Separator class="my-1" />
@@ -322,7 +322,7 @@
             </DropdownMenu.Trigger>
           {/snippet}
         </Tooltip.Trigger>
-        <Tooltip.Content side="bottom" sideOffset={6} class="text-caption">Columns</Tooltip.Content>
+        <Tooltip.Content side="bottom" sideOffset={6} class="z-(--z-popover) text-caption">Columns</Tooltip.Content>
       </Tooltip.Root>
       {@render menuContent()}
     </DropdownMenu.Root>

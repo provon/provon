@@ -134,17 +134,4 @@ describe('conversation pagination', () => {
     await old;
     expect(pagination.conversations[0]?.conversationId).toBe('new');
   });
-
-  it('restores rows, page size, query and cursor history without refetching', async () => {
-    const { get, pagination } = setup();
-    get.mockResolvedValueOnce(page('second', 'cursor-3'));
-    await pagination.changePage(1);
-    const snapshot = JSON.parse(JSON.stringify(pagination.capture()));
-    pagination.hydrate([], undefined, {});
-    pagination.restore(snapshot);
-    expect(pagination.page).toBe(1);
-    expect(pagination.conversations[0]?.conversationId).toBe('second');
-    expect(pagination.nextCursor).toBe('cursor-3');
-    expect(get).toHaveBeenCalledTimes(1);
-  });
 });

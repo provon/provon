@@ -6,20 +6,15 @@ import {
 } from '$lib/api/traces';
 import type { ConversationListItem } from '$lib/api/observability-read-model';
 
-export const DEFAULT_CONVERSATION_PAGE_SIZE = 20;
+const DEFAULT_CONVERSATION_PAGE_SIZE = 20;
 
-export interface ConversationPageSnapshot {
+interface ConversationPageSnapshot {
   conversations: ConversationListItem[];
   page: number;
   pageSize: number;
   cursors: (string | null)[];
   nextCursor: string | null;
   query: Omit<ListConversationsParams, 'limit' | 'cursor'>;
-}
-
-export interface ConversationConsoleSnapshot {
-  pagination: ConversationPageSnapshot;
-  scroll: { top: number; left: number };
 }
 
 /** One server page, with cursor history for Previous. Never appends or slices rows. */
@@ -139,29 +134,6 @@ export function createConversationPagination(client: () => ApiClient) {
       if (loading || ![10, 20, 50, 100].includes(size) || size === pageSize)
         return Promise.resolve();
       return request(0, size, query, true);
-    },
-    capture(): ConversationPageSnapshot {
-      return {
-        conversations: [...conversations],
-        page,
-        pageSize,
-        cursors: [...cursors],
-        nextCursor,
-        query: { ...query },
-      };
-    },
-    restore(snapshot: ConversationPageSnapshot) {
-      requestId += 1;
-      failedRequest = null;
-      conversations = snapshot.conversations;
-      page = snapshot.page;
-      pageSize = snapshot.pageSize;
-      cursors = snapshot.cursors;
-      nextCursor = snapshot.nextCursor;
-      query = snapshot.query;
-      loading = false;
-      error = null;
-      hasLoaded = true;
     },
   };
 }

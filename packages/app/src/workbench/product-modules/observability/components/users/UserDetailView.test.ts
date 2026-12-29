@@ -10,11 +10,6 @@ vi.mock('$app/navigation', () => ({
   invalidateAll: vi.fn(),
 }));
 
-vi.mock('$lib/workspace/state', async () => {
-  const { readable } = await import('svelte/store');
-  return { activeProject: readable({ slug: 'demo' }) };
-});
-
 const { conversationConsoleMock } = vi.hoisted(() => ({
   conversationConsoleMock: vi.fn(),
 }));
@@ -55,47 +50,40 @@ const user: UserSummary = {
   conversationCount: 4,
 };
 
-function renderPresentation(presentation: 'page' | 'drawer'): string {
+function renderDetail(extra: Record<string, unknown> = {}): string {
   return render(UserDetailView, {
-    props: { projectId: 'project-1', user, presentation, onClose: vi.fn() },
+    props: { projectId: 'project-1', user, onClose: vi.fn(), ...extra },
   }).body;
 }
 
-describe('user detail presentations', () => {
-  it.each(['page', 'drawer'] as const)(
-    'renders the shared identity header and delegates sessions on the %s presentation',
-    (presentation) => {
-      conversationConsoleMock.mockClear();
-      const html = renderPresentation(presentation);
+describe('user detail drawer view', () => {
+  it('renders the shared identity header and delegates the user conversation list', () => {
+    conversationConsoleMock.mockClear();
+    const html = renderDetail();
 
-      for (const text of ['Ada Lovelace', 'Last seen']) {
-        expect(html).toContain(text);
-      }
-      expect(html).not.toContain('Sessions');
-      expect(html).not.toContain('Traces');
-      expect(conversationConsoleMock).toHaveBeenCalledTimes(1);
-      expect(conversationConsoleMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'project-1',
-          source: { kind: 'remote', scope: { kind: 'user', userId: 'user-1' } },
-        }),
-      );
-      for (const removedSummary of ['Error', 'Identified', 'Spans', 'Tokens', 'Cost']) {
-        expect(html).not.toContain(removedSummary);
-      }
-    },
-  );
+    for (const text of ['Ada Lovelace', 'Last seen']) {
+      expect(html).toContain(text);
+    }
+    expect(html).not.toContain('Sessions');
+    expect(html).not.toContain('Traces');
+    expect(conversationConsoleMock).toHaveBeenCalledTimes(1);
+    expect(conversationConsoleMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        source: { kind: 'remote', scope: { kind: 'user', userId: 'user-1' } },
+      }),
+    );
+    for (const removedSummary of ['Error', 'Identified', 'Spans', 'Tokens', 'Cost']) {
+      expect(html).not.toContain(removedSummary);
+    }
+  });
 
-  it('limits presentation differences to heading semantics and drawer navigation', () => {
-    const page = renderPresentation('page');
-    const drawer = renderPresentation('drawer');
+  it('supports back and close navigation without a standalone user page link', () => {
+    const html = renderDetail({ onBack: vi.fn() });
 
-    expect(page).toMatch(/<h1\b[^>]*>[\s\S]*?Ada Lovelace[\s\S]*?<\/h1>/);
-    expect(drawer).toMatch(/<h2\b[^>]*>[\s\S]*?Ada Lovelace[\s\S]*?<\/h2>/);
-    expect(page).not.toContain('aria-label="Close user detail"');
-    expect(page).not.toContain('aria-label="Open user page"');
-    expect(drawer).toContain('aria-label="Close user detail"');
-    expect(drawer).toContain('aria-label="Open user page"');
-    expect(drawer).toContain('href="/projects/demo/users/user-1"');
+    expect(html).toContain('aria-label="Close user detail"');
+    expect(html).toContain('aria-label="Back"');
+    expect(html).not.toContain('aria-label="Open user page"');
+    expect(html).not.toContain('href="/projects/demo/users/user-1"');
   });
 });

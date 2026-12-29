@@ -36,7 +36,7 @@ describe('onboarding page guided path', () => {
   it('reveals the completion state with Traces and Findings once the check passes', () => {
     expect(source).toContain('ruleVerified');
     expect(source).toContain("'Your guard loop is live'");
-    expect(source).toContain('workspaceProjectRoutes.traces(data.project.slug)');
+    expect(source).toContain('workspaceProjectRoutes.home(data.project.slug)');
     expect(source).toContain('workspaceProjectRoutes.findings(data.project.slug)');
     expect(source).toContain('Open workspace');
   });

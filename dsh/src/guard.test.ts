@@ -25,7 +25,6 @@ const baseConfig: Config = {
   guardTimeoutMs: 3000,
   flushIntervalMs: 2000,
   spoolDir: '/tmp/provon-dsh-guard-test',
-  workbenchUrl: '',
 };
 
 const denial: GuardEvaluation = {

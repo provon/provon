@@ -1,7 +1,4 @@
 <script lang="ts">
-  import { page } from '$app/state';
-  import { onDestroy } from 'svelte';
-  import { setPageBreadcrumb } from '$lib/workspace/breadcrumbs';
   import type { GatewayProviderCatalog, GatewayProviderOption, GatewayModelOption } from '$lib/gateway/provider-catalog';
   import ProviderKeysPanel from '../ProviderKeysPanel.svelte';
   import ProviderSummaryCard from '../ProviderSummaryCard.svelte';
@@ -76,17 +73,6 @@
       ? `${decisionModelRows.length} ${decisionModelRows.length === 1 ? 'model' : 'models'}`
       : `${routableModelCount} ${routableModelCount === 1 ? 'routable model' : 'routable models'}`,
   );
-
-  $effect(() => {
-    setPageBreadcrumb({
-      label: data.providerOption.label,
-      pathname: page.url.pathname,
-    });
-  });
-
-  onDestroy(() => {
-    setPageBreadcrumb(null);
-  });
 
 </script>
 

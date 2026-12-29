@@ -44,16 +44,6 @@ export function findTrajectoryStepIndex(
   return steps.findIndex((step) => step.model_call.trace_id === traceId);
 }
 
-export function findAnchorTrajectoryStep(
-  turns: readonly ConversationTrajectoryTurn[],
-  traceId: string,
-  spanId: string | null,
-): ConversationTrajectoryStep | null {
-  const steps = flattenTrajectorySteps(turns);
-  const index = findTrajectoryStepIndex(turns, traceId, spanId);
-  return index >= 0 ? (steps[index] ?? null) : null;
-}
-
 function compareTrajectorySteps(
   left: ConversationTrajectoryStep,
   right: ConversationTrajectoryStep,

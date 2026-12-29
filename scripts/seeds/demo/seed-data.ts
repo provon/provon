@@ -172,6 +172,15 @@ export interface PlaygroundSeedResult {
   events: number;
 }
 
+export interface TasksSeedResult {
+  runners: number;
+  tasks: number;
+  runs: number;
+  messages: number;
+  comments: number;
+  questions: number;
+}
+
 export interface McpSeedResult {
   servers: number;
   credentials: number;
@@ -416,4 +425,5 @@ export interface SeedDemoResult {
   gatewayProviderKeys: GatewayProviderKeysSeedResult;
   mcp: McpSeedResult;
   playground: PlaygroundSeedResult;
+  tasks: TasksSeedResult;
 }

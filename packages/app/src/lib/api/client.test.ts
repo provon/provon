@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getSpan, listTraceSpans, listConversationTraces, listTraces } from './traces';
+import { getSpan, listConversationTraces } from './traces';
 import { ApiClient } from './client';
 import { ApiError } from './errors';
 import { listEnabledAuthProviders } from './auth';
@@ -152,19 +152,6 @@ describe('workspace api helpers', () => {
     expect(calls[0]).not.toContain('offset=');
   });
 
-  it('listTraceSpans returns the decoded array', async () => {
-    const f = fakeFetch({
-      ok: true,
-      body: {
-        spans: [{ trace_id: 'tr', span_id: 'sp', name: 'n' }],
-        pagination: { limit: 500, nextCursor: null },
-      },
-    });
-    const out = await listTraceSpans(mockClient(f, 'project_1'), 'tr');
-    expect(out).toHaveLength(1);
-    expect(out[0]?.name).toBe('n');
-  });
-
   it('forwards cancellation signals for span detail requests', async () => {
     const controller = new AbortController();
     let receivedSignal: AbortSignal | null = null;
@@ -180,107 +167,5 @@ describe('workspace api helpers', () => {
     });
 
     expect(receivedSignal).toBe(controller.signal);
-  });
-
-  it('listTraces throws on non-ok', async () => {
-    const f = fakeFetch({ ok: false, body: {} });
-    await expect(listTraces(mockClient(f, 'project_1'))).rejects.toThrow(/500/);
-  });
-
-  it('converts trace wire fields to the camelCase UI model once', async () => {
-    const f = fakeFetch({
-      ok: true,
-      body: {
-        traces: [
-          {
-            trace_id: 'trace_1',
-            root_span_id: 'span_1',
-            root_span_name: 'root',
-            root_span_started_at: 10,
-            started_at: 10,
-            finished_at: 15,
-            duration_ms: 5,
-            span_count: 2,
-            error_span_count: 0,
-            status: 'OK',
-            user_id: 'user_1',
-            user_hash: null,
-            conversation_id: 'conversation_1',
-            environments: ['prod'],
-            types: ['inference'],
-            models: ['model_1'],
-            providers: ['provider_1'],
-            agents: [],
-            workflows: [],
-            guardrail_hits: { 'provon.guard.pii': 2 },
-            input_tokens: 3,
-            output_tokens: 4,
-            reasoning_output_tokens: 0,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: 0,
-            total_tokens: 7,
-            total_cost_usd: 0.1,
-            input_preview: 'input',
-            output_preview: 'output',
-            first_ingested_at: 10,
-            last_ingested_at: 15,
-            updated_at: 15,
-          },
-        ],
-      },
-    });
-
-    const response = await listTraces(mockClient(f));
-
-    expect(response.traces[0]).toMatchObject({
-      key: 'trace_1',
-      traceId: 'trace_1',
-      rootSpanId: 'span_1',
-      startedAt: 10,
-      totalTokens: 7,
-      conversationId: 'conversation_1',
-      inputPreview: 'input',
-      guardrailRules: ['provon.guard.pii'],
-    });
-    expect(response.traces[0]).not.toHaveProperty('trace_id');
-  });
-
-  it('listTraces forwards the trace filter view-model', async () => {
-    const calls: string[] = [];
-    const f = (async (url: RequestInfo | URL) => {
-      calls.push(String(url));
-      return new Response(JSON.stringify({ traces: [] }), { status: 200 });
-    }) as unknown as typeof fetch;
-
-    await listTraces(mockClient(f, 'project_1'), {
-      limit: 500,
-      query: 'turn',
-      range: '7d',
-      level: ['error'],
-      filter: JSON.stringify([
-        { type: 'arrayOptions', column: 'environment', operator: 'any of', value: ['prod'] },
-        { type: 'arrayOptions', column: 'type', operator: 'any of', value: ['llm'] },
-        { type: 'stringOptions', column: 'name', operator: 'any of', value: ['root'] },
-        { type: 'arrayOptions', column: 'model', operator: 'any of', value: ['gpt-4o-mini'] },
-        { type: 'arrayOptions', column: 'provider', operator: 'any of', value: ['openai'] },
-        { type: 'arrayOptions', column: 'agent', operator: 'any of', value: ['agent_1'] },
-        { type: 'arrayOptions', column: 'workflow', operator: 'any of', value: ['workflow_1'] },
-        { type: 'stringOptions', column: 'userId', operator: 'any of', value: ['user_1'] },
-        {
-          type: 'stringOptions',
-          column: 'conversationId',
-          operator: 'any of',
-          value: ['conversation_1'],
-        },
-      ]),
-    });
-
-    expect(calls[0]).toContain('/_workspace/v1/projects/project_1/traces');
-    expect(calls[0]).toContain('limit=500');
-    expect(calls[0]).toContain('query=turn');
-    expect(calls[0]).toContain('range=7d');
-    expect(calls[0]).toContain('level=error');
-    expect(decodeURIComponent(calls[0] ?? '')).toContain('"column":"userId"');
-    expect(decodeURIComponent(calls[0] ?? '')).toContain('"value":["user_1"]');
   });
 });

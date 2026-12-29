@@ -1,32 +1,35 @@
 <script lang="ts">
   import GuardrailTestPanel from '../../guardrails/components/GuardrailTestPanel.svelte';
   import GuardrailImportDialog from '../../guardrails/components/GuardrailImportDialog.svelte';
-  import ResizableDetailDrawer from '$lib/components/shell/ResizableDetailDrawer.svelte';
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import { Button } from '$lib/components/ui/button';
+  import * as Dialog from '$lib/components/ui/dialog';
   import type { GuardrailRulesController } from './guardrail-rules-controller.svelte';
 
   let { c }: { c: GuardrailRulesController } = $props();
 </script>
 
-{#if c.activeSheet === 'test'}
-  <ResizableDetailDrawer
-    onClose={c.closeTestDrawer}
-    hideCloseButton
-    initialFocus="content"
-    initialWidth={416}
-    minWidth={360}
-    resizeHandleLabel="Resize guardrail test panel"
+{#if c.testDialogOpen}
+  <Dialog.Root
+    open={true}
+    onOpenChange={(open) => {
+      if (!open) c.closeRuleTest();
+    }}
   >
-    <GuardrailTestPanel
-      projectId={c.projectId}
-      draft={c.currentProfile()}
-      focusRuleId={c.testFocusRule}
-      onClearFocus={() => c.clearTestFocus()}
-      onConfigureModels={() => c.openModelSettings()}
-      onClose={c.closeTestDrawer}
-    />
-  </ResizableDetailDrawer>
+    <Dialog.Content
+      showCloseButton={false}
+      class="z-(--z-popover) flex h-[min(720px,calc(100dvh-64px))] w-[min(560px,calc(100vw-32px))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+    >
+      <GuardrailTestPanel
+        projectId={c.projectId}
+        draft={c.currentProfile()}
+        focusRuleId={c.testFocusRule}
+        onClearFocus={() => c.clearTestFocus()}
+        onConfigureModels={() => c.openModelSettings()}
+        onClose={c.closeRuleTest}
+      />
+    </Dialog.Content>
+  </Dialog.Root>
 {/if}
 
 <GuardrailImportDialog
@@ -44,7 +47,7 @@
     if (!open) c.closeRemove();
   }}
 >
-  <AlertDialog.Content>
+  <AlertDialog.Content class="z-(--z-popover)">
     <AlertDialog.Header>
       <AlertDialog.Title>Remove "{c.removeTarget?.label}"?</AlertDialog.Title>
       <AlertDialog.Description>

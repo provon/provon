@@ -152,7 +152,7 @@
               <Button
                 variant="ghost"
                 size="icon-xs"
-                class="text-muted-foreground hover:bg-transparent hover:text-foreground"
+                class="text-muted-foreground hover:text-foreground"
                 title={isExpanded ? `Collapse ${tool.name}` : `Expand ${tool.name}`}
                 aria-label={isExpanded ? `Collapse ${tool.name}` : `Expand ${tool.name}`}
                 aria-expanded={isExpanded}

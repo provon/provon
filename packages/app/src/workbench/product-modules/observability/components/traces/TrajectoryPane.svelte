@@ -574,7 +574,7 @@
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  class="trajectory-card-copy absolute right-1.5 top-1.5 z-10 text-muted-foreground hover:bg-background/80 hover:text-foreground {copiedMessageKey === copyKey ? 'trajectory-card-copy-visible text-success' : ''}"
+                  class="trajectory-card-copy absolute right-1.5 top-1.5 z-10 text-muted-foreground hover:text-foreground {copiedMessageKey === copyKey ? 'trajectory-card-copy-visible text-success' : ''}"
                   title={copiedMessageKey === copyKey ? 'Copied' : copyLabel}
                   aria-label={copiedMessageKey === copyKey ? `${roleLabel(row.role)} message copied` : copyLabel}
                   onclick={() => copyMessage(copyKey, row.message)}

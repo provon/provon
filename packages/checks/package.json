@@ -6,10 +6,6 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./task-blocker": {
-      "types": "./dist/task-blocker.d.ts",
-      "import": "./dist/task-blocker.js"
-    },
     "./rules/runs": {
       "types": "./dist/rules/runs.d.ts",
       "import": "./dist/rules/runs.js"

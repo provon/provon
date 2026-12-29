@@ -36,6 +36,8 @@ export interface FrameGeometry {
   insetLeading: number;
   /** Y coordinate of the bottom edge of the native chrome overlaying the page. */
   chromeBottom: number;
+  /** Height of the chrome row the traffic lights sit on; page rows centre on it. */
+  chromeRowHeight: number;
   /** Electron `trafficLightPosition`. */
   trafficLights: { x: number; y: number };
 }
@@ -54,6 +56,7 @@ export function frameGeometry(options: { chromeRowHeight: number }): FrameGeomet
     insetTop: TITLEBAR_HEIGHT + FRAME_CLEARANCE,
     insetLeading: TRAFFIC_LIGHT_LEADING + TRAFFIC_LIGHT_GROUP_WIDTH + LEADING_CLEARANCE,
     chromeBottom: trafficLights.y + TRAFFIC_LIGHT_SIZE,
+    chromeRowHeight: options.chromeRowHeight,
     trafficLights,
   };
 }
@@ -71,5 +74,6 @@ export function frameInsetsArgument(geometry: FrameGeometry): string {
     top: geometry.insetTop,
     leading: geometry.insetLeading,
     chromeBottom: geometry.chromeBottom,
+    chromeRowHeight: geometry.chromeRowHeight,
   })}`;
 }

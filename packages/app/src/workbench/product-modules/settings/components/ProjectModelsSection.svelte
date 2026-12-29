@@ -175,7 +175,7 @@
 </svelte:head>
 
 {#if loading}
-  <SettingsSection title="Models" description="Providers and models for Guardrails checks, Findings review, and Playground." class="max-w-none">
+  <SettingsSection title="Models" description="Providers and models for Guardrails checks, Findings review, and Playground.">
     <div class="space-y-4" aria-label="Loading models">
       <Skeleton class="h-6 w-48" />
       <Skeleton class="h-24 w-full rounded-2xl" />
@@ -183,7 +183,7 @@
     </div>
   </SettingsSection>
 {:else if error || !inventory}
-  <SettingsSection title="Models" description="Providers and models for Guardrails checks, Findings review, and Playground." class="max-w-none">
+  <SettingsSection title="Models" description="Providers and models for Guardrails checks, Findings review, and Playground.">
     <div class="flex flex-col items-start gap-3 rounded-2xl border border-border/60 p-6">
       <p class="text-body text-muted-foreground">
         {error ?? 'Could not load model settings.'}
@@ -194,16 +194,18 @@
     </div>
   </SettingsSection>
 {:else if drill.kind === 'provider'}
-  <ProjectProviderDetail
-    {project}
-    provider={drill.provider}
-    {inventory}
-    modelOptions={chatOptions}
-    onBack={backToList}
-    onOpenPlayground={openDecisionPlayground}
-    onOpenModel={openModel}
-    onChanged={reloadInventory}
-  />
+  <div class="mx-auto w-full max-w-[720px]">
+    <ProjectProviderDetail
+      {project}
+      provider={drill.provider}
+      {inventory}
+      modelOptions={chatOptions}
+      onBack={backToList}
+      onOpenPlayground={openDecisionPlayground}
+      onOpenModel={openModel}
+      onChanged={reloadInventory}
+    />
+  </div>
 {:else if drill.kind === 'playground'}
   <ProjectPlaygroundDrill
     {project}
@@ -219,7 +221,6 @@
   <SettingsSection
     title="Models"
     description="Providers and models for Guardrails checks, Findings review, and Playground."
-    class="max-w-none"
   >
     <ProvidersInventoryPage
       data={inventory}

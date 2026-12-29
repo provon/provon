@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { page } from '$app/state';
-  import { onDestroy, untrack } from 'svelte';
-  import { setPageBreadcrumb } from '$lib/workspace/breadcrumbs';
+  import { untrack } from 'svelte';
   import { apiClient } from '$lib/api/browser-client';
   import {
     abandonFindingHandoff,
@@ -13,18 +11,17 @@
   } from '$lib/api/checks';
   import { ApiError } from '$lib/api/errors';
   import { toast } from 'svelte-sonner';
-  import TraceDetailDrawer from '../../observability/components/traces/TraceDetailDrawer.svelte';
   import FindingDetailView from './FindingDetailView.svelte';
   import FindingDismissDialog from './FindingDismissDialog.svelte';
   import IssueTrackerSetupDialog from './IssueTrackerSetupDialog.svelte';
   import { findingHandoffProviders } from './finding-handoff-providers';
   import { listProjectConnectors } from '$lib/api/project-connectors';
   import { conversationTraceStub } from '$lib/observability/conversation-trace-stub';
+  import { openTraceExplorerTrace } from '$lib/observability/trace-explorer.svelte';
   import type { FindingWithWorkItem as Finding } from '@provon/checks/findings/views';
   import type { ProjectConnectorRecord } from '@provon/connectors/types';
   import type { FindingWorkItemProvider } from '@provon/checks/work-items';
   import type { FindingDismissalReason } from '@provon/checks/types';
-  import type { TraceListItem } from '$lib/api/observability-read-model';
   import type { IssueTrackerKind } from './issue-tracker-setup';
 
   interface FindingDetailPageData {
@@ -61,7 +58,6 @@
   );
 
   let busy = $state(false);
-  let openedConversationTrace = $state<TraceListItem | null>(null);
   let dismissDialogOpen = $state(false);
   let trackerSetupOpen = $state(false);
   let setupTrackerKind = $state<IssueTrackerKind | null>(null);
@@ -74,14 +70,6 @@
   async function reloadConnectors(): Promise<void> {
     connectors = await listProjectConnectors(apiClient.withProject(projectId)).catch(() => []);
   }
-
-  const breadcrumbLabel = $derived(finding.title || finding.id);
-  $effect(() => {
-    setPageBreadcrumb({ label: breadcrumbLabel, pathname: page.url.pathname });
-  });
-  onDestroy(() => {
-    setPageBreadcrumb(null);
-  });
 
   function applyUpdate(updated: Finding): void {
     finding = updated;
@@ -228,7 +216,11 @@
   }
 
   function onOpenConversation(conversationId: string, traceId: string | null): void {
-    openedConversationTrace = conversationTraceStub(conversationId, traceId, Date.now());
+    openTraceExplorerTrace(
+      projectId,
+      conversationTraceStub(conversationId, traceId, Date.now()),
+      'trajectory',
+    );
   }
 </script>
 
@@ -271,14 +263,5 @@
     kind={setupTrackerKind}
     record={connectors.find((connector) => connector.kind === setupTrackerKind)}
     onChanged={reloadConnectors}
-  />
-{/if}
-
-{#if openedConversationTrace}
-  <TraceDetailDrawer
-    projectId={data.projectId}
-    trace={openedConversationTrace}
-    requestedView="trajectory"
-    onClose={() => (openedConversationTrace = null)}
   />
 {/if}

@@ -10,6 +10,7 @@
   import Waypoints from '@lucide/svelte/icons/waypoints';
   import { Button } from '$lib/components/ui/button';
   import { workbenchHostCapabilities } from '$workbench/host';
+  import { openTraceExplorerList } from '$lib/observability/trace-explorer.svelte';
   import type { DashboardSystemMapState } from '../dashboard-system-map.svelte';
   import {
     buildSystemMapNodes,
@@ -18,7 +19,8 @@
   } from './system-map-model';
   import { systemTopologyHref } from './system-topology-navigation';
 
-  let { projectSlug, state, onRetry } = $props<{
+  let { projectId = '', projectSlug, state, onRetry } = $props<{
+    projectId?: string;
     projectSlug: string;
     state: DashboardSystemMapState;
     onRetry: () => void;
@@ -112,7 +114,17 @@
         {#each nodes as { node, x, y, w, h, icon } (node.key)}
           {@const style = `left:${x / 10}%;top:${y / 3.4}%;width:${w / 10}%;height:${h / 3.4}%;`}
           {@const box = 'pointer-events-auto absolute flex flex-col items-center justify-center gap-1 rounded-lg border border-border bg-card px-2 text-center shadow-none'}
-          {#if node.destination}
+          {#if node.destination === 'traces'}
+            <button
+              type="button"
+              class="{box} transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              {style}
+              aria-label={`${node.title} — ${node.status}`}
+              onclick={() => openTraceExplorerList(projectId || projectSlug)}
+            >
+              {@render nodeBody(node, icon)}
+            </button>
+          {:else if node.destination}
             <a
               href={systemTopologyHref(projectSlug, node.destination)}
               class="{box} transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

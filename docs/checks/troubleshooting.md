@@ -11,7 +11,7 @@ the queue.
 
 ## No Findings appear
 
-1. **Rules:** Enable a relevant rule in **Rules → Checks**. `keywords`, if set, must match the
+1. **Rules:** Enable a relevant rule in **Settings → Rules → Checks**. `keywords`, if set, must match the
    captured text.
 2. **Evidence:** Confirm that the trace is persisted, carries a stable conversation ID, and
    includes the goal, ordered events, tool results, and outcome. Use the

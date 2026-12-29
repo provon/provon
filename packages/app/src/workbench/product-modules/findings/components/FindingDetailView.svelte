@@ -6,7 +6,6 @@
   import { formatDate } from '$lib/utils/format';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import { findingActionState } from './finding-actions';
-  import { evidenceSessionHref } from './finding-evidence-links';
   import {
     findingSeverityBadgeVariant,
     findingSeverityLabel,
@@ -195,7 +194,7 @@
     : 'bg-card'}"
 >
   {#if presentation === 'page'}
-    <div class="flex shrink-0 items-center gap-2.5">
+    <div class="flex shrink-0 items-center gap-2.5" data-window-chrome-leading data-window-chrome-row>
       <span
         class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground"
       >
@@ -405,22 +404,33 @@
             </div>
             <div class="flex flex-col gap-2 p-3">
               {#each finding.evidence as item, index (index)}
-                {@const evidenceUrl = evidenceSessionHref(projectSlug, item)}
+                {@const evidenceLocation = item.location}
+                {@const evidenceConversationId =
+                  evidenceLocation?.conversationId || evidenceLocation?.traceId || null}
                 <div class="rounded-md border border-border/60 bg-muted/40 p-3">
                   <div class="flex min-w-0 items-center gap-2">
                     <span class="min-w-0 truncate text-label font-semibold text-foreground">
                       {item.title ?? item.ref}
                     </span>
                     <Badge variant="outline" class="shrink-0 capitalize text-micro">{item.kind}</Badge>
-                    {#if evidenceUrl}
+                    {#if item.url}
                       <a
                         class="ml-auto inline-flex shrink-0 items-center gap-1 text-caption text-primary hover:underline"
-                        href={evidenceUrl}
-                        target={item.url ? '_blank' : undefined}
-                        rel={item.url ? 'noreferrer' : undefined}
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
                       >
-                        {item.url ? 'Open' : 'View in trace'} <ExternalLink class="size-3" />
+                        Open <ExternalLink class="size-3" />
                       </a>
+                    {:else if evidenceConversationId && onOpenConversation}
+                      <button
+                        type="button"
+                        class="ml-auto inline-flex shrink-0 items-center gap-1 text-caption text-primary hover:underline"
+                        onclick={() =>
+                          onOpenConversation(evidenceConversationId, evidenceLocation?.traceId ?? null)}
+                      >
+                        View in trace <ExternalLink class="size-3" />
+                      </button>
                     {/if}
                   </div>
                   {#if item.summary}
@@ -637,9 +647,6 @@
             </div>
             <div class="flex flex-col">
               {#each visibleConversations as occurrence (occurrence.conversationId)}
-                {@const sessionUrl = occurrence.conversationId
-                  ? workspaceProjectRoutes.session(projectSlug, occurrence.conversationId)
-                  : null}
                 {@const detectionCount = getFindingOccurrenceDetectionCount(occurrence)}
                 <div
                   class="flex items-center gap-2 border-b border-border/50 px-3 py-2 last:border-b-0 hover:bg-muted/40"
@@ -648,7 +655,7 @@
                     type="button"
                     class="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onclick={() => onOpenConversation?.(occurrence.conversationId, occurrence.latestTraceId)}
-                    title="Open conversation detail"
+                    title="Open trace detail"
                   >
                     <code class="min-w-0 truncate font-mono text-label text-foreground">
                       {occurrence.conversationId}
@@ -668,15 +675,6 @@
                   >
                     {formatDate(getFindingOccurrenceLastDetectedAt(occurrence))}
                   </span>
-                  {#if sessionUrl}
-                    <a
-                      class="inline-flex shrink-0 items-center gap-1 text-caption text-primary hover:underline"
-                      href={sessionUrl}
-                      title="Open session"
-                    >
-                      Session <ExternalLink class="size-3" />
-                    </a>
-                  {/if}
                 </div>
               {/each}
             </div>

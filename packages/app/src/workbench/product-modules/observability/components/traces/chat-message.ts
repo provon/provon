@@ -75,11 +75,6 @@ export function toolCallContextById(
   return contexts;
 }
 
-export function normalizeMessages(value: unknown[] | null | undefined): ChatMessage[] {
-  if (!value || value.length === 0) return [];
-  return value.map((entry) => normalizeMessage(entry));
-}
-
 export function normalizeMessage(entry: unknown): ChatMessage {
   if (!entry || typeof entry !== 'object') {
     return {

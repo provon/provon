@@ -31,7 +31,7 @@
   (PageStack): this header adds no vertical padding, so every page keeps the
   same nav → header and header → body spacing.
 -->
-<div class="flex shrink-0 items-center gap-3 px-1">
+<div class="flex shrink-0 items-center gap-3 px-1" data-window-chrome-leading data-window-chrome-row>
   <div class="flex min-w-0 flex-1 items-start gap-2.5">
     {#if onBack}
       <Button

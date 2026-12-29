@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ImagePreview from '$lib/components/image-preview/ImagePreview.svelte';
+  import type { ImagePreviewItem } from '$lib/components/image-preview/image-preview';
   import { renderSafeMarkdown } from '$lib/utils/markdown';
   import { cn } from '$lib/utils';
 
@@ -7,17 +9,56 @@
     compact = false,
     class: className = '',
   }: { text: string; compact?: boolean; class?: string } = $props();
+
+  let containerEl = $state<HTMLDivElement | null>(null);
+  let previewGallery = $state<{ items: ImagePreviewItem[]; index: number } | null>(null);
+
+  function handleContainerClick(event: MouseEvent): void {
+    const target = event.target;
+    if (!(target instanceof HTMLImageElement)) return;
+    const container = containerEl;
+    if (!container) return;
+    const images = [...container.querySelectorAll('img')].filter(
+      (image) => (image.currentSrc || image.src).length > 0,
+    );
+    const index = images.indexOf(target);
+    if (index < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    previewGallery = {
+      items: images.map((image) => ({
+        url: image.currentSrc || image.src,
+        filename: image.alt.trim() || null,
+      })),
+      index,
+    };
+  }
+
+  $effect(() => {
+    const el = containerEl;
+    if (!el) return;
+    el.addEventListener('click', handleContainerClick);
+    return () => el.removeEventListener('click', handleContainerClick);
+  });
 </script>
 
-<div class={cn('task-markdown', compact && 'task-markdown-compact', className)}>
+<div bind:this={containerEl} class={cn('task-markdown', compact && 'task-markdown-compact', className)}>
   {@html renderSafeMarkdown(text)}
 </div>
+
+{#if previewGallery}
+  <ImagePreview
+    items={previewGallery.items}
+    initialIndex={previewGallery.index}
+    onClose={() => (previewGallery = null)}
+  />
+{/if}
 
 <style>
   .task-markdown {
     color: var(--foreground);
     font-size: var(--text-body);
-    line-height: var(--text-body--line-height);
+    line-height: 1.6;
     overflow-wrap: anywhere;
   }
 
@@ -89,6 +130,10 @@
   .task-markdown :global(pre code) {
     background: transparent;
     padding: 0;
+  }
+
+  .task-markdown :global(img) {
+    cursor: zoom-in;
   }
 
   .task-markdown :global(blockquote) {

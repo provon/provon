@@ -3,7 +3,7 @@ import type { WidgetDefinition } from '@provon/observability/dashboards/definiti
 import { DEFAULT_SEARCH_WIDGET } from '@provon/observability/dashboards/template';
 import {
   applyPageFiltersToWidgets,
-  buildDashboardDrilldownHref,
+  buildDashboardDrilldownFilters,
   cloneDashboardPageFilters,
   dashboardPageFiltersFromSearchParams,
   writeDashboardPageFiltersToSearchParams,
@@ -26,17 +26,50 @@ describe('dashboard drilldown filters', () => {
       },
     };
 
-    const href = buildDashboardDrilldownHref({
-      projectId: 'project_1',
+    const filters = buildDashboardDrilldownFilters({
       range: '7d',
       pageFilters: cloneDashboardPageFilters(),
       widget,
     });
 
-    const url = new URL(href, 'http://localhost');
-    expect(url.pathname).toBe('/projects/project_1/sessions');
-    expect(url.searchParams.get('range')).toBe('7d');
-    expect(url.searchParams.getAll('status')).toEqual(['error']);
+    expect(filters).toMatchObject({
+      query: '',
+      searchMode: 'all',
+      dateRange: '7d',
+      facetState: { level: ['error'] },
+      filterState: [],
+      issue: 'all',
+    });
+  });
+
+  it('converts failed conversation widgets into an error facet', () => {
+    const widget: WidgetDefinition = {
+      id: 'failed-sessions-kpi',
+      title: 'Failed sessions',
+      kind: 'query',
+      layout: { columnSpan: 3, rowSpan: 1 },
+      config: {
+        query: {
+          view: 'spans',
+          shape: 'single',
+          metric: 'failed_conversations',
+        },
+        presentation: { display: 'metric' },
+      },
+    };
+
+    const filters = buildDashboardDrilldownFilters({
+      range: '7d',
+      pageFilters: cloneDashboardPageFilters(),
+      widget,
+    });
+
+    expect(filters).toMatchObject({
+      dateRange: '7d',
+      facetState: { level: ['error'] },
+      filterState: [],
+      issue: 'all',
+    });
   });
 
   it('combines page filters, widget filters, and row drilldown facets', () => {
@@ -57,8 +90,7 @@ describe('dashboard drilldown filters', () => {
       },
     };
 
-    const href = buildDashboardDrilldownHref({
-      projectId: 'project_1',
+    const filters = buildDashboardDrilldownFilters({
       range: '24h',
       pageFilters: cloneDashboardPageFilters([
         { column: 'environment', operator: 'eq', value: 'prod' },
@@ -67,11 +99,14 @@ describe('dashboard drilldown filters', () => {
       row: { group_key: 'gpt-4o-mini' },
     });
 
-    const url = new URL(href, 'http://localhost');
-    expect(url.searchParams.get('range')).toBe('24h');
-    expect(url.searchParams.getAll('environment')).toEqual(['prod']);
-    expect(url.searchParams.getAll('status')).toEqual(['ok']);
-    expect(url.searchParams.getAll('model')).toEqual(['gpt-4o-mini']);
+    expect(filters).toMatchObject({
+      dateRange: '24h',
+      facetState: {
+        environment: ['prod'],
+        level: ['ok'],
+        model: ['gpt-4o-mini'],
+      },
+    });
   });
 });
 

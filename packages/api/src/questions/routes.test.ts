@@ -110,7 +110,6 @@ function createApp(
         kind: 'memory',
         ref: 'mmem_1',
         excerpt: 'Always use pnpm for this repository.',
-        label: 'project_convention',
         confidence: 0.9,
       },
     ],

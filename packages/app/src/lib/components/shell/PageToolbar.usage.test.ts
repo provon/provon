@@ -6,16 +6,13 @@ const pageComponentsDir = __dirname;
 const productModulesDir = resolve(pageComponentsDir, '../../../workbench/product-modules');
 
 const toolbarViews = {
-  sessions: resolve(
-    productModulesDir,
-    'observability/components/conversations/SessionsPage.svelte',
-  ),
+  traces: resolve(productModulesDir, 'observability/components/TraceExplorerList.svelte'),
   findings: resolve(productModulesDir, 'findings/routes/projects/[projectId]/findings/page.svelte'),
   dashboard: resolve(
     pageComponentsDir,
     '../../../workbench/product-modules/dashboard/components/DashboardToolbar.svelte',
   ),
-  rules: resolve(productModulesDir, 'rules/RulesWorkspace.svelte'),
+  rules: resolve(productModulesDir, 'rules/RulesPanel.svelte'),
 };
 
 const toolbarSource = readFileSync(resolve(pageComponentsDir, 'PageToolbar.svelte'), 'utf8');
@@ -28,8 +25,8 @@ const rulesGuardrailToolbarSource = readFileSync(
   resolve(productModulesDir, 'rules/guardrails/GuardrailToolbar.svelte'),
   'utf8',
 );
-const rulesWorkspaceSource = readFileSync(
-  resolve(productModulesDir, 'rules/RulesWorkspace.svelte'),
+const rulesPanelSource = readFileSync(
+  resolve(productModulesDir, 'rules/RulesPanel.svelte'),
   'utf8',
 );
 const findingsPageSource = readFileSync(
@@ -41,16 +38,12 @@ const findingsPageSource = readFileSync(
 // page; those tabs must live inside a ToolbarScrollTrack so they scroll
 // instead of wrapping.
 const tabbedViews = {
-  sessions: resolve(
-    productModulesDir,
-    'observability/components/conversations/SessionsPage.svelte',
-  ),
   findings: resolve(productModulesDir, 'findings/routes/projects/[projectId]/findings/page.svelte'),
   dashboard: resolve(
     pageComponentsDir,
     '../../../workbench/product-modules/dashboard/components/DashboardToolbar.svelte',
   ),
-  rules: resolve(productModulesDir, 'rules/RulesWorkspace.svelte'),
+  rules: resolve(productModulesDir, 'rules/RulesPanel.svelte'),
 };
 
 describe('PageToolbar reusable page toolbar', () => {
@@ -73,10 +66,6 @@ describe('PageToolbar reusable page toolbar', () => {
   // Views whose time-range selector is pinned at the front of the right
   // action cluster rather than leading the left cluster.
   const timeRangeViews = {
-    sessions: resolve(
-      productModulesDir,
-      'observability/components/conversations/SessionsPage.svelte',
-    ),
     findings: resolve(
       productModulesDir,
       'findings/routes/projects/[projectId]/findings/page.svelte',
@@ -107,6 +96,13 @@ describe('PageToolbar reusable page toolbar', () => {
       expect(snippetBody(source, 'leading')).not.toContain('TimeRangeSelect');
     });
   }
+
+  it('traces pins its time-range selector at the front of the action cluster without preset tabs', () => {
+    const source = readFileSync(toolbarViews.traces, 'utf8');
+    expect(snippetBody(source, 'actionsStart')).toContain('<TimeRangeSelect');
+    expect(snippetBody(source, 'leading')).toContain('Sessions');
+    expect(source).not.toContain('<PresetViewTabs');
+  });
 
   it('pins the new-dashboard action after the left-side dashboard tab track', () => {
     const dashboardSource = readFileSync(toolbarViews.dashboard, 'utf8');
@@ -172,7 +168,7 @@ describe('PageToolbar reusable page toolbar', () => {
       expect(rulesGuardrailToolbarSource).not.toContain('guardrail-header-bar');
       // The unified Rules workspace composes the shared PageToolbar; the
       // toolbar-bar container-query context lives on PageToolbar itself.
-      expect(rulesWorkspaceSource).toContain('<PageToolbar');
+      expect(rulesPanelSource).toContain('<PageToolbar');
       expect(toolbarSource).toContain('toolbar-bar');
     });
 
@@ -189,4 +185,27 @@ describe('PageToolbar reusable page toolbar', () => {
       expect(trackersSource).toContain('label="Trackers"');
     });
   });
+});
+
+describe('shared chrome-row band', () => {
+  it('centres leading page rows on the chrome row for both web and desktop', () => {
+    expect(appCssSource).toContain('--provon-frame-chrome-row-height');
+    expect(appCssSource).toContain('data-window-chrome-row');
+    expect(appCssSource).toContain(':has([data-window-chrome-row])');
+    // The band is a shell-level contract, not a desktop-only override.
+    expect(appCssSource).not.toContain('html[data-platform] [data-window-chrome-row]');
+    expect(toolbarSource).toContain('windowChromeRow?: boolean');
+    expect(toolbarSource).toContain("data-window-chrome-row={windowChromeRow ? '' : undefined}");
+  });
+
+  for (const [name, path] of Object.entries({
+    dashboard: toolbarViews.dashboard,
+    findings: toolbarViews.findings,
+  })) {
+    it(`${name} opts its top-level toolbar into the chrome row`, () => {
+      const source = readFileSync(path, 'utf8');
+      const open = source.indexOf('<PageToolbar');
+      expect(source.slice(open, open + 120)).toContain('windowChromeRow');
+    });
+  }
 });

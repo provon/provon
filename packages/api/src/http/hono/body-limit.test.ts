@@ -5,6 +5,7 @@ import {
   DEFAULT_API_BODY_LIMIT_BYTES,
   AUTH_PROTOCOL_BODY_LIMIT_BYTES,
   GUARD_BODY_LIMIT_BYTES,
+  TASK_MESSAGE_BODY_LIMIT_BYTES,
   bodyLimitForRoute,
   capRequestBody,
 } from './body-limit.js';
@@ -171,6 +172,17 @@ describe('API request body limits', () => {
 
     expect(limitFor('/v1/guard')).toBe(GUARD_BODY_LIMIT_BYTES);
     expect(limitFor('/v1/projects/project_1/guard')).toBe(GUARD_BODY_LIMIT_BYTES);
+    expect(limitFor('/v1/projects/project_1/tasks')).toBe(TASK_MESSAGE_BODY_LIMIT_BYTES);
+    for (const suffix of [
+      'comments',
+      'request-changes',
+      'continue',
+      'questions/question_1/answer',
+    ]) {
+      expect(limitFor(`/v1/projects/project_1/tasks/task_1/${suffix}`)).toBe(
+        TASK_MESSAGE_BODY_LIMIT_BYTES,
+      );
+    }
     expect(limitFor('/v1/control')).toBe(DEFAULT_API_BODY_LIMIT_BYTES);
     expect(limitFor('/v1/traces')).toBeNull();
   });

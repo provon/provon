@@ -1,4 +1,3 @@
-import type { MemoryKind } from './memory-kinds.js';
 import type { MemoryRecord, MemoryStatus } from './memory-record.js';
 
 /** Status scope for reads. `all` includes archived rows. */
@@ -11,8 +10,7 @@ export type MemoryStatusScope = MemoryStatus | 'all';
  * idempotent fingerprint lookup and keyword listing.
  */
 export interface MemoryListFilter {
-  kind?: MemoryKind;
-  /** Free-text match against title, content, and topics. */
+  /** Free-text match against content and topics. */
   query?: string;
   /**
    * Lifecycle scope. Defaults to `active` so ordinary callers never read
@@ -38,17 +36,15 @@ export interface MemoryStore {
    * of colliding.
    */
   findByFingerprint(projectId: string, fingerprint: string): Promise<MemoryRecord | null>;
-  /** Newest-updated first, optionally filtered by kind, status and query. */
+  /** Newest-updated first, optionally filtered by status and query. */
   listMemories(projectId: string, filter?: MemoryListFilter): Promise<MemoryRecord[]>;
   updateMemory(
     projectId: string,
     memoryId: string,
     patch: {
-      kind?: MemoryKind;
       status?: MemoryStatus;
       pinned?: boolean;
       content?: string;
-      title?: string | null;
       topics?: string[];
       citations?: MemoryRecord['citations'];
       fingerprint?: string;

@@ -1,7 +1,7 @@
 /**
  * Per-card persistence state shared by every rule family.
  *
- * The Rules page is a set of independent rule resources, so saving is owned
+ * The Rules section is a set of independent rule resources, so saving is owned
  * by each card rather than a page-level bar. The phase describes only the
  * persistence axis; it is deliberately separate from the rule's effective
  * posture (Log / Block / Checking) and from field validation.

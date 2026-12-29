@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuthResolver } from '@provon/auth/resolver';
 import type { RequestContext } from '@provon/auth/request-context';
 import type { MembershipRole } from '@provon/auth/access/roles';
+import type { BlobStore } from '@provon/observability/blob-store';
 import {
   AGENT_TASK_LEASE_MS,
   applyAgentTaskAccepted,
@@ -34,9 +35,7 @@ import {
   type AskAgentTaskQuestionInput,
   type ClaimNextAgentTaskRunInput,
   type CreateAgentTaskInput,
-  type CreateTaskWatchInput,
   type EnqueueAgentTaskRunInput,
-  type ListPullRequestWatchesInput,
   type RegisterTaskRunnerInput,
   type TaskRunner,
   type TaskRunnerHeartbeatResult,
@@ -44,19 +43,13 @@ import {
   type TaskSourceFolders,
   type UpdateAgentTaskQuestionAnswerInput,
 } from '@provon/tasks/tasks';
-import type {
-  TaskWatch,
-  TaskWatchEventRecord,
-  TaskWatchEventRecordInput,
-} from '@provon/tasks/task-watch';
+import type { AttentionNotificationPreferences } from '@provon/tasks/attention-notifications';
 import {
   createAgentTaskCommentId,
   createAgentTaskId,
   createAgentTaskMessageId,
   createAgentTaskQuestionId,
   createAgentTaskRunId,
-  createAgentTaskWatchEventId,
-  createAgentTaskWatchId,
   createTaskRunnerId,
 } from '@provon/tasks/task-ids';
 import { createTaskRoutes } from './routes.js';
@@ -68,10 +61,25 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   messages = new Map<string, AgentTaskMessage[]>();
   comments = new Map<string, AgentTaskComment[]>();
   questions = new Map<string, AgentTaskQuestion[]>();
-  watches = new Map<string, TaskWatch>();
-  watchEvents: TaskWatchEventRecord[] = [];
+  attentionPreferences = new Map<string, AttentionNotificationPreferences>();
   private runnerCounter = 0;
   private readonly sourceFolders = new Map<string, TaskSourceFolders>();
+
+  async getAttentionNotificationPreferences(
+    projectId: string,
+    userId: string,
+  ): Promise<AttentionNotificationPreferences | null> {
+    return this.attentionPreferences.get(`${projectId}\u0000${userId}`) ?? null;
+  }
+
+  async setAttentionNotificationPreferences(
+    projectId: string,
+    userId: string,
+    preferences: AttentionNotificationPreferences,
+  ): Promise<AttentionNotificationPreferences> {
+    this.attentionPreferences.set(`${projectId}\u0000${userId}`, preferences);
+    return preferences;
+  }
 
   async listTaskSourceFolders(projectId: string): Promise<TaskSourceFolders[]> {
     return [...this.sourceFolders.entries()]
@@ -170,6 +178,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       id: createAgentTaskId(),
       project_id: input.projectId,
       prompt: input.prompt,
+      attachments: input.attachments ?? [],
       context_refs: input.contextRefs,
       source_folders: input.sourceFolders,
       stage: input.stage,
@@ -287,6 +296,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       author_type: input.authorType,
       author_id: input.authorId,
       body: input.body,
+      attachments: input.attachments ?? [],
       created_at: input.now,
     };
     this.comments.set(input.taskId, [...(this.comments.get(input.taskId) ?? []), comment]);
@@ -311,6 +321,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
         author_type: input.actorType,
         author_id: input.actorId,
         body: input.comment,
+        attachments: [],
         created_at: input.now,
       };
       this.comments.set(input.taskId, [...(this.comments.get(input.taskId) ?? []), comment]);
@@ -334,6 +345,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
         author_type: input.comment.authorType,
         author_id: input.comment.authorId,
         body: input.comment.body,
+        attachments: input.comment.attachments ?? [],
         created_at: input.now,
       };
       this.comments.set(input.taskId, [...(this.comments.get(input.taskId) ?? []), comment]);
@@ -367,6 +379,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       ...question,
       status: 'answered',
       answer: input.answer,
+      answer_attachments: input.attachments ?? [],
       answered_by_type: input.answeredByType,
       answered_by_id: input.answeredById,
       answered_at: input.now,
@@ -480,7 +493,18 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     this.runs.set(claimed.id, claimed);
     this.moveStage(claimed.task_id, 'working', input.now);
     const task = this.tasks.get(claimed.task_id)!;
-    return { ...claimed, context_refs: task.context_refs, source_folders: task.source_folders };
+    return {
+      ...claimed,
+      context_refs: task.context_refs,
+      source_folders: task.source_folders,
+      attachments: [
+        ...(this.tasks.get(claimed.task_id)?.attachments ?? []),
+        ...(this.comments.get(claimed.task_id) ?? []).flatMap((comment) => comment.attachments),
+        ...(this.questions.get(claimed.task_id) ?? []).flatMap(
+          (question) => question.answer_attachments,
+        ),
+      ],
+    };
   }
 
   async markRunRunning(
@@ -599,6 +623,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       asked_by_id: input.runnerId,
       asked_at: input.now,
       answer: null,
+      answer_attachments: [],
       answered_by_type: null,
       answered_by_id: null,
       answered_at: null,
@@ -647,88 +672,6 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     const nextTask = applyAgentTaskCanceled(task, now);
     this.tasks.set(nextTask.id, nextTask);
     return { task: nextTask, run: cancelledRun };
-  }
-
-  async createTaskWatch(input: CreateTaskWatchInput): Promise<TaskWatch> {
-    const existing = [...this.watches.values()].find(
-      (watch) =>
-        watch.project_id === input.projectId &&
-        watch.task_id === input.taskId &&
-        watch.provider === input.provider &&
-        watch.kind === input.kind &&
-        watch.repo === input.repo &&
-        watch.number === input.number,
-    );
-    if (existing) return existing;
-    const watch: TaskWatch = {
-      id: createAgentTaskWatchId(),
-      project_id: input.projectId,
-      task_id: input.taskId,
-      provider: input.provider,
-      kind: input.kind,
-      repo: input.repo,
-      number: input.number,
-      status: 'watching',
-      draft: null,
-      head_sha: null,
-      last_event_at: null,
-      fix_cycles: 0,
-      comment_wakes: 0,
-      paused_reason: null,
-      created_at: input.now,
-      updated_at: input.now,
-    };
-    this.watches.set(watch.id, watch);
-    return watch;
-  }
-
-  async listTaskWatches(projectId: string, taskId: string): Promise<TaskWatch[]> {
-    return [...this.watches.values()].filter(
-      (watch) => watch.project_id === projectId && watch.task_id === taskId,
-    );
-  }
-
-  async getTaskWatch(projectId: string, watchId: string): Promise<TaskWatch | null> {
-    const watch = this.watches.get(watchId);
-    return watch && watch.project_id === projectId ? watch : null;
-  }
-
-  async listWatchesForPullRequest(
-    projectId: string,
-    input: ListPullRequestWatchesInput,
-  ): Promise<TaskWatch[]> {
-    return [...this.watches.values()].filter(
-      (watch) =>
-        watch.project_id === projectId &&
-        watch.provider === input.provider &&
-        watch.kind === input.kind &&
-        watch.repo === input.repo &&
-        watch.number === input.number,
-    );
-  }
-
-  async saveTaskWatch(watch: TaskWatch): Promise<TaskWatch> {
-    this.watches.set(watch.id, watch);
-    return watch;
-  }
-
-  async recordTaskWatchEvent(input: TaskWatchEventRecordInput): Promise<TaskWatchEventRecord> {
-    const record: TaskWatchEventRecord = { id: createAgentTaskWatchEventId(), ...input };
-    this.watchEvents.push(record);
-    return record;
-  }
-
-  async listTaskWatchEvents(
-    projectId: string,
-    taskId: string,
-    options: { limit?: number } = {},
-  ): Promise<TaskWatchEventRecord[]> {
-    return this.watchEvents
-      .filter((event) => event.project_id === projectId && event.task_id === taskId)
-      .sort(
-        (left, right) => right.received_at - left.received_at || right.id.localeCompare(left.id),
-      )
-      .slice(0, options.limit ?? 50);
   }
 
   private newRun(input: {
@@ -835,14 +778,45 @@ const SOURCE_FOLDERS: TaskSourceFolder[] = [
   { path: '/workspace/dun-1', primary: false },
 ];
 
-async function createApp(store: MemoryAgentTaskStore, capabilities = runCapabilities) {
+async function createApp(
+  store: MemoryAgentTaskStore,
+  capabilities = runCapabilities,
+  blobStore?: BlobStore,
+) {
   await store.setTaskSourceFolders(PROJECT, 'device-1', SOURCE_FOLDERS);
   return createTaskRoutes({
     authResolver: resolverFor(capabilities),
     store,
+    ...(blobStore ? { blobStore } : {}),
     now: () => 10_000,
     sleep: async () => undefined,
   });
+}
+
+function memoryBlobStore(): { blobs: Map<string, string | Uint8Array>; store: BlobStore } {
+  const blobs = new Map<string, string | Uint8Array>();
+  return {
+    blobs,
+    store: {
+      async put(input) {
+        blobs.set(input.key, input.body);
+        return {
+          key: input.key,
+          sizeBytes:
+            typeof input.body === 'string'
+              ? new TextEncoder().encode(input.body).byteLength
+              : input.body.byteLength,
+          contentHash: 'test-content-hash',
+        };
+      },
+      async get(key) {
+        return blobs.get(key) ?? null;
+      },
+      async delete(key) {
+        blobs.delete(key);
+      },
+    },
+  };
 }
 
 function userResolverFor(role: MembershipRole): AuthResolver {
@@ -1245,6 +1219,316 @@ describe('agent task routes', () => {
     expect(runs.runs.map((run) => run.status)).toEqual(['completed', 'completed']);
   });
 
+  it('stores comment images and serves them only through the project read route', async () => {
+    const store = new MemoryAgentTaskStore();
+    const { blobs, store: blobStore } = memoryBlobStore();
+    const app = await createApp(store, runCapabilities, blobStore);
+    const member = createTaskRoutes({
+      store,
+      blobStore,
+      authResolver: userResolverFor('MEMBER'),
+      now: () => 10_000,
+    });
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Fix the failing test');
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const form = new FormData();
+    form.append('body', 'See the screenshot.');
+    form.append('images', new File([pngBytes], 'screenshot.png', { type: 'image/png' }));
+    const created = await member.request(`${BASE}/tasks/${task.id}/comments`, {
+      method: 'POST',
+      body: form,
+    });
+    expect(created.status).toBe(201);
+    const body = (await created.json()) as { comment: AgentTaskComment };
+    expect(body.comment).toMatchObject({
+      body: 'See the screenshot.',
+      attachments: [
+        {
+          kind: 'image',
+          mime_type: 'image/png',
+          size_bytes: pngBytes.byteLength,
+          filename: 'screenshot.png',
+        },
+      ],
+    });
+    const attachment = body.comment.attachments[0]!;
+    expect(attachment.id.startsWith('atca')).toBe(true);
+    expect([...blobs.keys()]).toEqual([
+      expect.stringMatching(
+        /^projects\/test-project\/blobs\/\d{4}\/\d{2}\/\d{2}\/task-attachments\/atca/,
+      ),
+    ]);
+
+    const image = await member.request(`${BASE}/tasks/${task.id}/attachments/${attachment.id}`);
+    expect(image.status).toBe(200);
+    expect(image.headers.get('content-type')).toBe('image/png');
+    expect(image.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(pngBytes);
+
+    const imageOnlyForm = new FormData();
+    imageOnlyForm.append('images', new File([pngBytes], 'only.png', { type: 'image/png' }));
+    const imageOnly = await member.request(`${BASE}/tasks/${task.id}/comments`, {
+      method: 'POST',
+      body: imageOnlyForm,
+    });
+    expect(imageOnly.status).toBe(201);
+    expect(await imageOnly.json()).toMatchObject({ comment: { body: '', attachments: [{}] } });
+  });
+
+  it('rejects unsupported comment images and comments without text or images', async () => {
+    const store = new MemoryAgentTaskStore();
+    const { store: blobStore } = memoryBlobStore();
+    const app = await createApp(store, runCapabilities, blobStore);
+    const member = createTaskRoutes({
+      store,
+      blobStore,
+      authResolver: userResolverFor('MEMBER'),
+      now: () => 10_000,
+    });
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Fix the failing test');
+
+    const unsupported = new FormData();
+    unsupported.append('images', new File(['not an image'], 'notes.txt', { type: 'text/plain' }));
+    const unsupportedResponse = await member.request(`${BASE}/tasks/${task.id}/comments`, {
+      method: 'POST',
+      body: unsupported,
+    });
+    expect(unsupportedResponse.status).toBe(400);
+    expect(await unsupportedResponse.json()).toMatchObject({
+      error: { code: 'UNSUPPORTED_IMAGE_TYPE' },
+    });
+
+    const empty = new FormData();
+    const emptyResponse = await member.request(`${BASE}/tasks/${task.id}/comments`, {
+      method: 'POST',
+      body: empty,
+    });
+    expect(emptyResponse.status).toBe(400);
+    expect(await emptyResponse.json()).toMatchObject({ error: { code: 'FIELD_REQUIRED' } });
+
+    const tooMany = new FormData();
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    for (let index = 0; index < 5; index += 1) {
+      tooMany.append('images', new File([pngBytes], `image-${index}.png`, { type: 'image/png' }));
+    }
+    const tooManyResponse = await member.request(`${BASE}/tasks/${task.id}/comments`, {
+      method: 'POST',
+      body: tooMany,
+    });
+    expect(tooManyResponse.status).toBe(400);
+    expect(await tooManyResponse.json()).toMatchObject({ error: { code: 'TOO_MANY_IMAGES' } });
+  });
+
+  it('returns 503 when comment image storage is not configured', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const member = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('MEMBER'),
+      now: () => 10_000,
+    });
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Fix the failing test');
+    const form = new FormData();
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    form.append('images', new File([pngBytes], 'screenshot.png', { type: 'image/png' }));
+    const response = await member.request(`${BASE}/tasks/${task.id}/comments`, {
+      method: 'POST',
+      body: form,
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'IMAGE_STORAGE_UNAVAILABLE' },
+    });
+  });
+
+  it('stores images attached to a new task and delivers them to the runner', async () => {
+    const store = new MemoryAgentTaskStore();
+    const { blobs, store: blobStore } = memoryBlobStore();
+    const app = await createApp(store, runCapabilities, blobStore);
+    const member = createTaskRoutes({
+      store,
+      blobStore,
+      authResolver: userResolverFor('MEMBER'),
+      now: () => 10_000,
+    });
+    const { runner } = await registerRunner(app);
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const missingPrompt = await member.request(
+      `${BASE}/tasks`,
+      json('POST', { runner_id: runner.id }),
+    );
+    expect(missingPrompt.status).toBe(400);
+
+    const form = new FormData();
+    form.append('runner_id', runner.id);
+    form.append('prompt', 'Match the header to the screenshot.');
+    form.append(
+      'context_refs',
+      JSON.stringify([{ kind: 'session', id: 'sess-1', label: 'Login' }]),
+    );
+    form.append('images', new File([pngBytes], 'header.png', { type: 'image/png' }));
+    const created = await member.request(`${BASE}/tasks`, { method: 'POST', body: form });
+    expect(created.status).toBe(201);
+    const body = (await created.json()) as { task: AgentTask & { latest_run: AgentTaskRun } };
+    expect(body.task).toMatchObject({
+      prompt: 'Match the header to the screenshot.',
+      context_refs: [{ kind: 'session', id: 'sess-1', label: 'Login' }],
+      attachments: [{ kind: 'image', mime_type: 'image/png', filename: 'header.png' }],
+    });
+    const attachment = body.task.attachments[0]!;
+    expect([...blobs.keys()]).toEqual([
+      expect.stringMatching(
+        /^projects\/test-project\/blobs\/\d{4}\/\d{2}\/\d{2}\/task-attachments\/atca/,
+      ),
+    ]);
+
+    const run = (await claimRun(app, runner.id)).runs[0]!;
+    expect(run.attachments).toMatchObject([
+      { id: attachment.id, filename: 'header.png', mime_type: 'image/png' },
+    ]);
+    const runnerImage = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${run.id}/attachments/${attachment.id}`,
+    );
+    expect(runnerImage.status).toBe(200);
+    expect(new Uint8Array(await runnerImage.arrayBuffer())).toEqual(pngBytes);
+    const threadImage = await member.request(
+      `${BASE}/tasks/${body.task.id}/attachments/${attachment.id}`,
+    );
+    expect(threadImage.status).toBe(200);
+
+    const imageOnlyForm = new FormData();
+    imageOnlyForm.append('runner_id', runner.id);
+    imageOnlyForm.append('images', new File([pngBytes], 'only.png', { type: 'image/png' }));
+    const imageOnly = await member.request(`${BASE}/tasks`, {
+      method: 'POST',
+      body: imageOnlyForm,
+    });
+    expect(imageOnly.status).toBe(201);
+    expect(await imageOnly.json()).toMatchObject({
+      task: { prompt: '', attachments: [{ filename: 'only.png' }] },
+    });
+  });
+
+  it('stores images attached to follow-ups and lets the runner read them', async () => {
+    const store = new MemoryAgentTaskStore();
+    const { store: blobStore } = memoryBlobStore();
+    const app = await createApp(store, runCapabilities, blobStore);
+    const member = createTaskRoutes({
+      store,
+      blobStore,
+      authResolver: userResolverFor('MEMBER'),
+      now: () => 10_000,
+    });
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Fix the layout');
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const firstRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, {
+      method: 'POST',
+    });
+    const asked = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/question`,
+      json('POST', { text: 'Which layout?', result: {} }),
+    );
+    const question = ((await asked.json()) as { question: AgentTaskQuestion }).question;
+
+    const answerForm = new FormData();
+    answerForm.append('answer', 'Use the compact layout.');
+    answerForm.append('images', new File([pngBytes], 'answer.png', { type: 'image/png' }));
+    const answered = await member.request(
+      `${BASE}/tasks/${task.id}/questions/${question.id}/answer`,
+      { method: 'POST', body: answerForm },
+    );
+    expect(answered.status).toBe(200);
+    const thread = (await (await app.request(`${BASE}/tasks/${task.id}/thread`)).json()) as {
+      comments: AgentTaskComment[];
+      questions: AgentTaskQuestion[];
+    };
+    const answerAttachment = thread.questions[0]!.answer_attachments[0]!;
+    expect(thread.questions[0]).toMatchObject({
+      status: 'answered',
+      answer: 'Use the compact layout.',
+      answer_attachments: [{ kind: 'image', mime_type: 'image/png', filename: 'answer.png' }],
+    });
+
+    const followUp = (await claimRun(app, runner.id)).runs[0]!;
+    expect(followUp.prompt).toContain(
+      'Team answer: Use the compact layout. [attached image: answer.png]',
+    );
+    expect(followUp.attachments).toMatchObject([
+      { id: answerAttachment.id, filename: 'answer.png', mime_type: 'image/png' },
+    ]);
+
+    const runnerImage = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${followUp.id}/attachments/${answerAttachment.id}`,
+    );
+    expect(runnerImage.status).toBe(200);
+    expect(runnerImage.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await runnerImage.arrayBuffer())).toEqual(pngBytes);
+
+    const memberImage = await member.request(
+      `${BASE}/tasks/${task.id}/attachments/${answerAttachment.id}`,
+    );
+    expect(memberImage.status).toBe(200);
+
+    await app.request(`${BASE}/runners/${runner.id}/runs/${followUp.id}/start`, {
+      method: 'POST',
+    });
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${followUp.id}/complete`,
+      json('POST', { result: { text: 'Done' } }),
+    );
+
+    const changesForm = new FormData();
+    changesForm.append('images', new File([pngBytes], 'visual-bug.png', { type: 'image/png' }));
+    const changes = await member.request(`${BASE}/tasks/${task.id}/request-changes`, {
+      method: 'POST',
+      body: changesForm,
+    });
+    expect(changes.status).toBe(200);
+    const changesTask = (
+      (await changes.json()) as { task: AgentTask & { latest_run: AgentTaskRun } }
+    ).task;
+    expect(changesTask.latest_run.prompt).toContain(
+      'Requested changes: [attached image: visual-bug.png]',
+    );
+    const threadAfterChanges = (await (
+      await app.request(`${BASE}/tasks/${task.id}/thread`)
+    ).json()) as { comments: AgentTaskComment[] };
+    expect(threadAfterChanges.comments.at(-1)).toMatchObject({
+      kind: 'rejection',
+      body: '',
+      attachments: [{ kind: 'image', filename: 'visual-bug.png' }],
+    });
+
+    const secondRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, {
+      method: 'POST',
+    });
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${secondRun.id}/fail`,
+      json('POST', { failure_reason: 'agent_error', error: 'boom' }),
+    );
+    const continueForm = new FormData();
+    continueForm.append('images', new File([pngBytes], 'context.png', { type: 'image/png' }));
+    const continued = await member.request(`${BASE}/tasks/${task.id}/continue`, {
+      method: 'POST',
+      body: continueForm,
+    });
+    expect(continued.status).toBe(200);
+    const continuedTask = (
+      (await continued.json()) as { task: AgentTask & { latest_run: AgentTaskRun } }
+    ).task;
+    expect(continuedTask.latest_run.prompt).toContain(
+      'Team comment: [attached image: context.png]',
+    );
+  });
+
   it('parks a task on a runner question and resumes with the answer in the next run', async () => {
     const store = new MemoryAgentTaskStore();
     const app = await createApp(store);
@@ -1426,7 +1710,7 @@ describe('agent task routes', () => {
     );
   });
 
-  it('only alerts the task creator, with an observed commit that carries into the next run', async () => {
+  it('lists attention for the preferred scope and carries confirmed progress into the next run', async () => {
     const store = new MemoryAgentTaskStore();
     const runnerApp = await createApp(store);
     const memberApp = createTaskRoutes({
@@ -1444,11 +1728,16 @@ describe('agent task routes', () => {
     const run = (await claimRun(runnerApp, runner.id)).runs[0]!;
     const runPath = `${BASE}/runners/${runner.id}/runs/${run.id}`;
     await runnerApp.request(`${runPath}/start`, { method: 'POST' });
-    expect(await (await memberApp.request(`${BASE}/task-blockers`)).json()).toEqual({ tasks: [] });
+    expect(await (await memberApp.request(`${BASE}/attention`)).json()).toEqual({ items: [] });
 
     await store.markRunnerOffline(PROJECT, runner.id, 10_000);
-    expect(await (await memberApp.request(`${BASE}/task-blockers`)).json()).toMatchObject({
-      tasks: [{ taskId: task.id, blocker: { reason: 'runner_offline', localCommit: null } }],
+    expect(await (await memberApp.request(`${BASE}/attention`)).json()).toMatchObject({
+      items: [
+        {
+          taskId: task.id,
+          attention: { kind: 'reconnect', headline: 'Reconnect to continue', progress: [] },
+        },
+      ],
     });
     await store.heartbeatRunner(PROJECT, runner.id, 10_000);
 
@@ -1462,20 +1751,47 @@ describe('agent task routes', () => {
       }),
     );
     expect(failed.status).toBe(200);
-    expect(await (await memberApp.request(`${BASE}/task-blockers`)).json()).toMatchObject({
-      tasks: [
+    expect(await (await memberApp.request(`${BASE}/attention`)).json()).toMatchObject({
+      items: [
         {
           taskId: task.id,
-          blocker: {
-            reason: 'git_authentication',
-            localCommit: head,
-            sessionRecorded: true,
+          attention: {
+            kind: 'unblock',
+            progress: [{ label: 'commit', value: head.slice(0, 12) }],
+            continuesContext: true,
           },
         },
       ],
     });
-    expect(await (await adminApp.request(`${BASE}/task-blockers`)).json()).toEqual({ tasks: [] });
-    expect((await runnerApp.request(`${BASE}/task-blockers`)).status).toBe(403);
+
+    expect(await (await adminApp.request(`${BASE}/attention`)).json()).toEqual({ items: [] });
+    expect(await (await adminApp.request(`${BASE}/attention-notifications`)).json()).toEqual({
+      preferences: {
+        scope: 'mine',
+        kinds: { answer: true, unblock: true, reconnect: true, decide: true, review: true },
+        system: false,
+      },
+    });
+    const updated = await adminApp.request(
+      `${BASE}/attention-notifications`,
+      json('PUT', { scope: 'project', system: true, kinds: { review: false } }),
+    );
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toEqual({
+      preferences: {
+        scope: 'project',
+        kinds: { answer: true, unblock: true, reconnect: true, decide: true, review: false },
+        system: true,
+      },
+    });
+    expect(await (await adminApp.request(`${BASE}/attention`)).json()).toMatchObject({
+      items: [{ taskId: task.id }],
+    });
+    expect(
+      (await adminApp.request(`${BASE}/attention-notifications`, json('PUT', { scope: 'team' })))
+        .status,
+    ).toBe(400);
+    expect((await runnerApp.request(`${BASE}/attention`)).status).toBe(403);
 
     const continued = await memberApp.request(
       `${BASE}/tasks/${task.id}/continue`,
@@ -1484,10 +1800,13 @@ describe('agent task routes', () => {
     expect(continued.status).toBe(200);
     expect(await continued.json()).toMatchObject({
       task: {
-        latest_run: { resume_session_id: 'saved-session', prompt: expect.stringContaining(head) },
+        latest_run: {
+          resume_session_id: 'saved-session',
+          prompt: expect.stringContaining(`Last confirmed progress: commit ${head.slice(0, 12)}.`),
+        },
       },
     });
-    expect(await (await memberApp.request(`${BASE}/task-blockers`)).json()).toEqual({ tasks: [] });
+    expect(await (await memberApp.request(`${BASE}/attention`)).json()).toEqual({ items: [] });
   });
 
   it('waits on an offline runner and cancels queued and running work appropriately', async () => {
@@ -1564,228 +1883,6 @@ describe('agent task routes', () => {
         }
       ).task.stage,
     ).toBe('canceled');
-  });
-
-  it('watches a pull request, wakes the task on a new commit, and audits silent events', async () => {
-    const store = new MemoryAgentTaskStore();
-    const app = await createApp(store);
-    const { runner } = await registerRunner(app);
-    const { task } = await createTask(app, runner.id, 'Fix the failing test');
-    const run = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${run.id}/start`, { method: 'POST' });
-    await app.request(
-      `${BASE}/runners/${runner.id}/runs/${run.id}/complete`,
-      json('POST', { result: { text: 'Done' } }),
-    );
-
-    const invalidRepo = await app.request(
-      `${BASE}/tasks/${task.id}/watches`,
-      json('POST', { repo: 'https://example.com/acme/docs', number: 12 }),
-    );
-    expect(invalidRepo.status).toBe(400);
-    const watchCreated = await app.request(
-      `${BASE}/tasks/${task.id}/watches`,
-      json('POST', { repo: 'acme/docs', number: 12 }),
-    );
-    expect(watchCreated.status).toBe(201);
-    const watch = ((await watchCreated.json()) as { watch: TaskWatch }).watch;
-    expect(watch).toMatchObject({ status: 'watching', repo: 'acme/docs', number: 12 });
-    expect(await (await app.request(`${BASE}/tasks/${task.id}/watches`)).json()).toMatchObject({
-      watches: [{ id: watch.id }],
-    });
-
-    const ingest = (body: Record<string, unknown>) =>
-      app.request(
-        `${BASE}/task-events`,
-        json('POST', {
-          provider: 'github',
-          kind: 'pull_request',
-          repo: 'acme/docs',
-          number: 12,
-          draft: false,
-          ...body,
-        }),
-      );
-
-    const woke = await ingest({
-      action: 'synchronize',
-      head_sha: 'bbbb2222',
-      actor: 'agent',
-      actor_kind: 'agent',
-      detail: 'CI red: pnpm test failed in test/date.test.ts',
-      occurred_at: 9_000,
-    });
-    expect(woke.status).toBe(200);
-    const wokeBody = (await woke.json()) as {
-      results: Array<{ task_id: string; decision: string; reason: string; run_id: string | null }>;
-    };
-    expect(wokeBody.results).toEqual([
-      expect.objectContaining({
-        task_id: task.id,
-        decision: 'wake',
-        reason: 'woke',
-        run_id: expect.any(String),
-      }),
-    ]);
-    const runId = wokeBody.results[0]!.run_id;
-    const afterWake = (await (await app.request(`${BASE}/tasks/${task.id}`)).json()) as {
-      task: AgentTask & { latest_run: AgentTaskRun };
-    };
-    expect(afterWake.task.stage).toBe('planned');
-    expect(afterWake.task.latest_run).toMatchObject({ id: runId, status: 'queued' });
-    expect(afterWake.task.latest_run.prompt).toContain('Watched pull request acme/docs#12 update:');
-    expect(afterWake.task.latest_run.prompt).toContain('- Event: synchronize by agent');
-    expect(afterWake.task.latest_run.prompt).toContain(
-      '- Detail: CI red: pnpm test failed in test/date.test.ts',
-    );
-
-    for (const [body, reason] of [
-      [{ action: 'checks_passed', occurred_at: 9_100 }, 'no_action_needed'],
-      [{ action: 'review_comment', draft: true, occurred_at: 9_200 }, 'draft_pr'],
-      [{ action: 'synchronize', head_sha: 'bbbb2222', occurred_at: 9_300 }, 'duplicate_head'],
-    ] as const) {
-      const response = await ingest(body);
-      const parsed = (await response.json()) as {
-        results: Array<{ decision: string; reason: string }>;
-      };
-      expect(parsed.results[0]).toMatchObject({ decision: 'drop', reason });
-    }
-
-    const saved = await store.getTaskWatch(PROJECT, watch.id);
-    expect(saved).toMatchObject({ head_sha: 'bbbb2222', fix_cycles: 1 });
-
-    const events = (await (
-      await app.request(`${BASE}/tasks/${task.id}/watch-events?limit=10`)
-    ).json()) as { events: Array<{ decision: string; reason: string }> };
-    expect(events.events.map((event) => event.reason)).toEqual([
-      'duplicate_head',
-      'draft_pr',
-      'no_action_needed',
-      'woke',
-    ]);
-  });
-
-  it('pauses watches on human takeover and budgets, records the pause, and resumes cleanly', async () => {
-    const store = new MemoryAgentTaskStore();
-    const app = await createApp(store);
-    const userApp = createTaskRoutes({
-      store,
-      authResolver: userResolverFor('MEMBER'),
-      now: () => 10_000,
-    });
-    const { runner } = await registerRunner(app);
-    const { task } = await createTask(app, runner.id, 'Fix the failing test');
-    const run = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${run.id}/start`, { method: 'POST' });
-    await app.request(
-      `${BASE}/runners/${runner.id}/runs/${run.id}/complete`,
-      json('POST', { result: { text: 'Done' } }),
-    );
-    const created = await userApp.request(
-      `${BASE}/tasks/${task.id}/watches`,
-      json('POST', { repo: 'acme/docs', number: 12 }),
-    );
-    const watch = ((await created.json()) as { watch: TaskWatch }).watch;
-
-    const ingest = (body: Record<string, unknown>) =>
-      app.request(
-        `${BASE}/task-events`,
-        json('POST', { repo: 'acme/docs', number: 12, draft: false, ...body }),
-      );
-
-    const takeover = await ingest({
-      action: 'synchronize',
-      head_sha: 'cccc3333',
-      actor: 'alice',
-      actor_kind: 'team',
-      occurred_at: 5_000,
-    });
-    expect(
-      ((await takeover.json()) as { results: Array<{ decision: string; reason: string }> })
-        .results[0],
-    ).toMatchObject({ decision: 'pause', reason: 'human_takeover' });
-    expect(await store.getTaskWatch(PROJECT, watch.id)).toMatchObject({
-      status: 'paused',
-      paused_reason: 'human_takeover',
-    });
-    const thread = (await (await userApp.request(`${BASE}/tasks/${task.id}/thread`)).json()) as {
-      comments: AgentTaskComment[];
-    };
-    expect(thread.comments.at(-1)).toMatchObject({
-      author_type: 'system',
-      body: expect.stringContaining('Resume when you want it to continue.'),
-    });
-
-    const ignored = await ingest({
-      action: 'checks_failed',
-      head_sha: 'dddd4444',
-      occurred_at: 5_100,
-    });
-    expect(
-      ((await ignored.json()) as { results: Array<{ reason: string }> }).results[0]!.reason,
-    ).toBe('already_paused');
-
-    const resumed = await userApp.request(`${BASE}/tasks/${task.id}/watches/${watch.id}/resume`, {
-      method: 'POST',
-    });
-    expect(((await resumed.json()) as { watch: TaskWatch }).watch).toMatchObject({
-      status: 'watching',
-      paused_reason: null,
-      fix_cycles: 0,
-      comment_wakes: 0,
-    });
-
-    await store.saveTaskWatch({
-      ...(await store.getTaskWatch(PROJECT, watch.id))!,
-      fix_cycles: 3,
-    });
-    const fixCapped = await ingest({
-      action: 'checks_failed',
-      head_sha: 'dddd4444',
-      occurred_at: 5_200,
-    });
-    expect(
-      ((await fixCapped.json()) as { results: Array<{ decision: string; reason: string }> })
-        .results[0],
-    ).toMatchObject({ decision: 'pause', reason: 'fix_cycle_cap' });
-
-    await store.saveTaskWatch({
-      ...(await store.getTaskWatch(PROJECT, watch.id))!,
-      status: 'watching',
-      paused_reason: null,
-      fix_cycles: 0,
-      comment_wakes: 10,
-    });
-    const commentCapped = await ingest({
-      action: 'review_comment',
-      head_sha: 'dddd4444',
-      occurred_at: 5_300,
-    });
-    expect(
-      ((await commentCapped.json()) as { results: Array<{ decision: string; reason: string }> })
-        .results[0],
-    ).toMatchObject({ decision: 'pause', reason: 'comment_cap' });
-
-    await store.saveTaskWatch({
-      ...(await store.getTaskWatch(PROJECT, watch.id))!,
-      status: 'watching',
-      paused_reason: null,
-      comment_wakes: 0,
-    });
-    const merged = await ingest({
-      action: 'merged',
-      head_sha: 'dddd4444',
-      draft: null,
-      occurred_at: 5_400,
-    });
-    expect(
-      ((await merged.json()) as { results: Array<{ decision: string }> }).results[0],
-    ).toMatchObject({ decision: 'wake' });
-    expect((await store.getTaskWatch(PROJECT, watch.id))?.status).toBe('merged');
-    const terminal = await userApp.request(`${BASE}/tasks/${task.id}/watches/${watch.id}/resume`, {
-      method: 'POST',
-    });
-    expect(terminal.status).toBe(409);
   });
 
   it('requires the matching capability for each access mode', async () => {

@@ -23,6 +23,7 @@ import {
   type DispatchableAgentAdapter,
 } from './agents.js';
 import { RunnerApi, type RunnerMessagePayload } from './api.js';
+import { downloadTaskAttachments } from './task-attachments.js';
 import { collectTaskChanges } from './task-changes.js';
 import { GitPushStatus } from './git-push-status.js';
 import {
@@ -686,15 +687,31 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     return;
   }
   const workspaceDir = resolvedFolders.primaryDir;
+  const localAttachments = await downloadTaskAttachments({
+    api: slot.api,
+    token: slot.token,
+    projectId: slot.projectId,
+    runnerId: slot.runnerId,
+    runId: run.id,
+    taskId: run.task_id,
+    attachments: run.attachments,
+    directory: paths.tasks,
+    log,
+  });
   const prompt = buildTaskPrompt({
     prompt: run.prompt,
     contextRefs: run.context_refs,
     sourceFolders: resolvedFolders.folders,
+    attachments: localAttachments.map(({ attachment, path }) => ({
+      path,
+      filename: attachment.filename,
+    })),
     questionFilePath: questionFile,
   });
   const pendingMessages: RunnerMessagePayload[] = [];
   let nextSeq = 1;
   let lastSessionId: string | undefined;
+  let reportedSessionId: string | undefined;
   let lastFinalText: string | undefined;
   let streamError: string | undefined;
   let stderrTail = '';
@@ -717,6 +734,15 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     pendingMessages.push({ seq: nextSeq, kind, payload: truncatePayload(payload) });
     nextSeq += 1;
     if (pendingMessages.length >= MESSAGE_FLUSH_BATCH) void flushMessages();
+  };
+
+  // Report the agent session as soon as the CLI stream names it so the task's
+  // Trajectory and Tree tabs can open its synced traces while the run is active.
+  const recordSessionId = (sessionId: string | undefined) => {
+    if (!sessionId || sessionId === reportedSessionId) return;
+    reportedSessionId = sessionId;
+    lastSessionId = sessionId;
+    recordEvent('session', { cwd: workspaceDir, session_id: sessionId });
   };
 
   recordEvent('session', { cwd: workspaceDir });
@@ -799,7 +825,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       if (!line.trim()) continue;
       const parsed = slot.adapter.parseLine(line);
       if (!parsed) continue;
-      if (parsed.sessionId) lastSessionId = parsed.sessionId;
+      recordSessionId(parsed.sessionId);
       if (parsed.finalText !== undefined) lastFinalText = parsed.finalText;
       if (parsed.error) streamError = parsed.error;
       for (const event of parsed.events) recordEvent(event.kind, event.payload);
@@ -826,7 +852,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
   if (stdoutBuffer.trim()) {
     const parsed = slot.adapter.parseLine(stdoutBuffer);
     if (parsed) {
-      if (parsed.sessionId) lastSessionId = parsed.sessionId;
+      recordSessionId(parsed.sessionId);
       if (parsed.finalText !== undefined) lastFinalText = parsed.finalText;
       if (parsed.error) streamError = parsed.error;
       for (const event of parsed.events) recordEvent(event.kind, event.payload);

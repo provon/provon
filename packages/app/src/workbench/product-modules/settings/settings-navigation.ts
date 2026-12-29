@@ -1,6 +1,10 @@
+import Bell from '@lucide/svelte/icons/bell';
+import Brain from '@lucide/svelte/icons/brain';
 import Building2 from '@lucide/svelte/icons/building-2';
 import FolderKanban from '@lucide/svelte/icons/folder-kanban';
+import KeyRound from '@lucide/svelte/icons/key-round';
 import Layers from '@lucide/svelte/icons/layers';
+import ScrollText from '@lucide/svelte/icons/scroll-text';
 import ShieldCheck from '@lucide/svelte/icons/shield-check';
 import Trash2 from '@lucide/svelte/icons/trash-2';
 import UserRound from '@lucide/svelte/icons/user-round';
@@ -45,6 +49,8 @@ export type SettingsNavigationInput = {
   organization: WorkspaceOrganization | null;
   project: WorkspaceProject | null;
   canDeleteProject: boolean;
+  /** Hosts that hide the MCP capability also hide its Settings section. */
+  mcpEnabled: boolean;
   extensionItems?: SettingsNavigationExtensionItem[];
 };
 
@@ -59,6 +65,7 @@ export function buildSettingsNavigation({
   organization,
   project,
   canDeleteProject,
+  mcpEnabled,
   extensionItems = [],
 }: SettingsNavigationInput): SettingsNavGroup[] {
   const groups: SettingsNavGroup[] = [];
@@ -120,11 +127,45 @@ export function buildSettingsNavigation({
         icon: UserRoundCog,
       },
       {
+        id: 'api-keys',
+        label: 'API keys',
+        href: projectSettingsHref(project.slug, 'api-keys'),
+        icon: KeyRound,
+      },
+      {
+        id: 'notifications',
+        label: 'Notifications',
+        href: projectSettingsHref(project.slug, 'notifications'),
+        icon: Bell,
+      },
+      {
         id: 'models',
         label: 'Models',
         href: projectSettingsHref(project.slug, 'models'),
         icon: Layers,
       },
+      {
+        id: 'rules',
+        label: 'Rules',
+        href: projectSettingsHref(project.slug, 'rules'),
+        icon: ScrollText,
+      },
+      {
+        id: 'memories',
+        label: 'Memories',
+        href: projectSettingsHref(project.slug, 'memories'),
+        icon: Brain,
+      },
+      ...(mcpEnabled
+        ? [
+            {
+              id: 'mcp',
+              label: 'MCP',
+              href: projectSettingsHref(project.slug, 'mcp'),
+              icon: { href: '/icons/mcp.svg', mode: 'mask' as const },
+            },
+          ]
+        : []),
     ];
     if (canDeleteProject) {
       items.push({

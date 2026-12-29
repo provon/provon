@@ -4,7 +4,6 @@ import type {
   ConversationTrajectoryTurn,
 } from '@provon/observability/conversation/trajectory-read-model';
 import {
-  findAnchorTrajectoryStep,
   findTrajectoryStepIndex,
   flattenTrajectorySteps,
   sortTrajectoryTurns,
@@ -97,12 +96,7 @@ describe('trajectory turns', () => {
     expect(findTrajectoryStepIndex(withTool, 'trace-1', 'tool-1')).toBe(0);
   });
 
-  it('selects an exact route step before the anchor trace fallback', () => {
-    expect(findAnchorTrajectoryStep(turns, 'trace-b', 'step-b1')?.model_call.span_id).toBe(
-      'step-b1',
-    );
-    // Without an explicit spanId the anchor is the first (oldest) step of
-    // the trace — opening a trace starts at its beginning.
-    expect(findAnchorTrajectoryStep(turns, 'trace-b', null)?.model_call.span_id).toBe('step-b1');
+  it('anchors an unknown span to the first step of its trace', () => {
+    expect(findTrajectoryStepIndex(turns, 'trace-b', null)).toBe(1);
   });
 });

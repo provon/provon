@@ -6,25 +6,22 @@
   import { Segmented } from '$lib/components/ui/segmented';
   import SearchInput from '$lib/components/ui/search-input/SearchInput.svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import ArrowUp from '@lucide/svelte/icons/arrow-up';
-  import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
-  import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
   import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
   import Clock from '@lucide/svelte/icons/clock';
 
   /**
    * Toolbar for the trace detail left pane: the Trajectory|Tree switch, a
-   * two-state search (icon ↔ expanded input), expand/metrics actions, and — on
-   * the drawer presentation — adjacent-trace navigation plus a permalink to the
-   * full page. All state stays controlled by the composition view; this
-   * component is presentational.
+   * two-state search (icon ↔ expanded input), and expand/metrics actions.
+   * All state stays controlled by the composition view; this component is
+   * presentational.
    */
   let {
     view,
     onViewChange = null,
+    viewToggle = true,
     searchQuery = $bindable(''),
     searchActive = $bindable(false),
     allCollapsed,
@@ -34,15 +31,11 @@
     metricsOn,
     metricsLabel,
     onToggleMetrics,
-    presentation,
-    canNavigatePreviousTrace = false,
-    canNavigateNextTrace = false,
-    onPreviousTrace = null,
-    onNextTrace = null,
-    detailHref = null,
   }: {
     view: 'tree' | 'trajectory';
     onViewChange?: ((view: 'tree' | 'trajectory') => void) | null;
+    /** Render the Trajectory|Tree switch; hosts with external tabs set false. */
+    viewToggle?: boolean;
     searchQuery?: string;
     searchActive?: boolean;
     allCollapsed: boolean;
@@ -52,12 +45,6 @@
     metricsOn: boolean;
     metricsLabel: string;
     onToggleMetrics: () => void;
-    presentation: 'page' | 'drawer';
-    canNavigatePreviousTrace?: boolean;
-    canNavigateNextTrace?: boolean;
-    onPreviousTrace?: (() => void) | null;
-    onNextTrace?: (() => void) | null;
-    detailHref?: string | null;
   } = $props();
 
   const viewOptions = [
@@ -80,12 +67,12 @@
   };
 </script>
 
-{#snippet viewToggle()}
+{#snippet viewSwitcher()}
   <Segmented
     class="trace-view-toggle shrink-0 p-0.5 [&_[role=radio]]:px-2.5 [&_[role=radio]]:py-0.5"
     value={view}
     options={viewOptions}
-    ariaLabel="Session view"
+    ariaLabel="Trace view"
     onValueChange={(value) => onViewChange?.(value)}
   />
 {/snippet}
@@ -117,7 +104,9 @@
 
 <div class="trace-view-toolbar {searchActive ? 'trace-view-toolbar-searching' : ''} h-11 min-w-0 shrink-0 border-b border-border px-2">
   <div class="trace-view-toolbar-layout flex h-full min-w-0 items-center gap-1">
-    {@render viewToggle()}
+    {#if viewToggle}
+      {@render viewSwitcher()}
+    {/if}
 
     {#if searchActive}
     <div class="flex min-w-0 flex-1 items-center gap-1">
@@ -145,7 +134,7 @@
                     {...props}
                     variant="ghost"
                     size="icon"
-                    class="size-6 shrink-0 rounded-sm text-muted-foreground"
+                    class="size-6 shrink-0 text-muted-foreground"
                     onclick={() => (searchQuery = '')}
                     aria-label="Clear search"
                   >
@@ -160,7 +149,7 @@
       </SearchInput>
     </div>
   {:else}
-    <div class="trace-tools flex shrink-0 items-center gap-1" aria-label="Session tools">
+    <div class="trace-tools flex shrink-0 items-center gap-1" aria-label="Trace tools">
       {@render iconButton({
         Icon: Search,
         label: 'Search',
@@ -186,52 +175,6 @@
         })}
       </span>
     </div>
-
-    {#if presentation === 'drawer'}
-      <div class="trace-navigation ml-auto flex shrink-0 items-center gap-1" aria-label="Session navigation">
-        {#if onPreviousTrace}
-          <span class="trace-toolbar-adjacent-navigation">
-            {@render iconButton({
-              Icon: ArrowUp,
-              label: 'Previous session',
-              kbd: 'K',
-              iconClass: 'size-4',
-              disabled: !canNavigatePreviousTrace,
-              onclick: () => onPreviousTrace?.(),
-            })}
-          </span>
-        {/if}
-        {#if onNextTrace}
-          <span class="trace-toolbar-adjacent-navigation">
-            {@render iconButton({
-              Icon: ArrowDown,
-              label: 'Next session',
-              kbd: 'J',
-              iconClass: 'size-4',
-              disabled: !canNavigateNextTrace,
-              onclick: () => onNextTrace?.(),
-            })}
-          </span>
-        {/if}
-        {#if detailHref}
-          <span class="trace-toolbar-detail-link">
-            <Tooltip.Root>
-              <Tooltip.Trigger>
-                {#snippet child({ props })}
-                  <Button {...props} variant="ghost" size="icon" class="size-7" href={detailHref} aria-label="Open session page">
-                    <Maximize2 class="size-4" />
-                  </Button>
-                {/snippet}
-              </Tooltip.Trigger>
-              <Tooltip.Content side="bottom" class="z-50 flex items-center gap-1.5">
-                <span>Open session page</span>
-                <Kbd>E</Kbd>
-              </Tooltip.Content>
-            </Tooltip.Root>
-          </span>
-        {/if}
-      </div>
-    {/if}
   {/if}
   </div>
 </div>
@@ -243,18 +186,6 @@
 
   .trace-view-toolbar-layout {
     min-height: 2rem;
-  }
-
-  @container (max-width: 23rem) {
-    .trace-toolbar-adjacent-navigation {
-      display: none;
-    }
-  }
-
-  @container (max-width: 15rem) {
-    .trace-toolbar-detail-link {
-      display: none;
-    }
   }
 
   @container (max-width: 14.5rem) {
@@ -270,8 +201,7 @@
   }
 
   @container (max-width: 19rem) {
-    .trace-view-toolbar-searching :global(.trace-view-toggle),
-    .trace-view-toolbar-searching .trace-navigation {
+    .trace-view-toolbar-searching :global(.trace-view-toggle) {
       display: none;
     }
   }

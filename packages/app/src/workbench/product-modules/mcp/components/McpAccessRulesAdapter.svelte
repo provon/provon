@@ -4,6 +4,8 @@
   import { mcpServerDisplayName } from '../mcp-view-model';
 
   const controller = useMcpConnectionController();
+
+  let { onReload }: { onReload: () => Promise<void> } = $props();
 </script>
 
 <McpAccessRulesSection
@@ -13,4 +15,5 @@
   toolNames={controller.tools.map((tool) => tool.normalizedToolName)}
   serverId={controller.data.server.id}
   canManage={controller.canManage}
+  {onReload}
 />

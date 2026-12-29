@@ -78,7 +78,7 @@
         <TaskCopyButton text={copyText} label="Copy diff" showText />
         <button
           type="button"
-          class="inline-flex h-6 items-center rounded-sm px-1.5 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+          class="inline-flex h-6 items-center rounded-full px-1.5 text-caption text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
           aria-pressed={wrapped}
           onclick={() => (wrapped = !wrapped)}
         >

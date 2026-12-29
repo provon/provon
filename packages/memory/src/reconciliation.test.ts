@@ -7,7 +7,6 @@ import {
 
 const createOp = (overrides: Record<string, unknown> = {}) => ({
   op: 'create',
-  kind: 'workflow',
   content: 'Run the database migration before the test suite.',
   confidence: 0.9,
   citations: [{ conversationId: 'c1', excerpt: 'always migrate before tests' }],
@@ -40,7 +39,7 @@ describe('parseMemoryReconciliation', () => {
     expect(parsed.operations.map((entry) => entry.index)).toEqual([0, 1, 2]);
     expect(parsed.operations[0]!.operation).toMatchObject({
       op: 'create',
-      candidate: { kind: 'workflow', content: 'Run the database migration before the test suite.' },
+      candidate: { content: 'Run the database migration before the test suite.' },
     });
     expect(parsed.operations[1]!.operation).toEqual({
       op: 'archive',
