@@ -77,7 +77,7 @@
 </script>
 
 <div class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
-  <div class="shrink-0 px-3">
+  <div class="shrink-0 border-b border-border px-3">
     <PageToolbar
       bind:searchValue={query}
       searchPlaceholder={searchPlaceholder}
