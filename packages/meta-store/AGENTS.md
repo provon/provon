@@ -4,10 +4,8 @@ Drizzle-backed implementations of bounded product persistence ports owned by Pro
 
 - Targets libSQL/SQLite (Node) and D1 (Cloudflare Workers) via Drizzle's libsql/d1 dialects.
 - Owns: metadata-database Drizzle schema, generated migrations, drizzle-kit config, and
-  bounded product persistence for Findings, Finding work items, Knowledge, Datasets, and
-  Dataset Examples.
-- Findings retain only their current check and latest evidence. Analysis execution history
-  belongs in Trace telemetry and MUST NOT be duplicated here.
+  bounded product persistence for auth, tenancy, rules, memory, tasks, inbox, questions,
+  connectors, MCP, dashboards, model pricing, playground, and gateway settings.
 - Receives a driver-native Drizzle handle: Node constructs it from the official `@libsql/client` `Client`, while Cloudflare Workers construct it from `D1Database`. Atomic raw-SQL commands use the narrow `SqlExecutor` capability in `src/sql/`.
 - MUST NOT import Node-only or CF-Workers-only APIs directly. Runtime entrypoints own concrete clients and adapters.
 

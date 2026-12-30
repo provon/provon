@@ -17,7 +17,7 @@ function navigation() {
 
 describe('Workspace navigation model', () => {
   it('lists project destinations in security-gateway order', () => {
-    expect(navigation().navigation.map((item) => item.id)).toEqual(['dashboard', 'findings']);
+    expect(navigation().navigation.map((item) => item.id)).toEqual(['dashboard']);
   });
 
   it('does not expose Models, Playground, Rules, API keys, Memories, or MCP as top-level destinations', () => {

@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS spans (
   user_id VARCHAR,
   user_hash VARCHAR,
   conversation_id VARCHAR,
+  task_id VARCHAR,
+  task_run_id VARCHAR,
   environment VARCHAR,
   service_name VARCHAR,
   service_version VARCHAR,
@@ -58,6 +60,8 @@ CREATE TABLE IF NOT EXISTS spans (
 );
 
 CREATE INDEX IF NOT EXISTS spans_project_trace_idx ON spans (project_id, trace_id);
+CREATE INDEX IF NOT EXISTS spans_project_task_run_idx ON spans (project_id, task_run_id);
+CREATE INDEX IF NOT EXISTS spans_project_task_idx ON spans (project_id, task_id);
 CREATE INDEX IF NOT EXISTS spans_project_trace_start_idx
   ON spans (project_id, trace_id, start_ms, span_id);
 

@@ -147,6 +147,12 @@ export const AGENT_CATALOG = [
           // https://code.claude.com/docs/en/troubleshoot-install
           defaultLocations: [
             ...unixHomeExecutables('.local/bin/claude'),
+            {
+              platform: 'darwin',
+              base: 'home',
+              // Claude Desktop's managed Claude Code runtime (versioned cache).
+              path: 'Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude',
+            },
             { platform: 'win32', base: 'home', path: '.local/bin/claude.exe' },
           ],
         },
@@ -184,7 +190,12 @@ export const AGENT_CATALOG = [
       commands: [{ name: 'codex' }],
       macApplications: [
         // Installed bundle metadata: https://support.addigy.com/hc/en-us/articles/53439709931155
-        { edition: 'desktop', bundleId: 'com.openai.codex', compatibility: 'unverified' },
+        {
+          edition: 'desktop',
+          bundleId: 'com.openai.codex',
+          compatibility: 'supported',
+          executablePaths: ['Contents/Resources/codex-cli/bin/codex'],
+        },
       ],
     },
     integration: 'hook',

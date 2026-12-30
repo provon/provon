@@ -14,10 +14,10 @@ import type { RulesRoutesOptions } from '../rules/routes.js';
 import type { McpManagementRoutesOptions } from '../mcp/management/routes.js';
 import type { McpProxyRoutesOptions } from '../mcp/proxy/routes.js';
 import type { GuardRoutesOptions } from '../guard/guard-routes.js';
-import type { WebhookRoutesOptions } from '../webhooks/routes.js';
 import type { MemoryRoutesOptions } from '../memory/memory-routes.js';
 import type { QuestionRoutesOptions } from '../questions/routes.js';
 import type { TaskRoutesOptions } from '../tasks/routes.js';
+import type { InboxRoutesOptions } from '../inbox/routes.js';
 
 /**
  * Route-module contracts shared by every deployable API composition.
@@ -53,12 +53,12 @@ export interface ApiRouteModules {
    * itself is runtime-agnostic: it only sees the injected tool gateway.
    */
   mcpProxy?: McpProxyRoutesOptions;
-  /** Project-scoped Finding webhook subscriptions and delivery history. */
-  webhooks?: WebhookRoutesOptions;
   /** Project-scoped durable memories: retrieval, injection context, forgetting. */
   memory?: MemoryRoutesOptions;
   /** Project-scoped agent runtimes and dispatched tasks. */
   tasks?: TaskRoutesOptions;
+  /** Project-scoped inbox: tasks that need the member, handling state and notifications. */
+  inbox?: InboxRoutesOptions;
   /** Project-scoped questions agents ask their team, evidence-backed answers and overrides. */
   questions?: QuestionRoutesOptions;
 }

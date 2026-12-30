@@ -1,5 +1,5 @@
 ---
-description: Map of the Provon API — guard decisions, OTLP telemetry ingest, trace/observation reads, Findings, Memories, Workspace and Rules routes, capabilities, and conventions.
+description: Map of the Provon API — guard decisions, OTLP telemetry ingest, trace/observation reads, Checks, Memories, Workspace and Rules routes, capabilities, and conventions.
 updated: 2026-12-19
 ---
 
@@ -22,7 +22,7 @@ flowchart LR
   G --> P["Project"]
   O --> P
   R --> P
-  P --> D["Rules · Findings · Memories · Dashboards"]
+  P --> D["Rules · Checks · Memories · Dashboards"]
 ```
 
 ## Choose an API
@@ -35,8 +35,7 @@ flowchart LR
 | Query normalized logs and metrics                   | [Telemetry](./telemetry.md)                                             | `telemetry:read`               |
 | Build/query dashboards                              | [Dashboards](./dashboards.md)                                           | `workspace:read`               |
 | Look up normalized evidence fields                  | [Attribute reference](./tracing-attributes.md)                          | —                              |
-| Preview rules or schedule check runs                | [Checks](./checks.md)                                                   | `checks:read` / `checks:write` |
-| Review Findings or hand off a repair                | [Findings](./findings.md)                                               | `checks:read` / `checks:write` |
+| Read the agent-facing check context                 | [Checks](./checks.md)                                                   | `checks:read`                  |
 | Read/revise project memories                        | [Memory](./memories.md)                                                 | `memory:read` / `memory:write` |
 | Orgs, projects, keys, model settings, unified Rules | [Workspace](./workspace.md)                                             | see page                       |
 | Resolve/override model token prices                 | [Model Pricing](./model-pricing.md)                                     | `model-pricing:read/write`     |
@@ -82,13 +81,12 @@ The complete key capability vocabulary (single source of truth in `@provon/auth`
 | `memory:read`         | Memory list, context, and record reads                          | Yes         |
 | `gateway:invoke`      | LLM Gateway proxy and real-time model invocations               | Yes         |
 | `model-pricing:read`  | Resolved model prices and match checks                          | Yes         |
-| `checks:read`         | Finding, check rule, and settings reads                         | Yes         |
+| `checks:read`         | Agent-facing check context and check rule reads                 | Yes         |
 | `workspace:read`      | Organization/project discovery and model-settings reads         | Yes         |
 | `rules:write`         | Configure, reset, and revise Rules                              | No          |
 | `memory:write`        | Add, revise, and delete memories                                | Yes         |
 | `gateway:manage`      | Provider key and model-binding writes (Settings → Models)       | No          |
 | `model-pricing:write` | Project model price overrides                                   | No          |
-| `checks:write`        | Runs, backfills, Finding review, repair handoff                 | No          |
 | `workspace:write`     | Supported project configuration writes                          | No          |
 | `models:manage`       | Playground canvas, Agent column, and Execution writes           | No          |
 | `mcp:invoke`          | MCP proxy tool invocation                                       | No          |

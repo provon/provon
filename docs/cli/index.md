@@ -1,12 +1,12 @@
 ---
-description: The Provon command line at a glance — authenticate, pick a project, install hooks, query traces, check locally, and review Findings with JSON output.
+description: The Provon command line at a glance — authenticate, pick a project, install hooks, query traces, and print project check rules with JSON output.
 updated: 2026-12-27
 ---
 
 # Provon CLI
 
 The `provon` CLI is the scriptable form of the Provon Workbench: setup and automation around
-projects, traces, local check, Findings, and agent hooks. Every command prints one JSON
+projects, traces, check context, and agent hooks. Every command prints one JSON
 envelope, so it fits CI, scripts, and coding agents.
 
 ```mermaid
@@ -14,7 +14,7 @@ flowchart LR
   A["Authenticate & choose project"] --> Auth["auth · config · project"]
   B["Connect a coding agent"] --> Hook["hook · plugin"]
   C["Investigate evidence"] --> Data["traces · check"]
-  D["Resolve & operate"] --> Ops["findings · api-keys · workspace · connectors · doctor"]
+  D["Resolve & operate"] --> Ops["api-keys · workspace · connectors · doctor"]
   Auth --> Data
   Hook --> Data
   Data --> Ops
@@ -49,16 +49,14 @@ flowchart LR
 | Install the DeepSeek Harness plugin               | `plugin install dsh`                            | [DSH plugin](../connect/dsh.md)                     |
 | Run project tasks with a connected agent          | `runner`                                        | [Task runner](#task-runner)                         |
 | Search, inspect, summarize, export traces         | `traces`                                        | [Traces](./traces.md)                               |
-| Check a local file, bundle, or transcript         | `check`                                         | [Check](./check.md)                                 |
-| Review Findings, hand off work items, runs, rules | `findings`                                      | [Findings](./findings.md)                           |
+| Print project check rules as context or skill     | `check`                                         | [Check](./check.md)                                 |
 | Plan or apply memory reconciliation               | `memory reconcile`                              | [Memory API](../api/memories.md#reconcile-memories) |
 | Configure tracker and model connectors            | `connectors`                                    | [Connectors](./connectors.md)                       |
 | Check auth, API, project, and hooks               | `doctor`                                        | [Environment check](#environment-check)             |
 
 > [!NOTE]
 > There is no standalone `ingest` or `sync` command. Evidence upload runs inside the hidden
-> `provon hook invoke <source> <event>` runtime entry; external work-item sync is
-> `provon findings work-items sync`.
+> `provon hook invoke <source> <event>` runtime entry.
 
 ## Task runner
 
@@ -84,7 +82,8 @@ if the primary folder is a Git work tree, the runner also reports the changed fi
 | `provon runner stop`    | Stop the runner.                                               |
 
 Use `--profile <name>` to select which CLI profile to serve and `--agents <list>` to limit
-which connected agents it serves. A project API key used by the runner needs `tasks:run`.
+which connected agents it serves. A project API key used by the runner needs `tasks:run`,
+`guard:invoke`, `telemetry:ingest`, and `memory:read`.
 
 ## Global options
 

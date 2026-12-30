@@ -8,7 +8,11 @@ import {
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
 import type { GuardrailRule } from '@provon/guardrails/types';
-import { normalizeCheckRuleConfiguration, type CheckRule } from '@provon/checks/rules/definitions';
+import {
+  normalizeCheckRuleConfiguration,
+  type CheckRule,
+  type CheckRuleConfiguration,
+} from '@provon/checks/rules/definitions';
 import { checkRuleToCanonical, CHECKS_OWNER } from '@provon/checks/rules/projection';
 import {
   canonicalToMemoryRule,
@@ -106,11 +110,11 @@ export async function applyCheckPatch(
   const existing = projectBuiltinCheckRule(await store.getRule(projectId, ruleId));
   if (!existing) return null;
   const configuration = patch.configuration
-    ? normalizeCheckRuleConfiguration({
+    ? normalizeCheckRuleConfiguration(existing.key, {
         ...existing.configuration,
         ...patch.configuration,
-      } as CheckRule['configuration'])
-    : existing.configuration;
+      } as Record<string, unknown>)
+    : (existing.configuration as CheckRuleConfiguration);
   const status = patch.status ?? existing.status;
 
   const canonical = checkRuleToCanonical({

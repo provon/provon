@@ -54,10 +54,11 @@ describe('rule card control case-by-case wiring', () => {
     expect(listBranch).not.toContain('<Input');
   });
 
-  it('replaces the check keyword textarea and decimal inputs', () => {
+  it('replaces the check keyword textarea and decimal inputs with structured controls', () => {
     expect(checkEditor).toContain('<TagInput');
-    expect(checkEditor).toContain('<ThresholdSlider');
+    expect(checkEditor).toContain('<Select.Root');
     expect(checkEditor).not.toContain('<Textarea');
+    expect(checkEditor).not.toContain('<ThresholdSlider');
   });
 
   it('tag editor commits on Enter and comma and removes on Backspace', () => {

@@ -15,7 +15,7 @@
     "build:preload": "node scripts/build-preload.mjs",
     "build:shell": "cd workbench && vite build",
     "test": "vitest run",
-    "prepare:cli": "corepack pnpm --filter @provon/cli run build && node scripts/prepare-cli.mjs",
+    "prepare:cli": "corepack pnpm --filter @provon/dsh run build && corepack pnpm --filter @provon/cli run build && node scripts/prepare-cli.mjs",
     "smoke": "corepack pnpm build && node scripts/smoke.mjs",
     "pack": "corepack pnpm build && node scripts/build-mac.mjs --dir --publish never",
     "dist:mac": "corepack pnpm build && node scripts/build-mac.mjs --mac dmg zip --publish never"

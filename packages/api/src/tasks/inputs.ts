@@ -18,10 +18,6 @@ import {
   type TaskRunnerModelOption,
   type TaskSourceFolder,
 } from '@provon/tasks/tasks';
-import {
-  parseAttentionNotificationPreferences,
-  type AttentionNotificationPreferences,
-} from '@provon/tasks/attention-notifications';
 import { badRequestResponse, jsonErrorResponse } from '../http/hono/responses.js';
 import {
   isRecord,
@@ -78,16 +74,6 @@ const MAX_FAILURE_REASON_LENGTH = 64;
 const MAX_ERROR_MESSAGE_LENGTH = 4_000;
 const MAX_RESULT_BYTES = 512 * 1024;
 
-export function parseAttentionNotificationPreferencesBody(
-  body: Record<string, unknown>,
-): AttentionNotificationPreferences | Response {
-  const preferences = parseAttentionNotificationPreferences(body);
-  if (!preferences) {
-    return badRequestResponse('Invalid notification preferences.', 'INVALID_PREFERENCES');
-  }
-  return preferences;
-}
-
 export function parseRegisterRunnerBody(
   body: Record<string, unknown>,
 ): RegisterRunnerBody | Response {
@@ -108,6 +94,7 @@ export function parseRegisterRunnerBody(
 
 function parseCapabilities(value: unknown): TaskRunnerCapabilities {
   if (!isRecord(value) || !Array.isArray(value['models'])) return { models: [] };
+  const sessionResume = value['session_resume'] === true;
   const models: TaskRunnerModelOption[] = [];
   const seen = new Set<string>();
   for (const entry of value['models']) {
@@ -120,7 +107,7 @@ function parseCapabilities(value: unknown): TaskRunnerCapabilities {
     const efforts = stringArrayField(entry['reasoning_efforts']).slice(0, MAX_REASONING_EFFORTS);
     models.push({ id, label, reasoning_efforts: efforts });
   }
-  return { models };
+  return { models, ...(sessionResume ? { session_resume: true } : {}) };
 }
 
 export function parseCreateAgentTaskBody(
@@ -463,6 +450,7 @@ function parseBoundedText(
 export interface ParsedTaskMessageRequest {
   text: string;
   images: TaskImageInput[];
+  replyToCommentId: string | null;
 }
 
 interface TaskMessageRequestOptions {
@@ -470,6 +458,23 @@ interface TaskMessageRequestOptions {
   maxLength: number;
   /** Whether an empty message with no images is accepted (for an optional note). */
   allowEmpty: boolean;
+  /** Whether the request may name the comment it replies to. */
+  allowReplyTo?: boolean;
+}
+
+const MAX_COMMENT_ID_LENGTH = 128;
+
+function parseReplyToCommentId(value: unknown): string | null | Response {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') {
+    return badRequestResponse('reply_to_comment_id must be a string.', 'INVALID_FIELD');
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_COMMENT_ID_LENGTH) {
+    return badRequestResponse('reply_to_comment_id is too long.', 'FIELD_OUT_OF_RANGE');
+  }
+  return trimmed;
 }
 
 async function parseTaskMessageRequest(
@@ -494,7 +499,11 @@ async function parseTaskMessageRequest(
     if (!text && !options.allowEmpty) {
       return badRequestResponse(`${options.field} is required.`, 'FIELD_REQUIRED');
     }
-    return { text, images: [] };
+    const replyToCommentId = options.allowReplyTo
+      ? parseReplyToCommentId(body['reply_to_comment_id'])
+      : null;
+    if (replyToCommentId instanceof Response) return replyToCommentId;
+    return { text, images: [], replyToCommentId };
   }
 
   const form = await request.formData().catch(() => null);
@@ -524,7 +533,11 @@ async function parseTaskMessageRequest(
       'FIELD_REQUIRED',
     );
   }
-  return { text, images };
+  const replyToCommentId = options.allowReplyTo
+    ? parseReplyToCommentId(form.get('reply_to_comment_id'))
+    : null;
+  if (replyToCommentId instanceof Response) return replyToCommentId;
+  return { text, images, replyToCommentId };
 }
 
 async function parseTaskImages(form: FormData): Promise<TaskImageInput[] | Response> {
@@ -562,8 +575,8 @@ async function parseTaskImages(form: FormData): Promise<TaskImageInput[] | Respo
 
 function safeImageFilename(name: string): string | null {
   const base = name.split(/[\\/]/).pop()?.trim() ?? '';
-  // eslint-disable-next-line no-control-regex
   const cleaned = base
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .slice(0, 200)
     .trim();
@@ -587,6 +600,7 @@ export function parseCommentRequest(
     field: 'body',
     maxLength: MAX_AGENT_TASK_COMMENT_LENGTH,
     allowEmpty: false,
+    allowReplyTo: true,
   });
 }
 

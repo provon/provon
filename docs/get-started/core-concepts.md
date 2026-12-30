@@ -1,6 +1,6 @@
 ---
-description: The vocabulary of Provon — project, task, trace, conversation, rule, decision, Finding, and memory — and how they relate.
-updated: 2026-12-29
+description: The vocabulary of Provon — project, task, trace, conversation, rule, decision, check rule, and memory — and how they relate.
+updated: 2026-12-30
 ---
 
 # Core concepts
@@ -19,18 +19,15 @@ flowchart LR
   C --> T2["Trace"]
   T1 --> S["Spans: model · tool · guard decision"]
   T2 --> S
-  S --> E["Evidence"]
-  E --> F["Finding"]
-  E --> M["Memory"]
-  R -->|"evaluated against"| S
-  F --> I["Issue tracker work item"]
+  S --> M["Memory"]
+  R -->|"check rules as context / skill"| A["User's agent applies the rules that fit its task"]
   M -->|"injected into"| C
 ```
 
-One project owns its keys, rules, tasks, traces, findings, and memories. A **task** is a unit of
-dispatched agent work whose runs can each carry a conversation. A **conversation** groups many
-**traces** through a stable conversation id; a trace holds causally ordered **spans** for model
-calls, tool calls, and guard decisions.
+One project owns its keys, rules, tasks, traces, and memories. A **task** is a unit of dispatched
+agent work whose runs can each carry a conversation. A **conversation** groups many **traces**
+through a stable conversation id; a trace holds causally ordered **spans** for model calls, tool
+calls, and guard decisions.
 
 ## Decision
 
@@ -49,11 +46,11 @@ See [Agent hooks](../connect/agent-hooks.md), the [SDKs](../connect/sdks.md), an
 A **Rule** is a typed statement: when it triggers, what it matches, how it is evaluated, and what
 action it produces. The same rule kernel backs three families, all managed in **Settings → Rules**:
 
-| Family                         | Timing                                   | Produces                    | Guide                                |
-| ------------------------------ | ---------------------------------------- | --------------------------- | ------------------------------------ |
-| Guardrails (enforcement point) | Synchronous, before the action           | allow / deny / ask / redact | [Guardrails](../guardrails/index.md) |
-| Checks                         | Asynchronous, after traces settle        | Candidates → Findings       | [Checks](../checks/index.md)         |
-| Memory                         | Asynchronous, after conversations settle | Durable memory records      | [Memory rules](../memory/rules.md)   |
+| Family                         | Timing                                   | Produces                     | Guide                                |
+| ------------------------------ | ---------------------------------------- | ---------------------------- | ------------------------------------ |
+| Guardrails (enforcement point) | Synchronous, before the action           | allow / deny / ask / redact  | [Guardrails](../guardrails/index.md) |
+| Checks                         | Delivered to the agent as context/skill  | Agent applies relevant rules | [Checks](../checks/index.md)         |
+| Memory                         | Asynchronous, after conversations settle | Durable memory records       | [Memory rules](../memory/rules.md)   |
 
 ## Task
 
@@ -65,16 +62,15 @@ session's trajectory and spans. See [Tasks](../tasks/index.md).
 
 A **Trace** is one causally connected execution — model calls, tool calls, retrieval, handoffs,
 latency, tokens, cost, and errors. Stable conversation identity lets Provon judge multi-turn
-outcomes rather than isolated requests. Open traces from a task run, a Dashboard widget, a Finding
-evidence link, or a guardrail rule's hits in the Sessions drawer. See the
-[trace model](../tracing/trace-model.md).
+outcomes rather than isolated requests. Open traces from a task run, a Dashboard widget, or a
+guardrail rule's hits in the Sessions drawer. See the [trace model](../tracing/trace-model.md).
 
-## Finding
+## Check rule
 
-A **Finding** is a supported, actionable problem clustered from one or more occurrences. It carries
-a cause assessment, severity, confidence, remediation direction, and evidence citations. Findings
-are reviewed — confirmed, dismissed, resolved — or handed to an issue tracker. A healthy
-conversation may produce none. See [Findings](../findings/index.md).
+A **CheckRule** is a project standard rendered into agent context or a skill document — file
+naming, required files, terminology, document headings, or a visual rubric. The agent decides
+which delivered rules fit its current task and checks its own work; Provon does not evaluate the
+work or collect results. See [Checks](../checks/index.md).
 
 ## Memory
 
@@ -87,14 +83,13 @@ through the DSH plugin or session-start hook injection. See [Memory](../memory/i
 
 ## Evidence and provenance
 
-Every Finding and memory keeps a path back to the spans that motivated it. Automated output is a
-candidate until thresholds pass and a human reviews it; nothing is published without a grounded
-citation. This is what makes the improvement loop auditable instead of treating model output as
-truth.
+Traces explain how work unfolded and keep guard decisions as evidence. Every memory keeps a path
+back to the spans that motivated it. This is what makes the improvement loop auditable instead of
+treating model output as truth.
 
 ## Check your understanding
 
 <CardGrid columns="2">
-  <Card title="Run the loop" icon="rocket" href="./quickstart.md" desc="Connect, block a call, inspect the trace, produce a Finding."/>
+  <Card title="Run the loop" icon="rocket" href="./quickstart.md" desc="Connect, block a call, and inspect the trace."/>
   <Card title="Read the trace model" icon="route" href="../tracing/trace-model.md" desc="Identity, spans, and causality in depth."/>
 </CardGrid>

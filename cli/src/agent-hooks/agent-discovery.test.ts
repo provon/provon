@@ -87,15 +87,58 @@ describe('agent discovery catalog coverage', () => {
     });
   });
 
-  it('distinguishes an unverified Codex desktop app from a compatible CLI', () => {
-    const scanned = vi.fn(() => new Map([['com.openai.codex', [path.join(home, 'Codex.app')]]]));
-    const discovery = createAgentDiscovery({
-      scanApplications: scanned,
-      locateCommand: () => null,
+  it('finds the Codex CLI bundled in the desktop app without executing it', () => {
+    const bundle = path.join(home, 'ChatGPT.app');
+    const scanned = vi.fn(() => new Map([['com.openai.codex', [bundle]]]));
+    const discover = () =>
+      createAgentDiscovery({ scanApplications: scanned, locateCommand: () => null }).resolve(
+        'codex',
+      );
+    expect(discover()).toMatchObject({
+      presence: 'installed',
+      connectable: false,
+      cli: null,
     });
-    expect(discovery.resolve('codex')).toMatchObject({ presence: 'installed', connectable: false });
-    expect(discovery.resolve('cursor').presence).toBe('not-found');
-    expect(scanned).toHaveBeenCalledTimes(1);
+    const cli = write(
+      path.join(bundle, 'Contents/Resources/codex-cli/bin/codex'),
+      'fixture',
+      0o755,
+    );
+    expect(discover()).toMatchObject({
+      presence: 'installed',
+      connectable: true,
+      cli,
+    });
+    expect(
+      createAgentDiscovery({ scanApplications: scanned, locateCommand: () => null }).resolve(
+        'cursor',
+      ).presence,
+    ).toBe('not-found');
+  });
+
+  it('finds Claude Code managed by Claude Desktop under its versioned cache', () => {
+    const older = write(
+      path.join(
+        home,
+        'Library/Application Support/Claude/claude-code/2.1.330/aaa/claude.app/Contents/MacOS/claude',
+      ),
+      'fixture',
+      0o755,
+    );
+    const newer = write(
+      path.join(
+        home,
+        'Library/Application Support/Claude/claude-code/2.1.331/bbb/claude.app/Contents/MacOS/claude',
+      ),
+      'fixture',
+      0o755,
+    );
+    fs.utimesSync(older, new Date(1_000_000), new Date(1_000_000));
+    fs.utimesSync(newer, new Date(2_000_000), new Date(2_000_000));
+    const entry = AGENT_CATALOG.find((candidate) => candidate.id === 'claude-code')!;
+    expect(findAgentCommand(entry.discovery.commands[0]!, 'darwin', home, { PATH: '' })).toBe(
+      newer,
+    );
   });
 
   it('finds the embedded DSH CLI without executing it; a bundle without it is not connectable', () => {

@@ -10,10 +10,20 @@ import {
   type AgentTaskRunClaim,
 } from '@provon/tasks/tasks';
 import { createAgentDiscovery } from '../agent-hooks/agent-discovery.js';
-import { dshBundlePresent, installDshPlugin } from '../agent-hooks/dsh-plugin.js';
+import {
+  dshBundlePresent,
+  dshBundleVersion,
+  dshPluginSpecVersion,
+  installDshPlugin,
+} from '../agent-hooks/dsh-plugin.js';
 import { CliApiError, CliConfigError, errorMessage } from '../cli-errors.js';
 import type { CliRuntime } from '../cli-runtime.js';
 import { resolveApiClientOptions } from '../api-client/auth.js';
+import {
+  TASK_ID_ENV,
+  TASK_RUN_ID_ENV,
+  TASK_TRACE_CONFIG_ENV,
+} from '@provon/observability/trace/task-telemetry';
 import { connectedAgentIds } from './agent-connections.js';
 import {
   buildTaskPrompt,
@@ -24,7 +34,11 @@ import {
 } from './agents.js';
 import { RunnerApi, type RunnerMessagePayload } from './api.js';
 import { downloadTaskAttachments } from './task-attachments.js';
-import { collectTaskChanges } from './task-changes.js';
+import {
+  captureTaskWorkspaceSnapshot,
+  collectTaskChanges,
+  type TaskWorkspaceSnapshot,
+} from './task-changes.js';
 import { GitPushStatus } from './git-push-status.js';
 import {
   captureGitBaseCommit,
@@ -93,9 +107,15 @@ interface RunnerSlot {
 /**
  * Capabilities of the project key the runner provisions for itself: it claims
  * and reports tasks, and the agent's in-process Provon plugin uses the same key
- * for guard decisions and trace ingestion on this machine.
+ * for guard decisions, trace ingestion, and project memory injection.
  */
-const RUNNER_KEY_CAPABILITIES = ['tasks:run', 'guard:invoke', 'telemetry:ingest'] as const;
+const RUNNER_KEY_CAPABILITIES = [
+  'tasks:run',
+  'guard:invoke',
+  'telemetry:ingest',
+  'memory:read',
+  'checks:read',
+] as const;
 
 const MESSAGE_FLUSH_INTERVAL_MS = 500;
 const MESSAGE_FLUSH_BATCH = 20;
@@ -393,6 +413,62 @@ async function resolveProfiles(
   return profiles;
 }
 
+/**
+ * Agents the runner would register right now for the given launch options,
+ * keyed by profile name. Returns null when no profile resolves, so callers do
+ * not mistake an unreadable config for "no connected agents".
+ */
+export async function runnerAgentSelection(input: {
+  runtime: CliRuntime;
+  profileNames?: string[];
+  agentIds?: string[];
+  projectIdOverride?: string;
+}): Promise<Record<string, string[]> | null> {
+  const options: TaskRunnerOptions = {
+    runtime: input.runtime,
+    version: '',
+    ...(input.profileNames ? { profileNames: input.profileNames } : {}),
+    ...(input.agentIds ? { agentIds: input.agentIds } : {}),
+    ...(input.projectIdOverride ? { projectIdOverride: input.projectIdOverride } : {}),
+  };
+  const profiles = await resolveProfiles(options, () => undefined);
+  if (profiles.length === 0) return null;
+  const adapters = detectDispatchableAgents(input.agentIds, () => undefined);
+  const selection: Record<string, string[]> = {};
+  for (const profile of profiles) {
+    const connected = connectedAgentIds(profile.projectId);
+    const agents = adapters
+      .map(({ adapter }) => adapter.id)
+      .filter((id) => connected.has(id))
+      .sort();
+    if (agents.length > 0) selection[profile.name] = agents;
+  }
+  return selection;
+}
+
+/**
+ * Whether a running runner's registered agents still match what is connected
+ * now. Unknown selections never trigger a restart.
+ */
+export function runnerStateMatchesSelection(
+  state: TaskRunnerState | null,
+  desired: Record<string, string[]> | null,
+): boolean {
+  if (!desired || !state) return true;
+  const normalize = (value: Record<string, string[]>) =>
+    Object.fromEntries(
+      Object.entries(value)
+        .filter(([, agents]) => agents.length > 0)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([name, agents]) => [name, [...agents].sort()]),
+    );
+  const registered: Record<string, string[]> = {};
+  for (const [name, profile] of Object.entries(state.profiles)) {
+    registered[name] = Object.keys(profile.runners);
+  }
+  return JSON.stringify(normalize(registered)) === JSON.stringify(normalize(desired));
+}
+
 function detectDispatchableAgents(
   agentIds: string[] | undefined,
   log: (message: string) => void,
@@ -456,12 +532,21 @@ async function resolveRunnerToken(
 
 /**
  * Dispatched DeepSeek Harness tasks run through the headless profile; make
- * sure it carries the Provon plugin so guard decisions and traces cover that
- * work. Per-task connection settings are supplied by the runner patch file.
+ * sure it carries the current Provon plugin so guard decisions and traces
+ * cover that work. Per-task connection settings are supplied by the runner
+ * patch file. An older installed plugin is upgraded because dsh rejects or
+ * fails to load engines-incompatible versions.
  */
 function ensureDshPluginInstalled(slots: RunnerSlot[], log: (message: string) => void): void {
   const slot = slots.find((candidate) => candidate.adapter.provonPluginConfig);
-  if (!slot || dshBundlePresent('headless')) return;
+  if (!slot) return;
+  const expectedVersion = dshPluginSpecVersion();
+  if (
+    dshBundlePresent('headless') &&
+    (!expectedVersion || dshBundleVersion('headless') === expectedVersion)
+  ) {
+    return;
+  }
   try {
     installDshPlugin({
       profile: 'headless',
@@ -502,7 +587,10 @@ function registerRunner(
   deviceName: string,
   adapter: DispatchableAgentAdapter,
 ) {
-  const capabilities: TaskRunnerCapabilities = { models: adapter.models };
+  const capabilities: TaskRunnerCapabilities = {
+    models: adapter.models,
+    session_resume: adapter.launch.resume,
+  };
   return api.registerRunner(token, projectId, {
     device_id: deviceId,
     device_name: deviceName,
@@ -649,6 +737,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
 
   await rm(questionFile, { force: true }).catch(() => undefined);
   let provonPluginPatchPath: string | undefined;
+  let baseline: TaskWorkspaceSnapshot | null = null;
   let resolvedFolders: ResolvedTaskSourceFolders;
   let baseCommit: string | null = null;
   let preparationFailure = 'source_folder_unavailable';
@@ -687,6 +776,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     return;
   }
   const workspaceDir = resolvedFolders.primaryDir;
+  baseline = await captureTaskWorkspaceSnapshot({ directory: workspaceDir, env });
   const localAttachments = await downloadTaskAttachments({
     api: slot.api,
     token: slot.token,
@@ -698,6 +788,13 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     directory: paths.tasks,
     log,
   });
+  const checkContext = await slot.api
+    .getCheckContext(slot.token, slot.projectId)
+    .then((result) => result.context ?? null)
+    .catch((error: unknown) => {
+      log(`run ${run.id}: check context fetch failed: ${errorMessage(error)}`);
+      return null;
+    });
   const prompt = buildTaskPrompt({
     prompt: run.prompt,
     contextRefs: run.context_refs,
@@ -706,12 +803,13 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       path,
       filename: attachment.filename,
     })),
+    checkContext,
     questionFilePath: questionFile,
   });
   const pendingMessages: RunnerMessagePayload[] = [];
   let nextSeq = 1;
-  let lastSessionId: string | undefined;
-  let reportedSessionId: string | undefined;
+  let lastAgentSessionId: string | undefined;
+  let reportedAgentSessionId: string | undefined;
   let lastFinalText: string | undefined;
   let streamError: string | undefined;
   let stderrTail = '';
@@ -738,11 +836,11 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
 
   // Report the agent session as soon as the CLI stream names it so the task's
   // Trajectory and Tree tabs can open its synced traces while the run is active.
-  const recordSessionId = (sessionId: string | undefined) => {
-    if (!sessionId || sessionId === reportedSessionId) return;
-    reportedSessionId = sessionId;
-    lastSessionId = sessionId;
-    recordEvent('session', { cwd: workspaceDir, session_id: sessionId });
+  const recordAgentSessionId = (agentSessionId: string | undefined) => {
+    if (!agentSessionId || agentSessionId === reportedAgentSessionId) return;
+    reportedAgentSessionId = agentSessionId;
+    lastAgentSessionId = agentSessionId;
+    recordEvent('session', { cwd: workspaceDir, agent_session_id: agentSessionId });
   };
 
   recordEvent('session', { cwd: workspaceDir });
@@ -752,13 +850,13 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     model: run.model,
     reasoningEffort: run.reasoning_effort,
     workspaceDir,
-    ...(run.resume_session_id ? { resumeSessionId: run.resume_session_id } : {}),
+    ...(run.resume_agent_session_id ? { resumeAgentSessionId: run.resume_agent_session_id } : {}),
     ...(provonPluginPatchPath ? { provonPluginPatchPath } : {}),
   });
 
   let child: ChildProcess;
   try {
-    const baseEnv = taskProcessEnv(env);
+    const baseEnv = { ...taskProcessEnv(env), ...taskTelemetryEnvironment(slot, run) };
     const childEnv = slot.adapter.launchEnvironment?.(baseEnv) ?? baseEnv;
     child = spawn(invocation.command, invocation.args, {
       cwd: workspaceDir,
@@ -767,6 +865,8 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       detached: process.platform !== 'win32',
     });
   } catch (error) {
+    await baseline?.cleanup();
+    baseline = null;
     await slot.api
       .failRun(
         slot.token,
@@ -825,7 +925,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       if (!line.trim()) continue;
       const parsed = slot.adapter.parseLine(line);
       if (!parsed) continue;
-      recordSessionId(parsed.sessionId);
+      recordAgentSessionId(parsed.agentSessionId);
       if (parsed.finalText !== undefined) lastFinalText = parsed.finalText;
       if (parsed.error) streamError = parsed.error;
       for (const event of parsed.events) recordEvent(event.kind, event.payload);
@@ -852,7 +952,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
   if (stdoutBuffer.trim()) {
     const parsed = slot.adapter.parseLine(stdoutBuffer);
     if (parsed) {
-      recordSessionId(parsed.sessionId);
+      recordAgentSessionId(parsed.agentSessionId);
       if (parsed.finalText !== undefined) lastFinalText = parsed.finalText;
       if (parsed.error) streamError = parsed.error;
       for (const event of parsed.events) recordEvent(event.kind, event.payload);
@@ -869,13 +969,13 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       duration_ms: durationMs,
       ...(baseCommit ? { base_commit: baseCommit } : {}),
       ...(head ? { head_commit: head } : {}),
-      ...(lastSessionId ? { session_id: lastSessionId } : {}),
+      ...(lastAgentSessionId ? { agent_session_id: lastAgentSessionId } : {}),
     };
   };
   try {
     if (cancelled) {
       await slot.api
-        .cancelRunAck(slot.token, slot.projectId, slot.runnerId, run.id)
+        .cancelRunAck(slot.token, slot.projectId, slot.runnerId, run.id, await checkpointFor())
         .catch((error: unknown) => {
           log(`run ${run.id}: cancel ack failed: ${errorMessage(error)}`);
         });
@@ -952,22 +1052,24 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
             log(`run ${run.id}: could not report blocked push: ${errorMessage(error)}`);
           });
       } else {
-        const changes = baseCommit
-          ? await collectTaskChanges({
-              directory: workspaceDir,
-              baseCommit,
-              env,
-            }).catch((error: unknown) => {
-              log(`run ${run.id}: could not collect folder changes: ${errorMessage(error)}`);
-              return undefined;
-            })
-          : undefined;
+        const changes =
+          baseline || baseCommit
+            ? await collectTaskChanges({
+                directory: workspaceDir,
+                ...(baseline ? { baseline } : {}),
+                ...(baseCommit ? { baseCommit } : {}),
+                env,
+              }).catch((error: unknown) => {
+                log(`run ${run.id}: could not collect folder changes: ${errorMessage(error)}`);
+                return undefined;
+              })
+            : undefined;
         await slot.api
           .completeRun(slot.token, slot.projectId, slot.runnerId, run.id, {
             exit_code: exit.code,
             duration_ms: durationMs,
             ...(baseCommit ? { base_commit: baseCommit } : {}),
-            ...(lastSessionId ? { session_id: lastSessionId } : {}),
+            ...(lastAgentSessionId ? { agent_session_id: lastAgentSessionId } : {}),
             ...(lastFinalText ? { text: lastFinalText.slice(0, MAX_MESSAGE_TEXT_CHARS) } : {}),
             ...(changes ? { changes } : {}),
           })
@@ -977,6 +1079,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       }
     }
   } finally {
+    await baseline?.cleanup();
     await cleanup();
     log(
       `run ${run.id} finished (${cancelled ? 'cancelled' : exit.code === 0 ? 'completed' : 'failed'})`,
@@ -1048,6 +1151,34 @@ async function runHeartbeatLoop(
       }
     }
   }
+}
+
+/**
+ * Per-process trace attribution and credential override for a task run.
+ *
+ * `taskProcessEnv` strips ambient `PROVON_*` values first; the runner then pins
+ * this run's task/run ids and the task project's own credentials so hook-based
+ * agents report to this project even when their installed hook config was baked
+ * with another project or an older API key. Guard and trace hooks read
+ * `PROVON_TASK_TRACE_CONFIG` ahead of `PROVON_TRACE_CONFIG`, so this config is
+ * the complete task-run contract and keeps memory injection on like the
+ * default install and the dsh headless plugin patch.
+ */
+export function taskTelemetryEnvironment(
+  slot: Pick<RunnerSlot, 'projectId' | 'apiUrl' | 'token'>,
+  run: Pick<AgentTaskRunClaim, 'task_id' | 'id'>,
+): Record<string, string> {
+  return {
+    [TASK_ID_ENV]: run.task_id,
+    [TASK_RUN_ID_ENV]: run.id,
+    [TASK_TRACE_CONFIG_ENV]: JSON.stringify({
+      project_id: slot.projectId,
+      api_key: slot.token,
+      api_url: slot.apiUrl,
+      guard_fail_mode: 'open',
+      memory_mode: 'inject',
+    }),
+  };
 }
 
 function truncatePayload(payload: Record<string, unknown>): Record<string, unknown> {

@@ -6,7 +6,7 @@ updated: 2026-12-19
 # Codex
 
 Codex has native OpenTelemetry support. Send its traces to Provon to inspect coding-agent sessions
-and run conversation checks without a wrapper.
+and guard decisions without a wrapper.
 
 ```mermaid
 flowchart LR
@@ -26,9 +26,9 @@ flowchart LR
 | [Live hooks](../connect/agent-hooks.md) (recommended) | Guard calls and capture the session while Codex runs                  |
 | Native OTel exporter (this page)                      | Current Codex CLI release supports `otel.trace_exporter`; no blocking |
 
-Only traces are required. Logs/metrics are optional and do not enrich the span trajectory Rules
-consume; enabling them adds ingest/storage without improving checks. Live hooks capture during the
-run; there is no standalone historical transcript backfill command.
+Only traces are required. Logs/metrics are optional and do not enrich the span trajectory
+Provon projects; enabling them adds ingest/storage without improving trace views. Live hooks
+capture during the run; there is no standalone historical transcript backfill command.
 
 Prerequisites: a Provon project, a key with `telemetry:ingest`, a Codex CLI release whose
 [configuration reference](https://developers.openai.com/codex/config-reference) includes

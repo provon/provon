@@ -320,6 +320,46 @@ describe('guard transcript projection and stable ids', () => {
     expect(readGuardTranscript('/nonexistent/provon-session.jsonl')).toBeNull();
   });
 
+  it('projects Codex rollout transcripts with the same ids as the Codex trace parser', () => {
+    const file = transcript([
+      {
+        timestamp: '2026-12-30T00:00:00.000Z',
+        type: 'session_meta',
+        payload: { id: 'codex-session-1', cwd: '/repo' },
+      },
+      {
+        timestamp: '2026-12-30T00:00:01.000Z',
+        type: 'event_msg',
+        payload: { type: 'user_message', message: 'Fix the failing test.' },
+      },
+      {
+        timestamp: '2026-12-30T00:00:02.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'function_call',
+          name: 'shell',
+          arguments: '{"command":"pnpm test"}',
+          call_id: 'call_1',
+        },
+      },
+    ]);
+    const projected = readGuardTranscript(file);
+    expect(projected?.sessionId).toBe('codex-session-1');
+    expect(projected?.entries.map(({ id: _id, ...entry }) => entry)).toEqual([
+      { kind: 'user', source: 'root_user', text: 'Fix the failing test.' },
+      { kind: 'tool_call', callId: 'call_1', name: 'shell', arguments: { command: 'pnpm test' } },
+    ]);
+    const trace = parseAgentTranscript({
+      sourceOverride: 'codex',
+      text: readFileSync(file, 'utf8'),
+      filePath: file,
+    });
+    const traceIds = trace.events.map((event) => event.id);
+    for (const entry of projected?.entries ?? []) {
+      expect(traceIds).toContain(entry.id);
+    }
+  });
+
   it('serializes delta entries with the endpoint field names and camelCase', () => {
     const file = transcript([userPrompt, assistantToolUse, toolResult]);
     const request = buildGuardEvaluationRequest({

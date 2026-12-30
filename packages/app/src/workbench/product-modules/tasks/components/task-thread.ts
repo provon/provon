@@ -1,4 +1,5 @@
 import type { ProjectMember } from '@provon/api/workbench/api-types';
+import { inboxMentionSpans } from '@provon/inbox/inbox-mentions';
 import { apiUrl } from '$lib/api/origin';
 
 export interface TaskMentionCandidate {
@@ -138,38 +139,22 @@ export function insertMentionTrigger(
   };
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /** Split comment text into plain and highlighted `@Member` segments. */
 export function splitTaskMentions(
   text: string,
   members: readonly ProjectMember[],
 ): TaskMentionSegment[] {
   if (!text) return [];
-  const labels = [
-    ...new Set(
-      members.map((member) => memberDisplayName(member).trim()).filter((label) => label.length > 0),
-    ),
-  ].sort((left, right) => right.length - left.length);
+  const labels = members.map((member) => memberDisplayName(member).trim()).filter(Boolean);
   if (labels.length === 0) return [{ text, mention: false }];
-
-  const pattern = new RegExp(
-    `(^|[^A-Za-z0-9._%+@-])@(${labels.map(escapeRegExp).join('|')})(?=$|[\\s.,!?;:，。！？；：、)\\]}"'])`,
-    'gi',
-  );
+  const spans = inboxMentionSpans(text, labels);
   const segments: TaskMentionSegment[] = [];
   let cursor = 0;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(text)) !== null) {
-    const prefix = match[1] ?? '';
-    const label = match[2] ?? '';
-    const start = match.index + prefix.length;
-    const end = start + 1 + label.length;
-    if (start > cursor) segments.push({ text: text.slice(cursor, start), mention: false });
-    segments.push({ text: text.slice(start, end), mention: true });
-    cursor = end;
+  for (const span of spans) {
+    if (span.start > cursor)
+      segments.push({ text: text.slice(cursor, span.start), mention: false });
+    segments.push({ text: span.text, mention: true });
+    cursor = span.end;
   }
   if (cursor < text.length) segments.push({ text: text.slice(cursor), mention: false });
   return segments.length > 0 ? segments : [{ text, mention: false }];

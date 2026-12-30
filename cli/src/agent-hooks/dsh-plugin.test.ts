@@ -118,6 +118,7 @@ describe('installDshPlugin', () => {
       apiKey: 'sk_test',
       apiOrigin: 'https://api.provon.dev',
       projectId: 'project_a',
+      packageSpec: '@provon/dsh',
       runner: run,
     });
 

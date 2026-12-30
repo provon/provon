@@ -1,9 +1,7 @@
 import { toast } from 'svelte-sonner';
 import { apiClient } from '$lib/api/browser-client';
 import { patchRule, type CheckRulePatch } from '$lib/api/rules';
-import { enqueueCheckRuleBackfill } from '$lib/api/checks';
 import { defaultCheckRuleConfiguration, type CheckRule } from '@provon/checks/rules/definitions';
-import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
 import { isCheckAdded } from '../rule-roster';
 import { cleanRuleSave, RULE_SAVED_FLASH_MS, type RuleSaveState } from '../rule-save-state';
 import {
@@ -16,23 +14,12 @@ import {
   type RuleEditorState,
 } from './rule-config-draft';
 
-export interface CheckBackfillSubmission {
-  startMs: number;
-  endMs: number;
-  maxConversations: number;
-  rangeLabel: string;
-}
-
 /**
- * Owns the check families' draft editors, serialized saves, add/remove
- * roster membership, and backfill validation. The Rules panel
- * renders the shared RuleCard around a CheckRuleEditor per family.
+ * Owns the check rules' draft editors, serialized saves, and add/remove roster
+ * membership. The Rules panel renders the shared RuleCard around a
+ * CheckRuleEditor per built-in check rule.
  */
-export function createCheckController(
-  projectId: string,
-  initialRules: CheckRule[],
-  modelOptions: GatewayModelOption[],
-) {
+export function createCheckController(projectId: string, initialRules: CheckRule[]) {
   let savedRules = $state<CheckRule[]>(initialRules);
   const editors = $state<Record<string, RuleEditorState>>(createRuleEditors(initialRules));
   let savingRuleIds = $state<Set<string>>(new Set());
@@ -40,11 +27,7 @@ export function createCheckController(
     Object.fromEntries(initialRules.map((rule) => [rule.id, cleanRuleSave()])),
   );
   const savedFlashTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  let backfillRule = $state<CheckRule | null>(null);
 
-  // Session roster membership mirrors guardrails' configured set. It is
-  // initialized from server presence and mutated by explicit Add/Remove;
-  // toggling a switch off never removes a row for the current session.
   let addedIds = $state<Set<string>>(
     new Set(initialRules.filter(isCheckAdded).map((rule) => rule.id)),
   );
@@ -54,7 +37,7 @@ export function createCheckController(
     savedRules
       .filter((rule) => {
         const editor = editors[rule.id];
-        return editor ? Object.keys(validateRuleConfigDraft(editor.draft)).length > 0 : false;
+        return editor ? Object.keys(validateRuleConfigDraft(rule, editor.draft)).length > 0 : false;
       })
       .map((rule) => rule.id),
   );
@@ -84,7 +67,6 @@ export function createCheckController(
     if (saveStates[ruleId]?.phase !== 'saving') setSaveState(ruleId, 'dirty');
   }
 
-  /** Editor input marks that card dirty and arms the shared debounced flush. */
   function handleDraftChange(ruleId: string): void {
     markRuleDirty(ruleId);
     scheduleSave();
@@ -134,7 +116,7 @@ export function createCheckController(
       const editor = editors[rule.id];
       if (!editor) continue;
 
-      if (Object.keys(validateRuleConfigDraft(editor.draft)).length > 0) {
+      if (Object.keys(validateRuleConfigDraft(rule, editor.draft)).length > 0) {
         setSaveState(rule.id, 'error', 'Fix the highlighted fields before saving.');
         continue;
       }
@@ -178,7 +160,6 @@ export function createCheckController(
     scheduleSave(0);
   }
 
-  /** Discard one card's unconfirmed draft and restore its last saved state. */
   function revertRule(ruleId: string): void {
     const rule = savedRules.find((item) => item.id === ruleId);
     if (!rule) return;
@@ -189,12 +170,10 @@ export function createCheckController(
     setSaveState(ruleId, 'clean');
   }
 
-  /** Re-run the save pipeline; the failed card is still dirty. */
   function retryRule(): void {
     flushNow();
   }
 
-  /** Add a built-in family: enable it and surface its card immediately. */
   async function addRule(rule: CheckRule): Promise<void> {
     addedIds = new Set(addedIds).add(rule.id);
     try {
@@ -214,7 +193,6 @@ export function createCheckController(
     }
   }
 
-  /** Remove a family: reset to shipped disabled/default and hide its card. */
   async function removeRule(rule: CheckRule): Promise<void> {
     if (debounceTimer) {
       clearTimeout(debounceTimer);
@@ -224,7 +202,7 @@ export function createCheckController(
     try {
       const result = await patchRule(apiClient.withProject(projectId), rule.id, {
         status: 'disabled',
-        configuration: defaultCheckRuleConfiguration(),
+        configuration: defaultCheckRuleConfiguration(rule.key),
       });
       const updated = result.rule as CheckRule;
       replaceSavedRule(updated);
@@ -235,40 +213,6 @@ export function createCheckController(
       toast.error(`Could not remove ${rule.name}`, {
         description: error instanceof Error ? error.message : undefined,
       });
-    }
-  }
-
-  /** Flush pending edits; return the rule only when it is valid to scan. */
-  async function prepareBackfill(rule: CheckRule): Promise<CheckRule | null> {
-    if (debounceTimer) flushNow();
-    await flushDirtyRules();
-    if (invalidRuleIds.includes(rule.id)) return null;
-    backfillRule = rule;
-    return rule;
-  }
-
-  async function submitBackfill(
-    input: CheckBackfillSubmission,
-    rule: CheckRule | null,
-  ): Promise<void> {
-    const target = rule ?? backfillRule;
-    if (!target) return;
-    try {
-      const result = await enqueueCheckRuleBackfill(apiClient.withProject(projectId), target.id, {
-        startMs: input.startMs,
-        endMs: input.endMs,
-        maxConversations: input.maxConversations,
-      });
-      toast.success('Historical scan queued', {
-        description: result.scheduled
-          ? `Past conversations will be scanned in the background for "${input.rangeLabel.toLowerCase()}" (up to ${result.maxConversations.toLocaleString()}).`
-          : 'This scan request is already queued.',
-      });
-    } catch (error) {
-      toast.error('Failed to queue historical scan', {
-        description: error instanceof Error ? error.message : undefined,
-      });
-      throw error;
     }
   }
 
@@ -294,10 +238,6 @@ export function createCheckController(
     get invalidRuleIds() {
       return invalidRuleIds;
     },
-    get backfillRule() {
-      return backfillRule;
-    },
-    modelOptions,
     scheduleSave,
     flushNow,
     handleDraftChange,
@@ -306,8 +246,6 @@ export function createCheckController(
     handleEnabledChange,
     addRule,
     removeRule,
-    prepareBackfill,
-    submitBackfill,
   };
 }
 

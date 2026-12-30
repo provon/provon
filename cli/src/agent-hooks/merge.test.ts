@@ -80,9 +80,9 @@ describe('hook command ownership', () => {
 
   it('uses the configured desktop shim launcher instead of node + entry', () => {
     const previous = process.env.PROVON_HOOK_LAUNCHER;
-    process.env.PROVON_HOOK_LAUNCHER = '/Users/test/.provon/bin/provon';
+    process.env.PROVON_HOOK_LAUNCHER = '/Users/test-user/.provon/bin/provon';
     try {
-      expect(hookLauncher()).toBe("'/Users/test/.provon/bin/provon'");
+      expect(hookLauncher()).toBe("'/Users/test-user/.provon/bin/provon'");
     } finally {
       if (previous === undefined) delete process.env.PROVON_HOOK_LAUNCHER;
       else process.env.PROVON_HOOK_LAUNCHER = previous;

@@ -11,25 +11,7 @@ import type {
   TaskSourceFolders,
 } from '@provon/tasks/tasks';
 import type { ApiClient } from './client';
-import type { TaskAttentionNotice } from '@provon/tasks/task-attention';
-import type { AttentionNotificationPreferences } from '@provon/tasks/attention-notifications';
-
-export function listTaskAttention(client: ApiClient): Promise<{ items: TaskAttentionNotice[] }> {
-  return client.get('/attention');
-}
-
-export function getAttentionNotificationPreferences(
-  client: ApiClient,
-): Promise<{ preferences: AttentionNotificationPreferences }> {
-  return client.get('/attention-notifications');
-}
-
-export function updateAttentionNotificationPreferences(
-  client: ApiClient,
-  preferences: AttentionNotificationPreferences,
-): Promise<{ preferences: AttentionNotificationPreferences }> {
-  return client.put('/attention-notifications', preferences);
-}
+import type { TraceDetailSubjectWire } from './traces';
 
 export function getTaskSourceFolders(
   client: ApiClient,
@@ -77,6 +59,20 @@ export function listAgentTaskRuns(
   taskId: string,
 ): Promise<{ runs: AgentTaskRun[] }> {
   return client.get<{ runs: AgentTaskRun[] }>(`/tasks/${encodeURIComponent(taskId)}/runs`);
+}
+
+/** One run's run-scoped Trajectory/Tree subject; null when no spans for the run are ingested yet. */
+export function getAgentTaskRunTrace(
+  client: ApiClient,
+  taskId: string,
+  runId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<{ subject: TraceDetailSubjectWire | null }> {
+  return client.get<{ subject: TraceDetailSubjectWire | null }>(
+    `/tasks/${encodeURIComponent(taskId)}/runs/${encodeURIComponent(runId)}/trace`,
+    undefined,
+    { signal: options.signal },
+  );
 }
 
 export function listAgentTaskMessages(
@@ -162,12 +158,19 @@ export function addAgentTaskComment(
   taskId: string,
   body: string,
   images: readonly File[] = [],
+  replyToCommentId: string | null = null,
 ): Promise<{ comment: AgentTaskComment; task: AgentTaskView }> {
   return postTaskMessage<{ comment: AgentTaskComment; task: AgentTaskView }>(
     client,
     `/tasks/${encodeURIComponent(taskId)}/comments`,
-    { body },
-    { body },
+    {
+      body,
+      ...(replyToCommentId ? { reply_to_comment_id: replyToCommentId } : {}),
+    },
+    {
+      body,
+      ...(replyToCommentId ? { reply_to_comment_id: replyToCommentId } : {}),
+    },
     images,
   );
 }

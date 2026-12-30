@@ -177,19 +177,6 @@ export class RulesService {
     return this.getDocument(projectId);
   }
 
-  async putCheckSettings(
-    projectId: string,
-    settings: { scheduling?: Record<string, unknown> },
-  ): Promise<{ scheduling?: Record<string, unknown> }> {
-    const current = (await this.store.getFamilySettings(projectId, CHECKS_OWNER)) ?? {};
-    const next = {
-      ...current,
-      ...(settings.scheduling !== undefined ? { scheduling: settings.scheduling } : {}),
-    };
-    await this.store.putFamilySettings(projectId, CHECKS_OWNER, next);
-    return { scheduling: next.scheduling };
-  }
-
   /** Restores every built-in rule and family setting to its shipped default. */
   async reset(projectId: string): Promise<RulesDocument> {
     const builtin = buildBuiltinRuleSet(projectId, Date.now());

@@ -79,20 +79,6 @@ describe('widget-config', () => {
       expect(w.config.query).toEqual(before);
     },
   );
-  it('preserves a findings severity query when switching to a list', () => {
-    const w = widget();
-    w.config.query = {
-      view: 'findings',
-      shape: 'breakdown',
-      metric: 'open_findings',
-      dimensions: ['severity'],
-      filters: [{ column: 'queue', operator: 'eq', value: 'resolved' }],
-      limit: 8,
-    };
-    const before = structuredClone(w.config.query);
-    setWidgetDisplay(w, 'list');
-    expect(w.config.query).toEqual(before);
-  });
   it('offers lists for every metric but totals only for additive metrics', () => {
     const w = widget();
     expect(compatibleDisplayOptions(w).map((o) => o.value)).toContain('summary');

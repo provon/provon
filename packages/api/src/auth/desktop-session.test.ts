@@ -68,7 +68,7 @@ describe('desktop session issuer', () => {
   it('follows the trusted public request origin like AuthJS for multi-origin lists', async () => {
     const issuer = createDesktopSessionIssuer({
       secret: 'secret',
-      env: { PROVON_WORKBENCH_ORIGINS: 'http://localhost:5173,https://app.provon.dev' },
+      env: { PROVON_WORKBENCH_ORIGINS: 'http://localhost:5173,https://app.example.test' },
       trustHost: true,
       now: () => NOW,
     });
@@ -83,7 +83,7 @@ describe('desktop session issuer', () => {
       new Request('http://internal:8787/v1/auth/user-access/session', {
         method: 'POST',
         headers: {
-          'x-forwarded-host': 'app.provon.dev',
+          'x-forwarded-host': 'app.example.test',
           'x-forwarded-proto': 'https',
         },
       }),

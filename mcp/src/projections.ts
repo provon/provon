@@ -4,14 +4,6 @@ import type {
   ConversationTrajectoryPageRow,
   ConversationTrajectoryTurnRow,
   CheckRuleRow,
-  FindingCausalRelationRow,
-  FindingHandoffRow,
-  FindingListItemRow,
-  FindingOccurrenceRow,
-  FindingReviewHistoryRow,
-  FindingRow,
-  FindingStatsRow,
-  FindingWorkItemRow,
   GuardrailProfileRow,
   GuardrailStatsRow,
   ObservedUserSummaryRow,
@@ -201,73 +193,12 @@ export interface ProjectToolSummary {
   activatedAt: number | null;
 }
 
-export interface FindingWorkItemToolSummary {
-  provider: string;
-  externalKey: string;
-  url: string;
-  status: string;
-  syncStatus: string;
-  lastError: string | null;
-}
-
-export interface FindingHandoffToolSummary {
-  provider: string;
-  status: string;
-  workItemId: string | null;
-  lastError: string | null;
-}
-
-export interface FindingToolSummary {
-  id: string;
-  title: string;
-  summary: string | null;
-  severity: string;
-  score: number;
-  confidence: number;
-  categoryKey: string;
-  categoryLabel: string;
-  stage: string;
-  reviewStatus: string;
-  resolutionStatus: string;
-  dismissalReason: string | null;
-  firstSeenAt: number;
-  lastSeenAt: number;
-  /** Number of distinct conversations in which the Finding was observed. */
-  conversationCount: number;
-  /** Total detection count across all recorded occurrences. */
-  detectionCount: number;
-  handoff: FindingHandoffToolSummary | null;
-  workItem: FindingWorkItemToolSummary | null;
-}
-
-export interface FindingToolDetail extends FindingToolSummary {
-  rootCauseSummary: string | null;
-  suggestedFix: string | null;
-  admissionSource: string;
-  evidenceRefs: unknown[];
-  conversationOccurrences: Array<{
-    conversationId: string;
-    latestTraceId: string | null;
-    detectionCount: number;
-    lastDetectedAt: number | null;
-  }>;
-  reviewHistory: FindingReviewHistoryRow[];
-  causalRelations: FindingCausalRelationRow[];
-  metadata: Record<string, unknown>;
-  createdAt: number;
-  updatedAt: number;
-  reviewedAt: number | null;
-  resolvedAt: number | null;
-  regressedAt: number | null;
-}
-
 export interface CheckRuleToolSummary {
   id: string;
   key: string;
   name: string;
   description: string;
   status: string;
-  categoryKeys: string[];
   configuration?: Record<string, unknown>;
 }
 
@@ -469,19 +400,6 @@ export function projectObservedUserSummary(row: ObservedUserSummaryRow): Observe
   };
 }
 
-export function projectFindingStats(row: FindingStatsRow): FindingStatsRow {
-  return {
-    startMs: row.startMs,
-    endMs: row.endMs,
-    bucketMs: row.bucketMs,
-    buckets: row.buckets.map((bucket) => ({
-      bucketStartMs: bucket.bucketStartMs,
-      findingCount: bucket.findingCount,
-      highSeverityCount: bucket.highSeverityCount,
-    })),
-  };
-}
-
 export function projectGuardrailStats(row: GuardrailStatsRow): GuardrailStatsRow {
   return {
     range: row.range,
@@ -507,56 +425,6 @@ function trajectoryContentKey(traceId: string, spanId: string): string {
   return `${traceId}:${spanId}`;
 }
 
-export function projectFindingSummary(row: FindingListItemRow): FindingToolSummary {
-  return {
-    id: row.id,
-    title: row.title,
-    summary: row.summary,
-    severity: row.severity,
-    score: row.checkScore,
-    confidence: row.checkConfidence,
-    categoryKey: row.categoryKey,
-    categoryLabel: row.categoryLabel,
-    stage: row.stage,
-    reviewStatus: row.reviewStatus,
-    resolutionStatus: row.resolutionStatus,
-    dismissalReason: row.dismissalReason,
-    firstSeenAt: row.firstSeenAt,
-    lastSeenAt: row.lastSeenAt,
-    conversationCount: row.conversationOccurrences.length,
-    detectionCount: row.conversationOccurrences.reduce(
-      (total, occurrence) => total + occurrenceDetectionCount(occurrence),
-      0,
-    ),
-    handoff: projectHandoff(row.handoff),
-    workItem: projectWorkItem(row.workItem),
-  };
-}
-
-export function projectFindingDetail(row: FindingRow): FindingToolDetail {
-  return {
-    ...projectFindingSummary(row),
-    rootCauseSummary: row.rootCauseSummary,
-    suggestedFix: row.suggestedFix,
-    admissionSource: row.admissionSource,
-    evidenceRefs: row.evidence,
-    conversationOccurrences: row.conversationOccurrences.map((occurrence) => ({
-      conversationId: occurrence.conversationId,
-      latestTraceId: occurrence.latestTraceId,
-      detectionCount: occurrenceDetectionCount(occurrence),
-      lastDetectedAt: occurrenceLastDetectedAt(occurrence),
-    })),
-    reviewHistory: row.reviewHistory,
-    causalRelations: row.causalRelations,
-    metadata: row.metadata,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    reviewedAt: row.reviewedAt,
-    resolvedAt: row.resolvedAt,
-    regressedAt: row.regressedAt,
-  };
-}
-
 export function projectCheckRule(
   row: CheckRuleRow,
   includeConfiguration = false,
@@ -567,8 +435,7 @@ export function projectCheckRule(
     name: row.name,
     description: row.description,
     status: row.status,
-    categoryKeys: row.categoryKeys,
-    ...(includeConfiguration && row.configuration ? { configuration: row.configuration } : {}),
+    ...(includeConfiguration ? { configuration: row.configuration } : {}),
   };
 }
 
@@ -586,36 +453,6 @@ export function normalizeTraceStatus(value: string): TraceStatus {
 function boundedPreview(value: string | null): string | null {
   if (value === null || value.length <= TOOL_PREVIEW_MAX_CHARS) return value;
   return `${value.slice(0, TOOL_PREVIEW_MAX_CHARS)}…`;
-}
-
-function projectWorkItem(row: FindingWorkItemRow | null): FindingWorkItemToolSummary | null {
-  if (!row) return null;
-  return {
-    provider: row.provider,
-    externalKey: row.externalKey,
-    url: row.url,
-    status: row.status,
-    syncStatus: row.syncStatus,
-    lastError: row.lastError,
-  };
-}
-
-function projectHandoff(row: FindingHandoffRow | null): FindingHandoffToolSummary | null {
-  if (!row) return null;
-  return {
-    provider: row.provider,
-    status: row.status,
-    workItemId: row.workItemId,
-    lastError: row.lastError,
-  };
-}
-
-function occurrenceDetectionCount(occurrence: FindingOccurrenceRow): number {
-  return occurrence.trimmedDetectionCount + occurrence.detectionTimestamps.length;
-}
-
-function occurrenceLastDetectedAt(occurrence: FindingOccurrenceRow): number | null {
-  return occurrence.detectionTimestamps.at(-1) ?? null;
 }
 
 function boundStrings(value: unknown, maxChars: number): { value: unknown; truncated: boolean } {

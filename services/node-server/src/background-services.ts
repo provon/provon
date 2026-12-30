@@ -1,6 +1,5 @@
 import type { ApiRuntime } from './api-runtime.js';
 import { TelemetryMeteringRecorder } from '@provon/api/bindings/telemetry-metering';
-import { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
 import type { WarehouseUsageRecorder } from '@provon/api/bindings/warehouse-usage-recorder';
 import type { AnalysisStores } from '@provon/api/host-adapters/store-adapters';
 import {
@@ -19,9 +18,6 @@ import {
   startMetaStoreMaintenanceLoop,
   startUsageReceiptMaintenanceLoop,
 } from './background/maintenance.js';
-import { startChecksLoop, startFindingWorkItemSyncLoop } from './background/analysis.js';
-import { startWebhookDeliveryLoop } from './background/webhooks.js';
-import { createOpenTelemetryJobObserver } from './background/scheduler/job-telemetry.js';
 import type { PeriodicTaskHandle } from './background/scheduler/periodic-task.js';
 import { createDuckDBDataRetentionRunner } from './background/telemetry-retention.js';
 import type { ServerConfig } from './config/environment.js';
@@ -59,20 +55,7 @@ export function createBackgroundServices(
   const projectActivationStore = projectActivationStoreBase
     ? memoizeProjectActivation(projectActivationStoreBase)
     : undefined;
-  const jobObserver = createOpenTelemetryJobObserver();
   const coordinatorLease = opts.coordinatorLease;
-  const checks = {
-    ...(opts.runtime.checkRuleService ? { checkRuleService: opts.runtime.checkRuleService } : {}),
-  };
-  const guardrailFindingRecorder =
-    opts.analysisStores.ruleStore && opts.analysisStores.findingStore
-      ? new GuardrailFindingRecorder({
-          ruleStore: opts.analysisStores.ruleStore,
-          findingStore: opts.analysisStores.findingStore,
-          spanReader: opts.runtime.observability.traceStore,
-        })
-      : undefined;
-
   const memoryRecorder = opts.runtime.memoryExtractionRecorder;
 
   let dataRetentionLoop: PeriodicTaskHandle | null = null;
@@ -82,10 +65,7 @@ export function createBackgroundServices(
   let traceSummaryMaterializationLoop: PeriodicTaskHandle | null = null;
   let usageReceiptMaintenanceLoop: PeriodicTaskHandle | null = null;
   let gatewayUsageStaleReservationLoop: PeriodicTaskHandle | null = null;
-  let findingWorkItemSyncLoop: PeriodicTaskHandle | null = null;
-  let checksLoop: PeriodicTaskHandle | null = null;
   let metaStoreMaintenanceLoop: PeriodicTaskHandle | null = null;
-  let webhookDeliveryLoop: PeriodicTaskHandle | null = null;
 
   return {
     async start() {
@@ -159,8 +139,6 @@ export function createBackgroundServices(
                 traceSummaryMaterializationQueue: opts.runtime.traceSummaryMaterializationQueue,
               }
             : {}),
-          ...checks,
-          ...(guardrailFindingRecorder ? { guardrailFindingRecorder } : {}),
           ...(memoryRecorder ? { memoryExtractionRecorder: memoryRecorder } : {}),
         },
         opts.config.background.traceSummaryMaterialization,
@@ -175,32 +153,6 @@ export function createBackgroundServices(
           ? { gatewayUsageMaintenance: opts.runtime.gatewayUsageMaintenance }
           : {}),
       });
-      findingWorkItemSyncLoop = startFindingWorkItemSyncLoop(
-        {
-          ...(opts.runtime.findingWorkItemSyncService
-            ? { service: opts.runtime.findingWorkItemSyncService }
-            : {}),
-          ...(opts.analysisStores.systemWorkspaceCatalog
-            ? { workspaceCatalog: opts.analysisStores.systemWorkspaceCatalog }
-            : {}),
-        },
-        opts.config.background.findingWorkItemSync,
-        coordinatorLease(
-          'finding-work-item-sync',
-          opts.config.background.findingWorkItemSync.intervalMs,
-        ),
-      );
-      checksLoop = startChecksLoop(
-        opts.runtime.checkRuleProcessor,
-        opts.resources.stateBackends.conversationCheckTasks,
-        opts.config.background.checks,
-        jobObserver,
-      );
-      webhookDeliveryLoop = startWebhookDeliveryLoop(
-        opts.runtime.webhookDeliveryProcessor,
-        opts.config.background.webhookDelivery,
-        coordinatorLease('webhook-delivery', opts.config.background.webhookDelivery.intervalMs),
-      );
       metaStoreMaintenanceLoop = startMetaStoreMaintenanceLoop(
         opts.databases.metaDb,
         opts.config.background.metaStoreMaintenance,
@@ -228,10 +180,7 @@ export function createBackgroundServices(
         traceSummaryMaterializationLoop,
         usageReceiptMaintenanceLoop,
         gatewayUsageStaleReservationLoop,
-        findingWorkItemSyncLoop,
-        checksLoop,
         metaStoreMaintenanceLoop,
-        webhookDeliveryLoop,
       ]),
   };
 }

@@ -14,7 +14,6 @@ describe('Demo telemetry projection', () => {
     expect(plan.payloads).toBeLessThan(plan.traces);
     expect(plan.traceIdSample.length).toBeLessThanOrEqual(12);
     expect(new Set(plan.traceIdSample).size).toBe(plan.traceIdSample.length);
-    expect(plan.findings.status).toBe('pending-readback');
   });
 
   it('keeps the Demo telemetry plan inside the Demo profile guard', () => {

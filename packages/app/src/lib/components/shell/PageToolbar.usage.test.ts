@@ -7,7 +7,6 @@ const productModulesDir = resolve(pageComponentsDir, '../../../workbench/product
 
 const toolbarViews = {
   traces: resolve(productModulesDir, 'observability/components/TraceExplorerList.svelte'),
-  findings: resolve(productModulesDir, 'findings/routes/projects/[projectId]/findings/page.svelte'),
   dashboard: resolve(
     pageComponentsDir,
     '../../../workbench/product-modules/dashboard/components/DashboardToolbar.svelte',
@@ -29,16 +28,11 @@ const rulesPanelSource = readFileSync(
   resolve(productModulesDir, 'rules/RulesPanel.svelte'),
   'utf8',
 );
-const findingsPageSource = readFileSync(
-  resolve(productModulesDir, 'findings/routes/projects/[projectId]/findings/page.svelte'),
-  'utf8',
-);
 
 // Views whose leading cluster carries preset-view tabs directly in the
 // page; those tabs must live inside a ToolbarScrollTrack so they scroll
 // instead of wrapping.
 const tabbedViews = {
-  findings: resolve(productModulesDir, 'findings/routes/projects/[projectId]/findings/page.svelte'),
   dashboard: resolve(
     pageComponentsDir,
     '../../../workbench/product-modules/dashboard/components/DashboardToolbar.svelte',
@@ -66,10 +60,6 @@ describe('PageToolbar reusable page toolbar', () => {
   // Views whose time-range selector is pinned at the front of the right
   // action cluster rather than leading the left cluster.
   const timeRangeViews = {
-    findings: resolve(
-      productModulesDir,
-      'findings/routes/projects/[projectId]/findings/page.svelte',
-    ),
     dashboard: resolve(
       pageComponentsDir,
       '../../../workbench/product-modules/dashboard/components/DashboardToolbar.svelte',
@@ -171,19 +161,6 @@ describe('PageToolbar reusable page toolbar', () => {
       expect(rulesPanelSource).toContain('<PageToolbar');
       expect(toolbarSource).toContain('toolbar-bar');
     });
-
-    it('links Findings rule configuration to the unified Rules checks filter', () => {
-      expect(findingsPageSource).toContain(
-        "workspaceProjectRoutes.rules(data.projectId, { family: 'checks' })",
-      );
-      expect(findingsPageSource).toContain('Configure rules');
-      expect(findingsPageSource).not.toContain('CheckRulesDrawer');
-      const trackersSource = readFileSync(
-        resolve(productModulesDir, 'findings/components/IssueTrackerPopover.svelte'),
-        'utf8',
-      );
-      expect(trackersSource).toContain('label="Trackers"');
-    });
   });
 });
 
@@ -200,7 +177,6 @@ describe('shared chrome-row band', () => {
 
   for (const [name, path] of Object.entries({
     dashboard: toolbarViews.dashboard,
-    findings: toolbarViews.findings,
   })) {
     it(`${name} opts its top-level toolbar into the chrome row`, () => {
       const source = readFileSync(path, 'utf8');

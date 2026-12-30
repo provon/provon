@@ -39,8 +39,8 @@ describe('runner state paths', () => {
   });
 
   it('falls back to the XDG config directory', () => {
-    const paths = runnerPaths({ XDG_CONFIG_HOME: '/home/me/.config' });
-    expect(paths.dir).toBe('/home/me/.config/provon/runner');
+    const paths = runnerPaths({ XDG_CONFIG_HOME: '/home/test-user/.config' });
+    expect(paths.dir).toBe('/home/test-user/.config/provon/runner');
   });
 });
 

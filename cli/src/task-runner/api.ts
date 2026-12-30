@@ -51,9 +51,9 @@ export interface CreatedProjectKey {
 
 /**
  * HTTP client used by the runner. Every call carries the runner's own
- * project API key (`tasks:run`, plus `guard:invoke` and `telemetry:ingest` for
- * the agent's in-process Provon plugin) except key provisioning, which uses the
- * profile's user credential once.
+ * project API key (`tasks:run`, plus `guard:invoke`, `telemetry:ingest`,
+ * `memory:read`, and `checks:read` for the agent's Provon integration) except
+ * key provisioning, which uses the profile's user credential once.
  */
 export class RunnerApi {
   private readonly baseUrl: string;
@@ -189,9 +189,17 @@ export class RunnerApi {
     projectId: string,
     runnerId: string,
     runId: string,
+    checkpoint?: Record<string, unknown>,
   ): Promise<RunnerRunResponse> {
     return this.request('POST', this.runPath(projectId, runnerId, runId, 'cancel-ack'), token, {
-      json: {},
+      json: checkpoint ? { result: checkpoint } : {},
+    });
+  }
+
+  /** Enabled project check rules rendered as session context for the agent. */
+  getCheckContext(token: string, projectId: string): Promise<{ context?: string | null }> {
+    return this.request('GET', this.projectPath(projectId, '/checks/context'), token, {
+      signal: AbortSignal.timeout(3_000),
     });
   }
 

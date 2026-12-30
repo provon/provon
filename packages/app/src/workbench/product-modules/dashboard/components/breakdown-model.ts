@@ -22,14 +22,6 @@ export interface BreakdownItem {
   source: Record<string, unknown>;
 }
 
-const severityLabels: Record<string, string> = {
-  critical: 'Critical',
-  high: 'High',
-  medium: 'Medium',
-  low: 'Low',
-  info: 'Info',
-};
-
 /** Query-result projection shared by summaries and lists. No query rewriting. */
 export function createBreakdownItems(
   widget: QueryWidgetDefinition,
@@ -49,20 +41,15 @@ export function createBreakdownItems(
         ? NaN
         : Number(source.metric_value);
     const value = Number.isFinite(numeric) ? numeric : null;
-    const finding = widget.config.query.view === 'findings' && dimension === 'finding';
     const severity = String(source.severity ?? '');
-    const label = String(
-      source.title ??
-        source.label ??
-        (dimension === 'severity' ? (severityLabels[key] ?? key) : key),
-    );
+    const label = String(source.title ?? source.label ?? key);
     return {
       key: `${key}:${index}`,
-      label: dimension === 'severity' ? (severityLabels[label] ?? label) : label,
-      metaLabel: finding ? (severityLabels[severity] ?? severity) : '',
+      label,
+      metaLabel: '',
       value,
       formattedValue: value === null ? '—' : formatValue(value, widget.config.query.metric),
-      valueLabel: finding ? `${value ?? '—'} ${value === 1 ? 'session' : 'sessions'}` : '',
+      valueLabel: '',
       tone: breakdownTone(dimension === 'severity' ? key : severity || key),
       source,
     };

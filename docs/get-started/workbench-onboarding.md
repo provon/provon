@@ -1,5 +1,5 @@
 ---
-description: The three-step Workbench onboarding — Workspace, Connect, Rule — and how each maps to the Quickstart, traces, and Findings.
+description: The three-step Workbench onboarding — Workspace, Connect, Rule — and how each maps to the Quickstart and traces.
 updated: 2026-12-24
 ---
 
@@ -12,7 +12,7 @@ verify the baseline rules already protecting the project. Each step maps to the
 ```mermaid
 flowchart LR
   W["1 · Workspace<br/>org + project + key"] --> C["2 · Connect<br/>hooks/SDK/DSH"]
-  C --> R["3 · Rule<br/>verify baseline rules"] --> L["Guard loop live<br/>Tasks + Findings"]
+  C --> R["3 · Rule<br/>verify baseline rules"] --> L["Guard loop live<br/>Tasks + Memory"]
   L -->|"settled"| M["Memories"]
 ```
 
@@ -22,7 +22,7 @@ self-hosted — run the installer and open the Workbench URL from the logs
 
 ## Step 1 — Workspace
 
-Create an organization (members, roles, name, slug) and a project (traces, Findings, Rules).
+Create an organization (members, roles, name, slug) and a project (traces, tasks, Rules).
 Placeholder names are renameable in **Organization/Project settings**. Provon then generates a
 project API key — copy it immediately; shown only once. Returning to the Workspace step prefills
 the current names, and the Connect step can create a replacement key if the one-time secret is lost.
@@ -67,8 +67,8 @@ Every new project starts with two deterministic protections enabled — no model
 
 **Run check** dry-runs one built-in tool-call sample per protection against the project's saved
 rules. When both samples are blocked, the step switches to its completion state — **Your guard loop
-is live** (or **Your guardrails are ready** until the first traffic) — with the **Tasks** and
-**Findings** entry points and **Open workspace**. Edit, disable, or extend every rule in
+is live** (or **Your guardrails are ready** until the first traffic) — with the **Tasks** entry
+point and **Open workspace**. Edit, disable, or extend every rule in
 **Settings → Rules → Guardrails**.
 
 ## Guard loop
@@ -76,10 +76,10 @@ is live** (or **Your guardrails are ready** until the first traffic) — with th
 - **Tasks** — each run shows its trajectory and guard matches; hook/DSH runs record every evaluation
   including blocks as spans with the fired rule, and SDK callers receive the decision and ingest the
   matching span.
-- **Findings** — checks cluster repeated same-kind issues into one Finding with occurrence
-  count. Automatic check runs after settled conversations; run it on the latest conversation
-  with `provon findings discover` ([CLI](../cli/findings.md)). Settled traces can also yield durable
-  [memories](../memory/index.md), injected via [injection](../memory/injection.md).
+- **Checks** — enabled check rules are injected into agent sessions and task prompts; the agent
+  decides which rules fit its task and checks its own work ([CLI](../cli/check.md)). Settled
+  conversations can also yield durable [memories](../memory/index.md), injected via
+  [injection](../memory/injection.md).
 
 ## Success check
 
@@ -95,14 +95,12 @@ is live** (or **Your guardrails are ready** until the first traffic) — with th
 | -------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Baseline check **allowed** | Rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Settings → Rules → Guardrails**    |
 | No trace after Connect     | Not flushed or wrong key    | Re-run one request; verify key/project — [checklist](./troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
-| Tracker menu missing       | Connector not configured    | Enable token/OAuth — [repair failure](./troubleshooting.md#create-repair-issue-fails)                         |
 | Local CLI can't reach app  | `PROVON_API_URL` wrong      | Managed origin with no `/v1`; see [Install](./install.md)                                                     |
 
 ## After onboarding
 
 1. **Tasks** — open a task to inspect its run trajectory and guard matches.
 2. **Settings → Rules → Guardrails** — add model-backed checks or Log-only shadow review.
-3. **Settings → Rules → Checks** — [tune check rules](../checks/rules.md) for automatic analysis.
-4. **Findings** — confirm/dismiss/handoff; link GitHub, GitLab, Linear, Jira from the tracker menu.
+3. **Settings → Rules → Checks** — [tune check rules](../checks/rules.md) delivered to agents.
 
-Next: the [Quickstart](./quickstart.md) or the [repair loop](../findings/repair-handoff.md).
+Next: the [Quickstart](./quickstart.md) or [Memory](../memory/index.md).

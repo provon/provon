@@ -144,8 +144,8 @@ export interface GuardrailModelStackEntry {
 
 /**
  * Distinct models actually used by *active* model-backed checks, in rule
- * order. The header Models chip mirrors the Findings Trackers avatar stack:
- * it must show the concrete checker models rather than every catalog option.
+ * order. The header Models chip shows the concrete checker models rather
+ * than every catalog option.
  * Unresolved (e.g. manifests not loaded) references are retained so the stack
  * never collapses to an empty glyph on a failed read; the component falls
  * back to a generic icon for empty `iconHref`.

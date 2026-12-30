@@ -20,9 +20,9 @@ flowchart LR
 
 ### Keep whole conversations, not random traces
 
-Checks read ordered conversation trajectories. Independent per-trace sampling can retain one
-turn while dropping the earlier goal, failed tool result, or final answer. For projects using
-check rules:
+Conversation memory extraction and trace inspection read ordered conversation trajectories.
+Independent per-trace sampling can retain one turn while dropping the earlier goal, failed tool
+result, or final answer. For projects using these features:
 
 - prefer full capture while validating instrumentation;
 - make one deterministic keep/drop decision per conversation and apply it to **every** trace;
@@ -39,8 +39,8 @@ Model request retention is composed from two owned settings slices:
 - **Global scope and check signals** live in `observability.traceCapture` — the master `mode`
   plus generic check filters (recovery, latency, cost, tokens, status, error category), updated
   through `POST /v1/projects/:projectId/gateway/observability`.
-- **Per-rule hits** always stay in the retained request/conversation trace; every enabled Guardrail or
-  check rule additionally publishes confirmed hits as Findings. Rules are configured in Workbench
+- **Per-rule hits** always stay in the retained request/conversation trace; guardrail hits remain
+  trace evidence only. Rules are configured in Workbench
   **Settings → Rules** and saved through `PATCH /v1/projects/:projectId/rules/:ruleId`. Supporting-evidence
   toggles (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) are family settings
   saved via `PUT /v1/projects/:projectId/rules/family-settings/guardrails` (the compatible
@@ -104,20 +104,16 @@ investigation, not conversation-consistent sampling and can drop healthy/earlier
 
 ### What `filtered` keeps
 
-- **Per-rule hits always stay and publish Findings.** Guardrail Rules emit a deterministic
-  `safety-policy-block` Finding from the structured `provon.guard.match` event after materialization,
-  tagged `metadata.source = "guardrail-rule"` with rule id, action, evidence location — for every
-  decision (`block`, `ask`, `audit`, `transform`), entry-point agnostic (gateway/hook/SDK/DSH emit the
-  same events). The runtime projects enabled rule ids into a `decision_rule` filter matched against
-  `provon.guard.plugin.id`.
-- **Check rules** publish reviewed detections; the analysis run is itself trace telemetry.
-  Candidates on traces already owned by a guardrail Rule are suppressed to avoid double reporting.
+- **Per-rule hits always stay as trace evidence.** Every guardrail decision (`block`, `ask`, `audit`,
+  `transform`) is recorded from the structured `provon.guard.match` event, entry-point agnostic
+  (gateway/hook/SDK/DSH emit the same events). The runtime projects enabled rule ids into a
+  `decision_rule` filter matched against `provon.guard.plugin.id`.
 - **Supporting flags** (defaults on, endpoints above): `includeFailed` keeps failed exchanges
   (`>= 400` or upstream error); `includeModelReviews` attaches semantic-checker, action-authorization,
   and output-guardrail reviews as child spans of the retained request. Both project at runtime into a
   `failed_response` filter and the review-span switch, not the stored slice. Set
   `includeModelReviews: false` to omit reviewers; reviews with no retained source request aren't
-  written as traces (background checks reviews live on check-run telemetry).
+  written as traces.
 
 ### Generic check filters
 
@@ -216,8 +212,7 @@ production key in examples or browser code; rotate project keys independently of
 - [ ] Context survives service and queue boundaries; every agent span has a participant id.
 - [ ] Exporters batch, retry with `Retry-After`, and flush on exit.
 - [ ] Errors set status + `error.type`; private content redacted; payload sizes bounded.
-- [ ] Payload and data retention configured; one known failure stays checkable end to end.
-- [ ] One healthy run produces no false Finding.
+- [ ] Payload and data retention configured; one known failure stays explainable end to end.
 
 ## Limitations
 

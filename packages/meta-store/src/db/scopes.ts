@@ -1,13 +1,7 @@
 import { type SqliteDatabase } from './sqlite-database.js';
 import * as tasksSchema from '../schema/tasks.js';
-import * as checkBackfillSchema from '../schema/check-backfills.js';
 import * as authSchema from '../schema/auth.js';
 import * as backgroundCoordinatorSchema from '../schema/background-coordinator.js';
-import * as findingWorkItemsSchema from '../schema/finding-work-items.js';
-import * as findingsSchema from '../schema/findings.js';
-import * as findingConversationsSchema from '../schema/finding-conversations.js';
-import * as findingObservationRelationsSchema from '../schema/finding-observation-relations.js';
-import * as findingReviewHistorySchema from '../schema/finding-review-history.js';
 import * as gatewayProviderKeysSchema from '../schema/gateway-provider-keys.js';
 import * as gatewayUsageLimitsSchema from '../schema/gateway-usage-limits.js';
 import * as mcpSchema from '../schema/mcp.js';
@@ -20,7 +14,6 @@ import * as questionsSchema from '../schema/questions.js';
 import * as rulesSchema from '../schema/rules.js';
 import * as memorySchema from '../schema/memory.js';
 import * as tenancySchema from '../schema/tenancy.js';
-import * as webhooksSchema from '../schema/webhooks.js';
 
 /**
  * Per-domain database scopes.
@@ -55,14 +48,6 @@ const tenancyScope = { ...tenancySchema };
 export const backgroundCoordinatorScope = { ...backgroundCoordinatorSchema };
 export const authScope = { ...authSchema, ...tenancyScope };
 export const dashboardScope = { ...tenancyScope };
-export const findingsScope = {
-  ...checkBackfillSchema,
-  ...findingsSchema,
-  ...findingConversationsSchema,
-  ...findingObservationRelationsSchema,
-  ...findingReviewHistorySchema,
-  ...findingWorkItemsSchema,
-};
 export const gatewayScope = {
   ...gatewayProviderKeysSchema,
   ...gatewayUsageLimitsSchema,
@@ -80,13 +65,11 @@ export const tasksScope = { ...tasksSchema };
 export const questionsScope = { ...questionsSchema };
 export const rulesScope = { ...rulesSchema };
 export const memoryScope = { ...memorySchema };
-export const webhooksScope = { ...webhooksSchema, ...tenancyScope };
 export const workspaceScope = { ...tenancyScope };
 
 export type BackgroundCoordinatorDb = SqliteDatabase<typeof backgroundCoordinatorScope>;
 export type AuthDb = SqliteDatabase<typeof authScope>;
 export type DashboardDb = SqliteDatabase<typeof dashboardScope>;
-export type FindingsDb = SqliteDatabase<typeof findingsScope>;
 export type GatewayDb = SqliteDatabase<typeof gatewayScope>;
 export type ConnectorsDb = SqliteDatabase<typeof integrationsScope>;
 export type McpDb = SqliteDatabase<typeof mcpScope>;
@@ -97,5 +80,4 @@ export type TasksDb = SqliteDatabase<typeof tasksScope>;
 export type QuestionsDb = SqliteDatabase<typeof questionsScope>;
 export type RulesDb = SqliteDatabase<typeof rulesScope>;
 export type MemoryDb = SqliteDatabase<typeof memoryScope>;
-export type WebhooksDb = SqliteDatabase<typeof webhooksScope>;
 export type WorkspaceDb = SqliteDatabase<typeof workspaceScope>;

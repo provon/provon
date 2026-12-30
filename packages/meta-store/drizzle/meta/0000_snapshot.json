@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0feed200-f6e1-4027-94b7-a9465e540c5a",
+  "id": "a92f1e61-2593-46a8-a699-4d57dc9d0f74",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "background_coordinator_leases": {
@@ -114,6 +114,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'[]'"
+        },
+        "reply_to_comment_id": {
+          "name": "reply_to_comment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",
@@ -426,8 +433,15 @@
           "notNull": true,
           "autoincrement": false
         },
-        "resume_session_id": {
-          "name": "resume_session_id",
+        "resume_agent_session_id": {
+          "name": "resume_agent_session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "agent_session_id": {
+          "name": "agent_session_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -684,89 +698,21 @@
           "isUnique": false
         }
       },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "agent_tasks_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "agent_tasks_project_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "project_attention_notifications": {
-      "name": "project_attention_notifications",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'mine'"
-        },
-        "kinds": {
-          "name": "kinds",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "system": {
-          "name": "system",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
       "foreignKeys": {
-        "project_attention_notifications_project_id_projects_id_fk": {
-          "name": "project_attention_notifications_project_id_projects_id_fk",
-          "tableFrom": "project_attention_notifications",
+        "agent_tasks_project_id_projects_id_fk": {
+          "name": "agent_tasks_project_id_projects_id_fk",
+          "tableFrom": "agent_tasks",
           "tableTo": "projects",
           "columnsFrom": ["project_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
-        },
-        "project_attention_notifications_user_id_users_id_fk": {
-          "name": "project_attention_notifications_user_id_users_id_fk",
-          "tableFrom": "project_attention_notifications",
-          "tableTo": "users",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
         }
       },
       "compositePrimaryKeys": {
-        "project_attention_notifications_project_id_user_id_pk": {
-          "columns": ["project_id", "user_id"],
-          "name": "project_attention_notifications_project_id_user_id_pk"
+        "agent_tasks_project_id_id_pk": {
+          "columns": ["project_id", "id"],
+          "name": "agent_tasks_project_id_id_pk"
         }
       },
       "uniqueConstraints": {},
@@ -951,6 +897,304 @@
         "task_runners_project_id_id_pk": {
           "columns": ["project_id", "id"],
           "name": "task_runners_project_id_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "project_inbox_activities": {
+      "name": "project_inbox_activities",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "recipient_user_id": {
+          "name": "recipient_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "comment_id": {
+          "name": "comment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "actor_type": {
+          "name": "actor_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "excerpt": {
+          "name": "excerpt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_project_inbox_activities_recipient": {
+          "name": "idx_project_inbox_activities_recipient",
+          "columns": ["project_id", "recipient_user_id", "created_at"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "project_inbox_activities_project_id_projects_id_fk": {
+          "name": "project_inbox_activities_project_id_projects_id_fk",
+          "tableFrom": "project_inbox_activities",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "project_inbox_activities_recipient_user_id_users_id_fk": {
+          "name": "project_inbox_activities_recipient_user_id_users_id_fk",
+          "tableFrom": "project_inbox_activities",
+          "tableTo": "users",
+          "columnsFrom": ["recipient_user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "project_inbox_activities_project_id_task_id_agent_tasks_project_id_id_fk": {
+          "name": "project_inbox_activities_project_id_task_id_agent_tasks_project_id_id_fk",
+          "tableFrom": "project_inbox_activities",
+          "tableTo": "agent_tasks",
+          "columnsFrom": ["project_id", "task_id"],
+          "columnsTo": ["project_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "project_inbox_activities_project_id_comment_id_agent_task_comments_project_id_id_fk": {
+          "name": "project_inbox_activities_project_id_comment_id_agent_task_comments_project_id_id_fk",
+          "tableFrom": "project_inbox_activities",
+          "tableTo": "agent_task_comments",
+          "columnsFrom": ["project_id", "comment_id"],
+          "columnsTo": ["project_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "project_inbox_activities_project_id_task_id_recipient_user_id_pk": {
+          "columns": ["project_id", "task_id", "recipient_user_id"],
+          "name": "project_inbox_activities_project_id_task_id_recipient_user_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "project_inbox_notifications": {
+      "name": "project_inbox_notifications",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'mine'"
+        },
+        "kinds": {
+          "name": "kinds",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "system": {
+          "name": "system",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "project_inbox_notifications_project_id_projects_id_fk": {
+          "name": "project_inbox_notifications_project_id_projects_id_fk",
+          "tableFrom": "project_inbox_notifications",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "project_inbox_notifications_user_id_users_id_fk": {
+          "name": "project_inbox_notifications_user_id_users_id_fk",
+          "tableFrom": "project_inbox_notifications",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "project_inbox_notifications_project_id_user_id_pk": {
+          "columns": ["project_id", "user_id"],
+          "name": "project_inbox_notifications_project_id_user_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "project_inbox_states": {
+      "name": "project_inbox_states",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "read_item_id": {
+          "name": "read_item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "archived_item_id": {
+          "name": "archived_item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "snoozed_item_id": {
+          "name": "snoozed_item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "snoozed_until": {
+          "name": "snoozed_until",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "project_inbox_states_project_id_projects_id_fk": {
+          "name": "project_inbox_states_project_id_projects_id_fk",
+          "tableFrom": "project_inbox_states",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "project_inbox_states_user_id_users_id_fk": {
+          "name": "project_inbox_states_user_id_users_id_fk",
+          "tableFrom": "project_inbox_states",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "project_inbox_states_project_id_task_id_agent_tasks_project_id_id_fk": {
+          "name": "project_inbox_states_project_id_task_id_agent_tasks_project_id_id_fk",
+          "tableFrom": "project_inbox_states",
+          "tableTo": "agent_tasks",
+          "columnsFrom": ["project_id", "task_id"],
+          "columnsTo": ["project_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "project_inbox_states_project_id_user_id_task_id_pk": {
+          "columns": ["project_id", "user_id", "task_id"],
+          "name": "project_inbox_states_project_id_user_id_task_id_pk"
         }
       },
       "uniqueConstraints": {},
@@ -3005,1138 +3249,6 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
-    },
-    "check_backfills": {
-      "name": "check_backfills",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "rule_id": {
-          "name": "rule_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "start_ms": {
-          "name": "start_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "end_ms": {
-          "name": "end_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "max_conversations": {
-          "name": "max_conversations",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'queued'"
-        },
-        "scanned_conversations": {
-          "name": "scanned_conversations",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "runs_created": {
-          "name": "runs_created",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "page": {
-          "name": "page",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "error_message": {
-          "name": "error_message",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "idx_check_backfills_target": {
-          "name": "idx_check_backfills_target",
-          "columns": ["project_id", "rule_id", "created_at"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "check_backfills_project_id_projects_id_fk": {
-          "name": "check_backfills_project_id_projects_id_fk",
-          "tableFrom": "check_backfills",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "check_backfills_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "check_backfills_project_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "check_backfills_status_check": {
-          "name": "check_backfills_status_check",
-          "value": "\"check_backfills\".\"status\" in ('queued', 'running', 'completed', 'failed')"
-        }
-      }
-    },
-    "findings": {
-      "name": "findings",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "cluster_fingerprint": {
-          "name": "cluster_fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "fingerprint_version": {
-          "name": "fingerprint_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "summary": {
-          "name": "summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "root_cause_summary": {
-          "name": "root_cause_summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "suggested_fix": {
-          "name": "suggested_fix",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "evidence_json": {
-          "name": "evidence_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "confidence": {
-          "name": "confidence",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "metadata_json": {
-          "name": "metadata_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{}'"
-        },
-        "severity": {
-          "name": "severity",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "score": {
-          "name": "score",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "regression_priority": {
-          "name": "regression_priority",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "severity_rank": {
-          "name": "severity_rank",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "impact_count": {
-          "name": "impact_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "update_revision": {
-          "name": "update_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "stage": {
-          "name": "stage",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "category_key": {
-          "name": "category_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "admission_source": {
-          "name": "admission_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "review_status": {
-          "name": "review_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'unreviewed'"
-        },
-        "dismissal_reason": {
-          "name": "dismissal_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "resolution_status": {
-          "name": "resolution_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'unresolved'"
-        },
-        "first_seen_at": {
-          "name": "first_seen_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "last_seen_at": {
-          "name": "last_seen_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "check_anchor_json": {
-          "name": "check_anchor_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "evidence_window_json": {
-          "name": "evidence_window_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "analysis_revision": {
-          "name": "analysis_revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "evidence_snapshot_revision": {
-          "name": "evidence_snapshot_revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "evidence_through_ms": {
-          "name": "evidence_through_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reviewed_at": {
-          "name": "reviewed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "resolved_at": {
-          "name": "resolved_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "regressed_at": {
-          "name": "regressed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "idx_findings_project_queue_rank": {
-          "name": "idx_findings_project_queue_rank",
-          "columns": [
-            "project_id",
-            "regression_priority",
-            "severity_rank",
-            "impact_count",
-            "last_seen_at",
-            "id"
-          ],
-          "isUnique": false
-        },
-        "idx_findings_project_lifecycle": {
-          "name": "idx_findings_project_lifecycle",
-          "columns": ["project_id", "review_status", "resolution_status", "last_seen_at"],
-          "isUnique": false
-        },
-        "idx_findings_project_stage": {
-          "name": "idx_findings_project_stage",
-          "columns": ["project_id", "stage", "last_seen_at"],
-          "isUnique": false
-        },
-        "idx_findings_project_category_key": {
-          "name": "idx_findings_project_category_key",
-          "columns": ["project_id", "category_key", "last_seen_at"],
-          "isUnique": false
-        },
-        "findings_project_cluster_fingerprint_unique": {
-          "name": "findings_project_cluster_fingerprint_unique",
-          "columns": ["project_id", "cluster_fingerprint"],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "findings_project_id_projects_id_fk": {
-          "name": "findings_project_id_projects_id_fk",
-          "tableFrom": "findings",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "findings_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "findings_project_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "findings_review_status_check": {
-          "name": "findings_review_status_check",
-          "value": "\"findings\".\"review_status\" in ('unreviewed', 'confirmed', 'dismissed')"
-        },
-        "findings_resolution_status_check": {
-          "name": "findings_resolution_status_check",
-          "value": "\"findings\".\"resolution_status\" in ('unresolved', 'awaiting_verification', 'resolved', 'regressed')"
-        },
-        "findings_severity_check": {
-          "name": "findings_severity_check",
-          "value": "\"findings\".\"severity\" in ('critical', 'high', 'medium', 'low', 'info')"
-        },
-        "findings_evidence_through_check": {
-          "name": "findings_evidence_through_check",
-          "value": "\"findings\".\"evidence_through_ms\" >= 0"
-        },
-        "findings_admission_source_check": {
-          "name": "findings_admission_source_check",
-          "value": "\"findings\".\"admission_source\" in ('deterministic', 'model')"
-        }
-      }
-    },
-    "finding_conversations": {
-      "name": "finding_conversations",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "finding_id": {
-          "name": "finding_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "latest_trace_id": {
-          "name": "latest_trace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "detection_timestamps_json": {
-          "name": "detection_timestamps_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "trimmed_detection_count": {
-          "name": "trimmed_detection_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "last_detected_at": {
-          "name": "last_detected_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "idx_finding_conversations_recent": {
-          "name": "idx_finding_conversations_recent",
-          "columns": ["project_id", "finding_id", "last_detected_at"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "finding_conversations_project_id_finding_id_findings_project_id_id_fk": {
-          "name": "finding_conversations_project_id_finding_id_findings_project_id_id_fk",
-          "tableFrom": "finding_conversations",
-          "tableTo": "findings",
-          "columnsFrom": ["project_id", "finding_id"],
-          "columnsTo": ["project_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finding_conversations_project_id_finding_id_conversation_id_pk": {
-          "columns": ["project_id", "finding_id", "conversation_id"],
-          "name": "finding_conversations_project_id_finding_id_conversation_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "finding_observation_relations": {
-      "name": "finding_observation_relations",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "analysis_revision": {
-          "name": "analysis_revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "root_finding_id": {
-          "name": "root_finding_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "symptom_finding_id": {
-          "name": "symptom_finding_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "root_observation_fingerprint": {
-          "name": "root_observation_fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "symptom_observation_fingerprint": {
-          "name": "symptom_observation_fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "confidence": {
-          "name": "confidence",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "idx_finding_observation_relations_root": {
-          "name": "idx_finding_observation_relations_root",
-          "columns": ["project_id", "root_finding_id", "analysis_revision"],
-          "isUnique": false
-        },
-        "idx_finding_observation_relations_symptom": {
-          "name": "idx_finding_observation_relations_symptom",
-          "columns": ["project_id", "symptom_finding_id", "analysis_revision"],
-          "isUnique": false
-        },
-        "finding_observation_relations_unique": {
-          "name": "finding_observation_relations_unique",
-          "columns": [
-            "project_id",
-            "conversation_id",
-            "analysis_revision",
-            "root_observation_fingerprint",
-            "symptom_observation_fingerprint"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "finding_observation_relations_project_id_projects_id_fk": {
-          "name": "finding_observation_relations_project_id_projects_id_fk",
-          "tableFrom": "finding_observation_relations",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finding_observation_relations_project_id_root_finding_id_findings_project_id_id_fk": {
-          "name": "finding_observation_relations_project_id_root_finding_id_findings_project_id_id_fk",
-          "tableFrom": "finding_observation_relations",
-          "tableTo": "findings",
-          "columnsFrom": ["project_id", "root_finding_id"],
-          "columnsTo": ["project_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finding_observation_relations_project_id_symptom_finding_id_findings_project_id_id_fk": {
-          "name": "finding_observation_relations_project_id_symptom_finding_id_findings_project_id_id_fk",
-          "tableFrom": "finding_observation_relations",
-          "tableTo": "findings",
-          "columnsFrom": ["project_id", "symptom_finding_id"],
-          "columnsTo": ["project_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finding_observation_relations_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "finding_observation_relations_project_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "finding_review_history": {
-      "name": "finding_review_history",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "finding_id": {
-          "name": "finding_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "review_status": {
-          "name": "review_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "dismissal_reason": {
-          "name": "dismissal_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "reviewed_at": {
-          "name": "reviewed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "idx_finding_review_history_finding": {
-          "name": "idx_finding_review_history_finding",
-          "columns": ["project_id", "finding_id", "reviewed_at"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "finding_review_history_project_id_finding_id_findings_project_id_id_fk": {
-          "name": "finding_review_history_project_id_finding_id_findings_project_id_id_fk",
-          "tableFrom": "finding_review_history",
-          "tableTo": "findings",
-          "columnsFrom": ["project_id", "finding_id"],
-          "columnsTo": ["project_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finding_review_history_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "finding_review_history_project_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "finding_handoffs": {
-      "name": "finding_handoffs",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "finding_id": {
-          "name": "finding_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "destination_json": {
-          "name": "destination_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{}'"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'pending'"
-        },
-        "work_item_id": {
-          "name": "work_item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "replaces_work_item_id": {
-          "name": "replaces_work_item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "claim_token": {
-          "name": "claim_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "claim_expires_at": {
-          "name": "claim_expires_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "is_current": {
-          "name": "is_current",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "finding_handoffs_current_finding_unique": {
-          "name": "finding_handoffs_current_finding_unique",
-          "columns": ["project_id", "finding_id"],
-          "isUnique": true,
-          "where": "\"finding_handoffs\".\"is_current\" = 1"
-        },
-        "idx_finding_handoffs_finding": {
-          "name": "idx_finding_handoffs_finding",
-          "columns": ["project_id", "finding_id", "created_at"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "finding_handoffs_finding_fk": {
-          "name": "finding_handoffs_finding_fk",
-          "tableFrom": "finding_handoffs",
-          "tableTo": "findings",
-          "columnsFrom": ["project_id", "finding_id"],
-          "columnsTo": ["project_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finding_handoffs_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "finding_handoffs_project_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "finding_handoffs_provider_check": {
-          "name": "finding_handoffs_provider_check",
-          "value": "\"finding_handoffs\".\"provider\" in ('github', 'gitlab', 'linear', 'jira')"
-        },
-        "finding_handoffs_status_check": {
-          "name": "finding_handoffs_status_check",
-          "value": "\"finding_handoffs\".\"status\" in ('pending', 'failed', 'completed')"
-        },
-        "finding_handoffs_claim_shape_check": {
-          "name": "finding_handoffs_claim_shape_check",
-          "value": "(\"finding_handoffs\".\"claim_token\" is null and \"finding_handoffs\".\"claim_expires_at\" is null)\n        or (\"finding_handoffs\".\"claim_token\" is not null and \"finding_handoffs\".\"claim_expires_at\" is not null)"
-        },
-        "finding_handoffs_completion_shape_check": {
-          "name": "finding_handoffs_completion_shape_check",
-          "value": "(\"finding_handoffs\".\"status\" = 'completed' and \"finding_handoffs\".\"work_item_id\" is not null)\n        or (\"finding_handoffs\".\"status\" != 'completed' and \"finding_handoffs\".\"work_item_id\" is null)"
-        }
-      }
-    },
-    "finding_work_items": {
-      "name": "finding_work_items",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "handoff_id": {
-          "name": "handoff_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "finding_id": {
-          "name": "finding_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "destination_json": {
-          "name": "destination_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{}'"
-        },
-        "external_id": {
-          "name": "external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "external_key": {
-          "name": "external_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "native_status_id": {
-          "name": "native_status_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "native_status_name": {
-          "name": "native_status_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "sync_status": {
-          "name": "sync_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'synced'"
-        },
-        "remote_updated_at": {
-          "name": "remote_updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "last_synced_at": {
-          "name": "last_synced_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "is_primary": {
-          "name": "is_primary",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "finding_work_items_primary_finding_unique": {
-          "name": "finding_work_items_primary_finding_unique",
-          "columns": ["project_id", "finding_id"],
-          "isUnique": true,
-          "where": "\"finding_work_items\".\"is_primary\" = 1"
-        },
-        "finding_work_items_external_unique": {
-          "name": "finding_work_items_external_unique",
-          "columns": ["project_id", "provider", "external_id"],
-          "isUnique": true
-        },
-        "finding_work_items_handoff_unique": {
-          "name": "finding_work_items_handoff_unique",
-          "columns": ["project_id", "handoff_id"],
-          "isUnique": true
-        },
-        "idx_finding_work_items_finding": {
-          "name": "idx_finding_work_items_finding",
-          "columns": ["project_id", "finding_id", "created_at"],
-          "isUnique": false
-        },
-        "idx_finding_work_items_sync": {
-          "name": "idx_finding_work_items_sync",
-          "columns": ["project_id", "is_primary", "sync_status", "last_synced_at"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "finding_work_items_handoff_fk": {
-          "name": "finding_work_items_handoff_fk",
-          "tableFrom": "finding_work_items",
-          "tableTo": "finding_handoffs",
-          "columnsFrom": ["project_id", "handoff_id"],
-          "columnsTo": ["project_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        },
-        "finding_work_items_finding_fk": {
-          "name": "finding_work_items_finding_fk",
-          "tableFrom": "finding_work_items",
-          "tableTo": "findings",
-          "columnsFrom": ["project_id", "finding_id"],
-          "columnsTo": ["project_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finding_work_items_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "finding_work_items_project_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "finding_work_items_provider_check": {
-          "name": "finding_work_items_provider_check",
-          "value": "\"finding_work_items\".\"provider\" in ('github', 'gitlab', 'linear', 'jira')"
-        },
-        "finding_work_items_status_check": {
-          "name": "finding_work_items_status_check",
-          "value": "\"finding_work_items\".\"status\" in ('todo', 'doing', 'done', 'canceled', 'unknown')"
-        },
-        "finding_work_items_sync_status_check": {
-          "name": "finding_work_items_sync_status_check",
-          "value": "\"finding_work_items\".\"sync_status\" in ('synced', 'error')"
-        }
-      }
     },
     "rule_family_settings": {
       "name": "rule_family_settings",
@@ -6731,257 +5843,6 @@
           "value": "\"mcp_tools\".\"publish_state\" in ('draft', 'published', 'deprecated', 'archived')"
         }
       }
-    },
-    "webhook_deliveries": {
-      "name": "webhook_deliveries",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "endpoint_id": {
-          "name": "endpoint_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "event_id": {
-          "name": "event_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "event_type": {
-          "name": "event_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "payload_json": {
-          "name": "payload_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'pending'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "max_attempts": {
-          "name": "max_attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "last_status_code": {
-          "name": "last_status_code",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "delivered_at": {
-          "name": "delivered_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "idx_webhook_deliveries_due": {
-          "name": "idx_webhook_deliveries_due",
-          "columns": ["status", "next_attempt_at"],
-          "isUnique": false
-        },
-        "idx_webhook_deliveries_endpoint": {
-          "name": "idx_webhook_deliveries_endpoint",
-          "columns": ["project_id", "endpoint_id", "created_at"],
-          "isUnique": false
-        },
-        "webhook_deliveries_endpoint_event_unique": {
-          "name": "webhook_deliveries_endpoint_event_unique",
-          "columns": ["project_id", "endpoint_id", "event_id"],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "webhook_deliveries_project_id_projects_id_fk": {
-          "name": "webhook_deliveries_project_id_projects_id_fk",
-          "tableFrom": "webhook_deliveries",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "webhook_deliveries_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "webhook_deliveries_project_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "webhook_endpoints": {
-      "name": "webhook_endpoints",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "signing_secret_encrypted": {
-          "name": "signing_secret_encrypted",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "events_json": {
-          "name": "events_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "last_tested_at": {
-          "name": "last_tested_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "idx_webhook_endpoints_project_enabled": {
-          "name": "idx_webhook_endpoints_project_enabled",
-          "columns": ["project_id", "enabled"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "webhook_endpoints_project_id_projects_id_fk": {
-          "name": "webhook_endpoints_project_id_projects_id_fk",
-          "tableFrom": "webhook_endpoints",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "webhook_endpoints_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "webhook_endpoints_project_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
     }
   },
   "views": {},

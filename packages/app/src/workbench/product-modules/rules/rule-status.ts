@@ -55,7 +55,7 @@ export function deriveRuleStatus(input: DeriveRuleStatusInput): RuleStatus {
       key: 'checking',
       label: 'Checking',
       tone: 'primary',
-      hint: 'Runs after conversations settle and records findings without blocking traffic.',
+      hint: 'Delivered to agents as context and skill rules to apply to their current task.',
     };
   }
 

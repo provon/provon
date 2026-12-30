@@ -1,8 +1,6 @@
 export type ProjectRoutePath =
   | '/dashboard'
   | `/dashboard/${string}`
-  | '/findings'
-  | `/findings/${string}`
   | `/tasks/${string}`
   | '/playground'
   | '/playground/decisions'
@@ -29,10 +27,6 @@ export const workspaceProjectRoutes = {
     dashboardId: string,
     options?: ProjectRouteOptions,
   ): string => projectRouteInternal(projectId, `/dashboard/${routeSegment(dashboardId)}`, options),
-  findings: (projectId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, '/findings', options),
-  finding: (projectId: string, findingId: string, options?: ProjectRouteOptions): string =>
-    projectRouteInternal(projectId, `/findings/${routeSegment(findingId)}`, options),
   /**
    * Memories are curated inside Project Settings alongside Rules and API keys.
    */
@@ -63,7 +57,7 @@ export const workspaceProjectRoutes = {
     projectRouteInternal(projectId, '/playground/decisions', options),
   /**
    * Models are configured inside Project Settings (the neutral model
-   * connection hub shared by Guardrails, Findings and Playground).
+   * connection hub shared by Guardrails and Playground).
    */
   models: (projectId: string, options?: ProjectRouteOptions): string =>
     projectSettingsRouteInternal(projectId, 'models', options),

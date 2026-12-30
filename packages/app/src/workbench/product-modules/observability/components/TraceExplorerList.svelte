@@ -18,7 +18,6 @@
   import { traceSearchScopeOptions } from '../client/trace-search-scope-options';
   import type { TraceSearchMode } from '$lib/observability/trace-search-scope';
   import type { ConversationListSource } from '$lib/observability/list-source';
-  import type { TraceListItem } from '$lib/api/observability-read-model';
   import type { TraceExplorerListFilters } from '$lib/observability/trace-explorer.svelte';
 
   type ConversationConsoleHandle = {
@@ -28,14 +27,14 @@
   let {
     projectId,
     filters,
-    onOpenTrace,
+    onOpenConversation,
     onOpenUser,
     onClose,
     onFiltersChange = null,
   }: {
     projectId: string;
     filters: TraceExplorerListFilters;
-    onOpenTrace: (trace: TraceListItem) => void;
+    onOpenConversation: (conversationId: string) => void;
     onOpenUser: (userId: string) => void;
     onClose: () => void;
     onFiltersChange?: ((filters: TraceExplorerListFilters) => void) | null;
@@ -150,7 +149,7 @@
       tablePreferencesKey="observability.trace-explorer.v2"
       framed={false}
       emptyMessage="No sessions match your query and filters."
-      {onOpenTrace}
+      {onOpenConversation}
       {onOpenUser}
     />
   </div>

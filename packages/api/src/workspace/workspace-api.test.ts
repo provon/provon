@@ -973,7 +973,7 @@ describe('Workspace protocol routes', () => {
     );
   });
 
-  it('redirects GitHub OAuth through the browser and returns to findings', async () => {
+  it('redirects GitHub OAuth through the browser and returns to the project page', async () => {
     const services = sessionServices(projectOwnerUser());
     let capturedState = '';
     const authorizeUrl = vi.fn((input: { state: string; redirectUri: string }) => {
@@ -1020,7 +1020,7 @@ describe('Workspace protocol routes', () => {
     });
     expect(callbackResponse.status).toBe(302);
     expect(callbackResponse.headers.get('location')).toBe(
-      '/projects/project_1/findings?tracker=github&auth=connected',
+      '/projects/project_1?tracker=github&auth=connected',
     );
   });
 
@@ -1094,7 +1094,7 @@ describe('Workspace protocol routes', () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get('location')).toBe(
-      '/projects/project_1/findings?tracker=gitlab&auth=unavailable',
+      '/projects/project_1?tracker=gitlab&auth=unavailable',
     );
   });
 });

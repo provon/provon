@@ -100,11 +100,6 @@ max_batch_timeout = 1
 max_concurrency = 5
 max_retries = 10
 
-[[durable_objects.bindings]]
-name = "PROVON_CHECKS_COORDINATOR"
-class_name = "ChecksCoordinatorDurableObject"
-script_name = "provon-demo-checks"
-
 [observability]
 enabled = false
 head_sampling_rate = 1

@@ -1,8 +1,5 @@
 <script lang="ts">
-  import { Button } from '$lib/components/ui/button';
   import ResizableDetailDrawer from '$lib/components/shell/ResizableDetailDrawer.svelte';
-  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import X from '@lucide/svelte/icons/x';
   import { apiClient } from '$lib/api/browser-client';
   import { getGatewayProviderCatalog } from '$lib/api/gateway';
   import {
@@ -28,25 +25,24 @@
 
   const explorer = $derived(traceExplorer.current);
   const stack = $derived(explorer?.stack ?? []);
-  const view = $derived<TraceExplorerView | null>(stack[stack.length - 1] ?? null);
   const activeProjectId = $derived(explorer?.projectId ?? null);
 
-  const viewKey = $derived.by(() => {
-    if (!view || !explorer) return '';
-    const base = explorer.generation;
-    if (view.kind === 'list') return `list:${base}:${stack.length}`;
-    if (view.kind === 'trace') {
-      return `trace:${base}:${stack.length}:${view.trace.key}:${view.trace.traceId ?? ''}`;
+  function layerKey(entry: TraceExplorerView, index: number, generation: number): string {
+    if (entry.kind === 'list') return `${generation}:${index}:list`;
+    if (entry.kind === 'conversation') {
+      return `${generation}:${index}:conversation:${entry.conversationId}`;
     }
-    return `user:${base}:${stack.length}:${view.userId}`;
-  });
+    if (entry.kind === 'trace') {
+      return `${generation}:${index}:trace:${entry.trace.key}:${entry.trace.traceId ?? ''}`;
+    }
+    return `${generation}:${index}:user:${entry.userId}`;
+  }
 
-  const title = $derived.by(() => {
-    if (!view) return '';
-    if (view.kind === 'list') return 'Sessions';
-    if (view.kind === 'trace') return 'Session';
-    return 'User';
-  });
+  function resizeHandleLabelFor(entry: TraceExplorerView): string {
+    if (entry.kind === 'list') return 'Resize sessions';
+    if (entry.kind === 'user') return 'Resize user detail';
+    return 'Resize session detail';
+  }
 
   $effect(() => {
     if (!explorer) return;
@@ -56,8 +52,8 @@
   });
 
   $effect(() => {
-    if (!explorer) return;
-    const id = explorer.projectId;
+    const id = activeProjectId;
+    if (!id) return;
     const controller = new AbortController();
     providerCatalog = EMPTY_GATEWAY_PROVIDER_CATALOG;
     void getGatewayProviderCatalog(apiClient.withProject(id), controller.signal).then(
@@ -69,86 +65,81 @@
     return () => controller.abort();
   });
 
-  function openTrace(trace: Extract<TraceExplorerView, { kind: 'trace' }>['trace']): void {
-    pushTraceExplorerView({ kind: 'trace', trace, requestedView: 'trajectory' });
+  function openConversation(conversationId: string): void {
+    if (!conversationId) return;
+    pushTraceExplorerView({ kind: 'conversation', conversationId, requestedView: 'trajectory' });
   }
 
   function openUser(userId: string): void {
     pushTraceExplorerView({ kind: 'user', userId });
   }
 
-  function handleListFiltersChange(filters: TraceExplorerListFilters): void {
-    updateTraceExplorerListFilters(stack.length - 1, filters);
+  function handleListFiltersChange(index: number, filters: TraceExplorerListFilters): void {
+    updateTraceExplorerListFilters(index, filters);
+  }
+
+  function closeLayer(index: number): void {
+    if (index === 0) {
+      closeTraceExplorer();
+      return;
+    }
+    popTraceExplorerView();
   }
 </script>
 
-{#if explorer && view && activeProjectId}
-  <ResizableDetailDrawer
-    onClose={closeTraceExplorer}
-    hideCloseButton={true}
-    initialFocus="content"
-    resizeHandleLabel="Resize sessions"
-  >
-    <div class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-card">
-      {#if view.kind === 'trace'}
-        <div class="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-          {#if stack.length > 1}
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-              onclick={popTraceExplorerView}
-              aria-label="Back"
-              title="Back"
-            >
-              <ArrowLeft class="size-4" />
-            </Button>
-          {/if}
-          <span class="min-w-0 truncate text-subhead font-semibold text-foreground">{title}</span>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="ml-auto size-7 shrink-0 text-muted-foreground hover:text-foreground"
-            onclick={closeTraceExplorer}
-            aria-label="Close sessions"
-            title="Close"
-          >
-            <X class="size-4" />
-          </Button>
-        </div>
-      {/if}
-
-      <div class="min-h-0 min-w-0 flex-1 overflow-hidden">
-        {#key viewKey}
-          {#if view.kind === 'list'}
+{#if explorer && activeProjectId && stack.length > 0}
+  {#each stack as entry, index (layerKey(entry, index, explorer.generation))}
+    {@const isTop = index === stack.length - 1}
+    <ResizableDetailDrawer
+      onClose={() => closeLayer(index)}
+      hideCloseButton={true}
+      initialFocus="content"
+      resizeHandleLabel={resizeHandleLabelFor(entry)}
+    >
+      <div
+        class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-card"
+        inert={!isTop}
+      >
+        <div class="min-h-0 min-w-0 flex-1 overflow-hidden">
+          {#if entry.kind === 'list'}
             <TraceExplorerList
               projectId={activeProjectId}
-              filters={view.filters}
-              onOpenTrace={openTrace}
+              filters={entry.filters}
+              onOpenConversation={openConversation}
               onOpenUser={openUser}
               onClose={closeTraceExplorer}
-              onFiltersChange={handleListFiltersChange}
+              onFiltersChange={(filters) => handleListFiltersChange(index, filters)}
             />
-          {:else if view.kind === 'trace'}
+          {:else if entry.kind === 'conversation'}
             <TraceDetailPane
               projectId={activeProjectId}
-              trace={view.trace}
-              requestedView={view.requestedView ?? 'trajectory'}
+              conversationId={entry.conversationId}
+              requestedView={entry.requestedView ?? 'trajectory'}
               {providerCatalog}
+              onClose={() => closeLayer(index)}
+              onOpenUser={openUser}
+            />
+          {:else if entry.kind === 'trace'}
+            <TraceDetailPane
+              projectId={activeProjectId}
+              trace={entry.trace}
+              requestedView={entry.requestedView ?? 'trajectory'}
+              {providerCatalog}
+              onClose={() => closeLayer(index)}
               onOpenUser={openUser}
             />
           {:else}
             <UserDetailPane
               projectId={activeProjectId}
-              userId={view.userId}
-              user={view.user ?? null}
-              onClose={closeTraceExplorer}
-              onBack={stack.length > 1 ? popTraceExplorerView : null}
-              onOpenTrace={openTrace}
+              userId={entry.userId}
+              user={entry.user ?? null}
+              onClose={() => closeLayer(index)}
+              onBack={index > 0 ? popTraceExplorerView : null}
+              onOpenConversation={openConversation}
             />
           {/if}
-        {/key}
+        </div>
       </div>
-    </div>
-  </ResizableDetailDrawer>
+    </ResizableDetailDrawer>
+  {/each}
 {/if}

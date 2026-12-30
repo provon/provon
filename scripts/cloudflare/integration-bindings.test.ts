@@ -13,7 +13,6 @@ const components = [
   'gateway',
   'mcp',
   'telemetry-pipeline',
-  'checks',
   'maintenance',
   'telemetry-warehouse',
 ];
@@ -23,7 +22,6 @@ const bindings = [
   'PROVON_TEST_GATEWAY',
   'PROVON_TEST_MCP',
   'PROVON_TEST_TELEMETRY_PIPELINE',
-  'PROVON_TEST_CHECKS',
   'PROVON_TEST_MAINTENANCE',
   'PROVON_TEST_TELEMETRY',
 ];
@@ -55,7 +53,7 @@ describe('createIntegrationBindings', () => {
     expect(createIntegrationBindings(configs).services.map(({ service }) => service)).toEqual(
       components.map((_, index) => `worker-${index}`),
     );
-    expect(createIntegrationBindings(configs).telemetryWorkerName).toBe('worker-7');
+    expect(createIntegrationBindings(configs).telemetryWorkerName).toBe('worker-6');
   });
 
   it.each([undefined, '', '   ', 42])('rejects a missing or invalid Worker name: %s', (name) => {

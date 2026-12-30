@@ -113,46 +113,43 @@ pruned.
 
 ## Cloudflare telemetry and bindings
 
-| Variable or binding                                                                                      | Workers                                           | Purpose                                                                         |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `PROVON_TELEMETRY_BACKEND` (var)                                                                         | API, MCP, OTLP, Pipeline, Checks, Maintenance     | Must be `cloudflare-basin-sql`                                                  |
-| `PROVON_TELEMETRY_QUERY_SOURCE` (var)                                                                    | readers                                           | `summaries` (default) or `append-only-spans`                                    |
-| `PROVON_TELEMETRY_PAYLOAD_RETENTION` (var)                                                               | writers/readers                                   | `all` (default) or `projected-only`                                             |
-| `PROVON_BASIN_SQL_ACCOUNT_ID` (var)                                                                      | readers                                           | Account containing telemetry                                                    |
-| `PROVON_BASIN_SQL_BUCKET` (var)                                                                          | readers                                           | Basin Catalog-enabled telemetry bucket                                          |
-| `PROVON_BASIN_SQL_NAMESPACE` (var)                                                                       | readers                                           | Base Basin SQL namespace                                                        |
-| `PROVON_BASIN_SQL_TOKEN` (secret)                                                                        | readers only                                      | Basin SQL API token                                                             |
-| `PROVON_BASIN_SQL_API_BASE_URL` (var, optional)                                                          | readers                                           | Override Basin SQL API endpoint                                                 |
-| `PROVON_TELEMETRY_TRACE_SUMMARIES_TABLE` (var, optional)                                                 | readers                                           | Override summaries table name                                                   |
-| `PROVON_BASIN_CATALOG_URI` (var)                                                                         | Warehouse                                         | Iceberg REST catalog URI                                                        |
-| `PROVON_BASIN_CATALOG_WAREHOUSE` (var)                                                                   | Warehouse                                         | Basin Catalog warehouse name                                                    |
-| `PROVON_BASIN_CATALOG_TOKEN` (secret)                                                                    | Warehouse only                                    | Read-write catalog token                                                        |
-| `PROVON_R2_OBJECT_REGION` (var)                                                                          | Warehouse                                         | R2 region coordinate (template: `auto`)                                         |
-| `PROVON_R2_OBJECT_ENDPOINT` (var)                                                                        | Warehouse                                         | Account R2 endpoint                                                             |
-| `PROVON_BLOB_BUCKET` (R2 binding)                                                                        | API, Gateway, OTLP, Pipeline, Checks, Maintenance | Staging and blobs                                                               |
-| `PROVON_META_DB` (D1 binding)                                                                            | all except Warehouse                              | Metadata database                                                               |
-| `PROVON_METERING_DB` (D1 binding)                                                                        | API, Pipeline, Checks, Maintenance                | Usage aggregates                                                                |
-| `PROVON_GATEWAY_CACHE` (KV binding)                                                                      | Gateway                                           | Provider/gateway cache                                                          |
-| `PROVON_TELEMETRY_WAREHOUSE_EXECUTOR` (service binding)                                                  | API, MCP, OTLP, Pipeline, Checks, Maintenance     | Internal Iceberg mutation entrypoint                                            |
-| `PROVON_GATEWAY_RUNTIME` (service binding)                                                               | API, Checks; optional MCP/Pipeline                | `GatewayRuntimeEntrypoint` model runtime                                        |
-| `PROVON_MCP` (service binding)                                                                           | API                                               | `McpRuntimeEntrypoint`                                                          |
-| `PROVON_CHECKS_COORDINATOR` (DO binding)                                                                 | API (remote), Pipeline (remote), Checks (local)   | Coordinator durable object                                                      |
-| `PROVON_GATEWAY_USAGE_STATE` / `PROVON_GATEWAY_TARGET_STATE` (DO)                                        | Gateway                                           | Usage and target state                                                          |
-| `PROVON_MCP_RUNTIME_STATE` (DO)                                                                          | MCP                                               | Session snapshots and fixed-window rate limiting                                |
-| `PROVON_TELEMETRY_WAREHOUSE_EXECUTOR_CONTAINER` (DO/Container)                                           | Warehouse                                         | Shard executor container                                                        |
-| `PROVON_INGEST_QUEUE` / `PROVON_TELEMETRY_SUMMARY_QUEUE` / `PROVON_GATEWAY_TELEMETRY_QUEUE` (queues)     | producers/consumers per matrix                    | Primary queues                                                                  |
-| `PROVON_INGEST_DLQ` / `PROVON_TELEMETRY_SUMMARY_DLQ` / `PROVON_GATEWAY_TELEMETRY_DLQ` (queues, optional) | Pipeline                                          | Dead letters; absent → R2 exhaustion manifest                                   |
-| `PROVON_CHECKS_QUEUE` (queue)                                                                            | Checks                                            | Check tasks                                                                     |
-| `PROVON_TELEMETRY_QUEUE_NAMES` (var)                                                                     | Pipeline                                          | JSON role→queue mapping (`ingest`, `gateway-telemetry`, `telemetry-summary`)    |
-| `PROVON_AUTH_IDENTITY_RATE_LIMITER` / `PROVON_AUTH_CLIENT_RATE_LIMITER` (rate-limit bindings)            | API                                               | Login and client rate limits (template: 6/min and 60/min)                       |
-| `PROVON_SEND_EMAIL` (email binding) + `PROVON_EMAIL_FROM` (var, optional)                                | API                                               | Transactional email                                                             |
-| `PROVON_APP_URL` (var)                                                                                   | API                                               | Public Workbench URL                                                            |
-| `PROVON_MCP_PUBLIC_ORIGINS` (var, optional)                                                              | MCP                                               | Comma-separated MCP origins for DNS-rebinding protection; unset → loopback only |
-| `PROVON_WEBHOOK_ALLOW_PRIVATE_URLS` (var, optional)                                                      | API/Maintenance                                   | `true` permits private webhook destinations; default public https-only          |
+| Variable or binding                                                                                      | Workers                                   | Purpose                                                                         |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------- |
+| `PROVON_TELEMETRY_BACKEND` (var)                                                                         | API, MCP, OTLP, Pipeline, Maintenance     | Must be `cloudflare-basin-sql`                                                  |
+| `PROVON_TELEMETRY_QUERY_SOURCE` (var)                                                                    | readers                                   | `summaries` (default) or `append-only-spans`                                    |
+| `PROVON_TELEMETRY_PAYLOAD_RETENTION` (var)                                                               | writers/readers                           | `all` (default) or `projected-only`                                             |
+| `PROVON_BASIN_SQL_ACCOUNT_ID` (var)                                                                      | readers                                   | Account containing telemetry                                                    |
+| `PROVON_BASIN_SQL_BUCKET` (var)                                                                          | readers                                   | Basin Catalog-enabled telemetry bucket                                          |
+| `PROVON_BASIN_SQL_NAMESPACE` (var)                                                                       | readers                                   | Base Basin SQL namespace                                                        |
+| `PROVON_BASIN_SQL_TOKEN` (secret)                                                                        | readers only                              | Basin SQL API token                                                             |
+| `PROVON_BASIN_SQL_API_BASE_URL` (var, optional)                                                          | readers                                   | Override Basin SQL API endpoint                                                 |
+| `PROVON_TELEMETRY_TRACE_SUMMARIES_TABLE` (var, optional)                                                 | readers                                   | Override summaries table name                                                   |
+| `PROVON_BASIN_CATALOG_URI` (var)                                                                         | Warehouse                                 | Iceberg REST catalog URI                                                        |
+| `PROVON_BASIN_CATALOG_WAREHOUSE` (var)                                                                   | Warehouse                                 | Basin Catalog warehouse name                                                    |
+| `PROVON_BASIN_CATALOG_TOKEN` (secret)                                                                    | Warehouse only                            | Read-write catalog token                                                        |
+| `PROVON_R2_OBJECT_REGION` (var)                                                                          | Warehouse                                 | R2 region coordinate (template: `auto`)                                         |
+| `PROVON_R2_OBJECT_ENDPOINT` (var)                                                                        | Warehouse                                 | Account R2 endpoint                                                             |
+| `PROVON_BLOB_BUCKET` (R2 binding)                                                                        | API, Gateway, OTLP, Pipeline, Maintenance | Staging and blobs                                                               |
+| `PROVON_META_DB` (D1 binding)                                                                            | all except Warehouse                      | Metadata database                                                               |
+| `PROVON_METERING_DB` (D1 binding)                                                                        | API, Pipeline, Maintenance                | Usage aggregates                                                                |
+| `PROVON_GATEWAY_CACHE` (KV binding)                                                                      | Gateway                                   | Provider/gateway cache                                                          |
+| `PROVON_TELEMETRY_WAREHOUSE_EXECUTOR` (service binding)                                                  | API, MCP, OTLP, Pipeline, Maintenance     | Internal Iceberg mutation entrypoint                                            |
+| `PROVON_GATEWAY_RUNTIME` (service binding)                                                               | API; optional MCP/Pipeline                | `GatewayRuntimeEntrypoint` model runtime                                        |
+| `PROVON_MCP` (service binding)                                                                           | API                                       | `McpRuntimeEntrypoint`                                                          |
+| `PROVON_GATEWAY_USAGE_STATE` / `PROVON_GATEWAY_TARGET_STATE` (DO)                                        | Gateway                                   | Usage and target state                                                          |
+| `PROVON_MCP_RUNTIME_STATE` (DO)                                                                          | MCP                                       | Session snapshots and fixed-window rate limiting                                |
+| `PROVON_TELEMETRY_WAREHOUSE_EXECUTOR_CONTAINER` (DO/Container)                                           | Warehouse                                 | Shard executor container                                                        |
+| `PROVON_INGEST_QUEUE` / `PROVON_TELEMETRY_SUMMARY_QUEUE` / `PROVON_GATEWAY_TELEMETRY_QUEUE` (queues)     | producers/consumers per matrix            | Primary queues                                                                  |
+| `PROVON_INGEST_DLQ` / `PROVON_TELEMETRY_SUMMARY_DLQ` / `PROVON_GATEWAY_TELEMETRY_DLQ` (queues, optional) | Pipeline                                  | Dead letters; absent → R2 exhaustion manifest                                   |
+| `PROVON_TELEMETRY_QUEUE_NAMES` (var)                                                                     | Pipeline                                  | JSON role→queue mapping (`ingest`, `gateway-telemetry`, `telemetry-summary`)    |
+| `PROVON_AUTH_IDENTITY_RATE_LIMITER` / `PROVON_AUTH_CLIENT_RATE_LIMITER` (rate-limit bindings)            | API                                       | Login and client rate limits (template: 6/min and 60/min)                       |
+| `PROVON_SEND_EMAIL` (email binding) + `PROVON_EMAIL_FROM` (var, optional)                                | API                                       | Transactional email                                                             |
+| `PROVON_APP_URL` (var)                                                                                   | API                                       | Public Workbench URL                                                            |
+| `PROVON_MCP_PUBLIC_ORIGINS` (var, optional)                                                              | MCP                                       | Comma-separated MCP origins for DNS-rebinding protection; unset → loopback only |
 
 `PROVON_TELEMETRY_QUERY_SOURCE=summaries` requires the summary queue binding on writer
 deployments. `projected-only` drops raw payload fields at the write boundary; choose it only
-when projected evidence suffices for investigation and check.
+when projected evidence suffices for investigation and memory extraction.
 
 ## Sign-in providers
 
@@ -206,7 +203,7 @@ https://<api-origin>/v1/integrations/jira/callback
 https://<api-origin>/v1/integrations/linear/callback
 ```
 
-Default scopes and project setup: [Repair handoff](../findings/repair-handoff.md).
+Configure connectors through the Workbench or the `provon connectors` CLI.
 
 ## Advanced tuning reference
 
@@ -245,12 +242,6 @@ warehouse executor JSON body limit is 2 MiB.
 | `PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_INTERVAL_MS` | `5000`           | Summary materialization drain interval                                 |
 | `PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_BATCH_SIZE`  | `1000`           | Items per drain                                                        |
 | `PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_LOCK_MS`     | `60000`          | Materialization lease                                                  |
-| `PROVON_CHECKS_INTERVAL_MS`                            | `1000`           | Conversation-analysis / check run interval                             |
-| `PROVON_CHECKS_BATCH_SIZE`                             | `100`            | Jobs claimed per tick                                                  |
-| `PROVON_CHECKS_LOCK_MS`                                | `300000`         | Check claim lease                                                      |
-| `PROVON_FINDING_WORK_ITEM_SYNC_INTERVAL_MS`            | `300000`         | External work-item status sync                                         |
-| `PROVON_WEBHOOK_DELIVERY_INTERVAL_MS`                  | `5000`           | Outbound webhook delivery interval                                     |
-| `PROVON_WEBHOOK_DELIVERY_BATCH_SIZE`                   | `50`             | Webhooks claimed per tick                                              |
 | `PROVON_META_STORE_MAINTENANCE_INTERVAL_MS`            | `21600000` (6 h) | Metadata maintenance interval (batch size fixed at 1000)               |
 | `PROVON_GATEWAY_USAGE_RECONCILIATION_ENABLED`          | enabled          | Set `0`/`false`/`off`/`no` to disable stale-reservation reconciliation |
 | `PROVON_GATEWAY_USAGE_RECONCILIATION_INTERVAL_MS`      | `60000`          | Reconciliation loop interval                                           |

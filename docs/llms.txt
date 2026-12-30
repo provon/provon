@@ -2,17 +2,18 @@
 
 > Provon is the decision layer for AI agents: synchronous allow/deny/ask decisions for model
 > calls and tool actions via Agent Hooks, the SDKs (TypeScript/Python/Go), or the
-> DeepSeek Harness plugin. Decisions and agent runs become causal Traces; recurring failures cluster
-> into reviewable Findings; settled conversations yield cited Memories in one shared project library
-> that is injected into the next session. Self-host on Node.js or Cloudflare.
+> DeepSeek Harness plugin. Decisions and agent runs become causal Traces; project check rules
+> are delivered to agents as context and skill documents; settled conversations yield cited
+> Memories in one shared project library that is injected into the next session. Self-host on
+> Node.js or Cloudflare.
 
 ## Get Started
 
 - [Documentation home](./README.md): goal-based map to connect, guard, trace, check, remember, and self-host.
 - [What Provon does](./get-started/index.md): the enforce → learn → improve loop, three rule families, and integration boundaries.
-- [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Traces, Findings, and Memory.
+- [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Traces and Memory.
 - [Workbench onboarding](./get-started/workbench-onboarding.md): the built-in Workspace, Connect, and Rule flow.
-- [Core concepts](./get-started/core-concepts.md): project, task, conversation, trace, span, decision, rule, Finding, and Memory object model.
+- [Core concepts](./get-started/core-concepts.md): project, task, conversation, trace, span, decision, rule, check, and Memory object model.
 - [Install Provon](./get-started/install.md): managed instance, installer script, Docker Compose, and source development.
 - [Troubleshooting](./get-started/troubleshooting.md): setup, hook, key, trace, and onboarding failures with fixes.
 
@@ -25,11 +26,11 @@
 - [Python SDK](./connect/python-sdk.md): install `provon`, sync and async clients, `guard.decide`/`GuardSession`, `memories`, `traces`, host failure/ask policies, errors, timeouts.
 - [Go SDK](./connect/go-sdk.md): install the Go module, `client.Guard.Decide`/`GuardSession`, `Memories`, `Traces`, host failure/ask policies, contexts, errors, timeouts.
 - [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and session-start shared project-memory injection.
-- [MCP server](./connect/mcp-server.md): `@provon/mcp-server` stdio access to traces, Findings, and rules; opt-in write tools.
+- [MCP server](./connect/mcp-server.md): `@provon/mcp-server` read-only stdio access to traces, check rules/context, and guardrail settings.
 
 ## Tasks
 
-- [Tasks](./tasks/index.md): dispatch work, answer questions, resume tasks that need you, get alerts, and review results.
+- [Tasks](./tasks/index.md): dispatch work, answer questions, follow the inbox for tasks and mentions that need attention, get alerts, and review results.
 
 ## Guardrails
 
@@ -59,15 +60,9 @@
 
 ## Checks
 
-- [Checks](./checks/index.md): evidence requirements, automatic and on-demand runs, and a worked example.
-- [Check rules](./checks/rules.md): built-in rules, thresholds, overrides, review policy, and publication funnel.
-- [Checks troubleshooting](./checks/troubleshooting.md): missing Findings, noisy rules, and skipped or failed runs.
-
-## Findings
-
-- [Findings](./findings/index.md): clusters, leads, occurrences, review states, and evidence.
-- [Repair handoff](./findings/repair-handoff.md): GitHub/GitLab/Linear/Jira work items and resolution sync.
-- [Findings troubleshooting](./findings/troubleshooting.md): repair handoff failures, tracker sync, and regressions.
+- [Checks](./checks/index.md): project check rules delivered to agents as context and skill documents.
+- [Check rules](./checks/rules.md): built-in rules and configuration.
+- [Checks troubleshooting](./checks/troubleshooting.md): missing context, omitted rules, and applicability.
 
 ## Memory
 
@@ -94,8 +89,7 @@
 - [API keys CLI](./cli/api-keys.md): project keys, capabilities, and usage policies.
 - [Workspace CLI](./cli/workspace.md): organizations, projects, members, invitations.
 - [Trace commands](./cli/traces.md): query, inspect, summarize, and export traces.
-- [Local check](./cli/check.md): run check rules on local evidence without persistence.
-- [Findings commands](./cli/findings.md): review, hand off, sync, and manage Findings.
+- [Local check](./cli/check.md): print project check context or a skill document.
 - [Connectors CLI](./cli/connectors.md): project connector management.
 
 ## API Reference
@@ -108,8 +102,7 @@
 - [Trace Read API](./api/traces.md): traces, spans, conversations, users, attachments.
 - [Telemetry Read API](./api/telemetry.md): logs and metrics hot projections.
 - [Tracing attributes](./api/tracing-attributes.md): normalized OTel and GenAI evidence fields.
-- [Checks API](./api/checks.md): rules, on-demand runs, dry-run previews, and backfills.
-- [Findings API](./api/findings.md): issue clusters, review, resolution, and handoff.
+- [Checks API](./api/checks.md): read the agent-facing check context.
 - [Memory API](./api/memories.md): list, context, get, revise, and delete project memories.
 - [Dashboards API](./api/dashboards.md): dashboard definitions and streaming queries.
 - [Model Pricing API](./api/model-pricing.md): price matching, tiers, units, overrides.

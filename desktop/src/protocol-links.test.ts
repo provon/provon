@@ -7,8 +7,8 @@ import {
 
 describe('desktop protocol links', () => {
   it('builds the hosted open-app success URL from the configured Workbench', () => {
-    expect(buildDesktopOpenAppUrl('https://app.provon.dev')).toBe(
-      'https://app.provon.dev/open-app?source=login',
+    expect(buildDesktopOpenAppUrl('https://app.example.test')).toBe(
+      'https://app.example.test/open-app?source=login',
     );
     expect(buildDesktopOpenAppUrl('http://127.0.0.1:5173')).toBe(
       'http://127.0.0.1:5173/open-app?source=login',
@@ -17,7 +17,7 @@ describe('desktop protocol links', () => {
 
   it('recognizes only provon protocol URLs', () => {
     expect(isProvonProtocolUrl('provon://open-app')).toBe(true);
-    expect(isProvonProtocolUrl('https://app.provon.dev/open-app')).toBe(false);
+    expect(isProvonProtocolUrl('https://app.example.test/open-app')).toBe(false);
     expect(isProvonProtocolUrl('not a url')).toBe(false);
   });
 

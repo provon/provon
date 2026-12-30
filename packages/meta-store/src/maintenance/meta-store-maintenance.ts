@@ -1,4 +1,4 @@
-import { and, inArray, isNotNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, isNotNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { MetaDb } from '../db/meta-db.js';
 import {
@@ -7,18 +7,15 @@ import {
   userAuthorizationCodes,
   agentExecutionEvents,
   agentExecutions,
-  checkBackfills,
-  findingConversations,
-  findingHandoffs,
-  findingObservationRelations,
-  findingReviewHistory,
-  findingWorkItems,
-  findings,
+  agentTaskComments,
+  agentTaskMessages,
+  agentTaskQuestions,
+  agentTaskRuns,
+  agentTasks,
   organizationInvitations,
   playgroundAgents,
   playgrounds,
   projects,
-  webhookDeliveries,
 } from '../schema/index.js';
 
 export interface MetaStoreMaintenanceResult {
@@ -27,11 +24,8 @@ export interface MetaStoreMaintenanceResult {
   userAuthorizationCodes: number;
   organizationInvitations: number;
   agentExecutions: number;
-  checkBackfills: number;
-  findingObservationRelations: number;
   playgroundAgents: number;
   playgrounds: number;
-  webhookDeliveries: number;
   projectChildRows: number;
   projects: number;
 }
@@ -57,7 +51,6 @@ export async function runMetaStoreMaintenance(
   const batchSize = Math.max(1, Math.min(options.batchSize ?? 1_000, 10_000));
   const consumedTokenCutoff = now - 7 * DAY_MS;
   const shortHistoryCutoff = now - 30 * DAY_MS;
-  const analysisHistoryCutoff = now - 90 * DAY_MS;
   const deletedProjectPurgeCutoff = now - 400 * DAY_MS;
 
   const expiredAuthEmailTokenCount = await deleteBatch(
@@ -108,32 +101,6 @@ export async function runMetaStoreMaintenance(
     lt(agentExecutions.updatedAt, shortHistoryCutoff),
     batchSize,
   );
-  const analysisBackfillCount = await deleteBatch(
-    db,
-    checkBackfills,
-    and(
-      inArray(checkBackfills.status, ['completed', 'failed']),
-      isNotNull(checkBackfills.finishedAt),
-      lt(checkBackfills.finishedAt, analysisHistoryCutoff),
-    ),
-    batchSize,
-  );
-  const staleObservationRelationCount = await deleteBatch(
-    db,
-    findingObservationRelations,
-    sql`NOT EXISTS (
-      SELECT 1 FROM ${findings} AS root
-      WHERE root.project_id = ${findingObservationRelations.projectId}
-        AND root.id = ${findingObservationRelations.rootFindingId}
-        AND root.analysis_revision = ${findingObservationRelations.analysisRevision}
-    ) OR NOT EXISTS (
-      SELECT 1 FROM ${findings} AS symptom
-      WHERE symptom.project_id = ${findingObservationRelations.projectId}
-        AND symptom.id = ${findingObservationRelations.symptomFindingId}
-        AND symptom.analysis_revision = ${findingObservationRelations.analysisRevision}
-    )`,
-    batchSize,
-  );
   const playgroundAgentCount = await deleteBatch(
     db,
     playgroundAgents,
@@ -151,19 +118,6 @@ export async function runMetaStoreMaintenance(
         WHERE ${playgroundAgents.projectId} = ${playgrounds.projectId}
           AND ${playgroundAgents.playgroundId} = ${playgrounds.id}
       )`,
-    ),
-    batchSize,
-  );
-
-  // Delivery rows are a queue log: terminal rows are pruned by age, while
-  // pending rows are live retry state (a disabled endpoint postpones them
-  // indefinitely) and must survive regardless of how old their last attempt is.
-  const webhookDeliveryCount = await deleteBatch(
-    db,
-    webhookDeliveries,
-    and(
-      inArray(webhookDeliveries.status, ['succeeded', 'failed']),
-      lt(webhookDeliveries.updatedAt, shortHistoryCutoff),
     ),
     batchSize,
   );
@@ -186,14 +140,9 @@ export async function runMetaStoreMaintenance(
     projects,
     and(
       expiredProjectCondition,
-      sql`NOT EXISTS (SELECT 1 FROM ${findingWorkItems} WHERE ${findingWorkItems.projectId} = ${projects.id})`,
-      sql`NOT EXISTS (SELECT 1 FROM ${findingHandoffs} WHERE ${findingHandoffs.projectId} = ${projects.id})`,
-      sql`NOT EXISTS (SELECT 1 FROM ${findingObservationRelations} WHERE ${findingObservationRelations.projectId} = ${projects.id})`,
-      sql`NOT EXISTS (SELECT 1 FROM ${findingConversations} WHERE ${findingConversations.projectId} = ${projects.id})`,
-      sql`NOT EXISTS (SELECT 1 FROM ${findingReviewHistory} WHERE ${findingReviewHistory.projectId} = ${projects.id})`,
-      sql`NOT EXISTS (SELECT 1 FROM ${findings} WHERE ${findings.projectId} = ${projects.id})`,
       sql`NOT EXISTS (SELECT 1 FROM ${agentExecutionEvents} WHERE ${agentExecutionEvents.projectId} = ${projects.id})`,
       sql`NOT EXISTS (SELECT 1 FROM ${agentExecutions} WHERE ${agentExecutions.projectId} = ${projects.id})`,
+      sql`NOT EXISTS (SELECT 1 FROM ${agentTasks} WHERE ${agentTasks.projectId} = ${projects.id})`,
     ),
     batchSize,
   );
@@ -204,11 +153,8 @@ export async function runMetaStoreMaintenance(
     userAuthorizationCodes: userAuthorizationCodeCount,
     organizationInvitations: invitationCount,
     agentExecutions: agentExecutionCount,
-    checkBackfills: analysisBackfillCount,
-    findingObservationRelations: staleObservationRelationCount,
     playgroundAgents: playgroundAgentCount,
     playgrounds: playgroundCount,
-    webhookDeliveries: webhookDeliveryCount,
     projectChildRows,
     projects: projectCount,
   };
@@ -226,31 +172,37 @@ async function deleteExpiredProjectChildren(
     projectId: AnySQLiteColumn;
     additionalCondition?: SQL;
   }> = [
-    { table: findingWorkItems, projectId: findingWorkItems.projectId },
-    { table: findingHandoffs, projectId: findingHandoffs.projectId },
-    { table: findingObservationRelations, projectId: findingObservationRelations.projectId },
-    { table: findingConversations, projectId: findingConversations.projectId },
-    { table: findingReviewHistory, projectId: findingReviewHistory.projectId },
+    { table: agentTaskMessages, projectId: agentTaskMessages.projectId },
+    { table: agentTaskQuestions, projectId: agentTaskQuestions.projectId },
+    { table: agentTaskComments, projectId: agentTaskComments.projectId },
     {
-      table: findings,
-      projectId: findings.projectId,
+      table: agentTaskRuns,
+      projectId: agentTaskRuns.projectId,
       additionalCondition: sql`NOT EXISTS (
-        SELECT 1 FROM ${findingWorkItems}
-        WHERE ${findingWorkItems.projectId} = ${findings.projectId}
-          AND ${findingWorkItems.findingId} = ${findings.id}
+        SELECT 1 FROM ${agentTaskMessages}
+        WHERE ${agentTaskMessages.projectId} = ${agentTaskRuns.projectId}
+          AND ${agentTaskMessages.runId} = ${agentTaskRuns.id}
+      )`,
+    },
+    {
+      table: agentTasks,
+      projectId: agentTasks.projectId,
+      additionalCondition: sql`NOT EXISTS (
+        SELECT 1 FROM ${agentTaskMessages}
+        WHERE ${agentTaskMessages.projectId} = ${agentTasks.projectId}
+          AND ${agentTaskMessages.taskId} = ${agentTasks.id}
       ) AND NOT EXISTS (
-        SELECT 1 FROM ${findingHandoffs}
-        WHERE ${findingHandoffs.projectId} = ${findings.projectId}
-          AND ${findingHandoffs.findingId} = ${findings.id}
+        SELECT 1 FROM ${agentTaskQuestions}
+        WHERE ${agentTaskQuestions.projectId} = ${agentTasks.projectId}
+          AND ${agentTaskQuestions.taskId} = ${agentTasks.id}
       ) AND NOT EXISTS (
-        SELECT 1 FROM ${findingObservationRelations}
-        WHERE ${findingObservationRelations.projectId} = ${findings.projectId}
-          AND (${findingObservationRelations.rootFindingId} = ${findings.id}
-            OR ${findingObservationRelations.symptomFindingId} = ${findings.id})
+        SELECT 1 FROM ${agentTaskComments}
+        WHERE ${agentTaskComments.projectId} = ${agentTasks.projectId}
+          AND ${agentTaskComments.taskId} = ${agentTasks.id}
       ) AND NOT EXISTS (
-        SELECT 1 FROM ${findingConversations}
-        WHERE ${findingConversations.projectId} = ${findings.projectId}
-          AND ${findingConversations.findingId} = ${findings.id}
+        SELECT 1 FROM ${agentTaskRuns}
+        WHERE ${agentTaskRuns.projectId} = ${agentTasks.projectId}
+          AND ${agentTaskRuns.taskId} = ${agentTasks.id}
       )`,
     },
     { table: agentExecutionEvents, projectId: agentExecutionEvents.projectId },

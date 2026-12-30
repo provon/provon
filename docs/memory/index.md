@@ -90,9 +90,8 @@ alike — so secrets are never stored as memory.
   <Card title="Inject into agents" icon="terminal" href="./injection.md" desc="Session-start context from the shared store for DSH and session-start hooks."/>
 </CardGrid>
 
-Extraction runs asynchronously after trace summaries settle, alongside check and guardrail
-findings. It needs a model configured in **Settings → Models**; projects without a usable
-extraction model simply produce no memories.
+Extraction runs asynchronously after trace summaries settle. It needs a model configured in
+**Settings → Models**; projects without a usable extraction model simply produce no memories.
 
 > [!WARNING]
 > Memory is project-scoped: every member of the project sees the same library. Treat extracted

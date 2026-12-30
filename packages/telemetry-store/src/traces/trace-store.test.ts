@@ -50,6 +50,79 @@ describe('DuckDBTraceStore', () => {
     expect(queries.map((query) => query.sql).join('\n')).not.toContain('time_bucket_aggregates');
   });
 
+  it.each(['unique-key', 'append-only'] as const)(
+    'queries spans of one task run by exact task_run_id and decodes their payloads (%s storage)',
+    async (tableShape) => {
+      const queries: CompiledSqlQuery[] = [];
+      const prepared = prepareTelemetrySpanForWrite(
+        OTelSpanSchema.parse({
+          trace_id: 'trace_shared',
+          span_id: 'span_run_2',
+          name: 'chat',
+          start_ms: 200,
+          end_ms: 250,
+          conversation_id: 'claude-code:s1',
+          attributes: { 'provon.task.id': 'task-1', 'provon.task.run.id': 'run-2' },
+        }),
+      );
+      const row = {
+        project_id: 'protest',
+        trace_id: 'trace_shared',
+        span_id: 'span_run_2',
+        parent_span_id: null,
+        name: 'chat',
+        kind: 'INTERNAL',
+        start_ms: 200,
+        end_ms: 250,
+        status: 'UNSET',
+        raw_span_json: prepared.sourceSpan ? JSON.stringify(prepared.sourceSpan) : null,
+        user_id: null,
+        conversation_id: 'claude-code:s1',
+        events_json: '[]',
+        input_cost_usd: null,
+        output_cost_usd: null,
+        reasoning_output_cost_usd: null,
+        cache_creation_input_cost_usd: null,
+        cache_read_input_cost_usd: null,
+        total_cost_usd: null,
+        cost_metadata_json: null,
+        matched_model_name: null,
+        pricing_source: null,
+      };
+      const executor: TelemetryQueryExecutor = {
+        async execute(query) {
+          queries.push(query);
+          return { rows: [row] };
+        },
+      };
+      const store = new DuckDBTraceStore({ executor, tableShape });
+
+      const result = await store.listTaskRunSpans('protest', 'run-2', {
+        budget: { maxSpans: 10 },
+        payloadTier: 'full',
+      });
+
+      expect(queries).toHaveLength(1);
+      expect(queries[0]!.sql).toContain('s.task_run_id =');
+      expect(queries[0]!.sql).toContain('ORDER BY s.start_ms ASC, s.span_id ASC');
+      expect(queries[0]!.sql).not.toContain('LIKE');
+      expect(queries[0]!.params).toContain('run-2');
+      if (tableShape === 'append-only') {
+        // The run filter must restrict the dedupe window instead of ranking
+        // every span of the project before filtering.
+        const sql = queries[0]!.sql;
+        const dedupeCte = sql.slice(
+          sql.indexOf('"deduped_spans" AS'),
+          sql.indexOf('WHERE __provon_row_rank = 1'),
+        );
+        expect(dedupeCte).toContain('task_run_id IN');
+      }
+      expect(result.truncated).toBe(false);
+      expect(result.spans).toHaveLength(1);
+      expect(result.spans[0]!.attributes['provon.task.run.id']).toBe('run-2');
+    },
+  );
+
   it('resolves root span ids for many traces in one grouped read', async () => {
     const queries: CompiledSqlQuery[] = [];
     const executor: TelemetryQueryExecutor = {

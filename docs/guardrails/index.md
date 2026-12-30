@@ -142,5 +142,5 @@ Contract and revision checks: [Workspace API](../api/workspace.md#unified-rules)
 <CardGrid columns="3">
   <Card title="Rule catalog" icon="book-marked" href="./rules.md" desc="Every plugin id, direction, action, config shape."/>
   <Card title="Testing & evidence" icon="radar" href="./testing-and-observability.md" desc="Dry-run/preview, events, block/rewrite contracts."/>
-  <Card title="Turn hits into Findings" icon="stethoscope" href="../findings/index.md" desc="Cluster repeated failures into cited Findings."/>
+  <Card title="Check rules" icon="stethoscope" href="../checks/index.md" desc="Deliver project check rules to agents as context and skill."/>
 </CardGrid>

@@ -18,6 +18,7 @@ export const TRIGGERS = [
   'model_request_pre',
   'model_response_post',
   'conversation_settled',
+  'agent_context',
   'backfill',
 ] as const;
 
@@ -57,7 +58,7 @@ export interface RuleMatch {
 
 // —— Evaluators: a rule may chain several ——
 
-export type EvaluatorKind = 'deterministic' | 'decision_model' | 'llm';
+export type EvaluatorKind = 'deterministic' | 'decision_model' | 'llm' | 'agent';
 
 export interface DeterministicEvaluator {
   kind: 'deterministic';
@@ -85,7 +86,17 @@ export interface LlmEvaluator {
   params?: Readonly<Record<string, unknown>>;
 }
 
-export type Evaluator = DeterministicEvaluator | DecisionModelEvaluator | LlmEvaluator;
+/** The rule is delivered to the user's agent as context/skill and verified there. */
+export interface AgentEvaluator {
+  kind: 'agent';
+  params?: Readonly<Record<string, unknown>>;
+}
+
+export type Evaluator =
+  | DeterministicEvaluator
+  | DecisionModelEvaluator
+  | LlmEvaluator
+  | AgentEvaluator;
 
 // —— Adjudication: configuration for reaching a verdict; the runtime result is a decision ——
 

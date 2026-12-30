@@ -11,7 +11,6 @@ export const ALL_API_KEY_CAPABILITIES = [
   'telemetry:ingest',
   'telemetry:read',
   'checks:read',
-  'checks:write',
   'rules:read',
   'rules:write',
   'memory:read',

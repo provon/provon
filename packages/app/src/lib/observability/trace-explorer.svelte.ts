@@ -19,6 +19,7 @@ export interface TraceExplorerListFilters {
 
 export type TraceExplorerView =
   | { kind: 'list'; filters: TraceExplorerListFilters }
+  | { kind: 'conversation'; conversationId: string; requestedView?: TraceDetailViewMode | null }
   | { kind: 'trace'; trace: TraceListItem; requestedView?: TraceDetailViewMode | null }
   | { kind: 'user'; userId: string; user?: UserSummary | null };
 

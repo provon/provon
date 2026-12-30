@@ -28,7 +28,7 @@ flowchart TD
   <Card title="SDK" icon="plug" href="./sdks.md" desc="TypeScript, Python, and Go SDKs. Guard decisions from your own runtime."/>
   <Card title="DSH plugin" icon="cpu" href="./dsh.md" desc="In-process decisions and one trace per DeepSeek Harness turn."/>
   <Card title="OpenTelemetry" icon="route" href="../tracing/opentelemetry.md" desc="Passive evidence ingestion. Observes, never blocks."/>
-  <Card title="MCP server" icon="book-open" href="./mcp-server.md" desc="Read traces, Findings, and rules from any MCP client."/>
+  <Card title="MCP server" icon="book-open" href="./mcp-server.md" desc="Read traces, rules, and check context from any MCP client."/>
 </CardGrid>
 
 All blocking paths need a project and a project API key with `guard:invoke` (the default project
@@ -66,8 +66,8 @@ key and walks through the same choice.
 
 1. [Add your first rule](../get-started/quickstart.md) — one deterministic term block, no provider key.
 2. Run one representative agent action.
-3. Check [Traces](../tracing/index.md) for the decision, then [Findings](../findings/index.md) and
-   [Memory](../memory/index.md) for what was learned.
+3. Check [Traces](../tracing/index.md) for the decision, then [Memory](../memory/index.md) for what
+   was learned.
 
 ## Troubleshooting
 

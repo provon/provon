@@ -19,7 +19,7 @@
   import { createWorkspaceNavigation } from './navigation';
   import { workspaceRouteScope } from './navigation-route';
   import SettingsOverlay from '../settings/components/SettingsOverlay.svelte';
-  import AttentionCenter from '../tasks/components/AttentionCenter.svelte';
+  import InboxMenu from '../inbox/components/InboxMenu.svelte';
   import SidebarTaskList from '../tasks/components/SidebarTaskList.svelte';
   import TraceExplorerDrawer from '../observability/components/TraceExplorerDrawer.svelte';
   import type { AgentTaskView } from '@provon/tasks/tasks';
@@ -186,7 +186,7 @@
   }
 
   const routeScope = $derived(workspaceRouteScope($page.url.pathname));
-  const attentionUserId = $derived($page.data.session?.user?.id ?? '');
+  const inboxUserId = $derived($page.data.session?.user?.id ?? '');
   const sidebarPrimaryAction = $derived(
     routeScope === 'project' && $activeProject
       ? { href: workspaceProjectRoutes.home($activeProject.slug), label: 'New task', icon: MessageSquarePlus }
@@ -223,7 +223,7 @@
           projectActivatedAt={data.projectQuickstart.activatedAt}
           apiBaseUrl={data.projectQuickstart.apiBaseUrl}
           maskedApiKey={data.projectQuickstart.maskedApiKey}
-          userId={attentionUserId}
+          userId={inboxUserId}
         />
       {/key}
     {/if}
@@ -241,11 +241,11 @@
   {/snippet}
 
   {#snippet sidebarFooterActions()}
-    {#if routeScope === 'project' && $activeProject && attentionUserId}
-      <AttentionCenter
+    {#if routeScope === 'project' && $activeProject && inboxUserId}
+      <InboxMenu
         projectId={$activeProject.id}
         projectSlug={$activeProject.slug}
-        userId={attentionUserId}
+        userId={inboxUserId}
       />
     {/if}
   {/snippet}

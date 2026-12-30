@@ -107,81 +107,14 @@ export class CliApiClient extends BaseApiClient {
     return this.workspace.removeProjectMemberRole<T>(projectId, userId);
   }
 
-  // --- Checks / findings -----------------------------------------------
+  // --- Checks -----------------------------------------------------------
 
-  listFindings<T>(query: Query): Promise<T> {
-    return this.checks.listFindings<T>(query);
-  }
-
-  getFinding<T>(findingId: string): Promise<T> {
-    return this.checks.getFinding<T>(findingId);
-  }
-
-  updateFinding<T>(findingId: string, body: Record<string, unknown>): Promise<T> {
-    return this.checks.updateFinding<T>(findingId, body);
-  }
-
-  startFindingHandoff<T>(
-    findingId: string,
-    body: { provider: string; destination?: Record<string, string> },
-  ): Promise<T> {
-    return this.checks.startFindingHandoff<T>(findingId, body);
-  }
-
-  listFindingWorkItems<T>(findingId: string): Promise<T> {
-    return this.checks.listFindingWorkItems<T>(findingId);
-  }
-
-  getFindingWorkItem<T>(findingId: string, workItemId: string): Promise<T> {
-    return this.checks.getFindingWorkItem<T>(findingId, workItemId);
-  }
-
-  getCheckRule<T>(ruleId: string): Promise<T> {
-    return this.checks.getCheckRule<T>(ruleId);
-  }
-
-  syncFindingWorkItem<T>(findingId: string, workItemId: string): Promise<T> {
-    return this.checks.syncFindingWorkItem<T>(findingId, workItemId);
-  }
-
-  retryFindingHandoff<T>(findingId: string, handoffId: string): Promise<T> {
-    return this.checks.retryFindingHandoff<T>(findingId, handoffId);
-  }
-
-  replaceFindingWorkItem<T>(
-    findingId: string,
-    workItemId: string,
-    body: Record<string, unknown>,
-  ): Promise<T> {
-    return this.checks.replaceFindingWorkItem<T>(findingId, workItemId, body);
-  }
-
-  abandonFindingHandoff<T>(findingId: string, handoffId: string): Promise<T> {
-    return this.checks.abandonFindingHandoff<T>(findingId, handoffId);
-  }
-
-  getCheckRun<T>(conversationId: string, revision: string): Promise<T> {
-    return this.checks.getCheckRun<T>(conversationId, revision);
-  }
-
-  discoverLatestFindings<T>(): Promise<T> {
-    return this.checks.discoverLatestFindings<T>();
-  }
-
-  enqueueCheckAnalysisForConversation<T>(body: Record<string, unknown>): Promise<T> {
-    return this.checks.enqueueCheckAnalysisForConversation<T>(body);
-  }
-
-  listCheckRules<T>(): Promise<T> {
-    return this.checks.listCheckRules<T>();
+  getCheckContext<T>(): Promise<T> {
+    return this.checks.getCheckContext<T>();
   }
 
   updateCheckRule<T>(ruleId: string, body: Record<string, unknown>): Promise<T> {
     return this.checks.updateCheckRule<T>(ruleId, body);
-  }
-
-  enqueueCheckRuleBackfill<T>(ruleId: string, body: Record<string, unknown>): Promise<T> {
-    return this.checks.enqueueCheckRuleBackfill<T>(ruleId, body);
   }
 
   // --- Gateway --------------------------------------------------------------

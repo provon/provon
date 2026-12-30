@@ -6,7 +6,7 @@ updated: 2026-12-19
 # Claude Code
 
 Claude Code has native OpenTelemetry for metrics, structured logs, and distributed traces. Export its
-traces to inspect coding-agent sessions and run conversation checks.
+traces to inspect coding-agent sessions and guard decisions.
 
 ```mermaid
 flowchart LR
@@ -29,12 +29,12 @@ Live hooks capture during the run; there is no standalone historical transcript 
 
 ## Signals and prerequisites
 
-Only **traces** are required; checks build conversation evidence from spans, and logs/metrics
-do not enrich that trajectory automatically.
+Only **traces** are required; logs/metrics do not enrich the projected span trajectory
+automatically.
 
 | Signal  | Upstream  | Recommendation | Provon use                                      |
 | ------- | --------- | -------------- | ----------------------------------------------- |
-| Traces  | Beta      | Required       | Explorer, conversations, Rules, Findings        |
+| Traces  | Beta      | Required       | Explorer, conversations, Rules                  |
 | Logs    | Supported | Optional       | Independent event search via Telemetry Read API |
 | Metrics | Supported | Optional       | Usage/cost/activity queries                     |
 

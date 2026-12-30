@@ -10,7 +10,6 @@ const documentationSections = new Set([
   'checks',
   'cli',
   'connect',
-  'findings',
   'get-started',
   'guardrails',
   'memory',

@@ -6,8 +6,6 @@ import type {
   ConversationSpanForestRow,
   ConversationTrajectoryPageRow,
   CheckRuleRow,
-  FindingRow,
-  FindingStatsRow,
   GuardrailStatsRow,
   ObservedUserSummaryRow,
   ProjectSummaryRow,
@@ -16,11 +14,7 @@ import type {
   TraceStatsRow,
   TraceSummaryRow,
 } from './client.js';
-import {
-  PROVON_MCP_INSTRUCTIONS,
-  createProvonMcpServer,
-  type CreateProvonMcpServerOptions,
-} from './server.js';
+import { PROVON_MCP_INSTRUCTIONS, createProvonMcpServer } from './server.js';
 
 const traceRow: TraceSummaryRow = {
   trace_id: 'trc_1',
@@ -65,38 +59,6 @@ const overview: TraceOverviewRow = {
   totalSpanCount: 9,
 };
 
-const finding: FindingRow = {
-  id: 'fnd_1',
-  title: 'Missing verification',
-  summary: 'Answered without checking the order.',
-  severity: 'high',
-  checkScore: 0.9,
-  checkConfidence: 0.8,
-  categoryKey: 'missing-verification',
-  categoryLabel: 'Missing verification',
-  stage: 'verification',
-  reviewStatus: 'unreviewed',
-  resolutionStatus: 'unresolved',
-  dismissalReason: null,
-  admissionSource: 'model',
-  rootCauseSummary: 'No verification.',
-  suggestedFix: 'Verify the order.',
-  firstSeenAt: 100,
-  lastSeenAt: 200,
-  conversationOccurrences: [],
-  causalRelations: [],
-  handoff: null,
-  workItem: null,
-  evidence: [],
-  reviewHistory: [],
-  metadata: {},
-  createdAt: 100,
-  updatedAt: 200,
-  reviewedAt: null,
-  resolvedAt: null,
-  regressedAt: null,
-};
-
 const forest: ConversationSpanForestRow = {
   conversationId: 'cnv_1',
   traceGroups: [
@@ -125,13 +87,18 @@ const stats: TraceStatsRow = {
 };
 
 const rule: CheckRuleRow = {
-  id: 'rule_1',
-  key: 'runtime-reliability',
-  name: 'Runtime reliability',
-  description: 'Detect interruptions.',
+  id: 'ckrl_1',
+  key: 'file-naming',
+  name: 'Code file naming',
+  description: 'Check that source file names follow the naming convention.',
   status: 'enabled',
-  categoryKeys: ['runtime-interruption'],
-  configuration: { keywords: ['crash'], minCheckConfidence: 0.25 },
+  configuration: {
+    key: 'file-naming',
+    include: ['src/**/*.ts'],
+    exclude: ['**/*.test.*'],
+    convention: 'kebab-case',
+    regex: null,
+  },
 };
 
 const trajectory: ConversationTrajectoryPageRow = {
@@ -205,13 +172,6 @@ const observedUser: ObservedUserSummaryRow = {
   first_ingested_at: 100,
   last_ingested_at: 200,
   updated_at: 200,
-};
-
-const findingStats: FindingStatsRow = {
-  startMs: 0,
-  endMs: 1000,
-  bucketMs: 100,
-  buckets: [{ bucketStartMs: 0, findingCount: 2, highSeverityCount: 1 }],
 };
 
 const guardrailStats: GuardrailStatsRow = {
@@ -288,23 +248,15 @@ function fakeClient() {
     ),
     listObservedUsers: vi.fn(async () => ({ users: [observedUser], nextCursor: 'user-cursor' })),
     getObservedUser: vi.fn(async (userId: string) => (userId === 'usr_1' ? observedUser : null)),
-    listFindings: vi.fn(async () => ({ findings: [finding], nextCursor: 'finding-cursor' })),
-    getFinding: vi.fn(async (findingId: string) => (findingId === 'fnd_1' ? finding : null)),
-    getFindingCounts: vi.fn(async () => ({
-      byQueue: { all: 1, active: 1, resolved: 0, ignored: 0 },
-      bySeverity: { high: 1 },
-      byStage: {},
-      byTracker: {},
-    })),
-    getFindingStats: vi.fn(async () => findingStats),
     getGuardrailStats: vi.fn(async () => guardrailStats),
     getProject: vi.fn(async () => project),
-    updateFinding: vi.fn(async () => finding),
-    createFindingHandoff: vi.fn(async () => finding),
-    syncFindingWorkItem: vi.fn(async () => ({ outcome: 'updated', finding })),
-    runConversationCheck: vi.fn(async () => ({ enqueued: 1 })),
-    requestRuleBackfill: vi.fn(async () => ({ enqueued: 2 })),
     listCheckRules: vi.fn(async () => [rule]),
+    getCheckContext: vi.fn(async () => ({
+      rules: [rule],
+      context:
+        'Project check rules (apply the rules that fit your current task):\n- Code file naming',
+      skill: '---\nname: provon-checks\n---\n# Project check rules',
+    })),
     getGuardrails: vi.fn(async () => ({
       schema: 'provon.guardrails/v1',
       mode: 'audit',
@@ -328,12 +280,9 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((handle) => handle.close()));
 });
 
-async function connect(
-  clientImpl: ProvonClient = fakeClient(),
-  options: CreateProvonMcpServerOptions = {},
-): Promise<Client> {
+async function connect(clientImpl: ProvonClient = fakeClient()): Promise<Client> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const server = createProvonMcpServer(clientImpl, options);
+  const server = createProvonMcpServer(clientImpl);
   await server.connect(serverTransport);
   const client = new Client({ name: 'provon-test', version: '0.0.0' });
   await client.connect(clientTransport);
@@ -357,115 +306,14 @@ describe('createProvonMcpServer', () => {
       'list_observed_users',
       'get_observed_user',
       'get_spans',
-      'list_findings',
-      'get_finding',
-      'get_finding_counts',
-      'get_finding_stats',
       'list_check_rules',
+      'get_check_context',
       'get_guardrails',
       'get_guardrail_stats',
       'get_project',
     ]);
     expect(tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
-    expect(tools.map((tool) => tool.name)).not.toContain('review_finding');
     expect(client.getInstructions()).toBe(PROVON_MCP_INSTRUCTIONS);
-  });
-
-  it('registers capability-gated write tools only when explicitly enabled', async () => {
-    const clientImpl = fakeClient();
-    const client = await connect(clientImpl, { writesEnabled: true });
-    const { tools } = await client.listTools();
-    const byName = new Map(tools.map((tool) => [tool.name, tool]));
-    const writeNames = [
-      'review_finding',
-      'resolve_finding',
-      'handoff_finding',
-      'sync_finding_work_item',
-      'run_conversation_check',
-      'request_rule_backfill',
-    ];
-    expect(writeNames.every((name) => byName.has(name))).toBe(true);
-    expect(byName.get('search_traces')?.annotations?.readOnlyHint).toBe(true);
-    expect(byName.get('review_finding')?.annotations?.readOnlyHint).toBe(false);
-    expect(byName.get('handoff_finding')?.annotations?.openWorldHint).toBe(true);
-
-    const review = await client.callTool({
-      name: 'review_finding',
-      arguments: {
-        finding_id: 'fnd_1',
-        review_status: 'dismissed',
-        dismissal_reason: 'duplicate',
-      },
-    });
-    expect(review.isError).toBe(false);
-    expect(clientImpl.updateFinding).toHaveBeenCalledWith('fnd_1', {
-      reviewStatus: 'dismissed',
-      dismissalReason: 'duplicate',
-    });
-
-    const invalidDismissal = await client.callTool({
-      name: 'review_finding',
-      arguments: { finding_id: 'fnd_1', review_status: 'dismissed' },
-    });
-    expect(invalidDismissal.isError).toBe(true);
-
-    const resolved = await client.callTool({
-      name: 'resolve_finding',
-      arguments: { finding_id: 'fnd_1', resolution_status: 'resolved' },
-    });
-    expect(resolved.isError).toBe(false);
-    expect(clientImpl.updateFinding).toHaveBeenLastCalledWith('fnd_1', {
-      resolutionStatus: 'resolved',
-    });
-
-    const handoff = await client.callTool({
-      name: 'handoff_finding',
-      arguments: {
-        finding_id: 'fnd_1',
-        provider: 'github',
-        destination: { owner: 'acme', repo: 'app' },
-      },
-    });
-    expect(handoff.isError).toBe(false);
-    expect(clientImpl.createFindingHandoff).toHaveBeenCalledWith('fnd_1', {
-      provider: 'github',
-      destination: { owner: 'acme', repo: 'app' },
-    });
-
-    const sync = await client.callTool({
-      name: 'sync_finding_work_item',
-      arguments: { finding_id: 'fnd_1', work_item_id: 'wi_1' },
-    });
-    expect(sync.isError).toBe(false);
-    expect(clientImpl.syncFindingWorkItem).toHaveBeenCalledWith('fnd_1', 'wi_1');
-
-    const run = await client.callTool({
-      name: 'run_conversation_check',
-      arguments: { conversation_id: 'cnv_1', last_activity_at: 100, trace_ids: ['trc_1'] },
-    });
-    expect(run.isError).toBe(false);
-    expect(clientImpl.runConversationCheck).toHaveBeenCalledWith({
-      conversationId: 'cnv_1',
-      lastActivityAt: 100,
-      traceIds: ['trc_1'],
-    });
-
-    const backfill = await client.callTool({
-      name: 'request_rule_backfill',
-      arguments: {
-        rule_id: 'rule_1',
-        start_ms: 100,
-        end_ms: 200,
-        max_conversations: 10,
-        idempotency_key: 'key-1',
-      },
-    });
-    expect(backfill.isError).toBe(false);
-    expect(clientImpl.requestRuleBackfill).toHaveBeenCalledWith(
-      'rule_1',
-      { startMs: 100, endMs: 200, maxConversations: 10 },
-      'key-1',
-    );
   });
 
   it('returns compact trace summaries with a pagination cursor and defaults to 7d', async () => {
@@ -563,63 +411,19 @@ describe('createProvonMcpServer', () => {
     expect(missing.isError).toBe(true);
   });
 
-  it('passes Finding filters through and returns repair state with a cursor', async () => {
-    const clientImpl = fakeClient();
-    const client = await connect(clientImpl);
-
-    const result = await client.callTool({
-      name: 'list_findings',
-      arguments: {
-        severities: ['high'],
-        queue: 'active',
-        stages: ['verification'],
-        min_score: 0.5,
-        last_seen_after: 100,
-      },
-    });
-    const structured = result.structuredContent as {
-      findings: Array<{ id: string; stage: string; workItem: unknown }>;
-      nextCursor: string | null;
-    };
-
-    expect(structured.nextCursor).toBe('finding-cursor');
-    expect(structured.findings[0]).toMatchObject({ id: 'fnd_1', stage: 'verification' });
-    expect(clientImpl.listFindings).toHaveBeenCalledWith({
-      severities: ['high'],
-      queue: 'active',
-      stages: ['verification'],
-      minScore: 0.5,
-      lastSeenAfter: 100,
-      limit: 20,
-    });
-  });
-
-  it('returns a finding with evidence and a readable error for a missing finding', async () => {
+  it('returns the check rule catalog and agent check context', async () => {
     const client = await connect();
-    const found = await client.callTool({
-      name: 'get_finding',
-      arguments: { finding_id: 'fnd_1' },
-    });
-    expect(found.isError).toBe(false);
-
-    const missing = await client.callTool({
-      name: 'get_finding',
-      arguments: { finding_id: 'fnd_missing' },
-    });
-    expect(missing.isError).toBe(true);
-  });
-
-  it('returns Finding counts and the check rule catalog', async () => {
-    const client = await connect();
-    const counts = await client.callTool({ name: 'get_finding_counts', arguments: {} });
-    expect(counts.isError).toBe(false);
-    expect(counts.structuredContent).toMatchObject({
-      counts: { byQueue: { active: 1 } },
-    });
-
     const rules = await client.callTool({ name: 'list_check_rules', arguments: {} });
     const structured = rules.structuredContent as { rules: Array<{ key: string }> };
-    expect(structured.rules).toEqual([expect.objectContaining({ key: 'runtime-reliability' })]);
+    expect(structured.rules).toEqual([expect.objectContaining({ key: 'file-naming' })]);
+
+    const context = await client.callTool({ name: 'get_check_context', arguments: {} });
+    expect(context.isError).toBe(false);
+    expect(context.structuredContent).toMatchObject({
+      context: expect.stringContaining('Project check rules'),
+      skill: expect.stringContaining('provon-checks'),
+      rules: [expect.objectContaining({ key: 'file-naming' })],
+    });
   });
 
   it('returns a conversation trajectory and resolves step content', async () => {
@@ -680,14 +484,8 @@ describe('createProvonMcpServer', () => {
     expect(missing.isError).toBe(true);
   });
 
-  it('returns finding stats, guardrail stats, and project info', async () => {
+  it('returns guardrail stats and project info', async () => {
     const client = await connect();
-    const stats = await client.callTool({ name: 'get_finding_stats', arguments: {} });
-    expect(stats.isError).toBe(false);
-    expect(stats.structuredContent).toMatchObject({
-      stats: { buckets: [{ findingCount: 2, highSeverityCount: 1 }] },
-    });
-
     const guardrails = await client.callTool({
       name: 'get_guardrail_stats',
       arguments: { plugin_ids: ['provon.guard.pii'] },
@@ -780,10 +578,7 @@ describe('createProvonMcpServer', () => {
     const detailedRules = detailed.structuredContent as {
       rules: Array<{ configuration?: unknown }>;
     };
-    expect(detailedRules.rules[0]?.configuration).toEqual({
-      keywords: ['crash'],
-      minCheckConfidence: 0.25,
-    });
+    expect(detailedRules.rules[0]?.configuration).toEqual(rule.configuration);
 
     const guardrails = await client.callTool({
       name: 'get_guardrails',

@@ -3,7 +3,6 @@ import type {
   ConversationSpanForestRow,
   ConversationSummaryRow,
   CheckRuleRow,
-  FindingRow,
   GuardrailProfileRow,
   TraceOverviewRow,
   TraceStatsRow,
@@ -15,8 +14,6 @@ import {
   projectConversationDetail,
   projectConversationSummary,
   projectCheckRule,
-  projectFindingDetail,
-  projectFindingSummary,
   projectGuardrailProfile,
   projectSpanContent,
   projectTraceDetail,
@@ -128,82 +125,6 @@ const statsRow: TraceStatsRow = {
   buckets: [{ bucket_start_ms: 1, trace_count: 5, error_trace_count: 2 }],
   issue_counts: { all: 5, errors: 2, guardrails: 1 },
 };
-
-function findingRow(): FindingRow {
-  return {
-    id: 'fnd_1',
-    title: 'Missing verification',
-    summary: 'The agent answered without checking the order.',
-    severity: 'high',
-    checkScore: 0.9,
-    checkConfidence: 0.8,
-    categoryKey: 'missing-verification',
-    categoryLabel: 'Missing verification',
-    stage: 'verification',
-    reviewStatus: 'confirmed',
-    resolutionStatus: 'awaiting_verification',
-    dismissalReason: null,
-    admissionSource: 'model',
-    rootCauseSummary: 'No verification step.',
-    suggestedFix: 'Verify the order before answering.',
-    firstSeenAt: 100,
-    lastSeenAt: 300,
-    conversationOccurrences: [
-      {
-        conversationId: 'cnv_1',
-        latestTraceId: 'trc_1',
-        detectionTimestamps: [200, 300],
-        trimmedDetectionCount: 1,
-      },
-      {
-        conversationId: 'cnv_2',
-        latestTraceId: 'trc_2',
-        detectionTimestamps: [],
-        trimmedDetectionCount: 4,
-      },
-    ],
-    causalRelations: [
-      {
-        rootFindingId: 'fnd_1',
-        symptomFindingId: 'fnd_2',
-        confidence: 0.7,
-        conversationId: 'cnv_1',
-        analysisRevision: 'rev_1',
-      },
-    ],
-    handoff: {
-      provider: 'github',
-      status: 'completed',
-      workItemId: 'wi_1',
-      lastError: null,
-    },
-    workItem: {
-      provider: 'github',
-      externalKey: 'PROVON-12',
-      url: 'https://github.com/provon/provon/issues/12',
-      status: 'todo',
-      syncStatus: 'synced',
-      lastError: null,
-    },
-    reviewHistory: [
-      {
-        id: 'rev_1',
-        findingId: 'fnd_1',
-        reviewStatus: 'confirmed',
-        dismissalReason: null,
-        note: 'Reproduced.',
-        reviewedAt: 250,
-      },
-    ],
-    evidence: [{ traceId: 'trc_1' }],
-    metadata: { source: 'review' },
-    createdAt: 100,
-    updatedAt: 300,
-    reviewedAt: 250,
-    resolvedAt: null,
-    regressedAt: null,
-  };
-}
 
 describe('trace projections', () => {
   it('normalizes status and caps previews in list summaries', () => {
@@ -339,68 +260,25 @@ describe('guardrail projections', () => {
   });
 });
 
-describe('Finding projections', () => {
-  it('counts trimmed detections and exposes stage and repair state', () => {
-    expect(projectFindingSummary(findingRow())).toMatchObject({
-      id: 'fnd_1',
-      score: 0.9,
-      confidence: 0.8,
-      conversationCount: 2,
-      detectionCount: 7,
-      stage: 'verification',
-      categoryLabel: 'Missing verification',
-      workItem: {
-        provider: 'github',
-        externalKey: 'PROVON-12',
-        url: 'https://github.com/provon/provon/issues/12',
-      },
-      handoff: { provider: 'github', status: 'completed', workItemId: 'wi_1' },
-    });
-  });
-
-  it('projects evidence, review history, causal relations, and occurrence history', () => {
-    const detail = projectFindingDetail(findingRow());
-    expect(detail).toMatchObject({
-      evidenceRefs: [{ traceId: 'trc_1' }],
-      metadata: { source: 'review' },
-      reviewedAt: 250,
-      reviewHistory: [
-        {
-          reviewStatus: 'confirmed',
-          note: 'Reproduced.',
-        },
-      ],
-      causalRelations: [{ rootFindingId: 'fnd_1', symptomFindingId: 'fnd_2', confidence: 0.7 }],
-      conversationOccurrences: [
-        {
-          conversationId: 'cnv_1',
-          latestTraceId: 'trc_1',
-          detectionCount: 3,
-          lastDetectedAt: 300,
-        },
-        {
-          conversationId: 'cnv_2',
-          latestTraceId: 'trc_2',
-          detectionCount: 4,
-          lastDetectedAt: null,
-        },
-      ],
-    });
-  });
-});
-
 describe('check rule projection', () => {
-  it('omits rule configuration', () => {
+  it('omits rule configuration unless requested', () => {
     const rule: CheckRuleRow = {
-      id: 'rule_1',
-      key: 'runtime-reliability',
-      name: 'Runtime reliability',
-      description: 'Detect interruptions.',
+      id: 'ckrl_1',
+      key: 'file-naming',
+      name: 'Code file naming',
+      description: 'Check that source file names follow the naming convention.',
       status: 'enabled',
-      categoryKeys: ['runtime-interruption'],
+      configuration: { key: 'file-naming', convention: 'kebab-case' },
     };
 
-    expect(projectCheckRule(rule)).toEqual(rule);
+    expect(projectCheckRule(rule)).toEqual({
+      id: 'ckrl_1',
+      key: 'file-naming',
+      name: 'Code file naming',
+      description: 'Check that source file names follow the naming convention.',
+      status: 'enabled',
+    });
+    expect(projectCheckRule(rule, true).configuration).toEqual(rule.configuration);
   });
 });
 

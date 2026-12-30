@@ -125,7 +125,10 @@
   const selectedModel = $derived(models.find((option) => option.id === model) ?? null);
   const efforts = $derived(selectedModel?.reasoning_efforts ?? []);
   const modelSummary = $derived(
-    [selectedModel?.label ?? model, reasoningEffort ? effortLabel(reasoningEffort) : '']
+    [
+      selectedModel?.label ?? (model || 'Agent default'),
+      reasoningEffort ? effortLabel(reasoningEffort) : '',
+    ]
       .filter(Boolean)
       .join(' '),
   );
@@ -163,8 +166,8 @@
   $effect(() => {
     if (selectedRunnerId === lastRunnerId) return;
     lastRunnerId = selectedRunnerId;
-    const nextModels = selectedRunner?.capabilities.models ?? [];
-    model = nextModels[0]?.id ?? '';
+    // Leave the model unset so the agent CLI keeps its own configured default.
+    model = '';
     reasoningEffort = '';
     foldersPopoverOpen = false;
     folderQuery = '';
@@ -181,6 +184,11 @@
   function chooseModel(option: (typeof models)[number]): void {
     model = option.id;
     if (!option.reasoning_efforts.includes(reasoningEffort)) reasoningEffort = '';
+  }
+
+  function chooseDefaultModel(): void {
+    model = '';
+    reasoningEffort = '';
   }
 
   async function refreshRunners(): Promise<void> {
@@ -591,6 +599,14 @@ provon runner start</pre>
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="end" side="top" sideOffset={6} class="z-(--z-popover) w-60">
                 <DropdownMenu.Label class="text-caption text-muted-foreground">Model</DropdownMenu.Label>
+                <DropdownMenu.Item class={menuItemClass} onclick={chooseDefaultModel}>
+                  <span class="flex w-full min-w-0 items-center justify-between gap-2">
+                    <span class="truncate">Agent default</span>
+                    {#if model === ''}
+                      <Check class="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
+                    {/if}
+                  </span>
+                </DropdownMenu.Item>
                 {#each models as option (option.id)}
                   <DropdownMenu.Item class={menuItemClass} onclick={() => chooseModel(option)}>
                     <span class="flex w-full min-w-0 items-center justify-between gap-2">

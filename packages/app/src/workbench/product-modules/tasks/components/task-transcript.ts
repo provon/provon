@@ -71,7 +71,7 @@ export interface TaskTranscript {
   usage: TaskUsage | null;
   todos: TodoItemView[] | null;
   changes: TaskChanges | null;
-  sessionId: string | null;
+  agentSessionId: string | null;
   baseCommit: string | null;
   durationMs: number | null;
 }
@@ -277,7 +277,7 @@ export function buildTaskTranscript(
   const toolsByCallId = new Map<string, TaskToolItem[]>();
   const usageTotals: Partial<Record<keyof TaskUsage, number>> = {};
   let cwd: string | null = null;
-  let liveSessionId: string | null = null;
+  let liveAgentSessionId: string | null = null;
   let lastText = '';
 
   const registerPending = (item: TaskToolItem) => {
@@ -316,8 +316,8 @@ export function buildTaskTranscript(
       case 'session': {
         const sessionCwd = stringValue(payload['cwd']);
         if (sessionCwd) cwd = sessionCwd;
-        const messageSessionId = stringValue(payload['session_id']);
-        if (messageSessionId) liveSessionId = messageSessionId;
+        const messageAgentSessionId = stringValue(payload['agent_session_id']);
+        if (messageAgentSessionId) liveAgentSessionId = messageAgentSessionId;
         break;
       }
       case 'text': {
@@ -468,7 +468,7 @@ export function buildTaskTranscript(
     usage: finishUsage(usageTotals),
     todos: latestTodos,
     changes: parseTaskChanges(resultRecord['changes']),
-    sessionId: stringValue(resultRecord['session_id']) ?? liveSessionId,
+    agentSessionId: stringValue(resultRecord['agent_session_id']) ?? liveAgentSessionId,
     baseCommit: stringValue(resultRecord['base_commit']) ?? null,
     durationMs,
   };

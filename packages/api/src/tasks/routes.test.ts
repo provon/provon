@@ -43,7 +43,6 @@ import {
   type TaskSourceFolders,
   type UpdateAgentTaskQuestionAnswerInput,
 } from '@provon/tasks/tasks';
-import type { AttentionNotificationPreferences } from '@provon/tasks/attention-notifications';
 import {
   createAgentTaskCommentId,
   createAgentTaskId,
@@ -52,7 +51,9 @@ import {
   createAgentTaskRunId,
   createTaskRunnerId,
 } from '@provon/tasks/task-ids';
+import type { InboxStore, RecordInboxActivityInput } from '@provon/inbox/inbox-store';
 import { createTaskRoutes } from './routes.js';
+import { TaskService } from './task-service.js';
 
 class MemoryAgentTaskStore implements AgentTaskStore {
   runners = new Map<string, TaskRunner>();
@@ -61,25 +62,8 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   messages = new Map<string, AgentTaskMessage[]>();
   comments = new Map<string, AgentTaskComment[]>();
   questions = new Map<string, AgentTaskQuestion[]>();
-  attentionPreferences = new Map<string, AttentionNotificationPreferences>();
   private runnerCounter = 0;
   private readonly sourceFolders = new Map<string, TaskSourceFolders>();
-
-  async getAttentionNotificationPreferences(
-    projectId: string,
-    userId: string,
-  ): Promise<AttentionNotificationPreferences | null> {
-    return this.attentionPreferences.get(`${projectId}\u0000${userId}`) ?? null;
-  }
-
-  async setAttentionNotificationPreferences(
-    projectId: string,
-    userId: string,
-    preferences: AttentionNotificationPreferences,
-  ): Promise<AttentionNotificationPreferences> {
-    this.attentionPreferences.set(`${projectId}\u0000${userId}`, preferences);
-    return preferences;
-  }
 
   async listTaskSourceFolders(projectId: string): Promise<TaskSourceFolders[]> {
     return [...this.sourceFolders.entries()]
@@ -199,7 +183,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       model: input.model,
       reasoningEffort: input.reasoningEffort,
       prompt: input.prompt,
-      resumeSessionId: null,
+      resumeAgentSessionId: null,
       now: input.now,
     });
     this.tasks.set(task.id, task);
@@ -231,6 +215,13 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       )
       .sort((left, right) => right.updated_at - left.updated_at || right.id.localeCompare(left.id))
       .slice(0, options.limit ?? 50);
+  }
+
+  async listTasksByIds(projectId: string, taskIds: readonly string[]): Promise<AgentTask[]> {
+    const wanted = new Set(taskIds);
+    return [...this.tasks.values()].filter(
+      (task) => task.project_id === projectId && wanted.has(task.id),
+    );
   }
 
   async listLatestRuns(projectId: string, taskIds: readonly string[]): Promise<AgentTaskRun[]> {
@@ -297,6 +288,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       author_id: input.authorId,
       body: input.body,
       attachments: input.attachments ?? [],
+      reply_to_comment_id: input.replyToCommentId ?? null,
       created_at: input.now,
     };
     this.comments.set(input.taskId, [...(this.comments.get(input.taskId) ?? []), comment]);
@@ -322,6 +314,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
         author_id: input.actorId,
         body: input.comment,
         attachments: [],
+        reply_to_comment_id: null,
         created_at: input.now,
       };
       this.comments.set(input.taskId, [...(this.comments.get(input.taskId) ?? []), comment]);
@@ -346,6 +339,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
         author_id: input.comment.authorId,
         body: input.comment.body,
         attachments: input.comment.attachments ?? [],
+        reply_to_comment_id: null,
         created_at: input.now,
       };
       this.comments.set(input.taskId, [...(this.comments.get(input.taskId) ?? []), comment]);
@@ -358,7 +352,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       model: input.run.model,
       reasoningEffort: input.run.reasoningEffort,
       prompt: input.run.prompt,
-      resumeSessionId: input.run.resumeSessionId,
+      resumeAgentSessionId: input.run.resumeAgentSessionId,
       now: input.now,
     });
     this.runs.set(run.id, run);
@@ -370,7 +364,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     input: AnswerAgentTaskQuestionInput,
   ): Promise<{ task: AgentTask; question: AgentTaskQuestion; run: AgentTaskRun } | null> {
     const task = await this.getTask(input.projectId, input.taskId);
-    if (!task || task.stage !== 'needs_you') return null;
+    if (!task || task.stage !== 'needs_input') return null;
     const question = (this.questions.get(input.taskId) ?? []).find(
       (entry) => entry.id === input.questionId && entry.status === 'open',
     );
@@ -400,7 +394,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       model: input.run.model,
       reasoningEffort: input.run.reasoningEffort,
       prompt: input.run.prompt,
-      resumeSessionId: input.run.resumeSessionId,
+      resumeAgentSessionId: input.run.resumeAgentSessionId,
       now: input.now,
     });
     this.runs.set(run.id, run);
@@ -445,7 +439,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
         if (reclaimed) {
           this.runs.set(run.id, reclaimed);
           if (reclaimed.status === 'failed')
-            this.moveStage(reclaimed.task_id, 'needs_you', input.now);
+            this.moveStage(reclaimed.task_id, 'needs_input', input.now);
         }
       }
     }
@@ -550,6 +544,14 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       inserted += 1;
     }
     this.messages.set(runId, existing);
+    let reportedAgentSessionId: string | null = null;
+    for (const message of messages) {
+      const value = message.payload['agent_session_id'];
+      if (typeof value === 'string' && value.trim()) reportedAgentSessionId = value.trim();
+    }
+    if (reportedAgentSessionId && reportedAgentSessionId !== run.agent_session_id) {
+      this.runs.set(runId, { ...run, agent_session_id: reportedAgentSessionId });
+    }
     return inserted;
   }
 
@@ -591,7 +593,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   ): Promise<AgentTaskRun | null> {
     return this.settle(projectId, runnerId, runId, {
       run: (run) => applyAgentTaskRunFailure(run, now, failureReason, errorMessage, checkpoint),
-      taskStage: 'needs_you',
+      taskStage: 'needs_input',
       now,
     });
   }
@@ -639,9 +641,10 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     runnerId: string,
     runId: string,
     now: number,
+    checkpoint?: Record<string, unknown>,
   ): Promise<AgentTaskRun | null> {
     return this.settle(projectId, runnerId, runId, {
-      run: (run) => applyAgentTaskRunCancelAck(run, now),
+      run: (run) => applyAgentTaskRunCancelAck(run, now, checkpoint),
       taskStage: 'canceled',
       now,
     });
@@ -682,7 +685,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     model: string | null;
     reasoningEffort: string | null;
     prompt: string;
-    resumeSessionId: string | null;
+    resumeAgentSessionId: string | null;
     now: number;
   }): AgentTaskRun {
     return {
@@ -694,7 +697,8 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       model: input.model,
       reasoning_effort: input.reasoningEffort,
       prompt: input.prompt,
-      resume_session_id: input.resumeSessionId,
+      resume_agent_session_id: input.resumeAgentSessionId,
+      agent_session_id: null,
       status: 'queued',
       attempts: 0,
       max_attempts: 3,
@@ -838,7 +842,10 @@ function userResolverFor(role: MembershipRole): AuthResolver {
   };
 }
 
-async function registerRunner(app: ReturnType<typeof createTaskRoutes>) {
+async function registerRunner(
+  app: ReturnType<typeof createTaskRoutes>,
+  extraCapabilities: Record<string, unknown> = {},
+) {
   const response = await app.request(`${BASE}/runners/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -849,6 +856,7 @@ async function registerRunner(app: ReturnType<typeof createTaskRoutes>) {
       agent_version: '1.0.0',
       capabilities: {
         models: [{ id: 'sonnet', label: 'Sonnet', reasoning_efforts: ['low', 'high'] }],
+        ...extraCapabilities,
       },
     }),
   });
@@ -1104,19 +1112,20 @@ describe('agent task routes', () => {
     const completed = await app.request(`${BASE}/runners/${runner.id}/runs/${runId}/complete`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ result: { session_id: 'sess-9' } }),
+      body: JSON.stringify({ result: { agent_session_id: 'sess-9' } }),
     });
     expect(completed.status).toBe(200);
     expect(((await completed.json()) as { run: AgentTaskRun }).run).toMatchObject({
       status: 'completed',
-      result: { session_id: 'sess-9' },
+      agent_session_id: 'sess-9',
+      result: { agent_session_id: 'sess-9' },
     });
 
     const detail = await (await app.request(`${BASE}/tasks/${taskView.id}`)).json();
     expect(detail).toMatchObject({
       task: {
         stage: 'review',
-        latest_run: { id: runId, status: 'completed', result: { session_id: 'sess-9' } },
+        latest_run: { id: runId, status: 'completed', agent_session_id: 'sess-9' },
       },
     });
 
@@ -1144,13 +1153,13 @@ describe('agent task routes', () => {
       authResolver: userResolverFor('MEMBER'),
       now: () => 10_000,
     });
-    const { runner } = await registerRunner(app);
+    const { runner } = await registerRunner(app, { session_resume: true });
     const { task } = await createTask(app, runner.id, 'Fix the failing test');
     const firstRun = (await claimRun(app, runner.id)).runs[0]!;
     await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, { method: 'POST' });
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
-      json('POST', { result: { text: 'First attempt', session_id: 'sess-1' } }),
+      json('POST', { result: { text: 'First attempt', agent_session_id: 'sess-1' } }),
     );
 
     const comment = await member.request(
@@ -1177,7 +1186,7 @@ describe('agent task routes', () => {
     expect(rejectedTask.latest_run).toMatchObject({
       status: 'queued',
       task_id: task.id,
-      resume_session_id: 'sess-1',
+      resume_agent_session_id: 'sess-1',
     });
     expect(rejectedTask.latest_run.prompt).toContain('Also cover UTC+8.');
     expect(rejectedTask.latest_run.prompt).toContain('Requested changes: Add a regression test.');
@@ -1217,6 +1226,88 @@ describe('agent task routes', () => {
       runs: AgentTaskRun[];
     };
     expect(runs.runs.map((run) => run.status)).toEqual(['completed', 'completed']);
+  });
+
+  it('records mention and reply notifications for task comments', async () => {
+    const store = new MemoryAgentTaskStore();
+    const recorded: RecordInboxActivityInput[] = [];
+    const service = new TaskService({
+      store,
+      inboxStore: {
+        recordInboxActivities: async (inputs) => {
+          recorded.push(...inputs);
+        },
+      } as unknown as InboxStore,
+      memberDirectory: {
+        listMembers: async () => [
+          { userId: 'user-admin', name: 'Ada Admin', email: 'ada@example.test' },
+          { userId: 'user-member', name: 'Mina Member', email: 'mina@example.test' },
+        ],
+      },
+      now: () => 10_000,
+    });
+    const app = createTaskRoutes({
+      store,
+      authResolver: resolverFor(runCapabilities),
+      service,
+      now: () => 10_000,
+    });
+    const member = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('MEMBER'),
+      service,
+      now: () => 10_000,
+    });
+    const admin = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('ADMIN'),
+      service,
+      now: () => 10_000,
+    });
+    await store.setTaskSourceFolders(PROJECT, 'device-1', SOURCE_FOLDERS);
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(admin, runner.id, 'Fix the failing test');
+
+    const first = await admin.request(
+      `${BASE}/tasks/${task.id}/comments`,
+      json('POST', { body: 'Thanks @Mina Member, please check.' }),
+    );
+    expect(first.status).toBe(201);
+    const firstComment = ((await first.json()) as { comment: AgentTaskComment }).comment;
+    expect(firstComment.reply_to_comment_id).toBeNull();
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        recipientUserId: 'user-member',
+        kind: 'mention',
+        commentId: firstComment.id,
+        excerpt: 'Thanks @Mina Member, please check.',
+      }),
+    ]);
+
+    recorded.length = 0;
+    const second = await member.request(
+      `${BASE}/tasks/${task.id}/comments`,
+      json('POST', { body: 'On it.', reply_to_comment_id: firstComment.id }),
+    );
+    expect(second.status).toBe(201);
+    const secondComment = ((await second.json()) as { comment: AgentTaskComment }).comment;
+    expect(secondComment.reply_to_comment_id).toBe(firstComment.id);
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        recipientUserId: 'user-admin',
+        kind: 'reply',
+        commentId: secondComment.id,
+      }),
+    ]);
+
+    const missing = await member.request(
+      `${BASE}/tasks/${task.id}/comments`,
+      json('POST', { body: 'Hm', reply_to_comment_id: 'atcm_missing' }),
+    );
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({
+      error: { code: 'REPLY_TARGET_NOT_FOUND' },
+    });
   });
 
   it('stores comment images and serves them only through the project read route', async () => {
@@ -1557,7 +1648,7 @@ describe('agent task routes', () => {
     const waiting = (await (await app.request(`${BASE}/tasks/${task.id}`)).json()) as {
       task: AgentTask & { open_question: AgentTaskQuestion };
     };
-    expect(waiting.task.stage).toBe('needs_you');
+    expect(waiting.task.stage).toBe('needs_input');
     expect(waiting.task.open_question.id).toBe(askedBody.question.id);
 
     const continueBlocked = await app.request(`${BASE}/tasks/${task.id}/continue`, {
@@ -1687,7 +1778,7 @@ describe('agent task routes', () => {
     const failed = (await (await app.request(`${BASE}/tasks/${task.id}`)).json()) as {
       task: AgentTask & { latest_run: AgentTaskRun };
     };
-    expect(failed.task.stage).toBe('needs_you');
+    expect(failed.task.stage).toBe('needs_input');
     expect(failed.task.latest_run).toMatchObject({
       status: 'failed',
       failure_reason: 'agent_error',
@@ -1710,7 +1801,7 @@ describe('agent task routes', () => {
     );
   });
 
-  it('lists attention for the preferred scope and carries confirmed progress into the next run', async () => {
+  it('carries confirmed progress into the next run', async () => {
     const store = new MemoryAgentTaskStore();
     const runnerApp = await createApp(store);
     const memberApp = createTaskRoutes({
@@ -1718,28 +1809,11 @@ describe('agent task routes', () => {
       authResolver: userResolverFor('MEMBER'),
       now: () => 10_000,
     });
-    const adminApp = createTaskRoutes({
-      store,
-      authResolver: userResolverFor('ADMIN'),
-      now: () => 10_000,
-    });
-    const { runner } = await registerRunner(runnerApp);
+    const { runner } = await registerRunner(runnerApp, { session_resume: true });
     const { task } = await createTask(memberApp, runner.id, 'Open a PR for CSV export');
     const run = (await claimRun(runnerApp, runner.id)).runs[0]!;
     const runPath = `${BASE}/runners/${runner.id}/runs/${run.id}`;
     await runnerApp.request(`${runPath}/start`, { method: 'POST' });
-    expect(await (await memberApp.request(`${BASE}/attention`)).json()).toEqual({ items: [] });
-
-    await store.markRunnerOffline(PROJECT, runner.id, 10_000);
-    expect(await (await memberApp.request(`${BASE}/attention`)).json()).toMatchObject({
-      items: [
-        {
-          taskId: task.id,
-          attention: { kind: 'reconnect', headline: 'Reconnect to continue', progress: [] },
-        },
-      ],
-    });
-    await store.heartbeatRunner(PROJECT, runner.id, 10_000);
 
     const head = 'b'.repeat(40);
     const failed = await runnerApp.request(
@@ -1747,51 +1821,14 @@ describe('agent task routes', () => {
       json('POST', {
         failure_reason: 'git_push_authentication',
         error: 'Git rejected authentication during the last push.',
-        result: { session_id: 'saved-session', base_commit: 'a'.repeat(40), head_commit: head },
+        result: {
+          agent_session_id: 'saved-session',
+          base_commit: 'a'.repeat(40),
+          head_commit: head,
+        },
       }),
     );
     expect(failed.status).toBe(200);
-    expect(await (await memberApp.request(`${BASE}/attention`)).json()).toMatchObject({
-      items: [
-        {
-          taskId: task.id,
-          attention: {
-            kind: 'unblock',
-            progress: [{ label: 'commit', value: head.slice(0, 12) }],
-            continuesContext: true,
-          },
-        },
-      ],
-    });
-
-    expect(await (await adminApp.request(`${BASE}/attention`)).json()).toEqual({ items: [] });
-    expect(await (await adminApp.request(`${BASE}/attention-notifications`)).json()).toEqual({
-      preferences: {
-        scope: 'mine',
-        kinds: { answer: true, unblock: true, reconnect: true, decide: true, review: true },
-        system: false,
-      },
-    });
-    const updated = await adminApp.request(
-      `${BASE}/attention-notifications`,
-      json('PUT', { scope: 'project', system: true, kinds: { review: false } }),
-    );
-    expect(updated.status).toBe(200);
-    expect(await updated.json()).toEqual({
-      preferences: {
-        scope: 'project',
-        kinds: { answer: true, unblock: true, reconnect: true, decide: true, review: false },
-        system: true,
-      },
-    });
-    expect(await (await adminApp.request(`${BASE}/attention`)).json()).toMatchObject({
-      items: [{ taskId: task.id }],
-    });
-    expect(
-      (await adminApp.request(`${BASE}/attention-notifications`, json('PUT', { scope: 'team' })))
-        .status,
-    ).toBe(400);
-    expect((await runnerApp.request(`${BASE}/attention`)).status).toBe(403);
 
     const continued = await memberApp.request(
       `${BASE}/tasks/${task.id}/continue`,
@@ -1801,12 +1838,134 @@ describe('agent task routes', () => {
     expect(await continued.json()).toMatchObject({
       task: {
         latest_run: {
-          resume_session_id: 'saved-session',
+          resume_agent_session_id: 'saved-session',
           prompt: expect.stringContaining(`Last confirmed progress: commit ${head.slice(0, 12)}.`),
         },
       },
     });
-    expect(await (await memberApp.request(`${BASE}/attention`)).json()).toEqual({ items: [] });
+  });
+
+  it('queues session resume only when the runner reports session-resume support', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Fix session resume');
+    const firstRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, { method: 'POST' });
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
+      json('POST', { result: { agent_session_id: 'sess-old' } }),
+    );
+
+    const changes = await app.request(
+      `${BASE}/tasks/${task.id}/request-changes`,
+      json('POST', { feedback: 'Retry without session resume.' }),
+    );
+    expect(changes.status).toBe(200);
+    const body = (await changes.json()) as { task: { latest_run: AgentTaskRun } };
+    expect(body.task.latest_run.resume_agent_session_id).toBeNull();
+  });
+
+  it('keeps the session id on cancel-ack and resolves trace subjects by run ownership', async () => {
+    const store = new MemoryAgentTaskStore();
+    const traceCalls: Array<{ projectId: string; runId: string }> = [];
+    const app = createTaskRoutes({
+      store,
+      authResolver: resolverFor(runCapabilities),
+      now: () => 10_000,
+      sleep: async () => undefined,
+      taskRunTraceReader: async (projectId, runId) => {
+        traceCalls.push({ projectId, runId });
+        return null;
+      },
+    });
+    await store.setTaskSourceFolders(PROJECT, 'device-1', SOURCE_FOLDERS);
+    const { runner } = await registerRunner(app, { session_resume: true });
+    const { task } = await createTask(app, runner.id, 'Cancel then continue');
+    const firstRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, { method: 'POST' });
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/messages`,
+      json('POST', {
+        messages: [{ seq: 1, kind: 'session', payload: { agent_session_id: 'sess-cancelled' } }],
+      }),
+    );
+    expect(store.runs.get(firstRun.id)?.agent_session_id).toBe('sess-cancelled');
+
+    const ack = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/cancel-ack`,
+      json('POST', { result: { agent_session_id: 'sess-cancelled' } }),
+    );
+    expect(ack.status).toBe(200);
+    expect(((await ack.json()) as { run: AgentTaskRun }).run).toMatchObject({
+      status: 'cancelled',
+      agent_session_id: 'sess-cancelled',
+    });
+
+    const traceResponse = await app.request(`${BASE}/tasks/${task.id}/runs/${firstRun.id}/trace`, {
+      method: 'GET',
+    });
+    expect(traceResponse.status).toBe(200);
+    expect(await traceResponse.json()).toEqual({ subject: null });
+    expect(traceCalls).toEqual([{ projectId: PROJECT, runId: firstRun.id }]);
+    const foreignRunTrace = await app.request(`${BASE}/tasks/${task.id}/runs/other-run/trace`, {
+      method: 'GET',
+    });
+    expect(foreignRunTrace.status).toBe(404);
+
+    const second = await createTask(app, runner.id, 'Fail without session checkpoint');
+    const secondRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, {
+      method: 'POST',
+    });
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${secondRun.id}/messages`,
+      json('POST', {
+        messages: [{ seq: 1, kind: 'session', payload: { agent_session_id: 'sess-from-message' } }],
+      }),
+    );
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${secondRun.id}/fail`,
+      json('POST', { failure_reason: 'agent_error', error: 'agent crashed', result: {} }),
+    );
+    expect(store.runs.get(secondRun.id)?.agent_session_id).toBe('sess-from-message');
+
+    const continued = await app.request(
+      `${BASE}/tasks/${second.task.id}/continue`,
+      json('POST', { note: 'Continue after crash.' }),
+    );
+    expect(continued.status).toBe(200);
+    const resumed = ((await continued.json()) as { task: { latest_run: AgentTaskRun } }).task
+      .latest_run;
+    expect(resumed).toMatchObject({
+      agent_session_id: null,
+      resume_agent_session_id: 'sess-from-message',
+    });
+    expect((await claimRun(app, runner.id)).runs[0]).toMatchObject({
+      id: resumed.id,
+      resume_agent_session_id: 'sess-from-message',
+    });
+  });
+
+  it('rejects malformed and non-object cancel-ack bodies with 400', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const { runner } = await registerRunner(app);
+    await createTask(app, runner.id, 'Cancel ack validation');
+    const run = (await claimRun(app, runner.id)).runs[0]!;
+    const path = `${BASE}/runners/${runner.id}/runs/${run.id}/cancel-ack`;
+
+    const malformed = await app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{not-json',
+    });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ error: { code: 'INVALID_JSON' } });
+
+    const array = await app.request(path, json('POST', []));
+    expect(array.status).toBe(400);
+    expect(await array.json()).toMatchObject({ error: { code: 'INVALID_REQUEST' } });
   });
 
   it('waits on an offline runner and cancels queued and running work appropriately', async () => {

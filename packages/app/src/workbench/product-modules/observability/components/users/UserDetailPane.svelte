@@ -1,6 +1,6 @@
 <script lang="ts">
   import DetailSkeleton from '$lib/components/shell/DetailSkeleton.svelte';
-  import type { TraceListItem, UserSummary } from '$lib/api/observability-read-model';
+  import type { UserSummary } from '$lib/api/observability-read-model';
   import EmptyState from '$lib/components/ui/empty-state/EmptyState.svelte';
   import { apiClient } from '$lib/api/browser-client';
   import { loadUserDetail } from '$lib/observability/user-detail';
@@ -12,14 +12,14 @@
     user: initialUser = null,
     onClose = null,
     onBack = null,
-    onOpenTrace = null,
+    onOpenConversation = null,
   } = $props<{
     projectId: string;
     userId: string;
     user?: UserSummary | null;
     onClose?: (() => void) | null;
     onBack?: (() => void) | null;
-    onOpenTrace?: ((trace: TraceListItem) => void) | null;
+    onOpenConversation?: ((conversationId: string) => void) | null;
   }>();
 
   let user = $state<UserSummary | null>(null);
@@ -58,5 +58,5 @@
     <EmptyState variant="error" title="User details are unavailable" description={error} />
   </div>
 {:else if user}
-  <UserDetailView {projectId} {user} {onClose} {onBack} {onOpenTrace} />
+  <UserDetailView {projectId} {user} {onClose} {onBack} {onOpenConversation} />
 {/if}

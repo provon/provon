@@ -17,11 +17,7 @@ const guardrailCapability: RuleCapability = {
   owner: 'guardrails',
   synchronous: true,
   triggers: ['tool_call_pre', 'model_request_pre', 'model_response_post'],
-  actions: [
-    { verb: 'enforce' },
-    { verb: 'record', targets: ['telemetry', 'check_record'] },
-    { verb: 'emit', targets: ['findings'] },
-  ],
+  actions: [{ verb: 'enforce' }, { verb: 'record', targets: ['telemetry', 'check_record'] }],
 };
 
 /**
@@ -132,13 +128,18 @@ describe('guardrail rule projection', () => {
     expect(restored).toEqual(config);
   });
 
-  it('always projects the emit-findings action', () => {
+  it('projects the guardrail action and records its check record', () => {
     const canonical = guardrailRuleToCanonical({
       id: 'provon.guard.pii',
       enabled: true,
       config: { action: 'block' },
     });
-    expect(canonical.actions.some((a) => a.verb === 'emit' && a.target === 'findings')).toBe(true);
+    expect(canonical.actions).toEqual(
+      expect.arrayContaining([
+        { verb: 'enforce', decision: 'deny' },
+        { verb: 'record', target: 'check_record' },
+      ]),
+    );
 
     // Rebuilding the native rule preserves config/enabled without a destination token.
     const restored = canonicalToGuardrailRule(canonical);

@@ -31,7 +31,6 @@ export const GUARDRAILS_OWNER = 'guardrails';
 /** Capability binding of the synchronous guardrail gate (the on-path PEP). */
 export const GUARDRAILS_BINDING_ID = 'guardrail-gate';
 const CHECK_RECORD_TARGET = 'check_record';
-const FINDINGS_TARGET = 'findings';
 
 const FAILURE_DECISIONS: readonly GuardrailFailureDecision[] = ['allow', 'deny', 'ask'];
 
@@ -47,12 +46,7 @@ function primaryTrigger(descriptor: GuardrailDescriptor | null): Trigger {
 }
 
 function derivedActions(config: Record<string, unknown> | undefined): PolicyAction[] {
-  const actions: PolicyAction[] = [
-    { verb: 'record', target: CHECK_RECORD_TARGET },
-    // Every enabled rule records its hits as Findings in addition to the
-    // retained check record/trace.
-    { verb: 'emit', target: FINDINGS_TARGET },
-  ];
+  const actions: PolicyAction[] = [{ verb: 'record', target: CHECK_RECORD_TARGET }];
   const action = config?.['action'];
   if (action === 'block') {
     actions.unshift({ verb: 'enforce', decision: 'deny' });

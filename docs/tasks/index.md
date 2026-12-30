@@ -1,6 +1,6 @@
 ---
 description: Dispatch work to a coding agent, pick up from a blocker, and review the result in the same task.
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Tasks
@@ -20,12 +20,19 @@ task to see where the work stands.
 3. Describe the result you want and dispatch the task. The runner must stay online while the
    agent works. Open the task from the sidebar to see its progress or result.
 
-## When a task needs you
+## Inbox
 
-Open the task to see one **Needs you** panel above the reply box. It explains what is needed,
-which progress was last confirmed, and what you can do next. The agent's reply and raw output
-stay in the conversation as evidence; open **Error details** in the panel when you need the
-original error.
+The **Inbox** in the sidebar shows one row per task that needs your attention. A row is either a
+handoff that needs a person — answer a question, restore access, reconnect the runner, decide
+how to continue, or review a finished result — or comment activity addressed to you: someone
+@-mentions you, replies to your comment, or comments on a task you follow. When a task has both,
+the newer one represents the row. The Inbox has three views: **Inbox**, **Snoozed**, and
+**Archived**.
+
+Open a task from the Inbox to see its handoff panel, when there is one, above the reply box. It
+explains what is needed, which progress was last confirmed, and what you can do next. The
+agent's reply and raw output stay in the conversation as evidence; open **Error details** in the
+panel when you need the original error.
 
 - If the agent asks a question, reply with **Answer and continue**.
 - If something outside the task must be fixed first, fix it and then select **Continue task**.
@@ -36,12 +43,22 @@ saved session if the agent supports it. If no progress was confirmed, the panel 
 runner went offline during an external write, verify whether the write took effect before
 repeating it.
 
-## Needs you notifications
+In the task thread, mention a teammate with `@` in a comment; `@all` notifies every project
+member. Use **Reply** on a comment to reply to its author. Mentions always notify the people
+named, and a task's creator, commenters, and mentioned members get later comments on the task.
+Your own actions never notify you.
 
-Use the **Needs you** menu in the project header to see tasks that need a person. Its
-**Notification settings** entry opens **Project Settings → Notifications**, where you choose
-whether alerts cover tasks you dispatched or all tasks in the project, which kinds of handoffs
-alert you, and whether to use system notifications.
+Opening a task from the Inbox marks its item read. You can snooze an item for a while, or archive
+it without acting on the task. A new handoff or comment activity on the same task comes back to
+**Inbox** unread, even if the previous item was snoozed or archived. A new handoff or direct
+mention wakes a snoozed task; routine replies and comments wait until the snooze ends.
+
+## Inbox notifications
+
+Use **Inbox notifications** in **Project Settings → Notifications** to choose whether alerts
+cover tasks you dispatched or all tasks in the project, which kinds of handoffs and comment
+activity alert you, and whether to use system notifications. Mentions and replies always reach
+your Inbox, even on tasks you did not dispatch.
 
 Provon saves these preferences per project member. Keep the project open in a background tab or
 desktop window to receive alerts; system notifications also need permission from your browser or
@@ -56,5 +73,6 @@ To share a screenshot, paste it into the **New task** prompt, the reply box, or 
 comment box, or choose the image button in the **New task** prompt or reply box. Attached images
 stay in the task thread, and the runner downloads them for the agent on its next run.
 
-To investigate a problem that keeps recurring across runs, use [Checks](../checks/index.md)
-and review the evidence in [Findings](../findings/index.md).
+Enabled [Checks](../checks/index.md) rules are injected into the task prompt so the agent can
+decide which rules fit its current task and check its own work before finishing. Check results are
+not collected back into Provon.

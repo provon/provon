@@ -149,60 +149,6 @@ describe('drainTraceSummaryMaterialization', () => {
     expect(queue.nacked).toEqual([]);
   });
 
-  it('enqueues check rule runs after Worker summary materialization succeeds', async () => {
-    const queue = new InMemorySummaryMaterializationQueue([
-      summaryJob('trace_1'),
-      summaryJob('trace_2'),
-    ]);
-    const { materialization } = summaryMaterialization([{}, {}] as never[]);
-    const enqueueAutomaticRunsForTraces = vi.fn(async () => ({
-      conversations: 1,
-      runsCreated: 5,
-    }));
-    const runtime = {
-      stores: {},
-      traceSummaryMaterializationQueue: queue,
-      traceSummaryMaterialization: materialization,
-      checkRuleEnqueuer: { enqueueAutomaticRunsForTraces },
-    } as unknown as TelemetryPipelineRuntime;
-
-    await drainTraceSummaryMaterialization(
-      {
-        PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_BATCH_SIZE: '10',
-      },
-      runtime,
-    );
-
-    expect(enqueueAutomaticRunsForTraces).toHaveBeenCalledWith('project_1', {
-      traceIds: ['trace_1', 'trace_2'],
-    });
-    expect(queue.acked.flatMap((job) => job.traceIds)).toEqual(['trace_1', 'trace_2']);
-    expect(queue.nacked).toEqual([]);
-  });
-
-  it('keeps summary jobs ackable when check rule enqueue fails', async () => {
-    const queue = new InMemorySummaryMaterializationQueue([summaryJob('trace_1')]);
-    const { materialization } = summaryMaterialization();
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const runtime = {
-      stores: {},
-      traceSummaryMaterializationQueue: queue,
-      traceSummaryMaterialization: materialization,
-      checkRuleEnqueuer: {
-        enqueueAutomaticRunsForTraces: vi.fn(async () => {
-          throw new Error('enqueue failed');
-        }),
-      },
-    } as unknown as TelemetryPipelineRuntime;
-
-    await drainTraceSummaryMaterialization({}, runtime);
-
-    expect(queue.acked.flatMap((job) => job.traceIds)).toEqual(['trace_1']);
-    expect(queue.nacked).toEqual([]);
-    expect(error).toHaveBeenCalledWith('[check-rules] run enqueue failed', expect.any(Error));
-    error.mockRestore();
-  });
-
   it('acks Cloudflare summary messages after Worker warehouse materialization succeeds', async () => {
     const queue = new CloudflareTraceSummaryMaterializationQueue({
       binding: { send: vi.fn(async () => undefined) },

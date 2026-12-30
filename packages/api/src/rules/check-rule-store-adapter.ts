@@ -21,9 +21,8 @@ export function projectBuiltinCheckRule(entry: StoredRule | null): CheckRule | n
 
 /**
  * Adapts the unified {@link RuleStore} to the checks-owned
- * {@link CheckRuleStore} port. The check scheduling, review and
- * backfill pipeline keeps speaking its native port; storage and configuration
- * now live in the single rules table and are projected losslessly.
+ * {@link CheckRuleStore} port. Check rules live in the single rules table and
+ * are projected losslessly.
  */
 export class RuleBackedCheckRuleStore implements CheckRuleStore {
   constructor(private readonly rules: RuleStore) {}
@@ -55,7 +54,7 @@ export class RuleBackedCheckRuleStore implements CheckRuleStore {
     const current = await this.getRule(projectId, ruleId);
     if (!current) return null;
 
-    const configuration = normalizeCheckRuleConfiguration(input.configuration);
+    const configuration = normalizeCheckRuleConfiguration(current.key, input.configuration);
     const nextRule = checkRuleToCanonical({
       id: current.id,
       key: current.key,

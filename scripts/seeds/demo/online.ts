@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { createClient } from '@libsql/client';
 import { createOrganizationId, createProjectId } from '@provon/tenancy/uuidv7-workspace-id';
 
 import { createDuckDBExecutor } from '../../../services/node-server/src/platform/duckdb/query-executor.js';
@@ -110,7 +109,7 @@ export async function seedOnlineDemo(options: OnlineSeedOptions): Promise<Online
     engineeringProjectId,
   });
   console.log(
-    `Seeded ${result.reports} reports, ${result.runs} runs, ${result.spans} spans, ${result.findings.findings} findings, ${result.gatewayProviderKeys.keys} provider keys, ${result.mcp.servers} MCP servers, ${result.playground.playgrounds} playgrounds, and ${result.tasks.tasks} tasks.`,
+    `Seeded ${result.reports} reports, ${result.runs} runs, ${result.spans} spans, ${result.gatewayProviderKeys.keys} provider keys, ${result.mcp.servers} MCP servers, ${result.playground.playgrounds} playgrounds, and ${result.tasks.tasks} tasks.`,
   );
 
   const metaDbPath = path.join(workDir, 'meta.db');
@@ -212,25 +211,11 @@ function loadDemoReleaseTarget(): DemoReleaseTarget {
 }
 
 async function selectCuratedTraceIds(
-  metaDbPath: string,
+  _metaDbPath: string,
   telemetryDbPath: string | null,
 ): Promise<string[]> {
-  const metaClient = createClient({ url: `file:${metaDbPath}` });
-  let findingTraceIds: string[] = [];
-  try {
-    const rows = (
-      await metaClient.execute({
-        sql: `SELECT DISTINCT latest_trace_id FROM finding_conversations WHERE latest_trace_id IS NOT NULL`,
-        args: [],
-      })
-    ).rows as unknown as Array<{ latest_trace_id: string }>;
-    findingTraceIds = rows.map((row) => row.latest_trace_id);
-  } finally {
-    metaClient.close();
-  }
-
   if (!telemetryDbPath || telemetryDbPath === ':memory:') {
-    return [...new Set(findingTraceIds)].sort();
+    return [];
   }
 
   const executor = createDuckDBExecutor({ localPath: telemetryDbPath });
@@ -257,7 +242,7 @@ async function selectCuratedTraceIds(
   const recentTraceIds = allTraceIds.filter((traceId) =>
     /^demo-trace-recent-\d{3}-\d{2}(-followup)?$/.test(traceId),
   );
-  const curated = new Set<string>(findingTraceIds);
+  const curated = new Set<string>();
   for (const traceId of pickEvenly(historicalTraceIds, 64)) curated.add(traceId);
   for (const traceId of pickEvenly(recentTraceIds, 64)) curated.add(traceId);
   for (const traceId of pickEvenly(guardrailTraceIds, 32)) curated.add(traceId);

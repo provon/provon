@@ -9,7 +9,6 @@ import {
 } from '@provon/gateway/routing/target-state';
 import type { IngestQueue } from '@provon/observability/ingest/queue';
 import type { TraceSummaryMaterializationQueue } from '@provon/observability/trace-summary/materialization';
-import { LibsqlChecksQueue } from './platform/libsql/queues/checks.js';
 import { LibsqlGatewayTelemetryQueue } from './platform/libsql/queues/gateway-telemetry.js';
 import { LibsqlIngestQueue } from './platform/libsql/queues/ingest.js';
 import { LibsqlTraceSummaryQueue } from './platform/libsql/queues/trace-summary.js';
@@ -19,7 +18,6 @@ export interface StateBackends {
   createIngestQueue(): IngestQueue;
   createTraceSummaryMaterializationQueue(): TraceSummaryMaterializationQueue;
   createGatewayTelemetryQueue(): LibsqlGatewayTelemetryQueue;
-  readonly conversationCheckTasks: LibsqlChecksQueue;
   readonly gatewayUsageRuntimeState: GatewayUsageRuntimeStateStore;
   readonly gatewayTargetStateStore: GatewayTargetStateStore;
 }
@@ -48,9 +46,6 @@ export function createStateBackends(opts: CreateStateBackendsOptions): StateBack
     createTraceSummaryMaterializationQueue: () =>
       new LibsqlTraceSummaryQueue({ client: jobsClient }),
     createGatewayTelemetryQueue: () => new LibsqlGatewayTelemetryQueue({ client: jobsClient }),
-    conversationCheckTasks: new LibsqlChecksQueue({
-      client: jobsClient,
-    }),
     gatewayUsageRuntimeState: new LibsqlGatewayUsageStateStore(opts.gatewayClient),
     gatewayTargetStateStore: new ActorGatewayTargetStateStore(
       new InMemoryKeyedActorNamespace(

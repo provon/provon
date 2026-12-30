@@ -18,6 +18,7 @@ import {
   GUARDRAIL_PLUGIN_ID_ATTRIBUTE,
 } from '@provon/observability/guardrails/hits';
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
+import { taskRunAttributesFromEnv } from '@provon/observability/trace/task-telemetry';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import { agentCatalogEntry } from '@provon/agent-catalog';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
@@ -566,6 +567,7 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
         : { 'provon.guard.failed': true }),
       ...(report.decision.reason ? { 'provon.guard.reason': report.decision.reason } : {}),
       ...(report.cwd ? { 'provon.cwd': report.cwd } : {}),
+      ...taskRunAttributesFromEnv(process.env),
     },
     resource_attributes: {
       'service.name': 'provon-agent-hooks',

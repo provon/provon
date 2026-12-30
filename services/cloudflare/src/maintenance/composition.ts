@@ -1,5 +1,4 @@
 import { DrizzleSystemWorkspaceCatalog } from '@provon/meta-store/workspace/workspace-store';
-import type { FindingWorkItemSyncResult } from '@provon/checks/work-items';
 import type { SystemWorkspaceCatalog } from '@provon/tenancy/workspace-store';
 import type { DataRetentionResult } from '@provon/observability/data-retention';
 import type { TelemetryRetentionPolicy } from '@provon/api/bindings/telemetry-retention-policy';
@@ -12,11 +11,6 @@ import { createWorkerRuntimeAdapters } from '../platform/runtime-adapters.js';
 import { loadWorkerConfigFromBindings } from '../config/worker-config.js';
 import { createWorkerObservabilityServices } from '../telemetry/assembly.js';
 import { runWorkerTelemetryDataRetentionOnce } from '../telemetry/retention/job.js';
-import { createWorkerWebhookRuntime } from '../platform/webhooks.js';
-
-export interface WorkerFindingWorkItemSyncService {
-  sync(projectId: string, options?: { limit?: number }): Promise<FindingWorkItemSyncResult>;
-}
 
 export interface MaintenanceCompositionOptions {
   /** Commercial metering / reconciliation tasks appended after neutral tasks. */
@@ -27,8 +21,6 @@ export interface MaintenanceCompositionOptions {
 
 export interface MaintenanceRuntime {
   workspaceStore?: SystemWorkspaceCatalog;
-  findingWorkItemSyncService?: WorkerFindingWorkItemSyncService;
-  webhookDelivery?: { processDue(limit?: number): Promise<{ processed: number }> };
   extraScheduledTasks: WorkerScheduledTask[];
   runDataRetentionOnce(): Promise<DataRetentionResult | null>;
 }
@@ -62,7 +54,7 @@ async function buildMaintenanceRuntime(
   const blobStore = resolveR2BlobStore(env);
   const metaDb = createWorkerMetaDb(env);
   const projectOrganizations = new DrizzleSystemWorkspaceCatalog(metaDb);
-  const observability = createWorkerObservabilityServices(telemetryBackend, env, {
+  createWorkerObservabilityServices(telemetryBackend, env, {
     metaDb,
     projectOrganizations,
   });
@@ -70,25 +62,13 @@ async function buildMaintenanceRuntime(
     telemetryBackend,
     otlpMaxPendingJobs: config.otlp.maxPendingJobs,
   });
-  const workerWebhooks = createWorkerWebhookRuntime(env);
-  const analysisStores = adapters.createAnalysisStores({
-    metaDb,
-    traceStore: observability.traceStore,
-    logStore: observability.logStore,
-    metricStore: observability.metricStore,
-    summaryQueryService: observability.summaryQueryService,
-    ...(workerWebhooks ? { findingChangeObserver: workerWebhooks.observer } : {}),
-  });
+  const analysisStores = adapters.createAnalysisStores({ metaDb });
 
   const runtime: MaintenanceRuntime = {
     extraScheduledTasks,
     ...(analysisStores.systemWorkspaceCatalog
       ? { workspaceStore: analysisStores.systemWorkspaceCatalog }
       : {}),
-    ...(analysisStores.findingWorkItemSyncService
-      ? { findingWorkItemSyncService: analysisStores.findingWorkItemSyncService }
-      : {}),
-    ...(workerWebhooks ? { webhookDelivery: workerWebhooks.service } : {}),
     runDataRetentionOnce: () =>
       runWorkerTelemetryDataRetentionOnce({
         metaDb,

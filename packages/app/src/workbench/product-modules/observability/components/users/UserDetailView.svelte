@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button';
-  import type { TraceListItem, UserSummary } from '$lib/api/observability-read-model';
+  import type { UserSummary } from '$lib/api/observability-read-model';
   import { formatDate } from '$lib/utils/format';
   import { encodeCustomTimeRange } from '@provon/observability/time-range';
 
@@ -15,13 +15,13 @@
     user,
     onClose = null,
     onBack = null,
-    onOpenTrace = null,
+    onOpenConversation = null,
   } = $props<{
     projectId: string;
     user: UserSummary;
     onClose?: (() => void) | null;
     onBack?: (() => void) | null;
-    onOpenTrace?: ((trace: TraceListItem) => void) | null;
+    onOpenConversation?: ((conversationId: string) => void) | null;
   }>();
 
   const activityRange = $derived(encodeCustomTimeRange(user.firstSeen, user.lastSeen));
@@ -79,7 +79,7 @@
       dateRange={activityRange}
       tablePreferencesKey="observability.user-traces.v2"
       framed={false}
-      {onOpenTrace}
+      {onOpenConversation}
     />
   </div>
 </div>

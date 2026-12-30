@@ -8,9 +8,6 @@ import {
   memoizeProjectActivation,
   type ProjectActivationStore,
 } from '@provon/tenancy/workspace-store';
-import { createChecksEnqueuers } from '@provon/api/checks/enqueuers';
-import type { CheckRuleEnqueuer } from '@provon/api/checks/check-rule-service';
-import { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
 import { MemoryService } from '@provon/api/memory/memory-service';
 import { MemoryExtractionExecutor } from '@provon/api/memory/memory-extraction';
 import {
@@ -58,7 +55,6 @@ import { createWorkerBasinSqlExecutor } from '../telemetry/query/basin-sql-execu
 import { telemetryMutationTrackingExecutorOptions } from '../telemetry/retention/mutation-tracking.js';
 import type { TraceSummaryMaterialization } from '@provon/telemetry-store/traces/append-only-trace-summary-materialization';
 import { createWorkerTelemetryWarehouseExecutor } from '../telemetry/warehouse/executor.js';
-import { CloudflareConversationCheckTasks } from '../platform/check-tasks.js';
 import type { CloudflareIngestExhaustionSink } from '../platform/queues/ingest-queue.js';
 import type { CloudflareSummaryExhaustionSink } from '../platform/queues/trace-summary-materialization-queue.js';
 import {
@@ -88,12 +84,9 @@ export interface TelemetryPipelineRuntime {
   otlpProtobufDecoders?: OtlpProtobufDecoders;
   traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
   traceSummaryMaterialization?: TraceSummaryMaterialization;
-  checkRuleEnqueuer?: CheckRuleEnqueuer;
-  guardrailFindingRecorder?: Pick<GuardrailFindingRecorder, 'recordTraces'>;
   memoryExtractionRecorder?: {
     recordTraces(projectId: string, traceIds: readonly string[]): Promise<void>;
   };
-  conversationCheckTasks: CloudflareConversationCheckTasks;
 }
 
 /**
@@ -124,11 +117,6 @@ export async function getTelemetryPipelineRuntime(
       'Provon telemetry pipeline configuration is invalid: Missing required telemetry backend config',
     );
   }
-  if (!env.PROVON_CHECKS_COORDINATOR) {
-    throw new Error(
-      'Provon telemetry pipeline configuration is invalid: Missing PROVON_CHECKS_COORDINATOR binding',
-    );
-  }
   const metaDb = createWorkerMetaDb(env);
   // One project -> organization cache per isolate runtime, shared by stores,
   // summary materialization and query services: an ingest tick touching one
@@ -150,7 +138,7 @@ export async function getTelemetryPipelineRuntime(
   const canMaterializeTraceSummaries =
     traceStoreCanMaterializeSummaries || Boolean(traceSummaryMaterialization);
   // Customer telemetry is metered at successful ingestion, not from arbitrary
-  // stored spans. The pipeline still never invokes a model or writes findings.
+  // stored spans. The pipeline never invokes a model.
   // Every terminal failure first writes the durable R2 manifest; the deployed
   // DLQ binding, when present, only sends a best-effort notification afterwards.
   const exhaustionManifestStore = resolveExhaustionManifestStore(env);
@@ -187,22 +175,6 @@ export async function getTelemetryPipelineRuntime(
   const projectActivationStore = projectActivationStoreBase
     ? memoizeProjectActivation(projectActivationStoreBase)
     : undefined;
-  const conversationCheckTasks = new CloudflareConversationCheckTasks(
-    env.PROVON_CHECKS_COORDINATOR,
-  );
-  const enqueuers = createChecksEnqueuers({
-    analysisStores,
-    conversationEvidenceQueryService: observability.conversationEvidenceQueryService,
-    jobDispatcher: conversationCheckTasks,
-  });
-  const guardrailFindingRecorder =
-    analysisStores.ruleStore && analysisStores.findingStore
-      ? new GuardrailFindingRecorder({
-          ruleStore: analysisStores.ruleStore,
-          findingStore: analysisStores.findingStore,
-          spanReader: observability.traceStore,
-        })
-      : undefined;
   const memoryEvidence = observability.conversationEvidenceQueryService;
   const memoryExtractionRecorder =
     analysisStores.ruleStore && memoryEvidence && env.PROVON_GATEWAY_RUNTIME
@@ -236,10 +208,7 @@ export async function getTelemetryPipelineRuntime(
     otlpProtobufDecoders: createOtlpProtobufDecoders(),
     ...(traceSummaryMaterializationQueue ? { traceSummaryMaterializationQueue } : {}),
     ...(traceSummaryMaterialization ? { traceSummaryMaterialization } : {}),
-    ...(enqueuers.checkRuleEnqueuer ? { checkRuleEnqueuer: enqueuers.checkRuleEnqueuer } : {}),
-    ...(guardrailFindingRecorder ? { guardrailFindingRecorder } : {}),
     ...(memoryExtractionRecorder ? { memoryExtractionRecorder } : {}),
-    conversationCheckTasks,
   };
   runtimeByEnv.set(env, runtime);
   return runtime;

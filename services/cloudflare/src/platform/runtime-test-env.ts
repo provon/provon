@@ -4,7 +4,6 @@
  * (`runtime-test-entry.ts`), not to any deployable production Worker, so it
  * stays out of the production binding contract in `src/env.ts`.
  */
-import type { ChecksCoordinatorDurableObject } from '../checks/coordinator.js';
 import type { GatewayUsageStateDurableObject } from '../gateway/state/usage-state.js';
 import type { McpRuntimeStateDurableObject } from '../mcp/state/runtime-state-do.js';
 
@@ -13,8 +12,6 @@ export interface WorkerRuntimeTestEnv {
   PROVON_BLOB_BUCKET: R2Bucket;
   PROVON_META_DB: D1Database;
   PROVON_METERING_DB: D1Database;
-  PROVON_CHECKS_COORDINATOR: DurableObjectNamespace<ChecksCoordinatorDurableObject>;
-  PROVON_CHECKS_QUEUE: Queue;
   PROVON_TEST_QUEUE: Queue;
   PROVON_GATEWAY_USAGE_STATE: DurableObjectNamespace<GatewayUsageStateDurableObject>;
   PROVON_MCP_RUNTIME_STATE: DurableObjectNamespace<McpRuntimeStateDurableObject>;

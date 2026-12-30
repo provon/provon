@@ -173,7 +173,7 @@ preview fields `endpoint` (`chat-completions` · `responses` · `messages`), `re
 
 ## Unified Rules
 
-All rule configuration — synchronous enforcement, asynchronous checks, and memory extraction — is
+All rule configuration — synchronous enforcement, check rules, and memory extraction — is
 stored in the unified `rules` / `rule_family_settings` tables. Auth: key with `rules:read` /
 `rules:write`, or session with `project:read` / `project:update`.
 
@@ -183,7 +183,6 @@ stored in the unified `rules` / `rule_family_settings` tables. Auth: key with `r
 | `GET`   | `/v1/projects/:projectId/rules/:ruleId`                    | One view `{ owner, revision, rule }`                                                            |
 | `PATCH` | `/v1/projects/:projectId/rules/:ruleId`                    | Update one rule; parser selected by stored `owner`                                              |
 | `PUT`   | `/v1/projects/:projectId/rules/family-settings/guardrails` | Replace the guardrails `GuardrailConfig` (failure policy, capture toggles, `parallelChecks`, …) |
-| `PUT`   | `/v1/projects/:projectId/rules/family-settings/checks`     | Replace check settings (currently `scheduling`)                                                 |
 | `POST`  | `/v1/projects/:projectId/rules/reset`                      | Restore every built-in rule and family setting to defaults                                      |
 
 `GET /rules` provisions the built-in catalog on first open and returns three partitions:
@@ -196,7 +195,12 @@ stored in the unified `rules` / `rule_family_settings` tables. Auth: key with `r
   },
   "checks": {
     "rules": [
-      { "id": "ckrl_…", "key": "runtime-reliability", "status": "enabled", "configuration": {} }
+      {
+        "id": "ckrl_…",
+        "key": "file-naming",
+        "status": "enabled",
+        "configuration": { "include": ["src/**/*.ts"], "convention": "kebab-case" }
+      }
     ]
   },
   "memory": { "rules": [{ "id": "memr_…", "status": "enabled", "configuration": {} }] }
@@ -214,11 +218,10 @@ Every PATCH accepts an optional integer `expectedRevision` for optimistic concur
 | `checks`     | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | `configuration` merges over stored config and is normalized                   |
 | `memory`     | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | Memory rule settings; records are managed via the [Memory API](./memories.md) |
 
-Check rule `configuration` keys: `keywords` (string[]), `minSignalScore` /
-`minCheckConfidence` (0–1), `reviewModel` (string/null; null routes through Auto Router),
-`reviewerDiscoveryPolicy`,
-`signalOverrides` (`{ <category>: { enabled?, severity? } }`), `lexicon` (`locales`,
-`disableBuiltinIds`, `extraTables`), and `detectorSettings` (empty object only in this build).
+Check rule `configuration` carries per-rule fields: `file-naming` (`include`, `exclude`,
+`convention`, `regex`), `required-files` (`files`), `docs-terminology` (`include`, `terms`,
+`caseSensitive`), `docs-structure` (`include`, `requiredHeadings`), and `ui-visual` (`include`,
+`rubric`). See [Check rules](../checks/rules.md) for the full shapes and defaults.
 
 Memory `configuration` keys:
 
@@ -239,17 +242,13 @@ revision → `409 RULE_REVISION_CONFLICT`; unknown family owner on PUT → `404 
 
 ### Checks routes
 
-- `GET /v1/projects/:projectId/checks/rules` and `GET .../checks/rules/:ruleId` —
-  `checks:read`.
-- `POST .../checks/rules/:ruleId/backfill-requests` and
-  `POST /v1/projects/:projectId/checks/analysis-runs` — `checks:write`.
+- `GET .../checks/context` — `checks:read`; renders enabled rules as agent context/skill.
 
 See the [Checks API](./checks.md).
 
 ## Integrations
 
-Project connectors link Findings to issue trackers and model/artifact sources. All routes are
-session-backed.
+Project connectors link model and artifact sources. All routes are session-backed.
 
 | Method   | Path                                                       | Purpose                                       |
 | -------- | ---------------------------------------------------------- | --------------------------------------------- |
@@ -262,9 +261,9 @@ session-backed.
 | `GET`    | `/v1/projects/:projectId/integrations/github`              | GitHub status `{configured, connected}`       |
 | `GET`    | `/v1/projects/:projectId/integrations/github/repositories` | List GitHub repositories                      |
 
-Connector kinds: `github`, `gitlab`, `linear`, `jira` (issue-trackers / repair handoff) and
-`huggingface` (model/artifact source). Invalid kinds return a validation error; toggling a missing
-connector returns `404 CONNECTOR_NOT_FOUND`.
+Connector kinds: `github`, `gitlab`, `linear`, `jira`, and `huggingface` (model/artifact source).
+Invalid kinds return a validation error; toggling a missing connector returns
+`404 CONNECTOR_NOT_FOUND`.
 
 ## Account and workspace setup
 
@@ -306,5 +305,5 @@ Workspace errors use the common envelope:
 
 - [Authentication](./authentication.md) · [API overview](./index.md)
 - [Guardrail Evaluation](./guardrail-evaluation.md) · [Memory API](./memories.md) ·
-  [Checks API](./checks.md) · [Findings API](./findings.md) · [Model Pricing](./model-pricing.md)
+  [Checks API](./checks.md) · [Model Pricing](./model-pricing.md)
 - [Memory rules](../memory/rules.md) · [Playground API](./playground.md)

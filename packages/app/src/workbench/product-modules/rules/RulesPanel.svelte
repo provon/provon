@@ -3,18 +3,13 @@
   import Plus from '@lucide/svelte/icons/plus';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
-  import History from '@lucide/svelte/icons/history';
   import { Button } from '$lib/components/ui/button';
   import PageToolbar from '$lib/components/shell/PageToolbar.svelte';
   import PrimaryAction from '$lib/components/shell/PrimaryAction.svelte';
   import ToolbarScrollTrack from '$lib/components/shell/ToolbarScrollTrack.svelte';
   import PresetViewTabs, { type PresetView } from '$lib/components/data-views/PresetViewTabs.svelte';
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
-  import * as Dialog from '$lib/components/ui/dialog';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
-  import BackfillDialog, {
-    type BackfillDialogSubmission,
-  } from '$lib/components/ui/backfill-dialog/BackfillDialog.svelte';
   import { cn } from '$lib/utils';
   import type { CheckRule } from '@provon/checks/rules/definitions';
   import { guardrailRules, type GuardrailAction, type GuardrailRuleId } from '../guardrails/guardrail-rules';
@@ -41,10 +36,8 @@
   import GuardrailOverlays from './guardrails/GuardrailOverlays.svelte';
   import { createCheckController } from './check/check-rules-controller.svelte';
   import CheckRuleEditor from './check/CheckRuleEditor.svelte';
-  import CheckTestPanel from './check/CheckTestPanel.svelte';
   import { createMemoryRulesController } from './memory/memory-rules-controller.svelte';
   import MemoryRuleEditor from './memory/MemoryRuleEditor.svelte';
-  import { draftKeywords } from './check/rule-config-draft';
   import type { RulesPanelData } from './rules-panel-data';
 
   let {
@@ -71,11 +64,7 @@
   );
 
   const dc = untrack(() =>
-    createCheckController(
-      data.projectId,
-      data.rulesDocument.checks.rules,
-      data.reviewModelOptions,
-    ),
+    createCheckController(data.projectId, data.rulesDocument.checks.rules),
   );
 
   const mc = untrack(() =>
@@ -85,9 +74,6 @@
   let query = $state('');
   let addOpen = $state(false);
   let checkRemoveTarget = $state<CheckRule | null>(null);
-  let checkTestRule = $state<CheckRule | null>(null);
-  let backfillOpen = $state(false);
-  let backfillTarget = $state<CheckRule | null>(null);
   // Every card mounts collapsed by default; only a rule just added this
   // session opens to reveal its editor. A reload drops this set.
   let justAdded = $state<Set<string>>(new Set());
@@ -190,18 +176,6 @@
     gc.openImport();
   }
 
-  async function handleBackfill(rule: CheckRule): Promise<void> {
-    const ready = await dc.prepareBackfill(rule);
-    if (ready) {
-      backfillTarget = ready;
-      backfillOpen = true;
-    }
-  }
-
-  function handleBackfillSubmit(input: BackfillDialogSubmission): Promise<void> {
-    return dc.submitBackfill(input, backfillTarget);
-  }
-
   function confirmCheckRemove(): void {
     const target = checkRemoveTarget;
     checkRemoveTarget = null;
@@ -253,7 +227,7 @@
       <p class="text-body font-medium text-foreground">No rules here yet</p>
       <p class="max-w-md text-label text-muted-foreground">
         Add guardrails to block or redact risky actions while the agent runs, or checks to
-        review finished runs and surface findings.
+        deliver project rules to agents as context and skill.
       </p>
       <Button variant="outline" size="sm" onclick={() => (addOpen = true)}>
         <Plus class="size-3.5" />
@@ -463,11 +437,6 @@
               {:else}
                 {@const rule = dc.rules.find((item) => item.id === entry.id)}
                 {@const editor = rule ? dc.editors[rule.id] : undefined}
-                {@const keywordCount = editor ? draftKeywords(editor.draft).length : 0}
-                {@const scopeSummary =
-                  keywordCount === 0
-                    ? 'All conversations'
-                    : `${keywordCount} keyword${keywordCount === 1 ? '' : 's'}`}
                 {@const checkStatus = deriveRuleStatus({
                   family: 'checks',
                   enabled: editor?.enabled ?? false,
@@ -476,7 +445,7 @@
                   <RuleCard
                     title={rule.name}
                     family="checks"
-                    subtitle={`${rule.categoryKeys.length} detection type${rule.categoryKeys.length === 1 ? '' : 's'} · ${scopeSummary}`}
+                    subtitle={rule.description}
                     enabled={editor.enabled}
                     switchLabel={`${editor.enabled ? 'Disable' : 'Enable'} ${rule.name}`}
                     saving={dc.savingRuleIds.has(rule.id)}
@@ -487,9 +456,6 @@
                     saveState={dc.saveStates[rule.id]}
                     onRevert={() => dc.revertRule(rule.id)}
                     onRetry={() => dc.retryRule()}
-                    onTest={() => (checkTestRule = rule)}
-                    testLabel={`Test ${rule.name}`}
-                    testActive={checkTestRule?.id === rule.id}
                   >
                     {#snippet status()}
                       <RuleStatusBadge status={checkStatus} />
@@ -513,18 +479,7 @@
                         </span>
                       {/if}
                     {/snippet}
-                    {#snippet menu({ expand })}
-                      <DropdownMenu.Item
-                        class="cursor-pointer gap-2 text-label"
-                        onclick={() => {
-                          expand();
-                          void handleBackfill(rule);
-                        }}
-                      >
-                        <History class="size-3.5" />
-                        Historical scan
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Separator />
+                    {#snippet menu()}
                       <DropdownMenu.Item
                         class="cursor-pointer text-label text-destructive"
                         onclick={() => (checkRemoveTarget = rule)}
@@ -535,7 +490,6 @@
                     <CheckRuleEditor
                       {rule}
                       {editor}
-                      modelOptions={dc.modelOptions}
                       saving={dc.savingRuleIds.has(rule.id)}
                       onDraftChange={() => dc.handleDraftChange(rule.id)}
                     />
@@ -562,34 +516,7 @@
 
 <GuardrailOverlays c={gc} />
 
-{#if checkTestRule}
-  <Dialog.Root
-    open={true}
-    onOpenChange={(open) => {
-      if (!open) checkTestRule = null;
-    }}
-  >
-    <Dialog.Content
-      showCloseButton={false}
-      class="z-(--z-popover) flex h-[min(680px,calc(100dvh-64px))] w-[min(520px,calc(100vw-32px))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
-    >
-      <CheckTestPanel
-        projectId={data.projectId}
-        rule={checkTestRule}
-        onClose={() => (checkTestRule = null)}
-      />
-    </Dialog.Content>
-  </Dialog.Root>
-{/if}
-
 <GuardrailBulkDialog c={gc} />
-
-<BackfillDialog
-  bind:open={backfillOpen}
-  targetName={backfillTarget?.name ?? ''}
-  confirmLabel="Run scan"
-  submit={handleBackfillSubmit}
-/>
 
 <AlertDialog.Root
   open={checkRemoveTarget !== null}
@@ -601,8 +528,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Remove “{checkRemoveTarget?.name}”?</AlertDialog.Title>
       <AlertDialog.Description>
-        Its configuration will be reset to the shipped defaults and the family will stop checking.
-        Match history stays in traces.
+        Its configuration will be reset to the shipped defaults and the rule will stop being
+        delivered to agents.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

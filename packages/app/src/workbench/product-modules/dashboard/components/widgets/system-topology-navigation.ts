@@ -1,12 +1,6 @@
 import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
 
-export type SystemTopologyDestination =
-  | 'providers'
-  | 'guardrails'
-  | 'traces'
-  | 'findings'
-  | 'mcp'
-  | 'routing';
+export type SystemTopologyDestination = 'providers' | 'guardrails' | 'traces' | 'mcp' | 'routing';
 
 export function systemTopologyHref(
   projectSlug: string,
@@ -28,5 +22,5 @@ export function systemTopologyHref(
   if (destination === 'guardrails') {
     return workspaceProjectRoutes.rules(projectSlug);
   }
-  return workspaceProjectRoutes[destination](projectSlug);
+  return workspaceProjectRoutes.mcp(projectSlug);
 }

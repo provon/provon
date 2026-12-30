@@ -20,7 +20,6 @@ import { projectRoleForActor } from '../session/actor-access.js';
 import {
   parseAcceptTaskBody,
   parseAnswerQuestionRequest,
-  parseAttentionNotificationPreferencesBody,
   parseAskQuestionBody,
   parseClaimRunsBody,
   parseCommentRequest,
@@ -36,6 +35,7 @@ import {
   parseTaskSourceFoldersBody,
 } from './inputs.js';
 import type { BlobBody, BlobStore } from '@provon/observability/blob-store';
+import type { TraceDetailSubject } from '@provon/observability/conversation/detail-subject';
 import { safeTaskImageContentType } from './task-images.js';
 import { TaskError, TaskService, type TaskActor } from './task-service.js';
 import type { TaskQuestionResponder } from './question-responder.js';
@@ -49,6 +49,12 @@ export interface TaskRoutesOptions {
   service?: TaskService;
   /** Optional question-answering bridge; without it every question waits for a person. */
   questionResponder?: TaskQuestionResponder;
+  /** Reads a run's telemetry Trajectory/Tree subject from attributed spans. */
+  taskRunTraceReader?: (
+    projectId: string,
+    taskRunId: string,
+    options?: { signal?: AbortSignal },
+  ) => Promise<TraceDetailSubject | null>;
   now?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
@@ -245,11 +251,16 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
   app.post('/v1/projects/:projectId/runners/:runnerId/runs/:runId/cancel-ack', async (c) => {
     const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'run');
     if (isResponse(access)) return access;
+    const body = await readJsonObject(c.req.raw, { allowEmpty: true });
+    if (isResponse(body)) return body;
+    const result = parseCompleteRunBody(body);
+    if (isResponse(result)) return result;
     return respond(async () => {
       const run = await service.cancelRunAck(
         access.projectId,
         c.req.param('runnerId'),
         c.req.param('runId'),
+        result,
       );
       return c.json({ run });
     });
@@ -334,65 +345,6 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     });
   });
 
-  app.get('/v1/projects/:projectId/attention', async (c) => {
-    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'read');
-    if (isResponse(access)) return access;
-    const userId = actorUserId(access.actor);
-    if (!userId)
-      return jsonErrorResponse(
-        403,
-        'FORBIDDEN',
-        'Only project members can read tasks that need them.',
-      );
-    return respond(async () => {
-      c.header('Cache-Control', 'no-store');
-      return c.json({ items: await service.listTaskAttention(access.projectId, userId) });
-    });
-  });
-
-  app.get('/v1/projects/:projectId/attention-notifications', async (c) => {
-    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'read');
-    if (isResponse(access)) return access;
-    const userId = actorUserId(access.actor);
-    if (!userId)
-      return jsonErrorResponse(
-        403,
-        'FORBIDDEN',
-        'Only project members can read their notification preferences.',
-      );
-    return respond(async () => {
-      c.header('Cache-Control', 'no-store');
-      return c.json({
-        preferences: await service.getAttentionNotificationPreferences(access.projectId, userId),
-      });
-    });
-  });
-
-  app.put('/v1/projects/:projectId/attention-notifications', async (c) => {
-    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'read');
-    if (isResponse(access)) return access;
-    const userId = actorUserId(access.actor);
-    if (!userId)
-      return jsonErrorResponse(
-        403,
-        'FORBIDDEN',
-        'Only project members can update their notification preferences.',
-      );
-    const body = await readJsonObject(c.req.raw);
-    if (isResponse(body)) return body;
-    const input = parseAttentionNotificationPreferencesBody(body);
-    if (isResponse(input)) return input;
-    return respond(async () => {
-      return c.json({
-        preferences: await service.updateAttentionNotificationPreferences(
-          access.projectId,
-          userId,
-          input,
-        ),
-      });
-    });
-  });
-
   app.get('/v1/projects/:projectId/tasks/:taskId', async (c) => {
     const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'read');
     if (isResponse(access)) return access;
@@ -408,6 +360,24 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     return respond(async () => {
       const runs = await service.listRuns(access.projectId, c.req.param('taskId'));
       return c.json({ runs });
+    });
+  });
+
+  app.get('/v1/projects/:projectId/tasks/:taskId/runs/:runId/trace', async (c) => {
+    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'read');
+    if (isResponse(access)) return access;
+    return respond(async () => {
+      const run = await service.getRun(
+        access.projectId,
+        c.req.param('taskId'),
+        c.req.param('runId'),
+      );
+      const subject = options.taskRunTraceReader
+        ? await options.taskRunTraceReader(access.projectId, run.id, {
+            signal: c.req.raw.signal,
+          })
+        : null;
+      return c.json({ subject });
     });
   });
 
@@ -456,6 +426,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
         actorFrom(access),
         input.text,
         input.images,
+        input.replyToCommentId,
       );
       return c.json({ comment: result.comment, task: result.task }, 201);
     });

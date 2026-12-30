@@ -114,7 +114,7 @@ describe('createMetaStoreApiAssemblyAdapters', () => {
     }
   });
 
-  it('exposes bounded product and work item wiring', () => {
+  it('exposes the rule-backed check rule store', () => {
     const adapters = createMetaStoreApiAssemblyAdapters({
       credentialSecretKey: 'test-secret',
       createObservabilityServices: () => ({}) as never,
@@ -124,11 +124,8 @@ describe('createMetaStoreApiAssemblyAdapters', () => {
       metaDb: {},
     });
 
-    expect(stores.findingStore).toBeDefined();
-    expect(stores.findingWorkItemStore).toBeDefined();
     expect(stores.checkRuleStore).toBeDefined();
-    expect(stores.findingHandoffService).toBeDefined();
-    expect(stores.findingWorkItemSyncService).toBeDefined();
+    expect(stores.ruleStore).toBeDefined();
   });
 
   it('combines Meta Store policies with the injected Gateway usage runtime state', async () => {

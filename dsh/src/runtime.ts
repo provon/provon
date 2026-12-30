@@ -1,5 +1,6 @@
 import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
 import type { MemoryRecord } from '@provon/memory';
+import { taskRunAttributesFromEnv } from '@provon/observability/trace/task-telemetry';
 import type {
   Context,
   Logger,
@@ -15,7 +16,7 @@ import { asRecord, errorMessage, stringField } from './content.js';
 import { SpanExporter } from './exporter.js';
 import { ToolGuard, buildGuardFallbackSpan, type LastGuardDecision } from './guard.js';
 import type { GuardDecisionRecord } from './guard-record.js';
-import { SessionMemoryContext } from './memory-session-context.js';
+import { SessionContextCache } from './session-context.js';
 import { SpanSpool } from './spool.js';
 import { TraceManager } from './trace-manager.js';
 import {
@@ -44,7 +45,8 @@ export class ProvonRuntime {
   readonly exporter: SpanExporter | null;
   readonly guard: ToolGuard;
   readonly trace: TraceManager;
-  readonly memoryContext: SessionMemoryContext;
+  readonly memoryContext: SessionContextCache;
+  readonly checksContext: SessionContextCache;
   readonly state: RuntimeState = { ready: false, invalidKey: false };
 
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -87,13 +89,23 @@ export class ProvonRuntime {
         this.logger.warn(`Provon session projection failed: ${errorMessage(error)}`),
     });
     this.guard = new ToolGuard(this);
-    this.memoryContext = new SessionMemoryContext(async () => {
+    this.memoryContext = new SessionContextCache(async () => {
       await this.waitForProjectReady();
       if (!this.client) return null;
       try {
         return await this.client.getMemoryContext();
       } catch (error) {
         this.logger.debug?.(`provon memory context fetch failed: ${errorMessage(error)}`);
+        return null;
+      }
+    }, this.logger);
+    this.checksContext = new SessionContextCache(async () => {
+      await this.waitForProjectReady();
+      if (!this.client) return null;
+      try {
+        return await this.client.getCheckContext();
+      } catch (error) {
+        this.logger.debug?.(`provon check context fetch failed: ${errorMessage(error)}`);
         return null;
       }
     }, this.logger);
@@ -189,8 +201,16 @@ export class ProvonRuntime {
   }
 
   exportSpans(spans: readonly OTelSpan[]): void {
-    if (!this.canSend) return;
-    this.exporter?.push(spans);
+    if (!this.canSend || spans.length === 0) return;
+    const taskAttrs = taskRunAttributesFromEnv(process.env);
+    const tagged =
+      Object.keys(taskAttrs).length > 0
+        ? spans.map((span) => ({
+            ...span,
+            attributes: { ...span.attributes, ...taskAttrs },
+          }))
+        : spans;
+    this.exporter?.push(tagged);
   }
 
   recordLastDecision(decision: LastGuardDecision): void {
@@ -393,11 +413,13 @@ export class ProvonRuntime {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.memoryContext.dispose();
+    this.checksContext.dispose();
     void this.finishDisposal();
   }
 
   async disposeSession(session: Session): Promise<void> {
     this.memoryContext.forgetSession(session.id);
+    this.checksContext.forgetSession(session.id);
     try {
       await this.trace.dispose(session);
       await this.exporter?.flush();

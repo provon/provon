@@ -9,11 +9,11 @@ const widget: WidgetDefinition = {
   layout: { columnSpan: 8, rowSpan: 2 },
   config: {
     query: {
-      view: 'findings',
+      view: 'spans',
       shape: 'breakdown',
-      metric: 'open_findings',
-      dimensions: ['severity'],
-      filters: [{ column: 'queue', operator: 'eq', value: 'active' }],
+      metric: 'total_traces',
+      dimensions: ['status'],
+      filters: [{ column: 'status', operator: 'eq', value: 'error' }],
     },
     presentation: { display: 'summary' },
   },

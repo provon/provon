@@ -112,6 +112,10 @@ export function createTenantAwareObservabilityServices(
         router.withContext(projectId, (observability) =>
           observability.traceStore.listTraceSpansForTraceIds(projectId, traceIds, opts),
         ),
+      listTaskRunSpans: (projectId, taskRunId, opts) =>
+        router.withContext(projectId, (observability) =>
+          observability.traceStore.listTaskRunSpans(projectId, taskRunId, opts),
+        ),
       listTraceSpansByKeys: (projectId, keys, opts) =>
         router.withContext(projectId, (observability) =>
           observability.traceStore.listTraceSpansByKeys(projectId, keys, opts),

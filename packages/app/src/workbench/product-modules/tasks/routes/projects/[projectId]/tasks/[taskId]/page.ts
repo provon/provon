@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { getInboxEntry } from '$lib/api/inbox';
 import { getProject } from '$lib/api/projects';
 import {
   getAgentTask,
@@ -18,15 +19,23 @@ export const load = (async ({ parent, fetch, params }) => {
   const taskId = params.taskId ?? '';
   const client = new ApiClient({ fetch }).withProject(projectId);
 
-  const [taskResult, messagesResult, runsResult, threadResult, runnersResult, projectResult] =
-    await Promise.all([
-      getAgentTask(client, taskId).catch(() => null),
-      listAgentTaskMessages(client, taskId, { limit: 500 }).catch(() => ({ messages: [] })),
-      listAgentTaskRuns(client, taskId).catch(() => ({ runs: [] })),
-      getAgentTaskThread(client, taskId).catch(() => ({ comments: [], questions: [] })),
-      listTaskRunners(client).catch(() => ({ runners: [] })),
-      getProject(client).catch(() => null),
-    ]);
+  const [
+    taskResult,
+    messagesResult,
+    runsResult,
+    threadResult,
+    runnersResult,
+    projectResult,
+    inboxResult,
+  ] = await Promise.all([
+    getAgentTask(client, taskId).catch(() => null),
+    listAgentTaskMessages(client, taskId, { limit: 500 }).catch(() => ({ messages: [] })),
+    listAgentTaskRuns(client, taskId).catch(() => ({ runs: [] })),
+    getAgentTaskThread(client, taskId).catch(() => ({ comments: [], questions: [] })),
+    listTaskRunners(client).catch(() => ({ runners: [] })),
+    getProject(client).catch(() => null),
+    getInboxEntry(client, taskId).catch(() => ({ entry: null })),
+  ]);
   if (!taskResult) error(404, 'Task not found');
 
   return {
@@ -39,6 +48,7 @@ export const load = (async ({ parent, fetch, params }) => {
     initialQuestions: threadResult.questions,
     runners: runnersResult.runners,
     members: projectResult?.members ?? [],
+    initialInboxEntry: inboxResult.entry,
     scrollMode: 'contained' as const,
     fullBleed: true as const,
   };

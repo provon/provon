@@ -44,13 +44,12 @@ explicit capability set; grant only what the workload needs.
 | `memory:read`         | Yes     | Memory list, bounded context, and record reads                 |
 | `gateway:invoke`      | Yes     | LLM Gateway proxy and real-time model invocations              |
 | `model-pricing:read`  | Yes     | Resolved model prices and match checks                         |
-| `checks:read`         | Yes     | Finding, check rule, and settings inspection                   |
+| `checks:read`         | Yes     | Agent-facing check context and check rule reads                |
 | `workspace:read`      | Yes     | Organization/project discovery and model-settings reads        |
 | `rules:write`         | No      | Create, update, reset, or configure Rules                      |
 | `memory:write`        | Yes     | Add, revise, and delete memories                               |
 | `gateway:manage`      | No      | Provider key and model mapping writes (Settings → Models)      |
 | `model-pricing:write` | No      | Project price overrides                                        |
-| `checks:write`        | No      | Runs, backfills, review updates, repair handoff                |
 | `workspace:write`     | No      | Supported project configuration writes                         |
 | `models:manage`       | No      | Playground canvas, Agent column, and Execution writes          |
 | `mcp:invoke`          | No      | MCP proxy tool invocation                                      |
@@ -61,7 +60,7 @@ capabilities: `telemetry:ingest`, `telemetry:read`, `checks:read`, `rules:read`,
 `memory:read`, `memory:write`, `gateway:invoke`, `guard:invoke`, `model-pricing:read`, and
 `workspace:read`. `memory:write` is included so the default project key can add, edit and delete
 memories; create an explicit read-only key set to remove it. Every other
-capability — including `rules:write` and `checks:write` — must be requested explicitly. An
+capability — including `rules:write` — must be requested explicitly. An
 unknown capability string is rejected at key creation.
 
 > [!WARNING]

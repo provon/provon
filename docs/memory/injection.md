@@ -68,7 +68,8 @@ The plugin manages the shared library directly through the project API:
 
 Claude Code, CodeBuddy, Droid, Qwen Code, Qoder, Kimi Code, ZCode, MiniMax Code, TRAE, WorkBuddy,
 and Cursor attach the context block through `hookSpecificOutput.additionalContext` on the
-session-start event:
+session-start event. The same stdout reply also carries enabled project check rules from
+`GET /checks/context`; `--memory-mode` controls memories only:
 
 ```bash
 provon hook install --memory-mode inject          # session-start context (default)

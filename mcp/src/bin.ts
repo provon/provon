@@ -6,7 +6,7 @@ import { createProvonMcpServer } from './server.js';
 
 const config = loadConfig();
 const client = createProvonClient(config);
-serveStdio(() => createProvonMcpServer(client, { writesEnabled: config.writesEnabled }), {
+serveStdio(() => createProvonMcpServer(client), {
   onerror: (error) => console.error(`[provon-mcp] ${error.message}`),
 });
 

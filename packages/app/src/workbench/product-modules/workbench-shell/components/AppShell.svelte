@@ -39,7 +39,7 @@
     sidebarHeaderSwitcher?: Snippet;
     /** Dismissible project setup card rendered above the sidebar account row. */
     sidebarSetupCard?: Snippet;
-    /** Project-scoped actions rendered beside the sidebar account row (e.g. Needs you). */
+    /** Project-scoped actions rendered beside the sidebar account row (e.g. Inbox). */
     sidebarFooterActions?: Snippet;
     /** Organization switcher rendered below the account name inside the account menu. */
     accountOrganizationSwitcher?: Snippet;

@@ -26,7 +26,7 @@ flowchart LR
   A["OTLP span / log / metric"] --> B["Schema normalization"]
   B --> C["GenAI + user + cost projection"]
   C --> D["Trace summaries & read models"]
-  C --> E["Findings & checks"]
+  C --> E["Rules & checks"]
   C --> F["Cost attribution"]
 ```
 
@@ -263,11 +263,10 @@ string and loses the structured projection.
 | Searchable | `service.name`, operation, conversation, user, agent, model, environment, status  |
 | Checkable  | Goal, ordered messages, tool inputs/results, errors, retries, and terminal output |
 
-Do not emit derived conclusions such as `hallucinated=true` as execution facts. Provon derives
-check labels from objective evidence and publishes them as Findings.
+Do not emit derived conclusions such as `hallucinated=true` as execution facts.
 
 ## Related
 
 - [Trace Read API](./traces.md) · [Telemetry Read API](./telemetry.md) · [OTLP ingest](./otlp.md)
-- [Model Pricing API](./model-pricing.md) · [Findings API](./findings.md)
-- [Trace model](../tracing/trace-model.md) · [Findings overview](../findings/index.md)
+- [Model Pricing API](./model-pricing.md) · [Checks API](./checks.md)
+- [Trace model](../tracing/trace-model.md)

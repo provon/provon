@@ -77,11 +77,6 @@ migrations_dir = "../../packages/metering-store/drizzle"
 binding = "PROVON_BLOB_BUCKET"
 bucket_name = "provon-demo-blobs"
 
-[[durable_objects.bindings]]
-name = "PROVON_CHECKS_COORDINATOR"
-class_name = "ChecksCoordinatorDurableObject"
-script_name = "provon-demo-checks"
-
 [observability]
 enabled = true
 head_sampling_rate = 0.1

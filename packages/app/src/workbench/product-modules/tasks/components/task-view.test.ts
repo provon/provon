@@ -55,7 +55,7 @@ describe('agent task view model', () => {
     expect(agentTaskStageTone('planned')).toBe('secondary');
     expect(agentTaskStageTone('waiting')).toBe('secondary');
     expect(agentTaskStageTone('working')).toBe('info');
-    expect(agentTaskStageTone('needs_you')).toBe('destructive');
+    expect(agentTaskStageTone('needs_input')).toBe('destructive');
     expect(agentTaskStageTone('review')).toBe('warning');
     expect(agentTaskStageTone('accepted')).toBe('success');
     expect(agentTaskStageTone('canceled')).toBe('secondary');
@@ -82,7 +82,7 @@ describe('agent task view model', () => {
     expect(agentTaskStatusLabel('planned')).toBe('Queued');
     expect(agentTaskStatusLabel('waiting')).toBe('Queued');
     expect(agentTaskStatusLabel('working')).toBe('In progress');
-    expect(agentTaskStatusLabel('needs_you')).toBe('Needs you');
+    expect(agentTaskStatusLabel('needs_input')).toBe('Needs input');
     expect(agentTaskStatusLabel('review')).toBe('In review');
     expect(agentTaskStatusLabel('accepted')).toBe('Accepted');
     expect(agentTaskStatusLabel('canceled')).toBe('Canceled');
@@ -92,7 +92,7 @@ describe('agent task view model', () => {
     const tasks = [
       { id: 'planned', stage: 'planned' as const },
       { id: 'working', stage: 'working' as const },
-      { id: 'needs-you', stage: 'needs_you' as const },
+      { id: 'needs-input', stage: 'needs_input' as const },
       { id: 'accepted', stage: 'accepted' as const },
     ];
 

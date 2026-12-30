@@ -67,8 +67,7 @@ provon traces summarize <trace-id> --top 5
 Returns a compact `summary` (status, duration, span/error counts, cost, provider/model/user),
 `coverage` (fetched vs total spans, truncation), `bottlenecks` (slowest spans), `errors`, token
 totals, and dimension lists. Flags: `--limit` span summaries to fetch (default `200`), `--top`
-slowest/error spans to include (default `5`). Summarize does not run check rules or create
-Findings.
+slowest/error spans to include (default `5`). Summarize only reads stored trace evidence.
 
 ## Export a bundle
 
@@ -85,12 +84,7 @@ provon traces export <trace-id> --out ./trace-evidence
 
 The bundle contains `manifest.json`, `trace.jsonl`, `spans.jsonl`, `overview.json`, and
 `git_context.json`. Git context records root, HEAD, branch, remote, and dirty paths — never file
-contents. Existing files fail without `--force` (`wx` create mode). Feed the bundle to local
-check:
-
-```bash
-provon check ./trace-evidence
-```
+contents. Existing files fail without `--force` (`wx` create mode).
 
 ## Aggregates, conversations, users
 
@@ -121,7 +115,7 @@ The Workbench equivalent is [Trace exploration](../tracing/explore.md).
 ## Next
 
 <CardGrid columns="3">
-  <Card title="Check locally" icon="stethoscope" href="./check.md" desc="Run check rules over an exported bundle."/>
-  <Card title="Findings" icon="radar" href="./findings.md" desc="Review clustered failures from settled traces."/>
+  <Card title="Check rules" icon="stethoscope" href="./check.md" desc="Print project check rules as context or skill."/>
   <Card title="Explore traces" icon="book-open" href="../tracing/explore.md" desc="The Sessions drawer and investigation workflow."/>
+  <Card title="Checks API" icon="route" href="../api/checks.md" desc="Read the agent-facing check context over HTTP."/>
 </CardGrid>

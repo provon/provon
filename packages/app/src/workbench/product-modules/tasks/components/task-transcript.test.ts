@@ -12,7 +12,7 @@ function run(overrides: Partial<AgentTaskRun> = {}): AgentTaskRun {
     model: 'default',
     reasoning_effort: null,
     prompt: 'Fix the failing test',
-    resume_session_id: null,
+    resume_agent_session_id: null,
     status: 'completed',
     attempts: 1,
     max_attempts: 3,
@@ -147,28 +147,28 @@ describe('task transcript assembly', () => {
 
   it('synthesizes the final reply from the run result when no text event arrived', () => {
     const transcript = buildTaskTranscript(
-      run({ result: { text: 'All done', duration_ms: 4_500, session_id: 'sess-9' } }),
+      run({ result: { text: 'All done', duration_ms: 4_500, agent_session_id: 'sess-9' } }),
       [message(1, 'tool_call', { call_id: 'c1', name: 'bash', input: { command: 'ls' } })],
     );
     expect(transcript.finalText).toBe('All done');
     expect(transcript.items.at(-1)).toMatchObject({ kind: 'text', text: 'All done' });
     expect(transcript.durationMs).toBe(4_500);
-    expect(transcript.sessionId).toBe('sess-9');
+    expect(transcript.agentSessionId).toBe('sess-9');
   });
 
   it('reads the live session id reported while the run is still active', () => {
     const transcript = buildTaskTranscript(run({ status: 'running', completed_at: null }), [
       message(1, 'session', { cwd: '/tmp/workspaces/atrn_1' }),
-      message(2, 'session', { session_id: 'sess-live' }),
+      message(2, 'session', { agent_session_id: 'sess-live' }),
       message(3, 'text', { text: 'Working' }),
     ]);
-    expect(transcript.sessionId).toBe('sess-live');
+    expect(transcript.agentSessionId).toBe('sess-live');
     expect(transcript.cwd).toBe('/tmp/workspaces/atrn_1');
 
-    const resolved = buildTaskTranscript(run({ result: { session_id: 'sess-final' } }), [
-      message(1, 'session', { session_id: 'sess-live' }),
+    const resolved = buildTaskTranscript(run({ result: { agent_session_id: 'sess-final' } }), [
+      message(1, 'session', { agent_session_id: 'sess-live' }),
     ]);
-    expect(resolved.sessionId).toBe('sess-final');
+    expect(resolved.agentSessionId).toBe('sess-final');
   });
 
   it('carries the latest todo list and workspace changes', () => {

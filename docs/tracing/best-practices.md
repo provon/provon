@@ -1,20 +1,21 @@
 ---
-description: How to instrument traces that survive checks — boundaries, stable names, causality, participant identity, content bounds, and a review checklist.
-updated: 2026-12-19
+description: How to instrument traces that stay useful — boundaries, stable names, causality, participant identity, content bounds, and a review checklist.
+updated: 2026-12-30
 ---
 
-# Check-ready tracing
+# Trace evidence best practices
 
-A valid OTel trace can still be too weak for checks. Provon needs enough structured evidence to
-reconstruct goal, path, failure, recovery, and outcome without guessing from raw logs.
+A valid OTel trace can still be too weak to investigate. Provon needs enough structured evidence
+to reconstruct goal, path, failure, recovery, and outcome without guessing from raw logs. Traces
+explain how work unfolded and feed memory extraction; check rules are delivered to agents as
+context, not read from conversation content.
 
 ```mermaid
 flowchart LR
   R["One real run"] --> C["Capture complete"]
   C --> V["Compare in Workbench"]
   V --> F["Fix boundaries & evidence"]
-  F --> D["Run a check rule"]
-  D --> R
+  F --> R
 ```
 
 Start after your [first trace](../get-started/quickstart.md). Boundaries: [Trace model](./trace-model.md);
@@ -22,11 +23,11 @@ fields: [Attribute reference](../api/tracing-attributes.md).
 
 ## What good evidence means
 
-- A healthy run can legitimately produce **no Finding** — expected, not a fault.
-- Rules run only when enabled and the conversation has settled past the idle delay.
-- A confirmed Finding is an evidence-backed review decision, not mathematical proof.
-- Closing a repair does not prove the fix — see [repair semantics](../findings/repair-handoff.md).
+- A trace records what happened; it is not a pass/fail judgment.
 - Guardrail outcomes exist only on real calls through a connected boundary; local traces cannot show them.
+- Guardrail hits remain trace evidence only.
+- [Check rules](../checks/index.md) are delivered to agents as context and skill; the agent decides
+  which rules fit its current task.
 
 ## Instrument one run first
 
@@ -35,7 +36,6 @@ fields: [Attribute reference](../api/tracing-attributes.md).
 2. Capture it completely, open it in the Workbench, and compare against the real execution.
 3. Fix missing boundaries, ownership, inputs, results, and errors.
 4. Confirm the Trajectory view tells the same story across turns.
-5. Run the relevant check rule and inspect the evidence it can support.
 
 One complete trace is a better integration test than thousands of model-only records.
 
@@ -65,8 +65,8 @@ Use stable verb-first names: `invoke-support-agent`, `classify-intent`, `retriev
 Record objective evidence on the owning span: model/provider, driving messages, tool arguments and
 actual results, retrieved documents or bounded references, token/cost/latency, status and
 `error.type`, retry/recovery spans, final answer or explicit non-completion. Never write derived
-labels like `hallucinated=true` or `root_cause=bad_prompt` as observed facts — Rules derive those and
-publish Findings.
+labels like `hallucinated=true` or `root_cause=bad_prompt` as observed facts — guardrails produce
+decisions from facts.
 
 ## Preserve causality
 
@@ -88,8 +88,8 @@ invoke-agent
 ## Attribute every participant
 
 Set `gen_ai.agent.id` (plus `.name` / `.version` when available) on every agent-owned span. Do not
-flatten agents into one anonymous orchestration span — check must distinguish delegator, actor,
-and final answerer. Patterns: [Multi-agent](./multi-agent.md).
+flatten agents into one anonymous orchestration span — investigators must distinguish delegator,
+actor, and final answerer. Patterns: [Multi-agent](./multi-agent.md).
 
 ## Keep useful evidence, cut noise
 
@@ -115,10 +115,10 @@ code, untrusted output, and binaries.
 | ---------- | ---------------------------------------------------------------- | --------------------------------- |
 | Visible    | IDs, timestamps, names, parents                                  | Tree and timing                   |
 | Searchable | Service, operation, conversation, user, agent, model, status     | Filters, summaries, conversations |
-| Checkable  | Goal, ordered messages, tool I/O, failures, retries, final state | Rules and Findings                |
+| Reviewable | Goal, ordered messages, tool I/O, failures, retries, final state | Trajectory and memory extraction  |
 
-Feed checkable traces to workflows behind Findings; infrastructure-only telemetry may stay
-visible/searchable without private content.
+Feed reviewable traces to workflows that depend on memory extraction; infrastructure-only
+telemetry may stay visible/searchable without private content.
 
 ## Common failure patterns
 
@@ -142,7 +142,7 @@ visible/searchable without private content.
 - [ ] Tool calls, results, failures, and retries stay distinct; errors set `ERROR` + `error.type`.
 - [ ] Sensitive and unbounded content removed before export.
 - [ ] Workbench trace and conversation views match the real execution.
-- [ ] One known failure supports a Finding without unstated assumptions.
+- [ ] One known failure is explainable from the recorded evidence without unstated assumptions.
 
 ## Limitations
 

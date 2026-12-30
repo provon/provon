@@ -3,6 +3,7 @@
  * window load independently and share already-loaded span evidence.
  */
 import type { ApiClient } from '$lib/api/client';
+import { getAgentTaskRunTrace } from '$lib/api/tasks';
 import {
   getConversationDetailSubject,
   getSpan,
@@ -45,7 +46,13 @@ interface ConversationDetailTarget {
   summary?: TraceListItem;
 }
 
-type DetailTarget = TraceDetailTarget | ConversationDetailTarget;
+interface TaskRunDetailTarget {
+  mode: 'taskRun';
+  taskId: string;
+  runId: string;
+}
+
+type DetailTarget = TraceDetailTarget | ConversationDetailTarget | TaskRunDetailTarget;
 
 const TREE_SPAN_PAGE_SIZE = 200;
 
@@ -137,6 +144,7 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
   let loadingTreePage = $state(false);
   let treeRequest: AbortController | null = null;
   let conversationRequest: AbortController | null = null;
+  let taskRunRequest: AbortController | null = null;
 
   let trajectoryLoading = $state(false);
   let trajectoryError: string | null = $state(null);
@@ -201,19 +209,31 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
     await loadView(view);
   }
 
+  async function openTaskRun(next: Omit<TaskRunDetailTarget, 'mode'>): Promise<void> {
+    close();
+    target = { ...next, mode: 'taskRun' };
+    await loadTaskRunDetail();
+  }
+
   function loadView(view: TraceDetailViewMode): Promise<void> {
+    if (target?.mode === 'taskRun') return loadTaskRunDetail();
     if (target?.mode === 'conversation') return loadConversationDetail();
     return view === 'tree' ? loadTreePage() : loadConversation();
   }
 
   function applySubjectWindow(window: TraceDetailSubjectWire): void {
+    const isTaskRun = target?.mode === 'taskRun';
     subject = window;
     trace = traceListItemAdapter.fromOverview(window.trace);
     conversationId = window.conversationId;
-    spanSummaries = mergeSpanSummaries(spanSummaries, window.spanSummaries);
+    spanSummaries = isTaskRun
+      ? [...window.spanSummaries]
+      : mergeSpanSummaries(spanSummaries, window.spanSummaries);
     traceGroups = window.traceGroups;
-    totalSpanCount = Math.max(totalSpanCount, window.totalSpanCount, spanSummaries.length);
-    spansTruncated = window.spansTruncated;
+    totalSpanCount = isTaskRun
+      ? Math.max(window.totalSpanCount, window.spanSummaries.length)
+      : Math.max(totalSpanCount, window.totalSpanCount, spanSummaries.length);
+    spansTruncated = isTaskRun ? window.spansTruncated : spansTruncated || window.spansTruncated;
     turns = sortTrajectoryTurns(window.turns);
     trajectoryPrevCursor = window.trajectoryPagination.prevCursor;
     trajectoryNextCursor = window.trajectoryPagination.nextCursor;
@@ -290,6 +310,31 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
     }
   }
 
+  async function loadTaskRunDetail(): Promise<void> {
+    const current = target;
+    if (!current || current.mode !== 'taskRun') return;
+    if (subject || taskRunRequest) return;
+    const controller = new AbortController();
+    taskRunRequest = controller;
+    loadingSubject = true;
+    subjectError = null;
+    try {
+      const result = await getAgentTaskRunTrace(client(), current.taskId, current.runId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || target !== current) return;
+      if (result.subject) applySubjectWindow(result.subject);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      subjectError = error instanceof Error ? error.message : 'Failed to load run telemetry.';
+    } finally {
+      if (taskRunRequest === controller) {
+        taskRunRequest = null;
+        loadingSubject = false;
+      }
+    }
+  }
+
   async function loadConversationDetail(): Promise<void> {
     const current = target;
     if (!current || current.mode !== 'conversation' || subject || conversationRequest) return;
@@ -325,12 +370,13 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
 
   function selectAnchorSpan(): void {
     const current = target;
-    const anchorSpanId = current?.anchorSpanId;
-    if (!current || !anchorSpanId || selectedSpanId !== null) return;
+    if (!current || current.mode === 'taskRun') return;
+    const anchorSpanId = current.anchorSpanId;
+    if (!anchorSpanId || selectedSpanId !== null) return;
     const anchorTraceId =
-      current.mode === 'conversation'
-        ? (subject?.anchor.traceId ?? current.anchorTraceId ?? null)
-        : current.traceId;
+      current.mode === 'trace'
+        ? current.traceId
+        : (subject?.anchor.traceId ?? current.anchorTraceId ?? null);
     if (anchorTraceId) selectSpan(anchorSpanId, anchorTraceId);
   }
 
@@ -637,6 +683,8 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
     treeRequest = null;
     conversationRequest?.abort();
     conversationRequest = null;
+    taskRunRequest?.abort();
+    taskRunRequest = null;
     trajectoryPageRequest?.abort();
     trajectoryPageRequest = null;
     subject = null;
@@ -762,6 +810,7 @@ export function createTraceDetailSession(clientSource: ApiClientSource) {
     retryFailedContent,
     openTrace,
     openConversation,
+    openTaskRun,
     loadView,
     loadMoreTreeSpans,
     seedSpanDetails,

@@ -20,15 +20,8 @@ const expectedTables = [
   'auth_email_tokens',
   'auth_password_credentials',
   'background_coordinator_leases',
-  'check_backfills',
   'dashboard_widgets',
   'dashboards',
-  'finding_conversations',
-  'finding_handoffs',
-  'finding_observation_relations',
-  'finding_review_history',
-  'finding_work_items',
-  'findings',
   'gateway_provider_credentials',
   'gateway_provider_key_model_bindings',
   'gateway_provider_keys',
@@ -49,8 +42,10 @@ const expectedTables = [
   'organizations',
   'playground_agents',
   'playgrounds',
-  'project_attention_notifications',
   'project_gateway_settings',
+  'project_inbox_activities',
+  'project_inbox_notifications',
+  'project_inbox_states',
   'project_integrations',
   'project_mcp_gateway_settings',
   'project_memberships',
@@ -64,8 +59,6 @@ const expectedTables = [
   'user_access_grants',
   'user_authorization_codes',
   'users',
-  'webhook_deliveries',
-  'webhook_endpoints',
 ];
 
 afterEach(async () => {
@@ -89,21 +82,6 @@ describe('meta-store migrations', () => {
         ORDER BY name
       `);
       expect(tables.rows.map((row) => row['name'])).toEqual(expectedTables);
-
-      const findingColumns = await client.execute('PRAGMA table_info(findings)');
-      const findingColumnRows = findingColumns.rows as Record<string, unknown>[];
-      const findingColumnNames = findingColumnRows.map((row) => row['name']);
-      expect(findingColumnNames).toContain('dismissal_reason');
-      for (const columnName of ['category_key', 'admission_source']) {
-        const column = findingColumnRows.find((row) => row['name'] === columnName);
-        expect(column, columnName).toBeDefined();
-        expect(column!['notnull'], `${columnName} NOT NULL`).toBe(1);
-      }
-
-      const findingsSchema = await client.execute(
-        `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'findings'`,
-      );
-      expect(findingsSchema.rows[0]?.['sql']).toContain('findings_admission_source_check');
 
       expect((await client.execute('PRAGMA foreign_key_check')).rows).toEqual([]);
       expect((await client.execute('PRAGMA integrity_check')).rows).toEqual([

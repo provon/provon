@@ -150,17 +150,17 @@ const unauthenticatedResolver: AuthResolver = {
 
 async function checkRuleId(app: ReturnType<typeof createRulesRoutes>): Promise<string> {
   const doc = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
-  return doc.checks.rules.find((rule: { key: string }) => rule.key === 'safety').id;
+  return doc.checks.rules.find((rule: { key: string }) => rule.key === 'file-naming').id;
 }
 
 describe('rules routes', () => {
-  it('returns the unified document with 17 guardrails and three check rules', async () => {
+  it('returns the unified document with 17 guardrails and five check rules', async () => {
     const { app } = await setupApp();
     const res = await app.request(`/v1/projects/${PROJECT}/rules`);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.guardrails.rules).toHaveLength(17);
-    expect(body.checks.rules).toHaveLength(3);
+    expect(body.checks.rules).toHaveLength(5);
     // The project-wide mode was removed; family settings start empty.
     expect(body.guardrails.settings).toEqual({});
   });
@@ -169,7 +169,7 @@ describe('rules routes', () => {
     const { app, store } = await setupApp();
     const active = (await store.listRules(PROJECT, { owner: 'checks' }))[0]!;
     const prefix = `/v1/projects/${PROJECT}/rules`;
-    const removed = ['answer-grounding', 'task-fulfillment'];
+    const removed = ['safety', 'runtime-reliability'];
     await store.ensureRules(
       PROJECT,
       removed.map((key) => ({
@@ -180,15 +180,19 @@ describe('rules routes', () => {
 
     const document = await (await app.request(prefix)).json();
     expect(document.checks.rules.map((rule: { key: string }) => rule.key).sort()).toEqual([
-      'runtime-reliability',
-      'safety',
-      'tool-correctness',
+      'docs-structure',
+      'docs-terminology',
+      'file-naming',
+      'required-files',
+      'ui-visual',
     ]);
     const checkStore = new RuleBackedCheckRuleStore(store);
     expect((await checkStore.listEnabledRules(PROJECT)).map((rule) => rule.key).sort()).toEqual([
-      'runtime-reliability',
-      'safety',
-      'tool-correctness',
+      'docs-structure',
+      'docs-terminology',
+      'file-naming',
+      'required-files',
+      'ui-visual',
     ]);
     for (const key of removed) {
       const path = `${prefix}/removed-${key}`;
@@ -226,15 +230,18 @@ describe('rules routes', () => {
   it('patches a check configuration', async () => {
     const { app } = await setupApp();
     const doc = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
-    const safety = doc.checks.rules.find((r: { key: string }) => r.key === 'safety');
-    const res = await app.request(`/v1/projects/${PROJECT}/rules/${safety.id}`, {
+    const fileNaming = doc.checks.rules.find((r: { key: string }) => r.key === 'file-naming');
+    const res = await app.request(`/v1/projects/${PROJECT}/rules/${fileNaming.id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ configuration: { minCheckConfidence: 0.8 } }),
+      body: JSON.stringify({
+        configuration: { convention: 'snake-case', include: ['src/**/*.ts'] },
+      }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.rule.configuration.minCheckConfidence).toBe(0.8);
+    expect(body.rule.configuration.convention).toBe('snake-case');
+    expect(body.rule.configuration.include).toEqual(['src/**/*.ts']);
   });
 
   it('rejects an unsupported guardrail action with 400', async () => {
@@ -345,7 +352,7 @@ describe('rules routes', () => {
   });
 
   describe('check configuration validation', () => {
-    async function patchSafety(body: unknown) {
+    async function patchFileNaming(body: unknown) {
       const { app } = await setupApp();
       const ruleId = await checkRuleId(app);
       return app.request(`/v1/projects/${PROJECT}/rules/${ruleId}`, {
@@ -355,50 +362,34 @@ describe('rules routes', () => {
       });
     }
 
-    it('rejects a non-array keywords value instead of splitting it into characters', async () => {
-      const res = await patchSafety({ configuration: { keywords: 'timeout' } });
+    it('rejects a non-array include value instead of splitting it into characters', async () => {
+      const res = await patchFileNaming({ configuration: { include: 'src/**/*.ts' } });
       expect(res.status).toBe(400);
       expect(await res.json()).toMatchObject({ error: { code: 'INVALID_RULE_REQUEST' } });
     });
 
-    it('rejects non-string keyword entries', async () => {
-      const res = await patchSafety({ configuration: { keywords: ['ok', 42] } });
+    it('rejects non-string include entries', async () => {
+      const res = await patchFileNaming({ configuration: { include: ['src/**/*.ts', 42] } });
       expect(res.status).toBe(400);
     });
 
-    it.each([
-      ['minSignalScore', -2],
-      ['minSignalScore', 1.5],
-      ['minCheckConfidence', 5],
-      ['minCheckConfidence', NaN],
-    ])('rejects out-of-range %s=%s', async (field, value) => {
-      const res = await patchSafety({ configuration: { [field]: value } });
+    it('rejects an unknown naming convention', async () => {
+      const res = await patchFileNaming({ configuration: { convention: 'bogus-case' } });
       expect(res.status).toBe(400);
     });
 
-    it('rejects an unknown reviewerDiscoveryPolicy', async () => {
-      const res = await patchSafety({
-        configuration: { reviewerDiscoveryPolicy: 'bogus' },
-      });
+    it('rejects the regex convention without a regex pattern', async () => {
+      const res = await patchFileNaming({ configuration: { convention: 'regex' } });
       expect(res.status).toBe(400);
     });
 
-    it('rejects a malformed signalOverrides severity', async () => {
-      const res = await patchSafety({
-        configuration: { signalOverrides: { 'constraint-violated': { severity: 'critical-x' } } },
-      });
-      expect(res.status).toBe(400);
-    });
-
-    it('rejects a populated detectorSettings object', async () => {
-      const res = await patchSafety({
-        configuration: { detectorSettings: { anything: { enabled: true } } },
-      });
+    it('rejects an invalid regex pattern', async () => {
+      const res = await patchFileNaming({ configuration: { regex: '[' } });
       expect(res.status).toBe(400);
     });
 
     it('rejects an empty PATCH body', async () => {
-      const res = await patchSafety({});
+      const res = await patchFileNaming({});
       expect(res.status).toBe(400);
     });
 
@@ -408,11 +399,13 @@ describe('rules routes', () => {
       const res = await app.request(`/v1/projects/${PROJECT}/rules/${ruleId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ configuration: { minCheckConfidence: 0.8 } }),
+        body: JSON.stringify({ configuration: { exclude: ['**/*.snap'] } }),
       });
       expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.rule.configuration.exclude).toEqual(['**/*.snap']);
       const stored = await store.getRule(PROJECT, ruleId);
-      expect(stored?.rule.adjudication.minConfidence).toBe(0.8);
+      expect(stored?.rule.adjudication.failPolicy).toBe('closed');
     });
   });
 

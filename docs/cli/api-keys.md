@@ -49,7 +49,7 @@ Omitting `--capabilities` grants the ten default capabilities: `telemetry:ingest
 `telemetry:read`, `checks:read`, `rules:read`, `memory:read`, `memory:write`,
 `gateway:invoke`, `guard:invoke`, `model-pricing:read`, `workspace:read`.
 
-Any of these may be named explicitly too: `checks:write`, `rules:write`,
+Any of these may be named explicitly too: `rules:write`,
 `gateway:manage`, `mcp:invoke`, `mcp:manage`, `model-pricing:write`, `workspace:write`,
 `models:manage` (and an explicit capability set can omit `memory:write` for a read-only key).
 Invalid values fail argument parsing and print the full allowed list. The capability contract is
@@ -105,5 +105,5 @@ at least one field is required (`api_keys.empty_policy_update`).
 <CardGrid columns="3">
   <Card title="Authentication" icon="key" href="./authentication.md" desc="Profiles, resolution order, and origins."/>
   <Card title="Connectors" icon="plug" href="./connectors.md" desc="Wire GitHub, GitLab, Linear, Jira, Hugging Face."/>
-  <Card title="Findings" icon="stethoscope" href="./findings.md" desc="Use write capabilities for review and handoff."/>
+  <Card title="Check" icon="stethoscope" href="./check.md" desc="Print project check rules as context or skill."/>
 </CardGrid>

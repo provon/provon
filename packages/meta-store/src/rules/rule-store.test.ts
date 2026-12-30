@@ -24,7 +24,7 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
     trigger: 'conversation_settled',
     evaluators: [{ kind: 'deterministic', detector: 'sample' }],
     adjudication: { failPolicy: 'closed', minConfidence: 0.5 },
-    actions: [{ verb: 'emit', target: 'findings' }],
+    actions: [{ verb: 'record', target: 'telemetry' }],
     ...overrides,
   };
 }
@@ -33,7 +33,7 @@ function makeStored(overrides: Partial<StoredRule> = {}): StoredRule {
   const now = 1_700_000_000_000;
   return {
     owner: 'checks',
-    bindingId: 'check-findings',
+    bindingId: 'checks-agent-context',
     rule: makeRule(),
     revision: 1,
     createdAt: now,

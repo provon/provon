@@ -8,8 +8,8 @@ describe('workspace project routes', () => {
 
   it('builds the project home route without a trailing path segment', () => {
     expect(workspaceProjectRoutes.home('project_1')).toBe('/projects/project_1');
-    expect(workspaceProjectRoutes.home('project_1', { search: 'finding=finding_1' })).toBe(
-      '/projects/project_1?finding=finding_1',
+    expect(workspaceProjectRoutes.home('project_1', { search: 'task=task_1' })).toBe(
+      '/projects/project_1?task=task_1',
     );
   });
 
@@ -28,12 +28,6 @@ describe('workspace project routes', () => {
   it('routes a dispatched task to its project task detail page', () => {
     expect(workspaceProjectRoutes.task('project_1', 'attk:1')).toBe(
       '/projects/project_1/tasks/attk%3A1',
-    );
-  });
-
-  it('builds nested resource paths without identity query parameters', () => {
-    expect(workspaceProjectRoutes.finding('project_1', 'finding:1')).toBe(
-      '/projects/project_1/findings/finding%3A1',
     );
   });
 

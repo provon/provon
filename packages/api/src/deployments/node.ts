@@ -38,9 +38,9 @@ const NODE_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
   'playground',
   'mcpManagement',
   'mcpProxy',
-  'webhooks',
   'memory',
   'tasks',
+  'inbox',
   'questions',
 ] as const);
 

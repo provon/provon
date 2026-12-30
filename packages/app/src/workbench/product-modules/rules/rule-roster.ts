@@ -111,9 +111,11 @@ export const RULE_CATEGORIES: Record<RuleCategoryId, RuleCategory> = {
 };
 
 const CHECK_CATEGORY: Record<CheckRuleKey, RuleCategoryId> = {
-  safety: 'security',
-  'tool-correctness': 'quality',
-  'runtime-reliability': 'tooling',
+  'file-naming': 'tooling',
+  'required-files': 'quality',
+  'docs-terminology': 'quality',
+  'docs-structure': 'quality',
+  'ui-visual': 'quality',
 };
 
 export interface UnifiedRuleEntry {
@@ -217,7 +219,7 @@ export function jsonDeepEqual(left: unknown, right: unknown): boolean {
 /** A check family is added when active or carrying non-default configuration. */
 export function isCheckAdded(rule: CheckRule): boolean {
   if (rule.status === 'enabled') return true;
-  return !jsonDeepEqual(rule.configuration, defaultCheckRuleConfiguration());
+  return !jsonDeepEqual(rule.configuration, defaultCheckRuleConfiguration(rule.key));
 }
 
 export function buildGuardrailEntries(rules: readonly GuardrailRule[]): UnifiedRuleEntry[] {

@@ -1,6 +1,6 @@
 ---
-description: What Provon traces record, how conversations group runs, which integration path fits, and what evidence a check needs.
-updated: 2026-12-19
+description: What Provon traces record, how conversations group runs, which integration path fits, and what evidence each surface needs.
+updated: 2026-12-30
 ---
 
 # Tracing
@@ -12,13 +12,13 @@ an action happened.
 ```mermaid
 flowchart LR
   A["Agent activity"] --> T["Traces"] --> S["Summaries"]
-  S --> D["Check"] --> F["Findings"]
   S --> M["Memories"]
 ```
 
-A trace records what happened; a [Finding](../findings/index.md) is a supported conclusion from one or
-more traces, and healthy runs with weak evidence produce none. After a conversation settles, the same
-pipeline extracts durable [memories](../memory/index.md) for later sessions.
+A trace records what happened during a run — model calls, tool calls, guard decisions, and errors.
+[Checks](../checks/index.md) deliver rules to agents as context/skills so they can apply the rules
+that fit their current task, while settled conversations also yield durable
+[memories](../memory/index.md) for later sessions.
 
 ## Pick an entry path
 
@@ -51,21 +51,21 @@ flowchart TD
 | Span              | Request, session root, tool call, step                   | Timing, model, tool, usage, errors |
 | Event / attribute | Messages, results, usage, status                         | Evidence payload on a span         |
 
-Open a task run, a Dashboard widget, a Finding evidence link, or a guardrail rule's hits to read
-**Trajectory** and **Tree** in the Sessions drawer. See [Explore traces](./explore.md).
+Open a task run, a Dashboard widget, or a guardrail rule's hits to read **Trajectory** and
+**Tree** in the Sessions drawer. See [Explore traces](./explore.md).
 
 ## Evidence prerequisites
 
 An empty view means records are missing, not that the system is healthy.
 
-| Prerequisite                         | Enables                                                                | Check                                                                        |
-| ------------------------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Key with `telemetry:ingest`          | OTLP/CLI uploads (`401`/`403` without)                                 | **Settings → API keys**; [`provon auth token set`](../cli/authentication.md) |
-| Key with `guard:invoke`              | Hook/Guard decisions (`403` without)                                   | [Agent hooks](../connect/agent-hooks.md)                                     |
-| Reachable intake target              | Exporter points at Provon, not a debugger/third-party Collector        | [OpenTelemetry](./opentelemetry.md)                                          |
-| Real boundary for guard facts        | Model review or real `PreToolUse`/guard decision                       | [SDKs](../connect/sdks.md) · [hooks](../connect/agent-hooks.md)              |
-| Conversation identity                | Shared Conversation via `x-otel-gen-ai-conversation-id` or alias       | [Trace model](./trace-model.md)                                              |
-| Enabled rules + settled conversation | Automatic Findings need a rule and the idle delay (default 10 minutes) | [Checks](../checks/index.md)                                                 |
+| Prerequisite                  | Enables                                                          | Check                                                                        |
+| ----------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Key with `telemetry:ingest`   | OTLP/CLI uploads (`401`/`403` without)                           | **Settings → API keys**; [`provon auth token set`](../cli/authentication.md) |
+| Key with `guard:invoke`       | Hook/Guard decisions (`403` without)                             | [Agent hooks](../connect/agent-hooks.md)                                     |
+| Reachable intake target       | Exporter points at Provon, not a debugger/third-party Collector  | [OpenTelemetry](./opentelemetry.md)                                          |
+| Real boundary for guard facts | Model review or real `PreToolUse`/guard decision                 | [SDKs](../connect/sdks.md) · [hooks](../connect/agent-hooks.md)              |
+| Conversation identity         | Shared Conversation via `x-otel-gen-ai-conversation-id` or alias | [Trace model](./trace-model.md)                                              |
+| Enabled rules + agent context | Agents need project check rules delivered as context or skill    | [Checks](../checks/index.md)                                                 |
 
 > [!NOTE]
 > Guardrail facts come from real model-call reviews or real tool-call decisions. A local transcript,
@@ -82,7 +82,7 @@ An empty view means records are missing, not that the system is healthy.
 | Secrets?     | CLI redacts sensitive key names and known secret patterns before upload       |
 | Stays local? | Transcript files and hook cursor state in the CLI state directory             |
 
-## From evidence to Finding
+## From evidence to memory
 
 <Steps>
   <Step title="Evidence exists">
@@ -91,15 +91,11 @@ An empty view means records are missing, not that the system is healthy.
   <Step title="Context is sufficient">
     Model, tools, timings, grouping visible; metadata-only traces miss Rule floors.
   </Step>
-  <Step title="Rules enabled">
-    **Findings → Configure rules** (opens **Settings → Rules → Checks**); disabled Rules publish nothing.
+  <Step title="Conversation settles">
+    Memory extraction runs after the conversation settles and trace summaries refresh.
   </Step>
-  <Step title="Idle window passes">
-    Checks run after inactivity (default 10 minutes); `provon traces summarize` does not run them.
-  </Step>
-  <Step title="Review and verify">
-    A Finding is a review judgment. Closing without verification leaves it `awaiting_verification`; a
-    recurrence flips it back to `regressed` — [repair semantics](../findings/repair-handoff.md).
+  <Step title="Review">
+    Edit, archive, or delete memories in **Settings → Memories**.
   </Step>
 </Steps>
 
@@ -109,7 +105,6 @@ An empty view means records are missing, not that the system is healthy.
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | No traces after upload         | Key capability, endpoint `/v1/traces`, flush, time range — [checklist](../get-started/troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
 | `401` / `403`                  | Project key with `telemetry:ingest`; provider keys invalid                                                                                   |
-| Trace but no Finding           | Enable a check rule, wait for idle, check thresholds/review model                                                                            |
 | Turns split into conversations | One stable `gen_ai.conversation.id` — [trace model](./trace-model.md)                                                                        |
 
 ## Guides by task

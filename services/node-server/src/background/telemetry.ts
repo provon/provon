@@ -12,8 +12,6 @@ import {
   isTraceSummaryMaterializer,
   type TraceSummaryMaterializationQueue,
 } from '@provon/observability/trace-summary/materialization';
-import type { CheckRuleService } from '@provon/api/checks/check-rule-service';
-import type { GuardrailFindingRecorder } from '@provon/api/rules/guardrail-finding-recorder';
 import type { MemoryExtractionRecorder } from '@provon/api/memory/memory-extraction-recorder';
 import {
   createSettledAnalysisHandlers,
@@ -43,8 +41,6 @@ export interface IngestWorkerDependencies {
 export interface TraceSummaryMaterializationDependencies {
   readonly traceStore: TraceStore;
   readonly traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
-  readonly checkRuleService?: Pick<CheckRuleService, 'enqueueAutomaticRunsForTraces'>;
-  readonly guardrailFindingRecorder?: Pick<GuardrailFindingRecorder, 'recordTraces'>;
   readonly memoryExtractionRecorder?: Pick<MemoryExtractionRecorder, 'recordTraces'>;
 }
 
@@ -123,16 +119,9 @@ export function startTraceSummaryMaterializationLoop(
   const queue = dependencies.traceSummaryMaterializationQueue;
   if (!queue || !isTraceSummaryMaterializer(traceStore) || config.intervalMs === 0) return null;
   const settledAnalysisBus = new SettledAnalysisBus(
-    createSettledAnalysisHandlers(
-      {
-        checkRuleEnqueuer: dependencies.checkRuleService,
-        guardrailFindingRecorder: dependencies.guardrailFindingRecorder,
-        memoryExtractionRecorder: dependencies.memoryExtractionRecorder,
-      },
-      // Node durability: a check enqueue outage must nack and retry the
-      // summary job instead of being swallowed (Cloudflare isolates it).
-      { checkFailure: 'propagate' },
-    ),
+    createSettledAnalysisHandlers({
+      memoryExtractionRecorder: dependencies.memoryExtractionRecorder,
+    }),
     // Node logs a stable string rather than the raw error object.
     (message, error) => console.error(message, errorMessage(error)),
   );

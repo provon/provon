@@ -2,7 +2,7 @@
  * List-filter contract (browser-safe, platform-agnostic).
  *
  * Single source of truth for the operator model consumed by every list view
- * that renders the common entity table (traces, conversations, users, findings).
+ * that renders the common entity table (traces, conversations, users).
  *
  * Design:
  * - `filterOperators[type]` declares which operators each column type allows.

@@ -49,7 +49,7 @@ describe('provon CLI', () => {
     expect(help).toContain('auth');
     expect(help).toContain('config');
     expect(help).toContain('check');
-    expect(help).toContain('findings');
+    expect(help).not.toContain('findings');
     expect(help).toMatch(/^\s+hook\b/m);
     expect(help).toMatch(/^\s+plugin\b/m);
     expect(help).toContain('project');

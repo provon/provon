@@ -1,9 +1,9 @@
 <script lang="ts">
   import { toast } from 'svelte-sonner';
   import {
-    getAttentionNotificationPreferences,
-    updateAttentionNotificationPreferences,
-  } from '$lib/api/tasks';
+    getInboxNotificationPreferences,
+    updateInboxNotificationPreferences,
+  } from '$lib/api/inbox';
   import { apiClient } from '$lib/api/browser-client';
   import { Button } from '$lib/components/ui/button';
   import * as Select from '$lib/components/ui/select';
@@ -11,13 +11,13 @@
   import { Switch } from '$lib/components/ui/switch';
   import SettingsGroup from '$lib/components/shell/SettingsGroup.svelte';
   import SettingsSection from '$lib/components/shell/SettingsSection.svelte';
-  import type { TaskAttentionKind } from '@provon/tasks/task-attention';
+  import type { InboxItemKind } from '@provon/inbox/inbox';
   import type {
-    AttentionNotificationPreferences,
-    TaskAttentionNotificationScope,
-  } from '@provon/tasks/attention-notifications';
+    InboxNotificationPreferences,
+    InboxNotificationScope,
+  } from '@provon/inbox/inbox-notifications';
 
-  const kinds: readonly { kind: TaskAttentionKind; label: string; description: string }[] = [
+  const kinds: readonly { kind: InboxItemKind; label: string; description: string }[] = [
     {
       kind: 'answer',
       label: 'Answer needed',
@@ -43,16 +43,31 @@
       label: 'Ready for review',
       description: 'A finished result is waiting to be accepted or sent back.',
     },
+    {
+      kind: 'mention',
+      label: 'Mentions',
+      description: 'Someone @-mentions you in a task comment.',
+    },
+    {
+      kind: 'reply',
+      label: 'Replies',
+      description: 'Someone replies to a comment you wrote.',
+    },
+    {
+      kind: 'comment',
+      label: 'Comments on tasks you follow',
+      description: 'Someone comments on a task you created, commented on, or were mentioned in.',
+    },
   ];
 
-  const scopeLabels: Record<TaskAttentionNotificationScope, string> = {
+  const scopeLabels: Record<InboxNotificationScope, string> = {
     mine: 'Tasks I dispatched',
     project: 'All tasks in this project',
   };
 
   let { project }: { project: { id: string; slug: string; name: string } } = $props();
 
-  let preferences = $state<AttentionNotificationPreferences | null>(null);
+  let preferences = $state<InboxNotificationPreferences | null>(null);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let saving = $state(false);
@@ -65,7 +80,7 @@
     let active = true;
     loading = true;
     loadError = null;
-    getAttentionNotificationPreferences(client)
+    getInboxNotificationPreferences(client)
       .then((result) => {
         if (!active) return;
         preferences = result.preferences;
@@ -81,13 +96,13 @@
     };
   });
 
-  async function apply(next: AttentionNotificationPreferences): Promise<void> {
+  async function apply(next: InboxNotificationPreferences): Promise<void> {
     if (saving) return;
     const previous = preferences;
     preferences = next;
     saving = true;
     try {
-      const result = await updateAttentionNotificationPreferences(
+      const result = await updateInboxNotificationPreferences(
         apiClient.withProject(project.id),
         next,
       );
@@ -126,15 +141,15 @@
     void apply({ ...preferences, scope: value });
   }
 
-  function setKind(kind: TaskAttentionKind, checked: boolean): void {
+  function setKind(kind: InboxItemKind, checked: boolean): void {
     if (!preferences) return;
     void apply({ ...preferences, kinds: { ...preferences.kinds, [kind]: checked } });
   }
 </script>
 
 <SettingsSection
-  title="Notifications"
-  description="Choose when Provon alerts you about tasks that need you in this project."
+  title="Inbox notifications"
+  description="Choose when Provon alerts you about tasks in your Inbox."
 >
   {#if loading && !preferences}
     <div class="space-y-4" aria-label="Loading notification settings">

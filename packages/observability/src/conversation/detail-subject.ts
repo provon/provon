@@ -28,8 +28,10 @@ import { TRACE_DETAIL_SPAN_BUDGET } from './span-budget.js';
 import {
   AnchorTraceNotFoundError,
   collectTrajectoryTraceScope,
+  projectTrajectoryPage,
   readTrajectoryWindowPage,
 } from './trace-service.js';
+import { taskIdsFromSpans } from '../trace/task-telemetry.js';
 
 export interface DetailSubjectDependencies {
   summaryQueryService: TelemetrySummaryQueryService;
@@ -103,6 +105,8 @@ export interface TraceDetailSubject {
    * Tree and Trajectory below describe only part of it.
    */
   spansTruncated: boolean;
+  /** Provon task ids attributed to spans in the hydrated window (empty for untagged telemetry). */
+  taskIds: string[];
 }
 
 /** Thrown when the anchor trace cannot be located. The API maps this to 404. */
@@ -219,6 +223,188 @@ async function loadDetailSubject(
     spanDetails: reusableSpanDetails(window.spans, trajectory.spanSummaries, anchorTraceId),
     hasMoreTraces: window.hasMoreOlder || window.hasMoreNewer,
     spansTruncated: trajectory.spansTruncated,
+    taskIds: taskIdsFromSpans(window.spans),
+  };
+}
+
+/**
+ * Resolve one task run's detail subject from exactly the spans stamped with its
+ * `task_run_id`.
+ *
+ * Runs may span several telemetry traces (one per turn) or share one session
+ * trace with earlier and later runs. Scoping the hydrated span set by
+ * `task_run_id` before projecting turns and the span forest yields the run's own
+ * Trajectory and Tree in both cases, without mixing in other runs of the same
+ * conversation. The shared session root span is not attributed to a single run,
+ * so it is added back from each trace summary as the forest root. Returns null
+ * when no spans for the run have been ingested yet.
+ */
+export async function getTaskRunDetailSubject(
+  stores: DetailSubjectDependencies,
+  projectId: string,
+  taskRunId: string,
+  opts: { trajectoryLimit?: number; signal?: AbortSignal } = {},
+): Promise<TraceDetailSubject | null> {
+  const trajectoryLimit = Math.min(
+    200,
+    clampInt(opts.trajectoryLimit, DEFAULT_TASK_RUN_TRAJECTORY_LIMIT),
+  );
+  const { spans, truncated } = await stores.tracePayloadReader.listTaskRunSpans(
+    projectId,
+    taskRunId,
+    {
+      signal: opts.signal,
+      payloadTier: 'outline',
+      budget: TRACE_DETAIL_SPAN_BUDGET,
+    },
+  );
+  if (spans.length === 0) return null;
+
+  const traceIds = [...new Set(spans.map((span) => span.trace_id))];
+  const summaryRows = await stores.summaryQueryService.listTraces(projectId, {
+    limit: traceIds.length,
+    traceIds,
+  });
+  const summaryByTraceId = new Map(summaryRows.map((row) => [row.trace_id, row]));
+  const spansByTraceId = new Map<string, OTelSpan[]>();
+  for (const span of spans) {
+    const list = spansByTraceId.get(span.trace_id);
+    if (list) list.push(span);
+    else spansByTraceId.set(span.trace_id, [span]);
+  }
+  const rows = traceIds
+    .map((traceId) =>
+      summaryRowForTaskRunSpans(spansByTraceId.get(traceId)!, summaryByTraceId.get(traceId)),
+    )
+    .sort(
+      (left, right) =>
+        left.started_at - right.started_at || left.trace_id.localeCompare(right.trace_id),
+    );
+
+  // The session root span is shared across resumed runs and therefore carries
+  // no task_run_id; hydrate it by the trace summary's root id so each run's
+  // forest still hangs under the conversation root.
+  const presentSpanIds = new Set(spans.map((span) => `${span.trace_id}:${span.span_id}`));
+  const rootKeys = rows
+    .map((row) => ({ traceId: row.trace_id, spanId: row.root_span_id }))
+    .filter(
+      (key): key is { traceId: string; spanId: string } =>
+        Boolean(key.spanId) && !presentSpanIds.has(`${key.traceId}:${key.spanId}`),
+    );
+  const rootSpans =
+    rootKeys.length > 0
+      ? await stores.tracePayloadReader.listTraceSpansByKeys(projectId, rootKeys, {
+          ...(opts.signal ? { signal: opts.signal } : {}),
+        })
+      : [];
+  for (const span of rootSpans) {
+    const list = spansByTraceId.get(span.trace_id);
+    if (list) list.push(span);
+    else spansByTraceId.set(span.trace_id, [span]);
+  }
+  const hydratedSpans = [...spans, ...rootSpans];
+
+  const anchorTraceId = rows.at(-1)!.trace_id;
+  const trajectory = projectTrajectoryPage(rows, spansByTraceId, {
+    limit: trajectoryLimit,
+    anchorTraceId,
+    hasMoreOlder: false,
+    hasMoreNewer: false,
+    spansTruncated: truncated,
+  });
+  const anchorRow = summaryByTraceId.get(anchorTraceId) ?? rows.at(-1)!;
+  const explicitConversationId =
+    rows.find((row) => row.conversation_id)?.conversation_id ??
+    spans.find((span) => span.conversation_id)?.conversation_id ??
+    null;
+  const conversationId = explicitConversationId ?? anchorTraceId;
+  const explicitConversation = Boolean(explicitConversationId);
+
+  return {
+    conversationId,
+    hasExplicitConversation: explicitConversation,
+    anchor: { traceId: anchorTraceId, spanId: null },
+    trace: traceOverviewSummaryFromRow(anchorRow),
+    traceGroups: trajectory.traceGroups,
+    spanSummaries: trajectory.spanSummaries,
+    totalSpanCount: trajectory.totalSpanCount,
+    turns: trajectory.turns,
+    // One run is a single bounded detail window; never page into sibling runs of its conversation.
+    trajectoryPagination: {
+      limit: trajectoryLimit,
+      prevCursor: null,
+      nextCursor: null,
+    },
+    spanDetails: reusableSpanDetails(hydratedSpans, trajectory.spanSummaries, anchorTraceId),
+    hasMoreTraces: false,
+    spansTruncated: trajectory.spansTruncated,
+    taskIds: taskIdsFromSpans(spans),
+  };
+}
+
+const DEFAULT_TASK_RUN_TRAJECTORY_LIMIT = 100;
+
+/** Prefer the materialized trace summary; synthesize from run spans while summary materialization lags. */
+function summaryRowForTaskRunSpans(
+  traceSpans: readonly OTelSpan[],
+  row: TraceSummary | undefined,
+): TraceSummary {
+  if (row) return row;
+  const startedAt = Math.min(...traceSpans.map((span) => span.start_ms));
+  const finishedAt = Math.max(...traceSpans.map((span) => span.end_ms));
+  const root = traceSpans.find((span) => !span.parent_span_id) ?? traceSpans[0]!;
+  const inputTokens = traceSpans.reduce(
+    (sum, span) => sum + (span.gen_ai?.usage.input_tokens ?? 0),
+    0,
+  );
+  const outputTokens = traceSpans.reduce(
+    (sum, span) => sum + (span.gen_ai?.usage.output_tokens ?? 0),
+    0,
+  );
+  const totalCostUsd = traceSpans.reduce(
+    (sum, span) => sum + (span.gen_ai?.cost.total_cost_usd ?? 0),
+    0,
+  );
+  const models = [
+    ...new Set(
+      traceSpans
+        .map((span) => span.gen_ai?.response.model ?? span.gen_ai?.request.model)
+        .filter((model): model is string => typeof model === 'string' && model.length > 0),
+    ),
+  ];
+  return {
+    trace_id: root.trace_id,
+    root_span_id: root.span_id,
+    root_span_name: root.name,
+    root_span_started_at: root.start_ms,
+    started_at: startedAt,
+    finished_at: finishedAt,
+    duration_ms: Math.max(0, finishedAt - startedAt),
+    span_count: traceSpans.length,
+    error_span_count: traceSpans.filter((span) => span.status === 'ERROR').length,
+    status: traceSpans.some((span) => span.status === 'ERROR') ? 'ERROR' : 'OK',
+    user_id: traceSpans.find((span) => span.user_id)?.user_id ?? null,
+    user_hash: traceSpans.find((span) => span.user?.hash)?.user?.hash ?? null,
+    conversation_id: traceSpans.find((span) => span.conversation_id)?.conversation_id ?? null,
+    environments: [],
+    types: [],
+    models,
+    providers: [],
+    agents: [],
+    workflows: [],
+    guardrail_hits: {},
+    input_tokens: inputTokens,
+    output_tokens: outputTokens,
+    reasoning_output_tokens: 0,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: 0,
+    total_tokens: inputTokens + outputTokens,
+    total_cost_usd: totalCostUsd,
+    input_preview: null,
+    output_preview: null,
+    first_ingested_at: startedAt,
+    last_ingested_at: finishedAt,
+    updated_at: finishedAt,
   };
 }
 

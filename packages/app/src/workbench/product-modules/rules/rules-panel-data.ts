@@ -4,7 +4,6 @@ import { getGatewayModelSelectionManifest } from '$lib/api/gateway';
 import { getRulesDocument, type RulesDocument } from '$lib/api/rules';
 import type { GuardrailStats } from '@provon/observability/guardrails/query-service';
 import { GUARDRAIL_HITS_RANGE, loadGuardrailHits } from '../guardrails/guardrail-hits';
-import { mergeReviewModelOptions } from './check/review-model-options';
 
 export interface RulesPanelData {
   projectId: string;
@@ -15,7 +14,6 @@ export interface RulesPanelData {
   modelOptions: GatewayModelOption[];
   memoryModelOptions: GatewayModelOption[];
   modelSelectionLoaded: boolean;
-  reviewModelOptions: GatewayModelOption[];
 }
 
 export async function loadRulesPanelData(
@@ -57,7 +55,6 @@ export async function loadRulesPanelData(
     // Memory extraction is a chat JSON task: Auto Router plus chat/json-mode models,
     // never decision-only routes or other checkers.
     memoryModelOptions: textOptions,
-    reviewModelOptions: mergeReviewModelOptions(textOptions, decisionOptions),
     // Coverage verdicts only judge references when both manifests resolved;
     // a failed read stays "unknown" instead of producing a false gap alarm.
     modelSelectionLoaded: textModels !== null && decisionModels !== null,

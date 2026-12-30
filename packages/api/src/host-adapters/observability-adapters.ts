@@ -28,9 +28,9 @@ export interface ObservabilityServices {
   dashboardQueryService: DashboardQueryService;
   telemetryUsageQueryService?: TelemetryUsageQueryService;
   /**
-   * Tenant-routed conversation evidence queries for check.
-   * Optional so deployments that have not wired telemetry still serve persisted
-   * Findings while check execution is unavailable.
+   * Tenant-routed conversation evidence queries for memory reconciliation.
+   * Optional so deployments that have not wired telemetry still serve the rest
+   * of the API.
    */
   conversationEvidenceQueryService?: ConversationEvidenceQueryService;
   /** Analysis run history projected from `conversation_analysis_run` spans. */

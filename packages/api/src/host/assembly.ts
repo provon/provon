@@ -9,8 +9,7 @@ import type {
 import type { MetaDatabaseConnection } from '../host-adapters/meta-database.js';
 import type { WarehouseUsageRecorder } from '../bindings/warehouse-usage-recorder.js';
 import type { MeteredUsageLedger } from '@provon/metering-store/usage/ledger';
-import type { CheckRuleEnqueuer } from '../checks/check-rule-service.js';
-import type { FindingWorkItemSyncService } from '@provon/checks/work-items';
+import type { CheckService } from '../checks/check-service.js';
 import type { IngestQueue } from '@provon/observability/ingest/queue';
 import type { TraceSummaryMaterializationQueue } from '@provon/observability/trace-summary/materialization';
 import type { ObservabilityServices } from '../host-adapters/observability-adapters.js';
@@ -21,7 +20,6 @@ import { createApiHostResources } from './resources.js';
 import { createApiAssembly, type ApiAssembly } from './assembly-core.js';
 import type { CreateApiHostAssemblyOptions } from './options.js';
 import type { GatewayManagementServices } from '../gateway/management-services.js';
-import type { WebhookService } from '../webhooks/service.js';
 
 export {
   createApiAssembly,
@@ -38,9 +36,7 @@ export interface ApiHostAssembly extends ApiAssembly {
   observability: ObservabilityServices & {
     blobStore?: BlobStore;
   };
-  /** Reconciles provider work-item state with Finding remediation and verification state. */
-  findingWorkItemSyncService?: FindingWorkItemSyncService;
-  checkRuleService?: CheckRuleEnqueuer;
+  checkService?: CheckService;
   /** Read-only neutral workspace projections available to host consumers. */
   workspaceReadModel?: {
     systemWorkspaceCatalog: SystemWorkspaceCatalog;
@@ -60,8 +56,6 @@ export interface ApiHostAssembly extends ApiAssembly {
   traceSummaryMaterializationQueue?: TraceSummaryMaterializationQueue;
   /** Maintenance hook for releasing stale Gateway usage reservations. */
   gatewayUsageMaintenance?: GatewayUsageMaintenance;
-  /** Drains due Finding webhook deliveries; consumed by the Node loop. */
-  webhookDeliveryProcessor?: Pick<WebhookService, 'processDue'>;
   /** Gateway management resolvers composed for this host (project runtime, capability matrix, usage). */
   gatewayManagement: GatewayManagementServices;
 }
@@ -72,15 +66,13 @@ export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHo
     observabilityAssembly,
     observability,
     gatewayManagement,
-    analysisStores,
-    checkRuleService,
+    checkService,
     configuredAuthResolver,
     platformServicesOptions,
     platformServices,
     cookieSessionAuthResolver,
     routeAuthResolver,
     workspaceReadModel,
-    webhookService,
   } = resources;
   const routes = createApiHostRouteModules(opts, resources);
   const runtime = createApiAssembly({
@@ -124,11 +116,7 @@ export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHo
       ...observability,
       ...(opts.blobStore ? { blobStore: opts.blobStore } : {}),
     },
-    ...(analysisStores.findingWorkItemSyncService
-      ? { findingWorkItemSyncService: analysisStores.findingWorkItemSyncService }
-      : {}),
-    ...(checkRuleService ? { checkRuleService } : {}),
-    ...(webhookService ? { webhookDeliveryProcessor: webhookService } : {}),
+    ...(checkService ? { checkService } : {}),
     ...(workspaceReadModel ? { workspaceReadModel } : {}),
     ...(platformServicesOptions?.metaDatabase
       ? { metaDatabase: platformServicesOptions.metaDatabase }

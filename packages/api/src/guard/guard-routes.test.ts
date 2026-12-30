@@ -116,7 +116,7 @@ describe('guard route', () => {
   });
 
   it('requires guard:invoke for API keys', async () => {
-    const response = await toolRoute(['checks:write']).request(
+    const response = await toolRoute(['rules:write']).request(
       projectRoutePath,
       request(projectRoutePath, toolCallBody()),
     );

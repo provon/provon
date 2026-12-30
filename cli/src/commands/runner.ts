@@ -7,7 +7,11 @@ import { configureCommandIo, runCommandAction, runLongRunningAction } from '../c
 import { writeSuccess } from '../output.js';
 import { parsePositiveInteger } from '../parsing.js';
 import { readCliVersion } from '../package-version.js';
-import { runTaskRunner } from '../task-runner/runner.js';
+import {
+  runTaskRunner,
+  runnerAgentSelection,
+  runnerStateMatchesSelection,
+} from '../task-runner/runner.js';
 import {
   ensureRunnerDirs,
   isRecordedProcess,
@@ -86,14 +90,43 @@ function createStartCommand(runtime: CliRuntime): Command {
       const live = await liveRunnerProcess(paths);
       if (live) {
         if (live.record.cliVersion === version && live.record.entry === entry) {
-          writeSuccess(runtime, {
-            started: false,
-            alreadyRunning: true,
-            pid: live.record.pid,
-            stateDir: paths.dir,
-            logPath: paths.log,
-          });
-          return;
+          const state = await readRunnerState(paths);
+          const selection = await runnerAgentSelection({
+            runtime,
+            ...(launch.profiles.length > 0 ? { profileNames: launch.profiles } : {}),
+            ...(launch.agentIds ? { agentIds: launch.agentIds } : {}),
+            ...(launch.projectId ? { projectIdOverride: launch.projectId } : {}),
+          }).catch(() => null);
+          if (runnerStateMatchesSelection(state, selection)) {
+            writeSuccess(runtime, {
+              started: false,
+              alreadyRunning: true,
+              pid: live.record.pid,
+              stateDir: paths.dir,
+              logPath: paths.log,
+            });
+            return;
+          }
+          if ((await readActiveTasks(paths)).length > 0) {
+            writeSuccess(
+              runtime,
+              {
+                started: false,
+                alreadyRunning: true,
+                pid: live.record.pid,
+                stateDir: paths.dir,
+                logPath: paths.log,
+              },
+              {
+                warnings: [
+                  'Connected agents changed, but the task runner has active tasks. Restart it after they finish to serve the new connections.',
+                ],
+              },
+            );
+            return;
+          }
+          // Connected agents changed since this runner started; restart it so
+          // newly connected agents get a runner slot and removed ones stop.
         }
         // Restart with the new CLI if the executable changed.
         await stopRunnerProcess(paths);

@@ -29,14 +29,18 @@
     members = [],
     initialText = '',
     submitLabel = 'Send',
+    replyToLabel = null,
     onSubmit,
     onCancel,
+    onCancelReply,
   }: {
     members?: readonly ProjectMember[];
     initialText?: string;
     submitLabel?: string;
+    replyToLabel?: string | null;
     onSubmit: (body: string, images: File[]) => void | Promise<void>;
     onCancel: () => void;
+    onCancelReply?: () => void;
   } = $props();
 
   let draft = $state(untrack(() => initialText));
@@ -226,6 +230,22 @@
   <div
     class="overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-colors focus-within:border-primary/35"
   >
+    {#if replyToLabel}
+      <div
+        class="flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-1.5 text-caption text-muted-foreground"
+      >
+        <span class="min-w-0 truncate">Replying to {replyToLabel}</span>
+        {#if onCancelReply}
+          <button
+            type="button"
+            class="shrink-0 rounded px-1.5 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+            onclick={onCancelReply}
+          >
+            Cancel reply
+          </button>
+        {/if}
+      </div>
+    {/if}
     <TaskComposerImages
       images={images.images}
       disabled={submitting}
@@ -238,8 +258,8 @@
         bind:ref={textareaEl}
         bind:value={draft}
         rows={2}
-        aria-label={submitLabel === 'Reply' ? 'Reply to comment' : 'Add a comment'}
-        placeholder={submitLabel === 'Reply' ? 'Write a reply…' : 'Add a comment… @ to mention'}
+        aria-label={replyToLabel ? `Reply to ${replyToLabel}` : 'Add a comment'}
+        placeholder={replyToLabel ? 'Write a reply…' : 'Add a comment… @ to mention'}
         class="max-h-40 min-h-16 resize-none overflow-y-auto border-0 bg-transparent py-2.5 pl-3 pr-16 text-body leading-body shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
         oninput={(event) => {
           images.error = null;

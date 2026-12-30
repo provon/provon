@@ -33,10 +33,6 @@
   "queues": {
     "producers": [
       {
-        "binding": "PROVON_CHECKS_QUEUE",
-        "queue": "provon-test-analysis-queue",
-      },
-      {
         "binding": "PROVON_TEST_QUEUE",
         "queue": "provon-test-queue",
       },
@@ -51,10 +47,6 @@
   },
   "durable_objects": {
     "bindings": [
-      {
-        "name": "PROVON_CHECKS_COORDINATOR",
-        "class_name": "ChecksCoordinatorDurableObject",
-      },
       {
         "name": "PROVON_GATEWAY_USAGE_STATE",
         "class_name": "GatewayUsageStateDurableObject",
@@ -71,7 +63,6 @@
       "new_sqlite_classes": [
         "GatewayUsageStateDurableObject",
         "McpRuntimeStateDurableObject",
-        "ChecksCoordinatorDurableObject",
       ],
     },
   ],

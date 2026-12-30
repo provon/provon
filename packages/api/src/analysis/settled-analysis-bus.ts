@@ -1,11 +1,9 @@
 /**
  * Registry-driven fan-out for work that becomes possible once a trace summary
- * is visible (`conversation_settled`). The three analysis families —
- * checks, guardrail finding promotion, and memory extraction — each
- * contribute a named handler. Both runtime entrypoints (Cloudflare pipeline
- * and the Node background loop) compose the same handler list from their own
- * recorder bindings and run it through this bus, so adding a family no longer
- * means editing two hardcoded call sequences.
+ * is visible (`conversation_settled`). Memory extraction contributes a named
+ * handler; both runtime entrypoints (Cloudflare pipeline and the Node
+ * background loop) compose the same handler list from their own recorder
+ * bindings and run it through this bus.
  *
  * The bus runs handlers sequentially and isolates failures: one family's
  * failure is reported through the sink and never blocks the others or trace
@@ -16,13 +14,6 @@ export interface SettledAnalysisTraceRecorder {
   recordTraces(projectId: string, traceIds: readonly string[]): Promise<unknown>;
 }
 
-export interface CheckRunEnqueuer {
-  enqueueAutomaticRunsForTraces(
-    projectId: string,
-    input: { traceIds: readonly string[] },
-  ): Promise<unknown>;
-}
-
 export interface SettledAnalysisHandler {
   /** Stable log/registry token, e.g. `memory-extraction`. */
   readonly name: string;
@@ -31,61 +22,21 @@ export interface SettledAnalysisHandler {
   /**
    * Whether the bus isolates a failure (default true): log through the sink
    * and continue with later handlers. Set false for a critical dispatch whose
-   * failure must propagate to the queue so the job is nacked and retried
-   * (the Node check enqueue path).
+   * failure must propagate so the job is retried.
    */
   readonly isolate?: boolean;
   run(projectId: string, traceIds: readonly string[]): Promise<void>;
 }
 
 export interface SettledAnalysisDependencies {
-  checkRuleEnqueuer?: CheckRunEnqueuer;
-  guardrailFindingRecorder?: SettledAnalysisTraceRecorder;
   memoryExtractionRecorder?: SettledAnalysisTraceRecorder;
 }
 
-export interface SettledAnalysisOptions {
-  /**
-   * Failure policy for the check enqueue. Cloudflare isolates it (the
-   * summary job is acked and the failure is logged); the Node loop propagates
-   * it so the durable job is nacked and retried. Defaults to isolate.
-   */
-  checkFailure?: 'isolate' | 'propagate';
-}
-
-/**
- * Build the canonical ordered handler list from the recorder bindings a
- * composition root provides. Order matches the historical fan-out: check
- * first, then promote guardrail findings, then extract memories.
- */
+/** Build the canonical ordered handler list from the recorder bindings a composition root provides. */
 export function createSettledAnalysisHandlers(
   deps: SettledAnalysisDependencies,
-  options: SettledAnalysisOptions = {},
 ): SettledAnalysisHandler[] {
   const handlers: SettledAnalysisHandler[] = [];
-  const isolateCheck = options.checkFailure !== 'propagate';
-
-  if (deps.checkRuleEnqueuer) {
-    const enqueuer = deps.checkRuleEnqueuer;
-    handlers.push({
-      name: 'check-rules',
-      failureMessage: 'run enqueue failed',
-      isolate: isolateCheck,
-      run: (projectId, traceIds) =>
-        enqueuer.enqueueAutomaticRunsForTraces(projectId, { traceIds }).then(() => undefined),
-    });
-  }
-
-  if (deps.guardrailFindingRecorder) {
-    const recorder = deps.guardrailFindingRecorder;
-    handlers.push({
-      name: 'guardrail-findings',
-      failureMessage: 'recording failed',
-      run: (projectId, traceIds) =>
-        recorder.recordTraces(projectId, traceIds).then(() => undefined),
-    });
-  }
-
   if (deps.memoryExtractionRecorder) {
     const recorder = deps.memoryExtractionRecorder;
     handlers.push({
@@ -95,13 +46,11 @@ export function createSettledAnalysisHandlers(
         recorder.recordTraces(projectId, traceIds).then(() => undefined),
     });
   }
-
   return handlers;
 }
 
 export type SettledAnalysisErrorSink = (message: string, error: unknown) => void;
 
-/** Default sink preserves the historical two-argument `console.error` shape. */
 export function consoleErrorSink(message: string, error: unknown): void {
   console.error(message, error);
 }
@@ -132,8 +81,6 @@ export class SettledAnalysisBus {
       try {
         await handler.run(projectId, traceIds);
       } catch (error) {
-        // Critical dispatch (e.g. Node check enqueue) propagates to the
-        // queue so the durable job is nacked and retried; later handlers skip.
         if (handler.isolate === false) throw error;
         this.errorSink(`[${handler.name}] ${handler.failureMessage}`, error);
       }

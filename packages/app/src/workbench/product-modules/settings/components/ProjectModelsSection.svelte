@@ -175,7 +175,7 @@
 </svelte:head>
 
 {#if loading}
-  <SettingsSection title="Models" description="Providers and models for Guardrails checks, Findings review, and Playground.">
+  <SettingsSection title="Models" description="Providers and models for Guardrails checks and Playground.">
     <div class="space-y-4" aria-label="Loading models">
       <Skeleton class="h-6 w-48" />
       <Skeleton class="h-24 w-full rounded-2xl" />
@@ -183,7 +183,7 @@
     </div>
   </SettingsSection>
 {:else if error || !inventory}
-  <SettingsSection title="Models" description="Providers and models for Guardrails checks, Findings review, and Playground.">
+  <SettingsSection title="Models" description="Providers and models for Guardrails checks and Playground.">
     <div class="flex flex-col items-start gap-3 rounded-2xl border border-border/60 p-6">
       <p class="text-body text-muted-foreground">
         {error ?? 'Could not load model settings.'}
@@ -220,7 +220,7 @@
 {:else}
   <SettingsSection
     title="Models"
-    description="Providers and models for Guardrails checks, Findings review, and Playground."
+    description="Providers and models for Guardrails checks and Playground."
   >
     <ProvidersInventoryPage
       data={inventory}

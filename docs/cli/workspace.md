@@ -15,7 +15,7 @@ flowchart TD
   O --> P2["Project B"]
   O --> M1["Org members · invites · roles"]
   P1 --> M2["Project role overrides"]
-  P1 --> D1["Traces · Findings · Keys"]
+  P1 --> D1["Traces · Rules · Keys"]
 ```
 
 ## Pick the active project

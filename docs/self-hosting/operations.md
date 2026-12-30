@@ -6,7 +6,7 @@ updated: 2026-12-19
 # Self-hosting operations
 
 Operate Provon as an evidence system, not only an HTTP service. Liveness, ingest acceptance,
-telemetry visibility, check execution, and external repair status are separate signals.
+telemetry visibility, and check-rule delivery are separate signals.
 
 ## Service objectives
 
@@ -18,9 +18,7 @@ intervals:
 | Workbench and API   | Availability and interactive latency                     |
 | OTLP acceptance     | Accepted requests, rejected bodies, admission saturation |
 | Evidence visibility | Time from acceptance to queryable trace                  |
-| Check execution     | Time from quiet conversation to completed Run            |
 | Queue and jobs      | Oldest pending age, retries, dead letters                |
-| Repair status       | Time from external PR/Issue change to Finding update     |
 | Retention           | Time from expiry to physical deletion                    |
 
 ## Health checks and synthetic verification
@@ -32,12 +30,11 @@ Public request-facing deployments expose `GET /healthz` with `status`, `version`
 curl --fail --silent https://provon.example.com/healthz
 ```
 
-Use it for the Node process and the API/OTLP Workers. Pipeline, checks, and maintenance
+Use it for the Node process and the API/OTLP Workers. Pipeline and maintenance
 Workers return plain `healthz: ok`; the warehouse Worker exposes `GET /health`.
 
 `/healthz` does not prove metadata queries, telemetry read/write, queue draining, provider
-reachability, checks completion, or Connector actions. Add synthetic checks with a
-dedicated project:
+reachability, or Connector actions. Add synthetic checks with a dedicated project:
 
 <Steps>
   <Step title="Authenticated API">
@@ -53,11 +50,11 @@ dedicated project:
     Send a Guard decision and correlate its `evaluationId` to the guard trace.
   </Step>
   <Step title="Checks">
-    Periodically run a deterministic check rule over known evidence.
+    Confirm `GET /v1/projects/:projectId/checks/context` renders the enabled rules.
   </Step>
 </Steps>
 
-Keep synthetic data labeled and outside production check inputs where possible.
+Keep synthetic data labeled where possible.
 
 ## Monitor the pipeline
 
@@ -66,15 +63,14 @@ Keep synthetic data labeled and outside production check inputs where possible.
 Capture stdout/stderr and alert on repeated error labels:
 
 `[ingest-worker]` · `[gateway-telemetry-worker]` · `[telemetry-summary-materialization]` ·
-`[checks]` · `[finding-work-item-sync]` · `[data-retention]` ·
-`[meta-store-maintenance]` · `[gateway-usage-reconciliation]`
+`[data-retention]` · `[meta-store-maintenance]` · `[gateway-usage-reconciliation]`
 
 Also watch process restarts, filesystem free space, file descriptors, memory, CPU, and DuckDB
 query latency.
 
 ### Cloudflare
 
-Monitor each deployment independently: API/OTLP/pipeline/checks/maintenance errors; queue
+Monitor each deployment independently: API/OTLP/pipeline/maintenance errors; queue
 backlog, oldest message age, retry exhaustion, and the ingest DLQ; maintenance cron success;
 Container starts/failures/write latency; Basin SQL errors; Basin Catalog append, compaction,
 snapshot-expiration, and retention failures; and D1/R2/KV/DO/Queue/Container usage.
@@ -170,7 +166,7 @@ Restore into an isolated origin first:
 3. Restore telemetry and blobs to the same point.
 4. Restore Node runtime state or recreate Cloudflare bindings and queues.
 5. Start the same application version that created the backup.
-6. Verify sign-in, membership, API keys, stored credentials, traces, Findings, and Connector decryption.
+6. Verify sign-in, membership, API keys, stored credentials, traces, rules, and Connector decryption.
 7. Upgrade only after the recovered version is healthy.
 8. Switch traffic after end-to-end synthetic checks pass.
 

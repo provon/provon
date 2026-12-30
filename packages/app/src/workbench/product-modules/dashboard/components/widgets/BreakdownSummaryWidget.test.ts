@@ -14,20 +14,6 @@ const widget: QueryWidgetDefinition = {
   },
 };
 
-const findingsWidget: QueryWidgetDefinition = {
-  ...widget,
-  title: 'Open findings',
-  config: {
-    query: {
-      view: 'findings',
-      shape: 'breakdown',
-      metric: 'open_findings',
-      dimensions: ['severity'],
-    },
-    presentation: { display: 'summary' },
-  },
-};
-
 describe('BreakdownSummaryWidget', () => {
   it('renders a total and categories for arbitrary telemetry', () => {
     const html = render(BreakdownSummaryWidget, {
@@ -43,24 +29,6 @@ describe('BreakdownSummaryWidget', () => {
     expect(html).toContain('model-a');
     expect(html).toContain('model-b');
     expect(html).not.toContain('Open');
-  });
-
-  it('renders a clickable severity legend', () => {
-    const html = render(BreakdownSummaryWidget, {
-      props: {
-        widget: findingsWidget,
-        rows: [
-          { severity: 'critical', metric_value: 1 },
-          { severity: 'high', metric_value: 3 },
-        ],
-        onDrillDown: () => {},
-      },
-    }).body;
-    expect(html).toContain('Critical');
-    expect(html).toContain('High');
-    expect(html).toContain('title="View Critical"');
-    expect(html).toContain('aria-label="View all Open findings"');
-    expect(html).not.toContain('No matching data');
   });
 
   it('renders zero instead of an empty state', () => {

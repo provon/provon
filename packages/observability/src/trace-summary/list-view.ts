@@ -54,7 +54,7 @@ export interface TraceListViewDeclaration {
 
 export const TRACE_LIST_VIEW: TraceListViewDeclaration = {
   id: 'trace_list',
-  label: 'Sessions',
+  label: 'Traces',
   columns: [
     {
       id: 'status',

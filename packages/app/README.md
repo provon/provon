@@ -58,14 +58,12 @@ pnpm dev
   shows one task, its runs, and the run trace panel.
 - `/projects/:projectId/dashboard` and `/projects/:projectId/dashboard/:dashboardId`
   show dashboards and their query widgets.
-- `/projects/:projectId/findings` and `/projects/:projectId/findings/:findingId`
-  review findings and their evidence.
 - `/projects/:projectId/playground`, `/playground/decisions`, `/providers/:provider`,
   and `/routing` cover comparison runs and model routing.
 - `/settings/*`, `/onboarding`, and `/auth/*` cover Workbench setup,
   account/project/organization settings, and authentication.
 - Observed conversations, traces, and users have no standalone routes; they open in
-  the Sessions drawer from tasks, dashboards, findings, rules, and memories.
+  the Sessions drawer from tasks, dashboards, rules, and memories.
 
 ## Data Flow
 

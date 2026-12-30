@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { agentCatalogEntry } from '@provon/agent-catalog';
 import { encodeOtlpTraceExport } from '@provon/observability/otlp/encode';
+import { taskRunAttributesFromEnv } from '@provon/observability/trace/task-telemetry';
 import { postOtlpTraces } from '../../ingest/otlp-upload.js';
 import {
   projectTranscriptText,
@@ -30,8 +31,9 @@ import { selectIncrementalTraceSpans, traceConversationId } from './incremental-
 import { acquireTraceFlushLock } from './trace-flush-lock.js';
 import { tracePolicyForEvent, compactHookEvent } from '../hook-event-phase.js';
 import { memoryInjectionEnabled } from '../memory-mode.js';
+import { fetchCheckContext } from './check-context.js';
 import { fetchMemoryContext } from './memory-context.js';
-import { isSessionStartEvent, renderMemoryContextOutput } from './memory-context-output.js';
+import { isSessionStartEvent, renderSessionContextOutput } from './session-context-output.js';
 import { normalizeOpencodeMessages } from './opencode-payload.js';
 import { findKimiWireFile } from './kimi-session-files.js';
 import { findPiSessionFile } from './pi-session-files.js';
@@ -254,7 +256,21 @@ export async function shipProjectedIncremental(input: {
       debugLog(`${label}: trace checkpoint load failed: ${(error as Error).message}`);
     }
 
-    const selection = selectIncrementalTraceSpans(projected.spans, ackedSpanIds, {
+    // Attribute this run's event spans to the dispatched task/run. The session
+    // root span aggregates the whole conversation and is re-sent whenever it
+    // changes, so it belongs to the session rather than any single run and must
+    // not be re-tagged by a resumed run. Run detail resolves that shared root
+    // from the trace summary instead.
+    const taskAttrs = taskRunAttributesFromEnv(process.env);
+    const spanSource =
+      Object.keys(taskAttrs).length > 0
+        ? projected.spans.map((span) =>
+            span.parent_span_id === null
+              ? span
+              : { ...span, attributes: { ...span.attributes, ...taskAttrs } },
+          )
+        : projected.spans;
+    const selection = selectIncrementalTraceSpans(spanSource, ackedSpanIds, {
       previousRootHash,
       forceRoot: input.forceRoot,
     });
@@ -818,11 +834,11 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
     }
   }
 
-  // Automatic memory injection runs in the foreground parent so the host reads
-  // the additionalContext JSON on stdout. The detached trace child has stdout
-  // ignored, so skip it there to avoid a duplicate fetch.
+  // Automatic session context (memory + check rules) runs in the foreground
+  // parent so the host reads the additionalContext JSON on stdout. The detached
+  // trace child has stdout ignored, so skip it there to avoid a duplicate fetch.
   if (process.env[DETACH_MARK] !== '1') {
-    await maybeInjectMemoryContext({ targets, source, hookName, payload });
+    await maybeInjectSessionContext({ targets, source, hookName, payload });
     await captureAskToolAnswerFromHook({ targets, source, hookName, payload });
   }
 
@@ -901,12 +917,12 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
 }
 
 /**
- * Best-effort session-start memory injection for hosts whose catalog entry
- * accepts the additional-context stdout reply. Other hosts read project
- * memories through the Memory REST API. Never throws: a memory outage must not
- * affect trace capture or the agent.
+ * Best-effort session-start context injection (project memories and check
+ * rules) for hosts whose catalog entry accepts the additional-context stdout
+ * reply. Other hosts read project memory and check rules through the API. Never
+ * throws: a context outage must not affect trace capture or the agent.
  */
-async function maybeInjectMemoryContext(input: {
+async function maybeInjectSessionContext(input: {
   targets: readonly ResolvedTraceTarget[];
   source: string;
   hookName: string;
@@ -915,16 +931,27 @@ async function maybeInjectMemoryContext(input: {
   try {
     if (!isSessionStartEvent(compactHookEvent(input.hookName))) return;
     if (agentCatalogEntry(input.source)?.capabilities.memoryContextOutput !== true) return;
-    const target = input.targets.find((candidate) => memoryInjectionEnabled(candidate.memoryMode));
-    if (!target) return;
-    const context = await fetchMemoryContext(target, 4_000);
-    if (!context) return;
-    const output = renderMemoryContextOutput(context);
+    const memoryTarget = input.targets.find((candidate) =>
+      memoryInjectionEnabled(candidate.memoryMode),
+    );
+    const checkTarget = input.targets.find((candidate) => candidate.projectId && candidate.apiKey);
+    if (!memoryTarget && !checkTarget) return;
+    const [memory, checks] = await Promise.all([
+      memoryTarget ? fetchMemoryContext(memoryTarget, 4_000) : Promise.resolve(null),
+      checkTarget ? fetchCheckContext(checkTarget, 4_000) : Promise.resolve(null),
+    ]);
+    const blocks = [memory, checks].filter(
+      (block): block is string => typeof block === 'string' && block.trim().length > 0,
+    );
+    if (blocks.length === 0) return;
+    const output = renderSessionContextOutput(blocks.join('\n\n'));
     if (!output) return;
     await new Promise<void>((resolve) => {
       process.stdout.write(output, () => resolve());
     });
   } catch (error) {
-    debugLog(`memory injection skipped: ${error instanceof Error ? error.message : String(error)}`);
+    debugLog(
+      `session context injection skipped: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }

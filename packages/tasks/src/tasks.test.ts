@@ -21,7 +21,7 @@ import {
   applyAgentTaskRunStart,
   applyAgentTaskRunStarted,
   applyAgentTaskRunCancelled,
-  agentTaskRunSessionId,
+  agentTaskRunAgentSessionId,
   buildAgentTaskRunPrompt,
   canClaimAgentTaskRun,
   isAgentTaskClosed,
@@ -93,7 +93,8 @@ function run(overrides: Partial<AgentTaskRun> = {}): AgentTaskRun {
     model: 'sonnet',
     reasoning_effort: 'high',
     prompt: 'Fix the failing test',
-    resume_session_id: null,
+    resume_agent_session_id: null,
+    agent_session_id: null,
     status: 'queued',
     attempts: 0,
     max_attempts: AGENT_TASK_MAX_ATTEMPTS,
@@ -194,11 +195,11 @@ describe('task run state machine', () => {
     });
     const running = applyAgentTaskRunStart(claimed, 3_000);
     expect(running).toMatchObject({ status: 'running', started_at: 3_000, lease_expires_at: null });
-    const completed = applyAgentTaskRunComplete(running, 4_000, { session_id: 'session-1' });
+    const completed = applyAgentTaskRunComplete(running, 4_000, { agent_session_id: 'session-1' });
     expect(completed).toMatchObject({
       status: 'completed',
       completed_at: 4_000,
-      result: { session_id: 'session-1' },
+      result: { agent_session_id: 'session-1' },
     });
   });
 
@@ -285,7 +286,7 @@ describe('task stage transitions', () => {
   it('asks the team for a decision and resumes when enqueued again', () => {
     const working = applyAgentTaskRunDispatched(task(), 2_000);
     const failed = applyAgentTaskRunFailed(working, 3_000);
-    expect(failed).toMatchObject({ stage: 'needs_you', wait_note: null });
+    expect(failed).toMatchObject({ stage: 'needs_input', wait_note: null });
     const waiting = applyAgentTaskEnqueued(failed, {
       waitNote: 'Waiting for macbook to come online.',
       now: 4_000,
@@ -298,7 +299,7 @@ describe('task stage transitions', () => {
     expect(planned).toMatchObject({ stage: 'planned', wait_note: null });
 
     const asked = applyAgentTaskQuestionAsked(working, 3_500);
-    expect(asked).toMatchObject({ stage: 'needs_you', wait_note: null });
+    expect(asked).toMatchObject({ stage: 'needs_input', wait_note: null });
   });
 
   it('closes a task when canceled or its run is canceled, without reopening closed tasks', () => {
@@ -321,6 +322,7 @@ describe('task stage transitions', () => {
         author_id: 'user-2',
         body: 'The failure is timezone-specific.',
         attachments: [],
+        reply_to_comment_id: null,
         created_at: 2_000,
       },
       {
@@ -331,6 +333,7 @@ describe('task stage transitions', () => {
         author_id: 'user-1',
         body: 'Add a regression test.',
         attachments: [],
+        reply_to_comment_id: null,
         created_at: 5_000,
       },
     ];
@@ -385,6 +388,7 @@ describe('task stage transitions', () => {
         author_id: 'user-1',
         body: '',
         attachments: [attachment],
+        reply_to_comment_id: null,
         created_at: 2_000,
       },
     ];
@@ -420,11 +424,33 @@ describe('task stage transitions', () => {
 });
 
 describe('run session ids', () => {
-  it('reads a trimmed session id from the run result', () => {
-    expect(agentTaskRunSessionId(run({ result: { session_id: ' sess-9 ' } }))).toBe('sess-9');
-    expect(agentTaskRunSessionId(run({ result: { session_id: '' } }))).toBeNull();
-    expect(agentTaskRunSessionId(run({ result: { text: 'done' } }))).toBeNull();
-    expect(agentTaskRunSessionId(null)).toBeNull();
+  it('prefers the structured session id and falls back to the run result', () => {
+    expect(
+      agentTaskRunAgentSessionId(
+        run({ agent_session_id: 'sess-live', result: { agent_session_id: 'sess-old' } }),
+      ),
+    ).toBe('sess-live');
+    expect(agentTaskRunAgentSessionId(run({ result: { agent_session_id: ' sess-9 ' } }))).toBe(
+      'sess-9',
+    );
+    expect(agentTaskRunAgentSessionId(run({ result: { agent_session_id: '' } }))).toBeNull();
+    expect(agentTaskRunAgentSessionId(run({ result: { text: 'done' } }))).toBeNull();
+    expect(agentTaskRunAgentSessionId(null)).toBeNull();
+  });
+
+  it('keeps the session id across complete, fail, and cancel transitions', () => {
+    const active = run({ status: 'running', agent_session_id: 'sess-active' });
+    expect(applyAgentTaskRunComplete(active, 2_000, { text: 'ok' }).agent_session_id).toBe(
+      'sess-active',
+    );
+    expect(
+      applyAgentTaskRunComplete(active, 2_000, { agent_session_id: 'sess-end' }).agent_session_id,
+    ).toBe('sess-end');
+    expect(
+      applyAgentTaskRunCancelAck(run({ status: 'running' }), 2_000, {
+        agent_session_id: 'sess-cancel',
+      }).agent_session_id,
+    ).toBe('sess-cancel');
   });
 });
 
@@ -434,15 +460,12 @@ describe('task input normalization', () => {
       normalizeAgentTaskContextRefs([
         { kind: 'session', id: 'sess-1', label: 'Login trace' },
         { kind: 'session', id: 'sess-1' },
-        { kind: 'finding', id: '  find-1 ' },
+        { kind: 'trace', id: '  trace-1 ' },
         { kind: 'unknown', id: 'x' },
         { kind: 'session', id: '' },
         null,
       ]),
-    ).toEqual([
-      { kind: 'session', id: 'sess-1', label: 'Login trace' },
-      { kind: 'finding', id: 'find-1' },
-    ]);
+    ).toEqual([{ kind: 'session', id: 'sess-1', label: 'Login trace' }]);
     expect(normalizeAgentTaskContextRefs('nope')).toEqual([]);
   });
 

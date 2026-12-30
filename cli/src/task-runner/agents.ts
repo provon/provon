@@ -28,7 +28,7 @@ export interface AgentInvocationInput {
   reasoningEffort: string | null;
   workspaceDir: string;
   /** Previous session to continue, when the adapter's headless CLI supports it. */
-  resumeSessionId?: string | null;
+  resumeAgentSessionId?: string | null;
   /** Per-task plugin config overlay written by the runner, when the adapter uses one. */
   provonPluginPatchPath?: string;
 }
@@ -52,7 +52,7 @@ export interface ParsedAgentEvent {
 
 export interface ParsedAgentLine {
   events: ParsedAgentEvent[];
-  sessionId?: string;
+  agentSessionId?: string;
   finalText?: string;
   error?: string;
 }
@@ -112,7 +112,8 @@ const AGENT_LAUNCHERS: Record<DispatchableAgentId, AgentLauncher> = {
       const args = ['-p', input.prompt, '--output-format', 'stream-json', '--verbose'];
       args.push(...permissionModeArgs('--permission-mode', launch.permission));
       if (input.model) args.push('--model', input.model);
-      if (launch.resume && input.resumeSessionId) args.push('--resume', input.resumeSessionId);
+      if (launch.resume && input.resumeAgentSessionId)
+        args.push('--resume', input.resumeAgentSessionId);
       return { command: input.command, args };
     },
   },
@@ -130,7 +131,8 @@ const AGENT_LAUNCHERS: Record<DispatchableAgentId, AgentLauncher> = {
     buildInvocation(input, launch) {
       const args = ['--profile', 'headless'];
       if (input.provonPluginPatchPath) args.push('--patch', input.provonPluginPatchPath);
-      if (launch.resume && input.resumeSessionId) args.push('--session-id', input.resumeSessionId);
+      if (launch.resume && input.resumeAgentSessionId)
+        args.push('--session-id', input.resumeAgentSessionId);
       args.push(
         ...permissionModeArgs('--permission-mode', launch.permission),
         '--json',
@@ -202,12 +204,14 @@ export function dispatchableAgentIds(): string[] {
   return DISPATCHABLE_AGENTS.map((adapter) => adapter.id);
 }
 
-/** Assemble the brief handed to the local agent: context refs, the prompt, then how to ask the team. */
+/** Assemble the brief handed to the local agent: context refs, check rules, the prompt, then how to ask the team. */
 export function buildTaskPrompt(input: {
   prompt: string;
   contextRefs: readonly AgentTaskContextRef[];
   sourceFolders?: readonly TaskSourceFolder[];
   attachments?: readonly { path: string; filename: string | null }[];
+  /** Server-rendered project check rules the agent verifies its work against. */
+  checkContext?: string | null;
   questionFilePath?: string | null;
 }): string {
   const parts: string[] = [];
@@ -233,6 +237,7 @@ export function buildTaskPrompt(input: {
       `Images attached to the task thread (open these local files to view them):\n${lines.join('\n')}`,
     );
   }
+  if (input.checkContext?.trim()) parts.push(input.checkContext.trim());
   if (input.prompt.trim()) parts.push(input.prompt);
   if (input.questionFilePath) {
     parts.push(
@@ -367,10 +372,10 @@ function parseClaudeLine(line: string): ParsedAgentLine | null {
   const event = parseJsonLine(line);
   if (!event) return null;
   const type = event['type'];
-  const sessionId = typeof event['session_id'] === 'string' ? event['session_id'] : undefined;
+  const agentSessionId = typeof event['session_id'] === 'string' ? event['session_id'] : undefined;
   const events: ParsedAgentEvent[] = [];
   if (type === 'system') {
-    return { events, ...(sessionId ? { sessionId } : {}) };
+    return { events, ...(agentSessionId ? { agentSessionId } : {}) };
   }
   if (type === 'assistant' || type === 'user') {
     const message = event['message'];
@@ -409,7 +414,7 @@ function parseClaudeLine(line: string): ParsedAgentLine | null {
         });
       }
     }
-    return { events, ...(sessionId ? { sessionId } : {}) };
+    return { events, ...(agentSessionId ? { agentSessionId } : {}) };
   }
   if (type === 'result') {
     const finalText = typeof event['result'] === 'string' ? event['result'] : undefined;
@@ -423,12 +428,12 @@ function parseClaudeLine(line: string): ParsedAgentLine | null {
       payload: {
         text: finalText ?? null,
         subtype: event['subtype'] ?? null,
-        ...(sessionId ? { session_id: sessionId } : {}),
+        ...(agentSessionId ? { agent_session_id: agentSessionId } : {}),
       },
     });
     return {
       events,
-      ...(sessionId ? { sessionId } : {}),
+      ...(agentSessionId ? { agentSessionId } : {}),
       ...(finalText !== undefined ? { finalText } : {}),
       ...(isError ? { error: finalText ?? 'Claude Code reported an error.' } : {}),
     };
@@ -442,7 +447,7 @@ function parseCodexLine(line: string): ParsedAgentLine | null {
   const type = event['type'];
   if (type === 'thread.started' || type === 'session.created') {
     const threadId = event['thread_id'] ?? event['session_id'];
-    return typeof threadId === 'string' ? { events: [], sessionId: threadId } : { events: [] };
+    return typeof threadId === 'string' ? { events: [], agentSessionId: threadId } : { events: [] };
   }
   if (type === 'item.started' || type === 'item.updated') return null;
   if (type === 'item.completed') {
@@ -580,8 +585,8 @@ function parseDshLine(line: string): ParsedAgentLine | null {
   if (!event) return null;
   const type = event['type'];
   if (type === 'session') {
-    const sessionId = typeof event['sessionId'] === 'string' ? event['sessionId'] : undefined;
-    return sessionId ? { events: [], sessionId } : { events: [] };
+    const agentSessionId = typeof event['sessionId'] === 'string' ? event['sessionId'] : undefined;
+    return agentSessionId ? { events: [], agentSessionId } : { events: [] };
   }
   if (type === 'text') {
     const text = typeof event['text'] === 'string' ? event['text'] : undefined;
@@ -634,7 +639,7 @@ function parseDshLine(line: string): ParsedAgentLine | null {
     return usage ? { events: [{ kind: 'usage', payload: usage }] } : null;
   }
   if (type === 'final') {
-    const sessionId = typeof event['sessionId'] === 'string' ? event['sessionId'] : undefined;
+    const agentSessionId = typeof event['sessionId'] === 'string' ? event['sessionId'] : undefined;
     const text = typeof event['text'] === 'string' && event['text'] ? event['text'] : undefined;
     const reason = event['reason'];
     const reasonRecord =
@@ -671,12 +676,12 @@ function parseDshLine(line: string): ParsedAgentLine | null {
       kind: 'result',
       payload: {
         text: text ?? null,
-        ...(sessionId ? { session_id: sessionId } : {}),
+        ...(agentSessionId ? { agent_session_id: agentSessionId } : {}),
       },
     });
     return {
       events,
-      ...(sessionId ? { sessionId } : {}),
+      ...(agentSessionId ? { agentSessionId } : {}),
       ...(text ? { finalText: text } : {}),
       ...(error ? { error } : {}),
     };
@@ -698,7 +703,7 @@ function parsePiLine(line: string): ParsedAgentLine | null {
   const type = event['type'];
   if (type === 'session') {
     const id = typeof event['id'] === 'string' ? event['id'] : undefined;
-    return id ? { events: [], sessionId: id } : { events: [] };
+    return id ? { events: [], agentSessionId: id } : { events: [] };
   }
   if (type === 'message_end') {
     return parsePiMessage(event['message']);

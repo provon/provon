@@ -39,37 +39,4 @@ describe('RankedListWidget', () => {
     expect(html).not.toContain('<button');
     expect(html).not.toContain('tabindex');
   });
-  it('shows finding severity and impact in the initial view, not only hover', () => {
-    const w = {
-      ...widget,
-      config: {
-        ...widget.config,
-        query: {
-          view: 'findings' as const,
-          shape: 'breakdown' as const,
-          metric: 'open_findings',
-          dimensions: ['finding'],
-        },
-      },
-    };
-    const html = render(RankedListWidget, {
-      props: {
-        widget: w,
-        rows: [
-          {
-            finding: 'f',
-            title: 'Timeout',
-            severity: 'critical',
-            category_label: 'Repetition / No Progress',
-            metric_value: 4,
-          },
-        ],
-        onDrillDown: () => {},
-      },
-    }).body;
-    expect(html).toContain('Critical');
-    expect(html).toContain('4 sessions');
-    expect(html).not.toContain('Repetition');
-    expect(html).not.toContain('View all');
-  });
 });

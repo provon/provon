@@ -93,6 +93,12 @@ export function telemetrySpanRow(
     user_id: s.user?.id ?? null,
     user_hash: s.user?.hash ?? null,
     conversation_id: s.conversation_id ?? g?.conversation_id ?? null,
+    task_id:
+      firstStringAttr(s.attributes, ['provon.task.id']) ??
+      firstStringAttr(s.resource_attributes, ['provon.task.id']),
+    task_run_id:
+      firstStringAttr(s.attributes, ['provon.task.run.id']) ??
+      firstStringAttr(s.resource_attributes, ['provon.task.run.id']),
     environment,
     service_name: serviceName,
     service_version: serviceVersion,

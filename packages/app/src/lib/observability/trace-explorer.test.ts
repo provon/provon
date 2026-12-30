@@ -16,10 +16,11 @@ const trace = { key: 'conversation:conv-1', traceId: 'trace-1' } as TraceListIte
 afterEach(() => closeTraceExplorer());
 
 describe('trace explorer view stack', () => {
-  it('opens a list and pushes trace/user views without stacking drawers', () => {
+  it('keeps the list as the root layer while pushing trace/user layers above it', () => {
     openTraceExplorerList('project-1', { query: 'timeout', issue: 'errors' });
     expect(traceExplorer.current?.stack).toHaveLength(1);
-    expect(traceExplorer.current?.stack[0]).toMatchObject({
+    const listLayer = traceExplorer.current?.stack[0];
+    expect(listLayer).toMatchObject({
       kind: 'list',
       filters: { query: 'timeout', issue: 'errors' },
     });
@@ -31,11 +32,13 @@ describe('trace explorer view stack', () => {
       'trace',
       'user',
     ]);
+    expect(traceExplorer.current?.stack[0]).toBe(listLayer);
 
     popTraceExplorerView();
     expect(traceExplorer.current?.stack.map((view) => view.kind)).toEqual(['list', 'trace']);
+    expect(traceExplorer.current?.stack[0]).toBe(listLayer);
     popTraceExplorerView();
-    expect(traceExplorer.current?.stack.map((view) => view.kind)).toEqual(['list']);
+    expect(traceExplorer.current?.stack).toEqual([listLayer]);
     popTraceExplorerView();
     expect(traceExplorer.current).toBeNull();
   });

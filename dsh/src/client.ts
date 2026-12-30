@@ -319,10 +319,22 @@ export class ProvonClient {
 
   /** The server-rendered bounded project memory block for session injection. */
   async getMemoryContext(timeoutMs = 4_000): Promise<string | null> {
+    return this.getProjectContext('/memories/context', 'memory', timeoutMs);
+  }
+
+  /** The server-rendered bounded project check-rules block for session injection. */
+  async getCheckContext(timeoutMs = 4_000): Promise<string | null> {
+    return this.getProjectContext('/checks/context', 'check rules', timeoutMs);
+  }
+
+  private async getProjectContext(
+    path: string,
+    label: string,
+    timeoutMs: number,
+  ): Promise<string | null> {
     if (!this.projectId) return null;
     const url =
-      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` +
-      '/memories/context';
+      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` + path;
     const response = await fetch(url, {
       method: 'GET',
       headers: this.headers(),
@@ -331,7 +343,7 @@ export class ProvonClient {
     if (!response.ok) {
       throw new ProvonHttpError(
         response.status,
-        `Provon memory context returned HTTP ${response.status}.`,
+        `Provon ${label} context returned HTTP ${response.status}.`,
       );
     }
     const body = asRecord(await response.json());

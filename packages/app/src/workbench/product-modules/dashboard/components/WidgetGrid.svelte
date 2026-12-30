@@ -87,7 +87,6 @@ import {
     if (widget.kind === 'system-topology') return Waypoints;
     const metric = widget.kind === 'query' ? widget.config.query.metric : '';
     if (metric === 'total_traces') return TrendingUp;
-    if (metric === 'open_findings') return ShieldAlert;
     if (metric === 'failed_conversations') return CircleX;
     if (metric === 'total_conversations') return MessagesSquare;
     if (metric === 'total_spans' || metric === 'llm_span_count' || metric === 'tool_span_count') return Activity;

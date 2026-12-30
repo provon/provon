@@ -12,10 +12,7 @@
     "./telemetry/usage-query": "./dist/telemetry/query/usage-query-factory.js",
     "./telemetry/usage-recorder": "./dist/telemetry/warehouse/usage-sink.js",
     "./api-host-runtime": "./dist/platform/cloudflare-api-host-runtime.js",
-    "./platform/check-tasks": "./dist/platform/check-tasks.js",
     "./platform/d1/metering-db": "./dist/platform/d1/metering-db.js",
-    "./checks/coordinator": "./dist/checks/coordinator.js",
-    "./checks/queue-handler": "./dist/checks/queue-handler.js",
     "./mcp/state/runtime-state-do": "./dist/mcp/state/runtime-state-do.js",
     "./telemetry-warehouse/container": "./dist/telemetry-warehouse/container.js",
     "./telemetry-pipeline/queue-names": "./dist/telemetry-pipeline/queues/names.js",
@@ -31,9 +28,7 @@
     "./gateway/model-service": "./dist/gateway/model-service.js",
     "./gateway/usage-state": "./dist/gateway/state/usage-state.js",
     "./gateway/target-state": "./dist/gateway/state/target-state.js",
-    "./maintenance/handler": "./dist/maintenance/handler.js",
-    "./checks/composition": "./dist/checks/composition.js",
-    "./checks/state/coordinator": "./dist/checks/state/coordinator.js"
+    "./maintenance/handler": "./dist/maintenance/handler.js"
   },
   "scripts": {
     "build": "corepack pnpm build:runtime && corepack pnpm build:workbench",
@@ -54,7 +49,6 @@
     "@provon/api": "workspace:*",
     "@provon/app": "workspace:*",
     "@provon/auth": "workspace:*",
-    "@provon/checks": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/meta-store": "workspace:*",
     "@provon/metering-store": "workspace:*",

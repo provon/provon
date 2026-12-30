@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ProvonApiError,
-  createProvonClient,
-  type FindingListItemRow,
-  type TraceSummaryRow,
-} from './client.js';
+import { ProvonApiError, createProvonClient, type TraceSummaryRow } from './client.js';
 import type { ProvonMcpConfig } from './config.js';
 
 const config: ProvonMcpConfig = {
@@ -32,32 +27,6 @@ const traceRow: TraceSummaryRow = {
   input_preview: 'input',
   output_preview: 'output',
 };
-
-function findingRow(): FindingListItemRow {
-  return {
-    id: 'fnd_1',
-    title: 'Missing verification',
-    summary: 'The agent answered without checking the order.',
-    severity: 'high',
-    checkScore: 0.9,
-    checkConfidence: 0.8,
-    categoryKey: 'missing-verification',
-    categoryLabel: 'Missing verification',
-    stage: 'verification',
-    reviewStatus: 'unreviewed',
-    resolutionStatus: 'unresolved',
-    dismissalReason: null,
-    admissionSource: 'model',
-    rootCauseSummary: 'No verification step.',
-    suggestedFix: 'Verify the order before answering.',
-    firstSeenAt: 1,
-    lastSeenAt: 2,
-    conversationOccurrences: [],
-    causalRelations: [],
-    handoff: null,
-    workItem: null,
-  };
-}
 
 describe('createProvonClient', () => {
   it('searches traces with the expected URL, query, and authorization header', async () => {
@@ -140,49 +109,6 @@ describe('createProvonClient', () => {
     const client = createProvonClient({ ...config, projectId: null }, fetchImpl);
 
     await expect(client.searchTraces({ limit: 5 })).rejects.toThrow('Set PROVON_PROJECT_ID.');
-  });
-
-  it('maps Finding filters onto the checks query names', async () => {
-    const { fetchImpl, calls } = fakeFetch(() =>
-      jsonResponse({
-        findings: [findingRow()],
-        pagination: { limit: 10, nextCursor: 'finding-cursor' },
-      }),
-    );
-    const client = createProvonClient(config, fetchImpl);
-
-    const page = await client.listFindings({
-      query: 'order',
-      limit: 10,
-      cursor: 'previous',
-      severities: ['high', 'critical'],
-      trackers: ['github'],
-      reviewStatus: 'unreviewed',
-      resolutionStatus: 'unresolved',
-      queue: 'active',
-      stages: ['verification', 'runtime'],
-      minScore: 0.5,
-      minConfidence: 0.6,
-      lastSeenAfter: 100,
-      lastSeenBefore: 200,
-    });
-
-    expect(page).toEqual({ findings: [findingRow()], nextCursor: 'finding-cursor' });
-    const { url } = calls[0]!;
-    expect(url.origin + url.pathname).toBe('https://provon.test/v1/projects/prj_1/checks/findings');
-    expect(url.searchParams.get('search')).toBe('order');
-    expect(url.searchParams.get('severity')).toBe('high,critical');
-    expect(url.searchParams.get('tracker')).toBe('github');
-    expect(url.searchParams.get('reviewStatus')).toBe('unreviewed');
-    expect(url.searchParams.get('resolutionStatus')).toBe('unresolved');
-    expect(url.searchParams.get('queue')).toBe('active');
-    expect(url.searchParams.get('stage')).toBe('verification,runtime');
-    expect(url.searchParams.get('minCheckScore')).toBe('0.5');
-    expect(url.searchParams.get('minConfidence')).toBe('0.6');
-    expect(url.searchParams.get('lastSeenAfter')).toBe('100');
-    expect(url.searchParams.get('lastSeenBefore')).toBe('200');
-    expect(url.searchParams.get('cursor')).toBe('previous');
-    expect(url.searchParams.get('limit')).toBe('10');
   });
 
   it('reads the guardrail profile from the gateway settings route', async () => {
@@ -321,10 +247,8 @@ describe('createProvonClient', () => {
     expect(user).toMatchObject({ user_id: 'usr_1' });
   });
 
-  it('reads stats and project info, and batches span reads', async () => {
+  it('reads guardrail stats and project info, and batches span reads', async () => {
     const { fetchImpl, calls } = fakeFetch((url) => {
-      if (url.pathname.endsWith('/checks/findings/stats'))
-        return jsonResponse({ startMs: 0, endMs: 1, bucketMs: 1, buckets: [] });
       if (url.pathname.endsWith('/traces/guardrail-stats'))
         return jsonResponse({ range: { startMs: 0, endMs: 1 }, rules: [] });
       if (url.pathname === '/v1/projects')
@@ -334,7 +258,6 @@ describe('createProvonClient', () => {
     });
     const client = createProvonClient(config, fetchImpl);
 
-    await client.getFindingStats({ severities: ['high'], range: '7d' });
     await client.getGuardrailStats({ range: '24h', pluginIds: ['a', 'b'] });
     const project = await client.getProject();
     const spans = await client.getSpans([
@@ -342,121 +265,58 @@ describe('createProvonClient', () => {
       { traceId: 'trc_1', spanId: 'spn_missing' },
     ]);
 
-    expect(calls[0]!.url.pathname).toBe('/v1/projects/prj_1/checks/findings/stats');
-    expect(calls[0]!.url.searchParams.get('severity')).toBe('high');
-    expect(calls[0]!.url.searchParams.get('range')).toBe('7d');
-    expect(calls[1]!.url.pathname).toBe('/v1/projects/prj_1/traces/guardrail-stats');
-    expect(calls[1]!.url.searchParams.get('pluginId')).toBe('a,b');
-    expect(calls[1]!.url.searchParams.get('range')).toBe('24h');
-    expect(calls[2]!.url.pathname).toBe('/v1/projects');
+    expect(calls[0]!.url.pathname).toBe('/v1/projects/prj_1/traces/guardrail-stats');
+    expect(calls[0]!.url.searchParams.get('pluginId')).toBe('a,b');
+    expect(calls[0]!.url.searchParams.get('range')).toBe('24h');
+    expect(calls[1]!.url.pathname).toBe('/v1/projects');
     expect(project).toMatchObject({ id: 'prj_1', name: 'Demo' });
-    expect(calls[3]!.url.searchParams.get('startedAt')).toBe('10');
+    expect(calls[2]!.url.searchParams.get('startedAt')).toBe('10');
     expect(spans).toEqual([
       { traceId: 'trc_1', spanId: 'spn_1', span: { span_id: 'spn_1' } },
       { traceId: 'trc_1', spanId: 'spn_missing', span: null },
     ]);
   });
 
-  it('writes Finding state, handoffs, check runs, and rule backfills', async () => {
-    const { fetchImpl, calls } = fakeFetch(() => jsonResponse(findingRow()));
-    const client = createProvonClient(config, fetchImpl);
-
-    await client.updateFinding('fnd_1', {
-      reviewStatus: 'dismissed',
-      dismissalReason: 'duplicate',
-    });
-    await client.updateFinding('fnd_1', { resolutionStatus: 'resolved' });
-    await client.createFindingHandoff('fnd_1', {
-      provider: 'github',
-      destination: { owner: 'acme', repo: 'app' },
-    });
-    await client.syncFindingWorkItem('fnd_1', 'wi_1');
-    await client.runConversationCheck({
-      conversationId: 'cnv_1',
-      lastActivityAt: 100,
-      traceIds: ['trc_1'],
-    });
-    await client.requestRuleBackfill(
-      'rule_1',
-      { startMs: 100, endMs: 200, maxConversations: 10 },
-      'key-1',
-    );
-
-    expect(calls[0]!.url.pathname).toBe('/v1/projects/prj_1/checks/findings/fnd_1');
-    expect(calls[0]!.init?.method).toBe('PATCH');
-    expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({
-      reviewStatus: 'dismissed',
-      dismissalReason: 'duplicate',
-    });
-    expect(JSON.parse(String(calls[1]!.init?.body))).toEqual({
-      resolutionStatus: 'resolved',
-    });
-    expect(calls[2]!.url.pathname).toBe('/v1/projects/prj_1/checks/findings/fnd_1/handoffs');
-    expect(calls[2]!.init?.method).toBe('POST');
-    expect(JSON.parse(String(calls[2]!.init?.body))).toEqual({
-      provider: 'github',
-      destination: { owner: 'acme', repo: 'app' },
-    });
-    expect(calls[3]!.url.pathname).toBe(
-      '/v1/projects/prj_1/checks/findings/fnd_1/work-items/wi_1/sync',
-    );
-    expect(calls[4]!.url.pathname).toBe('/v1/projects/prj_1/checks/analysis-runs');
-    expect(JSON.parse(String(calls[4]!.init?.body))).toEqual({
-      conversationId: 'cnv_1',
-      lastActivityAt: 100,
-      traceIds: ['trc_1'],
-    });
-    expect(calls[5]!.url.pathname).toBe('/v1/projects/prj_1/checks/rules/rule_1/backfill-requests');
-    expect(new Headers(calls[5]!.init?.headers).get('idempotency-key')).toBe('key-1');
-    expect(JSON.parse(String(calls[5]!.init?.body))).toEqual({
-      startMs: 100,
-      endMs: 200,
-      maxConversations: 10,
-    });
-  });
-
-  it('reads Finding counts and the check rule catalog', async () => {
+  it('reads the check rule catalog and check context', async () => {
     const { fetchImpl, calls } = fakeFetch((url) =>
-      url.pathname.endsWith('/counts')
-        ? jsonResponse({
-            byQueue: { all: 1, active: 1, resolved: 0, ignored: 0 },
-            bySeverity: { high: 1 },
-            byStage: {},
-            byTracker: {},
-          })
+      url.pathname.endsWith('/checks/context')
+        ? jsonResponse({ rules: [], context: null, skill: null })
         : jsonResponse({
-            rules: [
-              {
-                id: 'rule_1',
-                key: 'runtime-reliability',
-                name: 'Runtime reliability',
-                description: 'Detect interruptions.',
-                status: 'enabled',
-                categoryKeys: ['runtime-interruption'],
-                configuration: { keywords: [] },
-              },
-            ],
+            checks: {
+              rules: [
+                {
+                  id: 'ckrl_1',
+                  key: 'file-naming',
+                  name: 'Code file naming',
+                  description: 'Check that source file names follow the naming convention.',
+                  status: 'enabled',
+                  configuration: {
+                    key: 'file-naming',
+                    include: [],
+                    exclude: [],
+                    convention: 'kebab-case',
+                    regex: null,
+                  },
+                },
+              ],
+            },
           }),
     );
     const client = createProvonClient(config, fetchImpl);
 
-    const counts = await client.getFindingCounts({ severities: ['high'], queue: 'active' });
     const rules = await client.listCheckRules();
+    await client.getCheckContext();
 
-    expect(counts.byQueue.active).toBe(1);
-    expect(rules.map((rule) => rule.key)).toEqual(['runtime-reliability']);
-    expect(calls[0]!.url.pathname).toBe('/v1/projects/prj_1/checks/findings/counts');
-    expect(calls[0]!.url.searchParams.get('severity')).toBe('high');
-    expect(calls[0]!.url.searchParams.get('queue')).toBe('active');
-    expect(calls[1]!.url.pathname).toBe('/v1/projects/prj_1/checks/rules');
+    expect(rules.map((rule) => rule.key)).toEqual(['file-naming']);
+    expect(calls[0]!.url.pathname).toBe('/v1/projects/prj_1/rules');
+    expect(calls[1]!.url.pathname).toBe('/v1/projects/prj_1/checks/context');
   });
 
-  it('returns null when a trace, span, or Finding is missing', async () => {
+  it('returns null when a trace or span is missing', async () => {
     const { fetchImpl } = fakeFetch(() => jsonResponse({ error: 'not found' }, 404));
     const client = createProvonClient(config, fetchImpl);
     expect(await client.getTrace('trc_missing', 100)).toBeNull();
     expect(await client.getSpan('trc_missing', 'spn_missing')).toBeNull();
-    expect(await client.getFinding('fnd_missing')).toBeNull();
   });
 
   it('surfaces API error codes and messages', async () => {

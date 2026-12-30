@@ -42,7 +42,6 @@
     "@provon/api": "workspace:*",
     "@provon/app": "workspace:*",
     "@provon/auth": "workspace:*",
-    "@provon/checks": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/mcp": "workspace:*",
     "@provon/meta-store": "workspace:*",

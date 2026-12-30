@@ -163,19 +163,6 @@ export function setWidgetView(widget: QueryWidgetDefinition, view: DashboardView
   delete widget.config.presentation.goal;
   delete widget.config.presentation.seriesLayout;
 
-  if (view === 'findings') {
-    widget.config.query.metric = 'open_findings';
-    widget.config.query.shape = 'breakdown';
-    widget.config.query.dimensions = ['severity'];
-    widget.config.query.limit = undefined;
-    widget.config.query.sort = { field: 'metric_value', direction: 'desc' };
-    widget.config.query.filters = [{ column: 'queue', operator: 'eq', value: 'active' }];
-    widget.config.presentation.display = 'summary';
-    widget.layout = defaultDashboardWidgetLayout('summary');
-    return;
-  }
-
-  // spans
   widget.config.query.metric = 'total_traces';
   widget.config.query.shape = 'single';
   widget.config.query.dimensions = undefined;
@@ -199,9 +186,7 @@ export function setWidgetDisplay(widget: QueryWidgetDefinition, display: WidgetD
   if (shape === 'single') {
     delete widget.config.query.dimensions;
   } else if (shape === 'breakdown' && !widget.config.query.dimensions?.length) {
-    widget.config.query.dimensions = [
-      widget.config.query.view === 'findings' ? 'finding' : 'status',
-    ];
+    widget.config.query.dimensions = ['status'];
   }
   if (display === 'donut') {
     const currentDimension = widget.config.query.dimensions?.[0];
@@ -209,9 +194,7 @@ export function setWidgetDisplay(widget: QueryWidgetDefinition, display: WidgetD
     widget.config.query.dimensions = [
       currentDimension && declaration.dimensions[currentDimension]?.cardinality === 'low'
         ? currentDimension
-        : widget.config.query.view === 'findings'
-          ? 'severity'
-          : 'status',
+        : 'status',
     ];
   }
 

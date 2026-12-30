@@ -97,13 +97,6 @@ export function createRulesRoutes(options: RulesRoutesOptions): Hono {
         const settings = await service.putGuardrailsSettings(ctx.projectId, body as never);
         return c.json({ owner, settings });
       }
-      if (owner === 'checks') {
-        const settings = await service.putCheckSettings(
-          ctx.projectId,
-          body as { scheduling?: Record<string, unknown> },
-        );
-        return c.json({ owner, settings });
-      }
       return jsonErrorResponse(404, 'UNKNOWN_RULE_FAMILY', `Unknown rule family: ${owner}`);
     } catch (error) {
       return errorResponse(error);

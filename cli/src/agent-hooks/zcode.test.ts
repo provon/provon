@@ -48,20 +48,24 @@ function useIsolatedHome(): {
   };
 }
 
-function readJson(file: string): Record<string, any> {
-  return JSON.parse(readFileSync(file, 'utf8')) as Record<string, any>;
+interface ZcodeTestConfig {
+  model?: string;
+  migrated?: boolean;
+  modelStream?: Record<string, unknown>;
+  hooks?: {
+    enabled?: boolean;
+    events?: Record<string, Array<{ hooks?: Array<{ command?: string }> }>>;
+  };
 }
 
-function hookCommands(config: Record<string, any>): string[] {
+function readJson(file: string): ZcodeTestConfig {
+  return JSON.parse(readFileSync(file, 'utf8')) as ZcodeTestConfig;
+}
+
+function hookCommands(config: ZcodeTestConfig): string[] {
   const events = config.hooks?.events ?? {};
   return Object.values(events).flatMap((entries) =>
-    Array.isArray(entries)
-      ? entries.flatMap((entry) =>
-          Array.isArray(entry?.hooks)
-            ? entry.hooks.map((hook: { command?: string }) => String(hook.command ?? ''))
-            : [],
-        )
-      : [],
+    entries.flatMap((entry) => (entry.hooks ?? []).map((hook) => String(hook.command ?? ''))),
   );
 }
 

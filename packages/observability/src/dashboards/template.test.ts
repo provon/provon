@@ -6,10 +6,9 @@ import { normalizeDashboardDefinition } from './normalizer.js';
 const queryWidgets = DEFAULT_DASHBOARD_WIDGETS.filter(isQueryWidget);
 describe('default dashboard template', () => {
   it('normalizes topology, attention cards, mixed attention widgets, and trends', () => {
-    expect(normalizeDashboardDefinition(DEFAULT_DASHBOARD).widgets).toHaveLength(9);
+    expect(normalizeDashboardDefinition(DEFAULT_DASHBOARD).widgets).toHaveLength(8);
     expect(DEFAULT_DASHBOARD_WIDGETS.map((w) => w.id)).toEqual([
       'system-topology',
-      'open-findings',
       'failed-sessions-kpi',
       'sessions',
       'cost',
@@ -19,14 +18,13 @@ describe('default dashboard template', () => {
       'p95-latency',
     ]);
   });
-  it('keeps four compact summary cards in a complete first row', () => {
-    for (const w of queryWidgets.slice(0, 4)) {
-      expect(w.layout).toEqual({ columnSpan: 3, rowSpan: 1 });
+  it('keeps three compact summary cards in a complete first row', () => {
+    for (const w of queryWidgets.slice(0, 3)) {
+      expect(w.layout).toEqual({ columnSpan: 4, rowSpan: 1 });
     }
-    expect(queryWidgets[0]?.config.presentation.display).toBe('summary');
   });
   it('pairs agent ranking with tool-call share in one attention row', () => {
-    const attention = queryWidgets.slice(4, 6);
+    const attention = queryWidgets.slice(3, 5);
     expect(attention.map((w) => w.config.presentation.display)).toEqual([
       'horizontal_bar',
       'donut',
@@ -43,7 +41,7 @@ describe('default dashboard template', () => {
     });
   });
   it('keeps latency distinct from the trace volume axis', () => {
-    const trends = queryWidgets.slice(6);
+    const trends = queryWidgets.slice(5);
     expect(trends[0]?.config.query).toMatchObject({
       metric: 'total_traces',
       dimensions: ['status'],
@@ -60,8 +58,8 @@ describe('default dashboard template', () => {
     ).toBe(false);
   });
   it('tiles complete rows without dense placement or reordering', () => {
-    expect(queryWidgets.slice(0, 4).reduce((sum, w) => sum + w.layout.columnSpan, 0)).toBe(12);
-    for (const row of [queryWidgets.slice(4, 6), queryWidgets.slice(6)]) {
+    expect(queryWidgets.slice(0, 3).reduce((sum, w) => sum + w.layout.columnSpan, 0)).toBe(12);
+    for (const row of [queryWidgets.slice(3, 5), queryWidgets.slice(5)]) {
       expect(row.reduce((sum, w) => sum + w.layout.columnSpan, 0)).toBe(12);
       expect(new Set(row.map((w) => w.layout.rowSpan)).size).toBe(1);
     }

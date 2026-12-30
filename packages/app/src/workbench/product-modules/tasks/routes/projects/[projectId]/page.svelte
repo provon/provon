@@ -41,9 +41,6 @@
       canConfigureSourceFolders={data.canConfigureSourceFolders}
       onSourceFoldersSaved={() => invalidate('provon:task-source-folders')}
       runners={data.runners}
-      initialContextRefs={data.prefillFinding
-        ? [{ kind: 'finding', id: data.prefillFinding.id, label: data.prefillFinding.label }]
-        : []}
     />
   {/key}
 </section>

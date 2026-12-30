@@ -1,7 +1,6 @@
 import type { WarehouseUsageRecorder } from '../bindings/warehouse-usage-recorder.js';
 import type { MeteredUsageLedger } from '@provon/metering-store/usage/ledger';
 import type { AuthEmailDeliveryAdapter } from '@provon/auth/email-tokens/delivery';
-import type { CheckTaskDispatcher } from '@provon/api/checks/tasks';
 import type { SqlExecutor } from '@provon/meta-store/sql/executor';
 import type { BlobStore } from '@provon/observability/blob-store';
 import type { GatewayBaseUrlPolicy } from '@provon/gateway/providers/base-url-policy';
@@ -23,8 +22,6 @@ import type { GatewayConnectionTester } from '../gateway/management/provider-key
 import type { ApiAssemblyAdapters } from '../host-adapters/assembly-adapters.js';
 import type { MetaDatabase } from '../host-adapters/meta-database.js';
 import type { OperationPolicy, WorkspaceLifecycleHooks } from '../session/operation-policy.js';
-import type { CheckCreditsGate } from '../checks/check-rule-service.js';
-import type { WebhookHostnameResolver } from '../webhooks/url.js';
 
 export interface CreateApiHostAssemblyOptions {
   deploymentTarget: string;
@@ -78,14 +75,6 @@ export interface CreateApiHostAssemblyOptions {
   modelInvoker?: GatewayModelClient;
   gatewayExecutionClient?: GatewayExecutionClient;
   gatewayConnectionTester?: GatewayConnectionTester;
-  conversationCheckTaskDispatcher?: CheckTaskDispatcher;
-  /**
-   * Optional neutral pre-admission gate for check (finding-analysis) runs.
-   * Absent means the community default: every check run is admitted and no
-   * capacity accounting occurs. The gate carries no plan, balance or entitlement
-   * model; private compositions inject their own implementation.
-   */
-  checkCreditsGate?: CheckCreditsGate;
   createGatewayRuntime?: GatewayRuntimeServicesFactory;
   managedProvider?: ManagedProviderProject;
   /**
@@ -113,11 +102,4 @@ export interface CreateApiHostAssemblyOptions {
    * use (e.g. playground agent execution).
    */
   includeMcpManagement?: boolean;
-  /**
-   * Runtime DNS resolver used by the webhook SSRF guard to validate that a
-   * destination hostname only resolves to public addresses. The Node entrypoint
-   * injects `node:dns/promises`; runtimes without a resolver (Cloudflare
-   * Workers) keep literal-only validation.
-   */
-  webhookHostnameResolver?: WebhookHostnameResolver;
 }

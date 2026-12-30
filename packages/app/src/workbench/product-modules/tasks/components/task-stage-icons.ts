@@ -21,7 +21,7 @@ export type TaskStageIconComponent = Component<{
 export const agentTaskStatusIcons: Record<AgentTaskStatusGroup, TaskStageIconComponent> = {
   queued: Hourglass,
   in_progress: LoaderCircle,
-  needs_you: CircleAlert,
+  needs_input: CircleAlert,
   review: Eye,
   closed: CircleCheck,
 };

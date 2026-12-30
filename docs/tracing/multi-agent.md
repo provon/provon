@@ -77,7 +77,7 @@ chain preserves the invoking agent; a shared call id doesn't replace it.
 
 ## Conversation identity
 
-One id per goal: a chat thread, support case, Finding-to-review repair task, or workflow instance.
+One id per goal: a chat thread, support case, review task, or workflow instance.
 Preferred `gen_ai.conversation.id`; aliases `conversation.id`, `conversation_id`,
 `provon.conversation_id`, `thread.id`, `thread_id`. Never use a global constant, the trace id copied
 forward, the agent id, or an email.

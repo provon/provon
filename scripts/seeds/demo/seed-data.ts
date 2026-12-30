@@ -190,14 +190,6 @@ export interface McpSeedResult {
   policies: number;
 }
 
-export interface FindingsSeedResult {
-  findings: number;
-  unreviewed: number;
-  confirmed: number;
-  dismissed: number;
-  workItems: number;
-}
-
 export const USERS: DemoUser[] = [
   {
     id: seedHashId('auus', [SEED_PREFIX, 'jordan-lee']),
@@ -418,7 +410,6 @@ export interface SeedDemoResult {
   evaluation: EvaluationSeedResult;
   capabilities: number;
   gatewayUsageLimits: GatewayUsageLimitSeedResult;
-  findings: FindingsSeedResult;
   checkRules: number;
   guardrailRules: number;
   modelPricing: ModelPricingSeedResult;

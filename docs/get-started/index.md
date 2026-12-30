@@ -1,5 +1,5 @@
 ---
-description: What Provon is, how the guard–trace–finding–memory loop works, and where it enforces versus observes.
+description: What Provon is, how the guard–trace–memory loop works, and where it enforces versus observes.
 updated: 2026-12-19
 ---
 
@@ -19,7 +19,6 @@ flowchart TB
   R --> T["Trace evidence"]
   S --> T
   T --> subgraph learn["2 · Learn (asynchronous)"]
-    F["Findings: clustered failures"]
     M["Memories: durable project context"]
   end
   learn --> H["3 · Improve"]
@@ -31,7 +30,7 @@ flowchart TB
 
 <CardGrid columns="3">
   <Card title="Guard" icon="shield-check" href="../guardrails/index.md" desc="Synchronous allow / deny / ask on tool calls and model requests. Deterministic rules need no model key."/>
-  <Card title="Check" icon="stethoscope" href="../checks/index.md" desc="Run checks on recorded evidence to surface problems your team can act on."/>
+  <Card title="Check" icon="stethoscope" href="../checks/index.md" desc="Deliver project check rules to agents as context or skills so they apply the rules that fit their task."/>
   <Card title="Remember" icon="database" href="../memory/index.md" desc="Extract durable conventions, decisions, and preferences, then inject them into later sessions."/>
 </CardGrid>
 
@@ -61,12 +60,11 @@ with three owners: `guardrails`, `checks`, `memory`.
     A matching call is denied before it runs; every decision is recorded as a trace span.
   </Step>
   <Step title="Check and remember">
-    After a conversation settles, check rules cluster repeated problems into Findings and
-    memory rules extract durable facts.
+    Enabled check rules are injected into agent sessions and task prompts; the agent decides which
+    rules fit its task and checks its own work. Settled conversations also yield durable memories.
   </Step>
-  <Step title="Repair and review">
-    Confirm or dismiss Findings, hand them to GitHub / GitLab / Linear / Jira, and edit memories
-    in **Settings → Memories**.
+  <Step title="Review and tune">
+    Edit memories in **Settings → Memories** and tune check rules in **Settings → Rules → Checks**.
   </Step>
   <Step title="Verify on new traces">
     Run the agent again. New evidence shows whether the change worked; rules and context improve
@@ -81,14 +79,13 @@ with three owners: `guardrails`, `checks`, `memory`.
 > completed the user's goal; application authorization and tool execution remain your
 > responsibility. OTLP and transcript uploads observe only — they cannot stop a call.
 
-Provon does **not** edit your repository, apply patches, or treat model-generated checks as
-ground truth. Every Finding and memory carries a citation back to the evidence that produced it,
-and your team owns the change.
+Provon does **not** edit your repository or apply patches. Every memory carries a citation back to
+the evidence that produced it, and your team owns the change.
 
 ## Next
 
 <CardGrid columns="3">
   <Card title="Quickstart" icon="rocket" href="./quickstart.md" desc="A working guard loop in about 10 minutes."/>
-  <Card title="Core concepts" icon="book-open" href="./core-concepts.md" desc="Projects, traces, rules, findings, memories."/>
+  <Card title="Core concepts" icon="book-open" href="./core-concepts.md" desc="Projects, traces, rules, checks, memories."/>
   <Card title="Connect your agent" icon="plug" href="../connect/index.md" desc="Compare every integration path."/>
 </CardGrid>

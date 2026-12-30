@@ -18,7 +18,7 @@ function makeWidget(
     display?: WidgetDisplay;
     shape?: WidgetQueryShape;
     metric?: string;
-    view?: 'spans' | 'findings';
+    view?: 'spans';
     dimensions?: string[];
   } = {},
 ): QueryWidgetDefinition {
@@ -97,9 +97,9 @@ describe('WidgetRenderer', () => {
       {
         display: 'summary',
         shape: 'breakdown',
-        view: 'findings',
-        metric: 'open_findings',
-        dimensions: ['severity'],
+        view: 'spans',
+        metric: 'total_traces',
+        dimensions: ['status'],
       },
     );
     expect(html).toContain('>0<');

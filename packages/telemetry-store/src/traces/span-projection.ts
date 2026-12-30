@@ -14,6 +14,8 @@ export const SPAN_PROJECTION = {
   userId: 'user_id',
   userHash: 'user_hash',
   conversationId: 'conversation_id',
+  taskId: 'task_id',
+  taskRunId: 'task_run_id',
   environment: 'environment',
   serviceName: 'service_name',
   serviceVersion: 'service_version',

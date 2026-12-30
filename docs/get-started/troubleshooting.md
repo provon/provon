@@ -1,12 +1,12 @@
 ---
-description: Symptom-by-symptom fixes for sign-in, startup, installer services, hooks, OTLP ingestion, conversation grouping, checks, Findings, repair handoff, and seeds.
+description: Symptom-by-symptom fixes for sign-in, startup, installer services, hooks, OTLP ingestion, conversation grouping, checks, and seeds.
 updated: 2026-12-19
 ---
 
 # Troubleshooting
 
-Start at the first failed verification stage. A Guard decision, an ingested trace, a check run,
-a Finding, and a tracker handoff are separate stages.
+Start at the first failed verification stage. A Guard decision, an ingested trace, and check-rule
+delivery are separate stages.
 
 ## Healthy-state checklist
 
@@ -16,7 +16,7 @@ a Finding, and a tracker handoff are separate stages.
 | Decision / ingest | Guard returns `allow`/`deny`, or OTLP returns `200`/accepted       |
 | Traces            | Recent evidence with a stable conversation id                      |
 | Rules             | Enabled Rules publish candidates or stay silent on healthy traffic |
-| Handoff           | Tracker items exist and resolve back to the Finding after closure  |
+| Checks            | `provon check context` prints the enabled, actionable rules        |
 
 ## Sign-in, workspace, and the Workbench
 
@@ -26,7 +26,6 @@ a Finding, and a tracker handoff are separate stages.
 | Same (self-hosted)                             | Server down or origin mismatch       | Confirm the server runs and the Workbench origin matches `PROVON_WORKBENCH_ORIGINS`                                              |
 | Behind a reverse proxy                         | Missing forwarding headers           | Forward the original `Host` and `X-Forwarded-Proto`                                                                              |
 | Onboarding baseline check is **allowed**       | Baseline rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Settings → Rules → Guardrails**                       |
-| Findings discovery fails in local dev          | CLI/API points at the Workbench port | `PROVON_API_URL` must use the API port (`3001` by default), not `3000`                                                           |
 | Workbench loads but API calls fail             | Origin override or proxy             | Read `pnpm dev` origins; check `PROVON_API_ORIGIN`; forward host/scheme; confirm project membership                              |
 | `provon` not found after install               | PATH not updated                     | Reopen shell or source the installer `env`; from source run `pnpm --filter @provon/cli build` then `node cli/dist/bin.js --help` |
 
@@ -105,31 +104,10 @@ Never retry `401`, `402`, `403`, `413`, `422`, or `501` unchanged. Full contract
 Check checklist: [Trace model](../tracing/trace-model.md#check-readiness) ·
 [Best practices](../tracing/best-practices.md).
 
-## No Findings appear from automatic checks
+## The agent did not receive check rules
 
-Use [Checks troubleshooting](../checks/troubleshooting.md#no-findings-appear) to verify
-that a rule was enabled, the trace had enough evidence, and a check ran.
-
-## Create repair issue fails
-
-Supported trackers: GitHub, GitLab, Linear, Jira.
-
-| Check                   | Detail                                                                                             |
-| ----------------------- | -------------------------------------------------------------------------------------------------- |
-| Connector enabled       | Enable the tracker on the **Findings** page                                                        |
-| Credentials stored      | Token or OAuth connection present                                                                  |
-| Default destination set | GitHub/GitLab: owner + repository/project path; Jira: project; Linear: team + project              |
-| Token permissions       | Can create issues in that destination                                                              |
-| Integration secret      | Deployment has an integration secret for encrypted connector credentials                           |
-| OAuth config            | GitHub/GitLab need matching integration client ID and secret; local testing can use a manual token |
-
-## A Finding is handed off but never resolves
-
-Provon stores a provider reference (e.g. `owner/repo#123` or a Jira/Linear key). Resolution sync
-requires: connector still enabled; permission to read the work item and linked PRs/changes;
-background repair-status loop running; a merged/completed change associated with the item, or the
-item closed/done. Closing the Finding in Workbench is not a substitute for the external outcome; an
-external close alone does not prove the task improved.
+Use [Checks troubleshooting](../checks/troubleshooting.md) to verify that a rule was enabled and
+actionable, and that the host delivered the check context.
 
 ## Seed data
 

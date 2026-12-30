@@ -4,6 +4,7 @@ import {
   ConversationDetailNotFoundError,
   TraceSubjectAnchorNotFoundError,
   getConversationDetailSubject,
+  getTaskRunDetailSubject,
   getTraceDetailSubject,
 } from './detail-subject.js';
 import { TRACE_DETAIL_SPAN_BUDGET } from './span-budget.js';
@@ -107,6 +108,7 @@ function summaryQuery(queuedRows: readonly (readonly TraceSummary[])[] = []) {
 function spanReader(
   options: {
     spansByTraceId?: ReadonlyMap<string, readonly OTelSpan[]>;
+    taskRunSpans?: readonly OTelSpan[];
     truncated?: boolean;
   } = {},
 ) {
@@ -121,7 +123,15 @@ function spanReader(
       truncated: options.truncated ?? false,
     }),
   );
-  const listTraceSpansByKeys = vi.fn(async (): Promise<OTelSpan[]> => []);
+  const listTraceSpansByKeys = vi.fn(
+    async (
+      _projectId: string,
+      keys: readonly { traceId: string; spanId: string }[],
+    ): Promise<OTelSpan[]> =>
+      keys.flatMap((key) =>
+        (spansByTraceId.get(key.traceId) ?? []).filter((span) => span.span_id === key.spanId),
+      ),
+  );
   const getConversationSpan = vi.fn(
     async (
       _projectId: string,
@@ -138,8 +148,15 @@ function spanReader(
       return null;
     },
   );
+  const listTaskRunSpans = vi.fn(
+    async (): Promise<BudgetedSpanResult> => ({
+      spans: [...(options.taskRunSpans ?? [])],
+      truncated: options.truncated ?? false,
+    }),
+  );
   return {
     listTraceSpansForTraceIds,
+    listTaskRunSpans,
     listTraceSpansByKeys,
     getConversationSpan,
   } satisfies TracePayloadReader;
@@ -775,5 +792,99 @@ describe('getConversationDetailSubject (query orchestration)', () => {
       ),
     ).rejects.toBeInstanceOf(ConversationDetailNotFoundError);
     expect(tracePayloadReader.listTraceSpansForTraceIds).not.toHaveBeenCalled();
+  });
+});
+
+describe('getTaskRunDetailSubject', () => {
+  it('projects turns and the span forest from only this run spans inside a shared session trace', async () => {
+    const runOne = callSpan({
+      traceId: 'trace-shared',
+      spanId: 'call-run-1',
+      startMs: 1_000,
+      inputMessages: [partsMessage('user', 'first prompt')],
+      outputMessages: [partsMessage('assistant', 'first answer')],
+      conversationId: 'claude-code:sess-1',
+    });
+    const runTwoCall = callSpan({
+      traceId: 'trace-shared',
+      spanId: 'call-run-2',
+      startMs: 5_000,
+      inputMessages: [partsMessage('user', 'follow-up prompt')],
+      outputMessages: [partsMessage('assistant', 'follow-up answer')],
+      conversationId: 'claude-code:sess-1',
+    });
+    const taggedRunTwoCall: OTelSpan = {
+      ...runTwoCall,
+      attributes: {
+        ...runTwoCall.attributes,
+        'provon.task.id': 'task-1',
+        'provon.task.run.id': 'run-2',
+      },
+    };
+    const sharedSessionRoot = prepareTelemetrySpanForWrite({
+      trace_id: 'trace-shared',
+      span_id: 'session-root',
+      parent_span_id: null,
+      name: 'Claude Code session',
+      start_ms: 900,
+      end_ms: 5_200,
+      conversation_id: 'claude-code:sess-1',
+      attributes: { 'gen_ai.operation.name': 'invoke_agent' },
+    }).enrichedSpan;
+    const row = summaryRow({
+      trace_id: 'trace-shared',
+      root_span_id: 'session-root',
+      root_span_name: 'Claude Code session',
+      started_at: 1_000,
+      finished_at: 5_100,
+      duration_ms: 4_100,
+      conversation_id: 'claude-code:sess-1',
+    });
+    const summaryQueryService = summaryQuery([[row]]);
+    const tracePayloadReader = spanReader({
+      spansByTraceId: new Map([['trace-shared', [sharedSessionRoot, runOne, taggedRunTwoCall]]]),
+      taskRunSpans: [taggedRunTwoCall],
+    });
+
+    const subject = await getTaskRunDetailSubject(
+      { summaryQueryService, tracePayloadReader },
+      TEST_PROJECT_ID,
+      'run-2',
+    );
+
+    expect(subject).not.toBeNull();
+    expect(subject!.conversationId).toBe('claude-code:sess-1');
+    expect(subject!.hasExplicitConversation).toBe(true);
+    expect(subject!.taskIds).toEqual(['task-1']);
+    const turnSpanIds = subject!.turns.flatMap((turn) =>
+      turn.steps.map((step) => step.model_call.span_id),
+    );
+    expect(turnSpanIds).toEqual(['call-run-2']);
+    expect(subject!.spanSummaries.map((span) => span.spanId).sort()).toEqual([
+      'call-run-2',
+      'session-root',
+    ]);
+    expect(subject!.traceGroups[0]?.rootSpanId).toBe('session-root');
+    expect(tracePayloadReader.listTraceSpansByKeys).toHaveBeenCalledWith(
+      TEST_PROJECT_ID,
+      [{ traceId: 'trace-shared', spanId: 'session-root' }],
+      {},
+    );
+    expect(subject!.trajectoryPagination.prevCursor).toBeNull();
+    expect(subject!.trajectoryPagination.nextCursor).toBeNull();
+  });
+
+  it('returns null when no telemetry spans have been ingested for the run yet', async () => {
+    const summaryQueryService = summaryQuery([[]]);
+    const tracePayloadReader = spanReader({ taskRunSpans: [] });
+
+    const subject = await getTaskRunDetailSubject(
+      { summaryQueryService, tracePayloadReader },
+      TEST_PROJECT_ID,
+      'run-missing',
+    );
+
+    expect(subject).toBeNull();
+    expect(summaryQueryService.listTraces).not.toHaveBeenCalled();
   });
 });

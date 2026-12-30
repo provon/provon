@@ -13,7 +13,7 @@
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import WifiOff from '@lucide/svelte/icons/wifi-off';
   import type { ProjectMember } from '@provon/api/workbench/api-types';
-  import { taskAttentionFor } from '@provon/tasks/task-attention';
+  import { inboxItemForTask, type InboxEntry } from '@provon/inbox/inbox';
   import {
     primaryTaskSourceFolder,
     taskSourceFolderLabel,
@@ -30,6 +30,7 @@
     answerProjectQuestion,
     listProjectQuestions,
   } from '$lib/api/questions';
+  import { getInboxEntry, setInboxItemRead } from '$lib/api/inbox';
   import {
     acceptAgentTask,
     addAgentTaskComment,
@@ -111,6 +112,7 @@
     initialRuns = [],
     runners = [],
     members = [],
+    initialInboxEntry = null,
   }: {
     projectId: string;
     initialTask: AgentTaskView;
@@ -120,6 +122,7 @@
     initialRuns?: AgentTaskRun[];
     runners?: TaskRunnerView[];
     members?: ProjectMember[];
+    initialInboxEntry?: InboxEntry | null;
   } = $props();
 
   const POLL_INTERVAL_MS = 1_500;
@@ -159,6 +162,7 @@
   let commentOpen = $state(false);
   let replyTarget = $state<{ id: string; label: string } | null>(null);
   let composerNonce = $state(0);
+  let inboxEntry = $state<InboxEntry | null>(untrack(() => initialInboxEntry ?? null));
   let activeView = $state<TaskDetailView>(
     untrack(() => parseTaskDetailView(page.url.searchParams.get('view'))),
   );
@@ -185,7 +189,18 @@
   const latestRunner = $derived(
     currentRunners.find((candidate) => candidate.id === latestRun?.runner_id) ?? null,
   );
-  const attention = $derived(taskAttentionFor(task, latestRunner));
+  const inboxItem = $derived(inboxItemForTask(task, latestRunner));
+
+  let lastMarkedReadItemId: string | null = null;
+  $effect(() => {
+    const itemId = inboxEntry?.item.id ?? inboxItem?.id ?? null;
+    const taskId = task.id;
+    if (!itemId || lastMarkedReadItemId === itemId) return;
+    lastMarkedReadItemId = itemId;
+    void setInboxItemRead(apiClient.withProject(projectId), taskId, itemId, true).catch(
+      () => undefined,
+    );
+  });
   const agentId = $derived(selectedRun?.agent ?? latestRun?.agent ?? '');
   const agentLabel = $derived(agentId ? desktopAgentDefinition(agentId).label : 'Task');
   const modelLabel = $derived(agentTaskModelLabel(selectedRun, runner));
@@ -196,8 +211,8 @@
     selectedRun ? messages.filter((message) => message.run_id === selectedRun.id) : messages,
   );
   const transcript = $derived(buildTaskTranscript(selectedRun, selectedRunMessages));
-  const traceSessionId = $derived(
-    selectedRun ? (transcript.sessionId ?? selectedRun.resume_session_id ?? null) : null,
+  const selectedAgentSessionId = $derived(
+    selectedRun ? (selectedRun.agent_session_id ?? transcript.agentSessionId ?? null) : null,
   );
   const baseCommit = $derived(
     transcript.baseCommit ??
@@ -210,7 +225,6 @@
       ? selectedRun.result['error']
       : null,
   );
-  const selectedSessionId = $derived(traceSessionId);
   const processFoldable = $derived(selectedRun?.status === 'completed' && transcript.hasProcess);
   const processFolded = $derived(processFoldable && !processExpanded);
   const visibleItems = $derived(visibleTranscriptItems(transcript, { folded: processFolded }));
@@ -241,7 +255,7 @@
   const followUpBusy = $derived(answering || continuing || rejecting);
   const followUpMode = $derived.by((): FollowUpMode => {
     if (task.open_question) return 'answer';
-    if (task.stage === 'needs_you') return 'continue';
+    if (task.stage === 'needs_input') return 'continue';
     if (task.stage === 'review') return 'changes';
     if (task.stage === 'waiting') return 'waiting';
     if (task.stage === 'planned' || task.stage === 'working') return 'running';
@@ -263,10 +277,10 @@
     }
   });
   const footerVisible = $derived(
-    Boolean(error || task.stage === 'waiting' || attention || showFollowUp),
+    Boolean(error || task.stage === 'waiting' || inboxItem || showFollowUp),
   );
-  const failureCoveredByAttention = $derived(
-    selectedRun?.status === 'failed' && selectedRun.id === latestRun?.id && attention !== null,
+  const failureCoveredByInboxItem = $derived(
+    selectedRun?.status === 'failed' && selectedRun.id === latestRun?.id && inboxItem !== null,
   );
   const followUpActionLabel = $derived.by(() => {
     switch (followUpMode) {
@@ -290,6 +304,7 @@
           attachments: AgentTaskAttachment[];
           authorType: string;
           authorId: string;
+          replyToLabel: string | null;
         }
       | {
           id: string;
@@ -302,9 +317,13 @@
           answeredByType: string | null;
           answeredById: string | null;
         };
+    const commentById = new Map(comments.map((comment) => [comment.id, comment]));
     const entries: Entry[] = [
-      ...comments.map(
-        (comment): Entry => ({
+      ...comments.map((comment): Entry => {
+        const parent = comment.reply_to_comment_id
+          ? (commentById.get(comment.reply_to_comment_id) ?? null)
+          : null;
+        return {
           id: comment.id,
           at: comment.created_at,
           kind: comment.kind,
@@ -312,8 +331,11 @@
           attachments: comment.attachments,
           authorType: comment.author_type,
           authorId: comment.author_id,
-        }),
-      ),
+          replyToLabel: parent
+            ? taskThreadAuthor(parent.author_type, parent.author_id, members).label
+            : null,
+        };
+      }),
       ...questions
         .filter((question) => question.id !== task.open_question?.id)
         .map(
@@ -360,7 +382,10 @@
       latestChanged ||
       nextLatestStatus !== previousLatestStatus;
     task = next;
-    if (listChanged) void invalidate('provon:tasks');
+    if (listChanged) {
+      void invalidate('provon:tasks');
+      void refreshInboxEntry();
+    }
     if (!latestChanged) return;
     const client = apiClient.withProject(projectId);
     const selection = selectedRunId;
@@ -396,6 +421,13 @@
     questions = thread.questions;
   }
 
+  async function refreshInboxEntry(): Promise<void> {
+    const result = await getInboxEntry(apiClient.withProject(projectId), task.id).catch(
+      () => null,
+    );
+    if (result) inboxEntry = result.entry;
+  }
+
   $effect(() => {
     if (task.stage !== 'working') return;
     const client = apiClient.withProject(projectId);
@@ -423,8 +455,16 @@
           getAgentTaskThread(client, task.id),
         ]);
         if (cancelled) return;
+        const previousCommentCount = untrack(() => comments.length);
+        const previousCommentId = untrack(() => comments.at(-1)?.id ?? null);
         comments = thread.comments;
         questions = thread.questions;
+        if (
+          thread.comments.length !== previousCommentCount ||
+          (thread.comments.at(-1)?.id ?? null) !== previousCommentId
+        ) {
+          void refreshInboxEntry();
+        }
         const previousLatestId = untrack(() => task.latest_run?.id ?? null);
         const next = taskResult.task;
         const latestChanged = (next.latest_run?.id ?? null) !== previousLatestId;
@@ -639,7 +679,7 @@
       await submitAnswerText(text, images);
       return;
     }
-    if (task.stage === 'needs_you') {
+    if (task.stage === 'needs_input') {
       await submitContinueText(text, images);
       return;
     }
@@ -686,6 +726,7 @@
       task.id,
       body,
       images,
+      replyTarget?.id ?? null,
     );
     closeCommentComposer();
     task = result.task;
@@ -892,6 +933,11 @@
                       Requested changes
                     </span>
                   {/if}
+                  {#if entry.replyToLabel}
+                    <p class="m-0 mt-0.5 text-caption text-muted-foreground">
+                      Replying to {entry.replyToLabel}
+                    </p>
+                  {/if}
                   {#if entry.body.trim().length > 0}
                     <p class="m-0 mt-0.5 whitespace-pre-wrap break-words text-body leading-body text-foreground [overflow-wrap:anywhere]">
                       <TaskMentionText text={entry.body} {members} />
@@ -910,7 +956,7 @@
         </ul>
       {:else if !commentOpen}
         <div class="flex flex-col items-center px-4 py-10 text-center">
-          <MessageCirclePlus class="size-5 text-muted-foreground/60" aria-hidden="true" />
+          <MessageCirclePlus class="size-5 text-muted-foreground" aria-hidden="true" />
           <p class="m-0 mt-2 text-label font-medium text-foreground">No comments yet</p>
           <p class="m-0 mt-1 text-caption leading-4 text-muted-foreground">
             Leave feedback for the team or mention someone with @.
@@ -924,10 +970,11 @@
         {#key composerNonce}
           <TaskCommentComposer
             {members}
-            initialText={replyTarget ? `@${replyTarget.label} ` : ''}
             submitLabel={replyTarget ? 'Reply' : 'Send'}
+            replyToLabel={replyTarget?.label ?? null}
             onSubmit={submitComment}
             onCancel={closeCommentComposer}
+            onCancelReply={() => (replyTarget = null)}
           />
         {/key}
       </div>
@@ -985,7 +1032,7 @@
                     <span class="min-w-0 truncate">
                       Run {index + 1} · {AGENT_TASK_RUN_STATUS_LABELS[run.status]}
                       {run.id === task.latest_run?.id ? ' · latest' : ''}
-                      {run.resume_session_id ? ' · resumed' : ''}
+                      {run.resume_agent_session_id ? ' · resumed' : ''}
                     </span>
                     {#if run.id === selectedRun?.id}
                       <Check class="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
@@ -1055,11 +1102,11 @@
                     </span>
                   </div>
                 {/if}
-                {#if selectedSessionId}
+                {#if selectedAgentSessionId}
                   <div class="flex items-start justify-between gap-3">
                     <span class="shrink-0 text-muted-foreground">Agent session ID</span>
-                    <span class="min-w-0 truncate text-right font-mono text-foreground" title={selectedSessionId}>
-                      {selectedSessionId}
+                    <span class="min-w-0 truncate text-right font-mono text-foreground" title={selectedAgentSessionId}>
+                      {selectedAgentSessionId}
                     </span>
                   </div>
                 {/if}
@@ -1179,7 +1226,7 @@
             <p class="m-0 text-label text-muted-foreground">This run reported no messages.</p>
           {/if}
 
-          {#if selectedRun?.status === 'failed' && !failureCoveredByAttention}
+          {#if selectedRun?.status === 'failed' && !failureCoveredByInboxItem}
             <div
               class="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive-muted p-3 text-label text-destructive-muted-foreground"
               role="alert"
@@ -1219,7 +1266,6 @@
       <TaskRunTracePanel
         {projectId}
         run={selectedRun}
-        sessionId={traceSessionId}
         view={activeView === 'tree' ? 'tree' : 'trajectory'}
       />
     {/if}
@@ -1250,31 +1296,31 @@
         </div>
       {/if}
 
-      {#if attention}
+      {#if inboxItem}
         <section
-          id="task-attention"
+          id="task-inbox-item"
           class="flex flex-col gap-2 rounded-xl border border-border bg-card px-3.5 py-3"
-          aria-labelledby="task-attention-title"
+          aria-labelledby="task-inbox-item-title"
         >
           <div class="flex items-start gap-2.5">
             <CircleAlert class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <div class="min-w-0 flex-1" aria-live="polite">
-              <h2 id="task-attention-title" class="m-0 text-label font-semibold text-foreground">{attention.headline}</h2>
-              {#if attention.guidance}
-                <p class="m-0 mt-1 text-label text-foreground">{attention.guidance}</p>
+              <h2 id="task-inbox-item-title" class="m-0 text-label font-semibold text-foreground">{inboxItem.headline}</h2>
+              {#if inboxItem.guidance}
+                <p class="m-0 mt-1 text-label text-foreground">{inboxItem.guidance}</p>
               {/if}
-              {#if attention.kind !== 'review'}
-                {#if attention.progress.length > 0}
+              {#if inboxItem.kind !== 'review'}
+                {#if inboxItem.progress.length > 0}
                   <p class="m-0 mt-1 text-caption text-muted-foreground">
-                    Last confirmed: {attention.progress
+                    Last confirmed: {inboxItem.progress
                       .map((item) => `${item.label} ${item.value}`)
-                      .join(' · ')}{#if attention.continuesContext} · Continuing keeps the recorded context.{/if}
+                      .join(' · ')}{#if inboxItem.continuesContext} · Continuing keeps the recorded context.{/if}
                   </p>
-                {:else if attention.kind === 'unblock' || attention.kind === 'reconnect' || attention.kind === 'decide'}
+                {:else if inboxItem.kind === 'unblock' || inboxItem.kind === 'reconnect' || inboxItem.kind === 'decide'}
                   <p class="m-0 mt-1 text-caption text-muted-foreground">
-                    No confirmed progress reported.{#if attention.continuesContext} Continuing keeps the recorded context.{/if}
+                    No confirmed progress reported.{#if inboxItem.continuesContext} Continuing keeps the recorded context.{/if}
                   </p>
-                {:else if attention.continuesContext}
+                {:else if inboxItem.continuesContext}
                   <p class="m-0 mt-1 text-caption text-muted-foreground">
                     Continuing keeps the recorded context.
                   </p>
@@ -1287,7 +1333,7 @@
                 </details>
               {/if}
             </div>
-            {#if attention.kind === 'review'}
+            {#if inboxItem.kind === 'review'}
               <Button
                 size="sm"
                 class="shrink-0 gap-1.5"

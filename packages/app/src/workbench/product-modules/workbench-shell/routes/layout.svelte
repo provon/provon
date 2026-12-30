@@ -16,7 +16,7 @@
   <title>Provon</title>
   <meta
     name="description"
-    content="Production evidence and repair-ready findings for AI agents."
+    content="Production evidence and check rules for AI agents."
   />
   {#if apiOrigin}
     <link rel="preconnect" href={apiOrigin} crossorigin="use-credentials" />

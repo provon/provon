@@ -13,7 +13,6 @@
     INSPECTOR_SECTION_TITLE_CLASS,
   } from '$lib/components/ui/inspector-tokens';
   import type {
-    DashboardViewId,
     MetricFilter,
     QueryWidgetDefinition,
   } from '@provon/observability/dashboards/definition';
@@ -35,7 +34,6 @@
     metricIsAdditive,
     metricOptionsForView,
     setWidgetMetric,
-    setWidgetView,
     sortOptions,
     setWidgetDimension,
     setWidgetDisplay,
@@ -248,23 +246,6 @@
 
   <section class={sectionClass} aria-labelledby="widget-query-title">
     <h3 id="widget-query-title" class={sectionTitleClass}>Query</h3>
-
-    <div class={fieldClass}>
-      <label class={labelClass} for="view">Data source</label>
-      <Select.Root
-        type="single"
-        value={widget.config.query.view}
-        onValueChange={(value) => setWidgetView(widget, value as DashboardViewId)}
-      >
-        <Select.Trigger id="view" class={controlClass}>
-          {widget.config.query.view === 'findings' ? 'Check Findings' : 'Span Telemetry'}
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value="spans">Span Telemetry</Select.Item>
-          <Select.Item value="findings">Check Findings</Select.Item>
-        </Select.Content>
-      </Select.Root>
-    </div>
 
     <div class={fieldClass}>
       <label class={labelClass} for="metric">Metric</label>

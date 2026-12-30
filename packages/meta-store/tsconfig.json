@@ -26,10 +26,19 @@
       "path": "../gateway"
     },
     {
+      "path": "../inbox"
+    },
+    {
       "path": "../mcp"
     },
     {
       "path": "../memory"
+    },
+    {
+      "path": "../questions"
+    },
+    {
+      "path": "../tasks"
     },
     {
       "path": "../model-pricing"

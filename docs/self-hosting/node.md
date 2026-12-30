@@ -247,12 +247,11 @@ runtime is alive — not that every dependency works. Then verify the product pa
   <Step title="Exercise a decision">
     Evaluate one tool call with an SDK or hook and confirm the returned decision.
   </Step>
-  <Step title="Run check">
-    Run one check rule and inspect its run.
+  <Step title="Read check context">
+    Call `GET /v1/projects/:projectId/checks/context` and confirm the enabled rules render.
   </Step>
   <Step title="Check durability">
-    If enabled, connect GitHub and create a repair item; restart and confirm metadata, telemetry,
-    blobs, and pending work survive.
+    Restart and confirm metadata, telemetry, blobs, and pending work survive.
   </Step>
 </Steps>
 

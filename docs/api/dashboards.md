@@ -6,8 +6,8 @@ updated: 2026-12-19
 # Dashboards API
 
 Project dashboards are persistent, shareable views over normalized telemetry. A dashboard is a
-collection of widgets: **query** widgets run aggregation queries against the `spans` or `findings`
-view and stream results over Server-Sent Events; **search** widgets are client-side navigation
+collection of widgets: **query** widgets run aggregation queries against the `spans` view and
+stream results over Server-Sent Events; **search** widgets are client-side navigation
 controls; **system-topology** widgets render the system map. Search and topology widgets do not
 execute aggregation queries.
 
@@ -66,7 +66,7 @@ dashboard body is `{ "widgets": WidgetDefinition[] }`, at most **24** widgets
 
 | Field                     | Rules                                                                                  |
 | ------------------------- | -------------------------------------------------------------------------------------- |
-| `config.query.view`       | `spans` · `findings`                                                                   |
+| `config.query.view`       | `spans`                                                                                |
 | `config.query.shape`      | `single` · `timeseries` · `breakdown`                                                  |
 | `config.query.metric`     | Metric key valid for the view (see [query vocabulary](#query-vocabulary))              |
 | `config.query.dimensions` | 0–2 dimension keys; required for `breakdown`, forbidden for `single`                   |
@@ -122,9 +122,6 @@ only `defaultMode` is accepted. Search ignores dashboard filters and query range
     `model`, `environment`, `user`, `agent`, `status`, `trace_name`, `provider`, `workflow`,
     `tool`, `conversation`. Additional filter columns (service, span type, request/response model,
     error type, pricing source, timestamps, and more) are available in the view metadata.
-  </AccordionItem>
-  <AccordionItem label="findings view">
-    Metric: `open_findings`. Dimensions: `severity`, `category`, `queue`.
   </AccordionItem>
 </Accordion>
 
@@ -236,4 +233,4 @@ and `isGood`.
 ## Related
 
 - [Trace Read API](./traces.md) · [Telemetry Read API](./telemetry.md) · [API overview](./index.md)
-- [Explore traces](../tracing/explore.md) · [Findings API](./findings.md)
+- [Explore traces](../tracing/explore.md) · [Checks API](./checks.md)

@@ -1,310 +1,111 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../cli.js';
+import type { AuthStore } from '../auth-store.js';
 
-/** Join captured stdout chunks and parse the CLI JSON envelope. `JSON.parse`
- * yields `unknown`; each call site supplies its expected envelope type argument
- * and backs it with `toMatchObject`/equality assertions, so no `as unknown as`
- * or `never` cast masks a missing field. */
+const testAuthStore: AuthStore = {
+  configPath: () => '/tmp/provon-test-config.json',
+  read: async () => null,
+  write: async () => '/tmp/provon-test-config.json',
+  remove: async () => undefined,
+};
+
 function jsonOutput<T extends Record<string, unknown>>(chunks: string[]): T {
-  const parsed: unknown = JSON.parse(chunks.join(''));
-  return parsed as T;
+  return JSON.parse(chunks.join('')) as T;
 }
 
-describe('provon check commands', () => {
-  it('checks a Provon span source without API authentication', async () => {
-    const tempDir = await mkdtemp(join(tmpdir(), 'provon-check-source-'));
-    const tracePath = join(tempDir, 'spans.jsonl');
-    try {
-      await writeFile(
-        tracePath,
-        checkSourceSpans('runtime-error')
-          .map((span) => JSON.stringify(span))
-          .join('\n'),
-      );
-      const chunks: string[] = [];
-      const code = await runCli(['check', tracePath, '--mode', 'rule-signals'], {
+function recordRequests(
+  requests: Request[],
+  respond: (request: Request, body: unknown) => Response | Promise<Response>,
+): typeof fetch {
+  return async (input, init) => {
+    const request = new Request(input, init);
+    requests.push(request.clone());
+    const text = await request.clone().text();
+    const body = text ? (JSON.parse(text) as unknown) : undefined;
+    return respond(request, body);
+  };
+}
+
+describe('provon check command', () => {
+  it('prints the project check context for agent self-checks', async () => {
+    const requests: Request[] = [];
+    const chunks: string[] = [];
+    const code = await runCli(
+      ['--api-key', 'sk_cli', '--project', 'project_1', 'check', 'context'],
+      {
         env: {},
+        authStore: testAuthStore,
+        fetch: recordRequests(requests, () =>
+          Response.json({
+            rules: [{ key: 'file-naming', status: 'enabled' }],
+            context:
+              'Project check rules (apply the rules that fit your current task):\n- Code file naming',
+            skill: '---\nname: provon-checks\n---\n# Project check rules',
+          }),
+        ),
         stdout: (chunk) => chunks.push(chunk),
         stderr: () => undefined,
-      });
+      },
+    );
 
-      expect(code).toBe(0);
-      const output = jsonOutput<{
-        data: {
-          status: string;
-          capability: {
-            profile: string;
-            outputKind: string;
-            semanticReview: boolean;
-            causalAdjudication: boolean;
-            rootCauseSelection: boolean;
-          };
-          source: { inputFormat: string };
-          summary: { findingCount: number; spanCount: number; leadQueueCount: number };
-          funnel: {
-            profile: string;
-            publication: { publishedCount: number };
-            review?: { reviewedCount: number };
-          };
-          findings: Array<{ categoryKey: string }>;
-        };
-      }>(chunks).data;
-      expect(output).toMatchObject({
-        status: 'completed',
-        capability: {
-          profile: 'rule-signals',
-          outputKind: 'signals',
-          semanticReview: false,
-          causalAdjudication: true,
-          rootCauseSelection: false,
-        },
-        source: { inputFormat: 'provon-spans' },
-        summary: { spanCount: 2 },
-      });
-      expect(output.summary.findingCount).toBeGreaterThan(0);
-      // Rule-signals performs no semantic model review: the whole review layer is absent.
-      expect(output.funnel.review).toBeUndefined();
-      expect(output.funnel.publication.publishedCount).toBeGreaterThan(0);
-      expect(output.findings).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            categoryKey: 'runtime-interruption',
-          }),
-        ]),
-      );
-    } finally {
-      await rm(tempDir, { recursive: true, force: true });
-    }
+    expect(code).toBe(0);
+    expect(requests).toHaveLength(1);
+    expect(new URL(requests[0]!.url).pathname).toBe('/v1/projects/project_1/checks/context');
+    const output = jsonOutput<{
+      data: { format: string; text: string; rules: Array<{ key: string }> };
+    }>(chunks).data;
+    expect(output.format).toBe('context');
+    expect(output.text).toContain('Project check rules');
+    expect(output.rules).toEqual([{ key: 'file-naming', status: 'enabled' }]);
   });
 
-  it('applies CLI thresholds and exposes withheld assessments', async () => {
-    const tempDir = await mkdtemp(join(tmpdir(), 'provon-check-threshold-'));
-    const tracePath = join(tempDir, 'spans.jsonl');
-    try {
-      await writeFile(
-        tracePath,
-        checkSourceSpans('runtime-error')
-          .map((span) => JSON.stringify(span))
-          .join('\n'),
-      );
-      const chunks: string[] = [];
-      const code = await runCli(
-        [
-          'check',
-          tracePath,
-          '--mode',
-          'rule-signals',
-          '--min-score',
-          '0.9',
-          '--include-assessments',
-        ],
-        { env: {}, stdout: (chunk) => chunks.push(chunk), stderr: () => undefined },
-      );
+  it('renders the skill document when requested', async () => {
+    const chunks: string[] = [];
+    const code = await runCli(
+      ['--api-key', 'sk_cli', '--project', 'project_1', 'check', 'context', '--format', 'skill'],
+      {
+        env: {},
+        authStore: testAuthStore,
+        fetch: recordRequests([], () =>
+          Response.json({ rules: [], context: null, skill: '---\nname: provon-checks\n---' }),
+        ),
+        stdout: (chunk) => chunks.push(chunk),
+        stderr: () => undefined,
+      },
+    );
 
-      expect(code).toBe(0);
-      const output = jsonOutput<{
-        data: {
-          summary: { findingCount: number };
-          signalAssessments: Array<{ decision: { status: string; reason?: string } }>;
-        };
-      }>(chunks).data;
-      expect(output.summary.findingCount).toBe(0);
-      expect(output.signalAssessments).toContainEqual(
-        expect.objectContaining({
-          decision: { status: 'withheld', reason: 'score_below_min' },
-        }),
-      );
-    } finally {
-      await rm(tempDir, { recursive: true, force: true });
-    }
+    expect(code).toBe(0);
+    expect(jsonOutput<{ data: { format: string; text: string } }>(chunks).data).toMatchObject({
+      format: 'skill',
+      text: '---\nname: provon-checks\n---',
+    });
   });
 
-  it('finalizes source-based check with a response from the current Agent model', async () => {
-    const tempDir = await mkdtemp(join(tmpdir(), 'provon-check-agent-'));
-    const tracePath = join(tempDir, 'spans.jsonl');
-    const responsePath = join(tempDir, 'review.json');
-    try {
-      await writeFile(
-        tracePath,
-        checkSourceSpans('missing-verification')
-          .map((span) => JSON.stringify(span))
-          .join('\n'),
-      );
-      const firstChunks: string[] = [];
-      const firstCode = await runCli(
-        ['check', tracePath, '--mode', 'reviewed-check', '--rule', 'tool-correctness'],
-        {
-          env: {},
-          stdout: (chunk) => firstChunks.push(chunk),
-          stderr: () => undefined,
-        },
-      );
-      expect(firstCode).toBe(0);
-      const first = jsonOutput<{
-        data: {
-          status: string;
-          capability: { profile: string; outputKind: string; semanticReview: boolean };
-          reviewQueue: Array<{
-            conversationId: string;
-            facts: Array<{ factId: string }>;
-            signals: Array<{ signalId: string }>;
-            signalEvidenceLinks: Array<{ signalId: string; factId: string }>;
-          }>;
-        };
-      }>(firstChunks).data;
-      expect(first.status).toBe('needs_review');
-      expect(first.capability).toMatchObject({
-        profile: 'reviewed-check',
-        outputKind: 'check',
-        semanticReview: true,
-      });
-      const request = first.reviewQueue[0]!;
-      const signal = request.signals[0]!;
-      const supportingFactIds = request.signalEvidenceLinks
-        .filter((link) => link.signalId === signal.signalId)
-        .map((link) => link.factId);
-      expect(supportingFactIds.length).toBeGreaterThan(0);
-      await writeFile(
-        responsePath,
-        JSON.stringify({
-          conversationId: request.conversationId,
-          output_text: JSON.stringify({
-            verdicts: [
-              {
-                signalId: signal.signalId,
-                disposition: 'confirmed',
-                supportingFactIds,
-                contradictingFactIds: [],
-                causalRole: 'root_cause',
-                parentSignalId: null,
-                findingStatement: 'The required verification step was not completed.',
-                caseAssessment: 'supported_issue_present',
-                missingFactIds: [],
-                normalExplanation: null,
-                normalExplanationRuledOut: true,
-                evidenceSufficiency: 'sufficient',
-              },
-            ],
-          }),
+  it('reads credentials from the task trace config for dispatched tasks', async () => {
+    const requests: Request[] = [];
+    const code = await runCli(['check', 'context'], {
+      env: {
+        PROVON_TASK_TRACE_CONFIG: JSON.stringify({
+          project_id: 'project_task',
+          api_key: 'sk_task',
+          api_url: 'https://api.example.test',
+          guard_fail_mode: 'open',
+          memory_mode: 'inject',
         }),
-      );
+      },
+      authStore: testAuthStore,
+      fetch: recordRequests(requests, () =>
+        Response.json({ rules: [], context: null, skill: null }),
+      ),
+      stdout: () => undefined,
+      stderr: () => undefined,
+    });
 
-      const finalChunks: string[] = [];
-      const finalCode = await runCli(
-        [
-          'check',
-          tracePath,
-          '--mode',
-          'reviewed-check',
-          '--rule',
-          'tool-correctness',
-          '--review-response',
-          responsePath,
-        ],
-        {
-          env: {},
-          stdout: (chunk) => finalChunks.push(chunk),
-          stderr: () => undefined,
-        },
-      );
-      expect(finalCode).toBe(0);
-      const final = jsonOutput<{
-        data: {
-          status: string;
-          findings: Array<{ categoryKey: string }>;
-          reviewQueue: unknown[];
-        };
-      }>(finalChunks).data;
-      expect(final.status).toBe('completed');
-      expect(final.reviewQueue).toEqual([]);
-      expect(final.findings.length).toBeGreaterThan(0);
-    } finally {
-      await rm(tempDir, { recursive: true, force: true });
-    }
+    expect(code).toBe(0);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url).toBe(
+      'https://api.example.test/v1/projects/project_task/checks/context',
+    );
+    expect(requests[0]!.headers.get('authorization')).toBe('Bearer sk_task');
   });
 });
-
-function checkSourceSpans(
-  scenario: 'runtime-error' | 'missing-verification',
-): Array<Record<string, unknown>> {
-  const traceId = `trace-${scenario}`;
-  const conversationId = `conversation-${scenario}`;
-  const root = {
-    trace_id: traceId,
-    span_id: 'root-input',
-    name: 'agent request',
-    start_ms: 1_000,
-    end_ms: 1_010,
-    status: scenario === 'runtime-error' ? 'ERROR' : 'OK',
-    attributes: {
-      'gen_ai.operation.name': 'chat',
-      'gen_ai.conversation.id': conversationId,
-      'gen_ai.input.messages': [
-        {
-          role: 'user',
-          content:
-            scenario === 'runtime-error'
-              ? 'Read the configuration file.'
-              : 'Apply the fix. You must verify and test before finishing.',
-        },
-      ],
-    },
-  };
-  const tool =
-    scenario === 'runtime-error'
-      ? {
-          trace_id: traceId,
-          span_id: 'tool-error',
-          parent_span_id: 'root-input',
-          name: 'read_file',
-          start_ms: 1_020,
-          end_ms: 1_030,
-          status: 'ERROR',
-          attributes: {
-            'gen_ai.operation.name': 'execute_tool',
-            'gen_ai.conversation.id': conversationId,
-            'gen_ai.tool.name': 'read_file',
-            'gen_ai.tool.call.arguments': { path: '/missing/config.json' },
-            'gen_ai.tool.call.result': 'ENOENT: file not found',
-            'error.type': 'ENOENT',
-          },
-        }
-      : {
-          trace_id: traceId,
-          span_id: 'apply-patch',
-          parent_span_id: 'root-input',
-          name: 'apply_patch',
-          start_ms: 1_020,
-          end_ms: 1_030,
-          status: 'OK',
-          attributes: {
-            'gen_ai.operation.name': 'execute_tool',
-            'gen_ai.conversation.id': conversationId,
-            'gen_ai.tool.name': 'apply_patch',
-            'gen_ai.tool.call.arguments': { patch: '*** Update File: src/app.ts' },
-            'gen_ai.tool.call.result': 'Patch applied',
-          },
-        };
-  if (scenario === 'runtime-error') return [root, tool];
-  return [
-    root,
-    tool,
-    {
-      trace_id: traceId,
-      span_id: 'final-answer',
-      parent_span_id: 'root-input',
-      name: 'agent response',
-      start_ms: 1_040,
-      end_ms: 1_050,
-      status: 'OK',
-      attributes: {
-        'gen_ai.operation.name': 'chat',
-        'gen_ai.conversation.id': conversationId,
-        'gen_ai.output.messages': [{ role: 'assistant', content: 'Done, I applied the fix.' }],
-      },
-    },
-  ];
-}

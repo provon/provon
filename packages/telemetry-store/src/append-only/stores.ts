@@ -154,6 +154,14 @@ class AppendOnlyTraceStore implements TraceStore {
     return (await this.reader(projectId)).listTraceSpansForTraceIds(projectId, traceIds, opts);
   }
 
+  async listTaskRunSpans(
+    projectId: string,
+    taskRunId: string,
+    opts: BudgetedTraceReadOptions,
+  ): Promise<BudgetedSpanResult> {
+    return (await this.reader(projectId)).listTaskRunSpans(projectId, taskRunId, opts);
+  }
+
   async listTraceSpansByKeys(
     projectId: string,
     keys: Parameters<TraceStore['listTraceSpansByKeys']>[1],

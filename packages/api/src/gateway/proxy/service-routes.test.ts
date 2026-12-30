@@ -425,6 +425,12 @@ describe('createGatewayServiceRoutes', () => {
       object: 'list',
       data: [
         {
+          id: 'auto',
+          object: 'model',
+          created: 0,
+          owned_by: 'provon',
+        },
+        {
           id: 'custom-provider/model-a',
           object: 'model',
           created: 0,

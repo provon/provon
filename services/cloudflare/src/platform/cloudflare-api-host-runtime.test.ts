@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GatewayRuntimeBinding } from '@provon/api/gateway/runtime/internal-api';
-import {
-  createCloudflareApiHostRuntime,
-  type ChecksCoordinatorNamespace,
-} from './cloudflare-api-host-runtime.js';
+import { createCloudflareApiHostRuntime } from './cloudflare-api-host-runtime.js';
 import { createWorkerAuthResolver } from './runtime-adapters.js';
 
 const telemetryBackend = {
@@ -43,16 +40,6 @@ describe('createCloudflareApiHostRuntime binding guards', () => {
           PROVON_GATEWAY_RUNTIME: {
             fetch: async () => new Response(),
           } satisfies GatewayRuntimeBinding,
-          PROVON_CHECKS_COORDINATOR: {
-            getByName: () => ({
-              schedule: async () => ({ scheduled: true }),
-              status: async () => null,
-              claim: async () => ({ state: 'busy' }),
-              renew: async () => true,
-              complete: async () => undefined,
-              fail: async () => ({ retrying: false, delaySeconds: 0 }),
-            }),
-          } satisfies ChecksCoordinatorNamespace,
         },
         { telemetryBackend, requireControlBindings: true },
       ),
@@ -86,16 +73,6 @@ function fullControlEnv() {
     PROVON_GATEWAY_RUNTIME: {
       fetch: async () => new Response(),
     } satisfies GatewayRuntimeBinding,
-    PROVON_CHECKS_COORDINATOR: {
-      getByName: () => ({
-        schedule: async () => ({ scheduled: true }),
-        status: async () => null,
-        claim: async () => ({ state: 'busy' }),
-        renew: async () => true,
-        complete: async () => undefined,
-        fail: async () => ({ retrying: false, delaySeconds: 0 }),
-      }),
-    } satisfies ChecksCoordinatorNamespace,
   };
 }
 

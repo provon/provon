@@ -99,56 +99,6 @@ const traceFilterProperties: Record<string, unknown> = {
   ),
 };
 
-const findingFilterProperties: Record<string, unknown> = {
-  query: {
-    type: 'string',
-    maxLength: 200,
-    description: 'Search Finding titles, summaries, root causes, and suggested fixes.',
-  },
-  severities: {
-    type: 'array',
-    items: { type: 'string', enum: ['critical', 'high', 'medium', 'low', 'info'] },
-    uniqueItems: true,
-  },
-  trackers: {
-    type: 'array',
-    description: 'Issue tracker that owns the repair; "none" selects Findings not handed off.',
-    items: { type: 'string', enum: ['github', 'gitlab', 'linear', 'jira', 'none'] },
-    uniqueItems: true,
-  },
-  review_status: { type: 'string', enum: ['unreviewed', 'confirmed', 'dismissed'] },
-  resolution_status: {
-    type: 'string',
-    enum: ['unresolved', 'awaiting_verification', 'resolved', 'regressed'],
-  },
-  queue: {
-    type: 'string',
-    enum: ['active', 'resolved', 'ignored'],
-    description: 'Workbench review queue the Finding currently belongs to.',
-  },
-  stages: {
-    type: 'array',
-    description: 'Agent-loop stage where the defect surfaced.',
-    items: {
-      type: 'string',
-      enum: ['understanding', 'planning', 'execution', 'verification', 'final-answer', 'runtime'],
-    },
-    uniqueItems: true,
-  },
-  min_score: { type: 'number', minimum: 0, maximum: 1 },
-  min_confidence: { type: 'number', minimum: 0, maximum: 1 },
-  last_seen_after: {
-    type: 'integer',
-    minimum: 0,
-    description: 'Epoch milliseconds; only Findings last seen at or after this time.',
-  },
-  last_seen_before: {
-    type: 'integer',
-    minimum: 0,
-    description: 'Epoch milliseconds; only Findings last seen before this time.',
-  },
-};
-
 const previewNote = 'List previews are capped; use get_span for full span input and output.';
 
 export const SEARCH_TRACES_TOOL: ProvonToolDefinition = {
@@ -438,27 +388,6 @@ export const GET_OBSERVED_USER_TOOL: ProvonToolDefinition = {
   } as JsonSchemaType,
 };
 
-export const GET_FINDING_STATS_TOOL: ProvonToolDefinition = {
-  name: 'get_finding_stats',
-  title: 'Get Finding stats',
-  description:
-    'Return bucketed Finding volume (total and high-severity) for a time window, using the same ' +
-    'filters as list_findings. Read-only.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      ...findingFilterProperties,
-      range: {
-        type: 'string',
-        description:
-          'Relative window such as 1h, 24h, or 7d, or an absolute "<startMs>-<endMs>" window.',
-        default: '7d',
-      },
-    },
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
 export const GET_GUARDRAIL_STATS_TOOL: ProvonToolDefinition = {
   name: 'get_guardrail_stats',
   title: 'Get guardrail stats',
@@ -541,62 +470,12 @@ export const GET_SPANS_TOOL: ProvonToolDefinition = {
   } as JsonSchemaType,
 };
 
-export const LIST_FINDINGS_TOOL: ProvonToolDefinition = {
-  name: 'list_findings',
-  title: 'List Findings',
-  description:
-    'List and search current check Findings in this project, including stage and repair ' +
-    'handoff/work-item state. Pass the returned nextCursor to continue when present. Read-only.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      ...findingFilterProperties,
-      limit: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
-      cursor: {
-        type: 'string',
-        minLength: 1,
-        description: 'Opaque pagination cursor from a previous list_findings result.',
-      },
-    },
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
-export const GET_FINDING_TOOL: ProvonToolDefinition = {
-  name: 'get_finding',
-  title: 'Get Finding',
-  description:
-    'Return one check Finding with its evidence, conversation occurrence history, review ' +
-    'history, causal relations, and repair handoff/work-item state. Read-only.',
-  inputSchema: {
-    type: 'object',
-    properties: { finding_id: { type: 'string', minLength: 1 } },
-    required: ['finding_id'],
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
-export const GET_FINDING_COUNTS_TOOL: ProvonToolDefinition = {
-  name: 'get_finding_counts',
-  title: 'Get Finding counts',
-  description:
-    'Return Finding facet counts by queue, severity, stage, and tracker for the same filters as ' +
-    'list_findings. Read-only.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      ...findingFilterProperties,
-    },
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
 export const LIST_CHECK_RULES_TOOL: ProvonToolDefinition = {
   name: 'list_check_rules',
   title: 'List check rules',
   description:
-    'List the project check rule catalog with enabled state and covered category keys. ' +
-    'Set include_details to return thresholds, keywords, and review configuration. Read-only.',
+    'List the project check rules with enabled state. Set include_details to return each rule ' +
+    'configuration. Read-only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -606,6 +485,19 @@ export const LIST_CHECK_RULES_TOOL: ProvonToolDefinition = {
         description: 'Include each rule configuration. Defaults to false.',
       },
     },
+    additionalProperties: false,
+  } as JsonSchemaType,
+};
+
+export const GET_CHECK_CONTEXT_TOOL: ProvonToolDefinition = {
+  name: 'get_check_context',
+  title: 'Get check context',
+  description:
+    "Return the project's enabled check rules rendered as session context and as a Markdown " +
+    'skill document. Apply the rules that fit your current task. Read-only.',
+  inputSchema: {
+    type: 'object',
+    properties: {},
     additionalProperties: false,
   } as JsonSchemaType,
 };
@@ -629,160 +521,6 @@ export const GET_GUARDRAILS_TOOL: ProvonToolDefinition = {
   } as JsonSchemaType,
 };
 
-export const REVIEW_FINDING_TOOL: ProvonToolDefinition = {
-  name: 'review_finding',
-  title: 'Review Finding',
-  description:
-    'Confirm or dismiss one Finding. Dismissing requires a dismissal_reason. Requires a key with ' +
-    'checks:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
-  readOnly: false,
-  destructive: true,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      finding_id: { type: 'string', minLength: 1 },
-      review_status: { type: 'string', enum: ['confirmed', 'dismissed'] },
-      dismissal_reason: {
-        type: 'string',
-        enum: ['false_positive', 'duplicate', 'accepted_risk', 'not_actionable', 'other'],
-        description: 'Required when review_status is dismissed.',
-      },
-    },
-    required: ['finding_id', 'review_status'],
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
-export const RESOLVE_FINDING_TOOL: ProvonToolDefinition = {
-  name: 'resolve_finding',
-  title: 'Resolve Finding',
-  description:
-    'Mark one Finding resolved or unresolved. Requires a key with checks:write; only ' +
-    'registered when PROVON_MCP_ENABLE_WRITES is enabled.',
-  readOnly: false,
-  destructive: true,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      finding_id: { type: 'string', minLength: 1 },
-      resolution_status: { type: 'string', enum: ['resolved', 'unresolved'] },
-    },
-    required: ['finding_id', 'resolution_status'],
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
-export const HANDOFF_FINDING_TOOL: ProvonToolDefinition = {
-  name: 'handoff_finding',
-  title: 'Hand off Finding',
-  description:
-    'Create an issue-tracker work item for one Finding. Requires a configured connector and a ' +
-    'key with checks:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
-  readOnly: false,
-  destructive: false,
-  openWorld: true,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      finding_id: { type: 'string', minLength: 1 },
-      provider: { type: 'string', enum: ['github', 'gitlab', 'linear', 'jira'] },
-      destination: {
-        type: 'object',
-        description: 'Tracker destination fields, for example {"owner":"acme","repo":"app"}.',
-        additionalProperties: { type: 'string' },
-      },
-    },
-    required: ['finding_id', 'provider'],
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
-export const SYNC_FINDING_WORK_ITEM_TOOL: ProvonToolDefinition = {
-  name: 'sync_finding_work_item',
-  title: 'Sync Finding work item',
-  description:
-    'Refresh the external work item state for one Finding. Requires a key with checks:write; ' +
-    'only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
-  readOnly: false,
-  destructive: false,
-  openWorld: true,
-  idempotent: true,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      finding_id: { type: 'string', minLength: 1 },
-      work_item_id: { type: 'string', minLength: 1 },
-    },
-    required: ['finding_id', 'work_item_id'],
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
-export const RUN_CONVERSATION_CHECK_TOOL: ProvonToolDefinition = {
-  name: 'run_conversation_check',
-  title: 'Run conversation check',
-  description:
-    'Enqueue an on-demand check run for one conversation. Requires a key with ' +
-    'checks:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
-  readOnly: false,
-  destructive: false,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      conversation_id: { type: 'string', minLength: 1 },
-      last_activity_at: {
-        type: 'integer',
-        minimum: 0,
-        description: 'Epoch milliseconds of the conversation activity to check.',
-      },
-      trace_ids: {
-        type: 'array',
-        description: 'Optional explicit trace ids for the run.',
-        items: { type: 'string', minLength: 1 },
-        uniqueItems: true,
-      },
-    },
-    required: ['conversation_id', 'last_activity_at'],
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
-export const REQUEST_RULE_BACKFILL_TOOL: ProvonToolDefinition = {
-  name: 'request_rule_backfill',
-  title: 'Request rule backfill',
-  description:
-    'Enqueue a historical backfill for one check rule. Requires a key with ' +
-    'checks:write; only registered when PROVON_MCP_ENABLE_WRITES is enabled.',
-  readOnly: false,
-  destructive: false,
-  idempotent: true,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      rule_id: { type: 'string', minLength: 1 },
-      start_ms: { type: 'integer', minimum: 0 },
-      end_ms: { type: 'integer', minimum: 0 },
-      max_conversations: { type: 'integer', minimum: 1, maximum: 100_000 },
-      idempotency_key: {
-        type: 'string',
-        minLength: 1,
-        description: 'Optional idempotency key sent with the backfill request.',
-      },
-    },
-    required: ['rule_id', 'start_ms', 'end_ms'],
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
-export const PROVON_WRITE_TOOLS: readonly ProvonToolDefinition[] = [
-  REVIEW_FINDING_TOOL,
-  RESOLVE_FINDING_TOOL,
-  HANDOFF_FINDING_TOOL,
-  SYNC_FINDING_WORK_ITEM_TOOL,
-  RUN_CONVERSATION_CHECK_TOOL,
-  REQUEST_RULE_BACKFILL_TOOL,
-];
-
 export const PROVON_TOOLS: readonly ProvonToolDefinition[] = [
   SEARCH_TRACES_TOOL,
   GET_TRACE_TOOL,
@@ -795,11 +533,8 @@ export const PROVON_TOOLS: readonly ProvonToolDefinition[] = [
   LIST_OBSERVED_USERS_TOOL,
   GET_OBSERVED_USER_TOOL,
   GET_SPANS_TOOL,
-  LIST_FINDINGS_TOOL,
-  GET_FINDING_TOOL,
-  GET_FINDING_COUNTS_TOOL,
-  GET_FINDING_STATS_TOOL,
   LIST_CHECK_RULES_TOOL,
+  GET_CHECK_CONTEXT_TOOL,
   GET_GUARDRAILS_TOOL,
   GET_GUARDRAIL_STATS_TOOL,
   GET_PROJECT_TOOL,

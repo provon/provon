@@ -52,10 +52,10 @@
   },
   "dependencies": {
     "@provon/agent-catalog": "workspace:*",
+    "@provon/inbox": "workspace:*",
     "@provon/tasks": "workspace:*",
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
-    "@provon/connectors": "workspace:*",
     "@provon/checks": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/guardrails": "workspace:*",

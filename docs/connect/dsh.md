@@ -36,8 +36,8 @@ Only the bundle can deny with full conversation context and record complete turn
 
 ## Prerequisites
 
-- Project key with `telemetry:ingest` and `guard:invoke` (default key includes both).
-- DeepSeek Harness `0.2.x`; the bundle declares `engines.dsh` (`>=0.2.0 <0.3.0`) and is rejected by incompatible hosts.
+- Project key with `telemetry:ingest`, `guard:invoke`, and `memory:read` (default key includes them; `/provon remember` also needs `memory:write`).
+- DeepSeek Harness `0.3.x` or `0.4.x`; the bundle declares `engines.dsh` (`>=0.3.0 <0.4.0 || >=0.4.0-rc.2 <0.5.0`) and is rejected by incompatible hosts.
 - Install into the profile you actually run (`web`, `desktop`, `headless`, …).
 - Project discovery uses `GET /v1/projects` and needs `workspace:read`. A key without it still guards and traces; set `projectId` for trace links or use a default key.
 

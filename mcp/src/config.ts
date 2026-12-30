@@ -8,8 +8,6 @@ export interface ProvonMcpConfig {
   /** Explicit project id; null means discover the key's single project. */
   readonly projectId: string | null;
   readonly timeoutMs: number;
-  /** Expose the optional write tools. Defaults to false (read-only server). */
-  readonly writesEnabled: boolean;
 }
 
 export class ProvonMcpConfigError extends Error {
@@ -27,7 +25,6 @@ export function readProvonMcpConfig(
     apiKey: requiredValue(env['PROVON_API_KEY'], 'PROVON_API_KEY'),
     projectId: optionalValue(env['PROVON_PROJECT_ID']),
     timeoutMs: optionalPositiveInteger(env['PROVON_MCP_TIMEOUT_MS']) ?? DEFAULT_TIMEOUT_MS,
-    writesEnabled: optionalBoolean(env['PROVON_MCP_ENABLE_WRITES']),
   };
 }
 
@@ -72,9 +69,4 @@ function optionalPositiveInteger(value: string | undefined): number | undefined 
     throw new ProvonMcpConfigError('PROVON_MCP_TIMEOUT_MS must be a positive integer.');
   }
   return parsed;
-}
-
-function optionalBoolean(value: string | undefined): boolean {
-  const normalized = value?.trim().toLowerCase();
-  return normalized === '1' || normalized === 'true' || normalized === 'yes';
 }

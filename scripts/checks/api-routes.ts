@@ -40,7 +40,7 @@ const forbiddenPaths = [
     pattern: /^\/v1\/projects\/:projectId\/discovery(?:\/|$)/,
   },
   {
-    label: 'synchronous Finding discovery must use the discover command',
+    label: 'synchronous check discovery must use the discover command',
     pattern: /\/checks\/discovery-runs(?:\/|$)/,
   },
   {

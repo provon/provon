@@ -272,6 +272,91 @@ export class DuckDBTraceStore implements TraceStore {
     return budgetedSpans(rows, maxSpans, spanFromRow);
   }
 
+  async listTaskRunSpans(
+    projectId: string,
+    taskRunId: string,
+    opts: BudgetedTraceReadOptions,
+  ): Promise<BudgetedSpanResult> {
+    const maxSpans = Math.max(0, Math.floor(opts.budget.maxSpans));
+    const normalizedRunId = taskRunId.trim();
+    if (maxSpans === 0) return { spans: [], truncated: false };
+    if (!normalizedRunId) return { spans: [], truncated: false };
+    const fetchLimit = sql`LIMIT ${maxSpans + 1}`;
+    const spanOrder = sql`ORDER BY s.start_ms ASC, s.span_id ASC`;
+    const eventDateRange = opts.range
+      ? eventDateRangeFromMs(opts.range.startMs, opts.range.endMs)
+      : undefined;
+    const rangeFilter = spanReadRangeFilter('s', opts.range, eventDateRange);
+    const taskRunFilter = sql`WHERE s.task_run_id = ${normalizedRunId}`;
+
+    if (this.tableShape === 'append-only') {
+      const ctes = telemetryWithClause([
+        dedupedSpansCte({
+          table: this.table,
+          projectId,
+          taskRunIds: [normalizedRunId],
+          ...(eventDateRange ? { eventDateRange } : {}),
+        }),
+      ]);
+      if (opts.payloadTier === 'outline') {
+        const { rows } = await this.exec<SpanOutlineRow>(
+          sql`
+            ${ctes}
+            SELECT ${outlineSpanColumns(sql`s`)}
+            FROM ${DEDUPED_SPANS_TABLE} AS s
+            ${taskRunFilter}
+            ${rangeFilter}
+            ${spanOrder}
+            ${fetchLimit}
+          `,
+          opts,
+        );
+        return budgetedSpans(rows, maxSpans, spanFromOutlineRow);
+      }
+      const { rows } = await this.exec<SpanRow>(
+        sql`
+          ${ctes}
+          SELECT ${fullSpanColumns(sql`s`)}
+          FROM ${DEDUPED_SPANS_TABLE} AS s
+          ${taskRunFilter}
+          ${rangeFilter}
+          ${spanOrder}
+          ${fetchLimit}
+        `,
+        opts,
+      );
+      return budgetedSpans(rows, maxSpans, spanFromRow);
+    }
+
+    if (opts.payloadTier === 'outline') {
+      const { rows } = await this.exec<SpanOutlineRow>(
+        sql`
+          SELECT ${outlineSpanColumns(sql`s`)}
+          FROM ${this.table} AS s
+          WHERE s.project_id = ${projectId} AND s.task_run_id = ${normalizedRunId}
+          ${rangeFilter}
+          ${spanOrder}
+          ${fetchLimit}
+        `,
+        opts,
+      );
+      return budgetedSpans(rows, maxSpans, spanFromOutlineRow);
+    }
+
+    const { rows } = await this.exec<SpanRow>(
+      sql`
+        SELECT ${fullSpanColumns(sql`s`)}
+        FROM ${this.table} AS s
+        WHERE s.project_id = ${projectId} AND s.task_run_id = ${normalizedRunId}
+        ${rangeFilter}
+        ${spanOrder}
+        ${fetchLimit}
+      `,
+      opts,
+    );
+    return budgetedSpans(rows, maxSpans, spanFromRow);
+  }
+
   async listTraceSpansByKeys(
     projectId: string,
     keys: readonly TraceSpanKey[],

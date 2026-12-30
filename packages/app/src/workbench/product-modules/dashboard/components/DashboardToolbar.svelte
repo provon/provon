@@ -332,7 +332,7 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
 </script>
 
 <!--
-  Borderless console toolbar shared with the Sessions/Findings consoles:
+  Borderless console toolbar shared with the Sessions console:
   horizontal dashboard tabs lead the left cluster, the time-range select pins
   the front of the right action cluster, ghost icon actions + primary CTA
   follow, and operational actions fold into an overflow menu below `lg`.
@@ -815,7 +815,7 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
             <ChartColumn class="mt-0.5 size-4 text-muted-foreground" />
             <span class="flex min-w-0 flex-col gap-0.5">
               <span class="whitespace-nowrap font-medium text-foreground">Chart or table</span>
-              <span class="text-caption text-muted-foreground">Summarize spans or findings.</span>
+              <span class="text-caption text-muted-foreground">Summarize spans.</span>
             </span>
           </DropdownMenu.Item>
           <DropdownMenu.Item class="items-start gap-2.5 py-2" onclick={() => onAddWidget('search')}>

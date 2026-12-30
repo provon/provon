@@ -230,13 +230,13 @@ describe('DrizzleTaskStore', () => {
       projectId,
       runner.id,
       run.id,
-      { session_id: 'sess-9' },
+      { agent_session_id: 'sess-9' },
       4_000,
     );
     expect(completed).toMatchObject({
       status: 'completed',
       completed_at: 4_000,
-      result: { session_id: 'sess-9' },
+      result: { agent_session_id: 'sess-9' },
     });
     expect((await store.getTask(projectId, task.id))?.stage).toBe('review');
     expect(
@@ -244,6 +244,106 @@ describe('DrizzleTaskStore', () => {
         { seq: 4, kind: 'text', payload: { text: 'late' }, now: 4_100 },
       ]),
     ).toBe(0);
+  });
+
+  it('persists the run session id from messages and settlement checkpoints and cascades on project delete', async () => {
+    const runner = await registerRunner(1_000);
+    const { task, run } = await createTask(runner.id, 2_000);
+    await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
+    await store.markRunRunning(projectId, runner.id, run.id, 3_500);
+
+    await store.appendMessages(projectId, runner.id, run.id, [
+      { seq: 1, kind: 'session', payload: { cwd: '/workspace/project' }, now: 3_550 },
+      {
+        seq: 2,
+        kind: 'session',
+        payload: { cwd: '/workspace/project', agent_session_id: 'sess-live' },
+        now: 3_560,
+      },
+    ]);
+    expect((await store.getRun(projectId, run.id))?.agent_session_id).toBe('sess-live');
+
+    await store.requestTaskCancel(projectId, task.id, 3_700);
+    const cancelled = await store.failRun(
+      projectId,
+      runner.id,
+      run.id,
+      'agent_error',
+      'stopped after cancel request',
+      3_800,
+      { agent_session_id: 'sess-live' },
+    );
+    expect(cancelled?.status).toBe('cancelled');
+    expect(cancelled?.agent_session_id).toBe('sess-live');
+    expect(cancelled?.result?.['agent_session_id']).toBe('sess-live');
+
+    await store.addComment({
+      projectId,
+      taskId: task.id,
+      kind: 'comment',
+      authorType: 'user',
+      authorId: 'user-1',
+      body: 'Keep a note',
+      now: 3_900,
+    });
+    const second = await store.enqueueRun({
+      projectId,
+      taskId: task.id,
+      expectedStage: 'canceled',
+      nextStage: 'planned',
+      waitNote: null,
+      comment: null,
+      run: {
+        runnerId: runner.id,
+        agent: runner.agent,
+        model: null,
+        reasoningEffort: null,
+        prompt: 'Continue',
+        resumeAgentSessionId: 'sess-live',
+      },
+      now: 4_000,
+    });
+    expect(second).not.toBeNull();
+    if (second) {
+      await store.claimNextRun({ projectId, runnerId: runner.id, now: 4_100, leaseMs: 60_000 });
+      await store.markRunRunning(projectId, runner.id, second.run.id, 4_150);
+      const asked = await store.askRunQuestion({
+        projectId,
+        runnerId: runner.id,
+        runId: second.run.id,
+        text: 'Which environment?',
+        result: { agent_session_id: 'sess-question' },
+        now: 4_200,
+      });
+      expect(asked?.run.agent_session_id).toBe('sess-question');
+    }
+
+    await client.execute('PRAGMA foreign_keys = ON');
+    for (const table of [
+      'agent_tasks',
+      'agent_task_runs',
+      'agent_task_messages',
+      'agent_task_comments',
+      'agent_task_questions',
+      'task_runners',
+    ]) {
+      const seeded = await client.execute(`SELECT count(*) AS count FROM ${table}`);
+      expect(Number(seeded.rows[0]?.['count'])).toBeGreaterThan(0);
+    }
+    const beforeDelete = await client.execute('SELECT count(*) AS count FROM agent_tasks');
+    expect(Number(beforeDelete.rows[0]?.['count'])).toBe(1);
+    await client.execute("DELETE FROM projects WHERE id = 'project-1'");
+    for (const table of [
+      'agent_tasks',
+      'agent_task_runs',
+      'agent_task_messages',
+      'agent_task_comments',
+      'agent_task_questions',
+      'task_runners',
+    ]) {
+      const result = await client.execute(`SELECT count(*) AS count FROM ${table}`);
+      expect(Number(result.rows[0]?.['count'])).toBe(0);
+    }
   });
 
   it('records follow-up runs with the team thread and moves through review and acceptance', async () => {
@@ -380,7 +480,7 @@ describe('DrizzleTaskStore', () => {
       text: 'Which timezone should I reproduce with?',
       run_id: run.id,
     });
-    expect(asked?.task.stage).toBe('needs_you');
+    expect(asked?.task.stage).toBe('needs_input');
     expect((await store.listOpenQuestions(projectId, [task.id])).map((q) => q.id)).toEqual([
       asked!.question.id,
     ]);
@@ -469,7 +569,7 @@ describe('DrizzleTaskStore', () => {
     ).toBeNull();
   });
 
-  it('leaves the answer unrecorded when the task leaves needs_you before the answer lands', async () => {
+  it('leaves the answer unrecorded when the task leaves needs_input before the answer lands', async () => {
     const runner = await registerRunner(1_000);
     const { task, run } = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
@@ -708,27 +808,5 @@ describe('DrizzleTaskStore', () => {
     expect(queued.map((task) => task.id)).toEqual([second.task.id]);
     const all = await store.listTasks(projectId);
     expect(all.map((task) => task.id).sort()).toEqual([first.task.id, second.task.id].sort());
-  });
-
-  it('stores attention notification preferences per project member', async () => {
-    await client.execute(
-      `INSERT INTO users (id, email, created_at, updated_at) VALUES ('user-1', 'a@example.test', 1, 1)`,
-    );
-    expect(await store.getAttentionNotificationPreferences(projectId, 'user-1')).toBeNull();
-    const preferences = {
-      scope: 'project' as const,
-      kinds: { answer: true, unblock: true, reconnect: false, decide: true, review: false },
-      system: true,
-    };
-    expect(
-      await store.setAttentionNotificationPreferences(projectId, 'user-1', preferences, 2_000),
-    ).toEqual(preferences);
-    expect(await store.getAttentionNotificationPreferences(projectId, 'user-1')).toEqual(
-      preferences,
-    );
-
-    const updated = { ...preferences, scope: 'mine' as const, system: false };
-    await store.setAttentionNotificationPreferences(projectId, 'user-1', updated, 3_000);
-    expect(await store.getAttentionNotificationPreferences(projectId, 'user-1')).toEqual(updated);
   });
 });

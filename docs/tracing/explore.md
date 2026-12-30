@@ -10,15 +10,15 @@ when the cause crosses trace boundaries.
 
 ```mermaid
 flowchart LR
-  S["Symptom · widget / finding / task"] --> L["Sessions drawer"]
+  S["Symptom · widget / task"] --> L["Sessions drawer"]
   L --> D["Trace · Trajectory"] --> T["Tree · span forest"]
   D --> U["User view"]
 ```
 
-Traces have no standalone page. One **Sessions drawer** opens over the current view and keeps
-an internal view stack — Sessions → Trace → User. **Back** returns to the previous view with its filters
-intact; **Close** dismisses the drawer. Programmatic read-back:
-[Tracing CLI](../cli/traces.md) · [Trace read API](../api/traces.md).
+Traces have no standalone page. The **Sessions drawer** opens over the current view. Opening a
+session or a user stacks a detail drawer on top of it, so the Sessions list stays open with its
+filters, paging, and scroll intact; closing the detail drawer returns to the list below. Programmatic
+read-back: [Tracing CLI](../cli/traces.md) · [Trace read API](../api/traces.md).
 
 > [!NOTE]
 > An empty list means no retained records match the filter/time range — not that the system is
@@ -26,24 +26,21 @@ intact; **Close** dismisses the drawer. Programmatic read-back:
 
 ## Where traces open
 
-| Entry point                                    | Opens                                                                              |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Task detail → run trace                        | Trajectory / Tree inline for the run's conversation; a User ID opens the user view |
-| Dashboard query widget (spans, conversations)  | Sessions filtered by the widget's dimensions, metric semantics, and time range     |
-| Dashboard **Search** widget                    | Sessions for the chosen search scope                                               |
-| Dashboard system map → Traces                  | Sessions for the project                                                           |
-| **Settings → Rules → Guardrails** rule hits    | Sessions filtered by that rule                                                     |
-| **Findings** evidence or affected conversation | Trace view for that conversation, starting in **Trajectory**                       |
-| **Memory** citation                            | Trace view anchored at the cited conversation                                      |
-
-Findings widgets on the Dashboard navigate to Findings instead of the Sessions list.
+| Entry point                                   | Opens                                                                                                                               |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Task detail → run trace                       | Trajectory / Tree inline scoped to that run's attributed telemetry; open the full session or jump from a session to its linked task |
+| Dashboard query widget (spans, conversations) | Sessions filtered by the widget's dimensions, metric semantics, and time range                                                      |
+| Dashboard **Search** widget                   | Sessions for the chosen search scope                                                                                                |
+| Dashboard system map → Traces                 | Sessions for the project                                                                                                            |
+| **Settings → Rules → Guardrails** rule hits   | Sessions filtered by that rule                                                                                                      |
+| **Memory** citation                           | Trace view anchored at the cited conversation                                                                                       |
 
 ## Sessions
 
 The list shows one row per conversation: conversation id, start time, duration, turn count, model,
 token totals (input, output, reasoning, cache), cost, and user identity. Narrow it with the search
-box, time range, facets, and typed filters. Open a row for its **Trajectory**; a **User ID** pushes
-the user view.
+box, time range, facets, and typed filters. Open a row for its **Trajectory** in a drawer above the
+list; a **User ID** opens the user view in another drawer.
 
 ## Trajectory and Tree
 
@@ -118,7 +115,7 @@ Combine identity, content, level, structured filters, and a bounded range. Level
     participant.
   </Step>
   <Step title="Compare and export">
-    Compare with any published Finding; export only for repo context or Agent review.
+    Export only for repo context or Agent review.
   </Step>
 </Steps>
 
@@ -142,16 +139,15 @@ negative result stays decisive.
 
 ## Trace quality problems
 
-| Symptom                      | Instrumentation problem                                |
-| ---------------------------- | ------------------------------------------------------ |
-| Flat list of model calls     | Missing orchestration and parent context               |
-| Empty Input/Output cell      | Root input or output absent                            |
-| Related turns split apart    | Missing/unstable conversation id                       |
-| Several agents look like one | Missing `gen_ai.agent.id`                              |
-| Retry shows only success     | Failed attempt overwritten                             |
-| Error search misses a span   | Status not set to `ERROR`                              |
-| Tool result unreadable       | Dropped, over-redacted, or payload-only                |
-| Finding lacks evidence       | Goal, result, terminal answer, or conversation missing |
+| Symptom                      | Instrumentation problem                  |
+| ---------------------------- | ---------------------------------------- |
+| Flat list of model calls     | Missing orchestration and parent context |
+| Empty Input/Output cell      | Root input or output absent              |
+| Related turns split apart    | Missing/unstable conversation id         |
+| Several agents look like one | Missing `gen_ai.agent.id`                |
+| Retry shows only success     | Failed attempt overwritten               |
+| Error search misses a span   | Status not set to `ERROR`                |
+| Tool result unreadable       | Dropped, over-redacted, or payload-only  |
 
 Fix the source with [Check-ready tracing](./best-practices.md).
 

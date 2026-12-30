@@ -6,7 +6,7 @@ updated: 2026-12-19
 # Self-host Provon on Cloudflare
 
 Deploy Provon into your own Cloudflare account with independently scalable Workbench, API,
-OTLP, telemetry pipeline, checks, and maintenance deployments. This path replaces the Node
+OTLP, telemetry pipeline, and maintenance deployments. This path replaces the Node
 process and local files with Cloudflare primitives; it is not a front end for a hosted
 management service.
 
@@ -15,7 +15,7 @@ management service.
 | Decision                                                      | Cloudflare runtime                                  |
 | ------------------------------------------------------------- | --------------------------------------------------- |
 | Workbench availability must not sit on the model-request path | Separate Pages and Workers                          |
-| Ingest, summaries, and checks scale independently             | Managed Queues with dedicated consumers             |
+| Ingest and summaries scale independently                      | Managed Queues with dedicated consumers             |
 | Metadata and usage facts need managed SQL                     | Shared D1 databases                                 |
 | Telemetry needs object storage with SQL reads                 | Basin Catalog / Iceberg plus Basin SQL              |
 | You operate Cloudflare resources and a CI pipeline            | Wrangler configs, release commands, secret bindings |
@@ -31,7 +31,6 @@ flowchart TB
   end
   subgraph Async["Queue and cron workers"]
     Pipe["Telemetry Pipeline"]
-    Diag["Checks"]
     Maint["Maintenance (cron)"]
   end
   subgraph Data["Managed state"]
@@ -46,29 +45,26 @@ flowchart TB
   API --> R2
   OTEL --> Q
   Q --> Pipe
-  Q --> Diag
   Maint --> D1
   Maint --> WH
   Pipe --> WH
-  Diag --> WH
   WH --> Basin
   GW --> KV
 ```
 
 ## Deployments and backing resources
 
-| Deployment          | Config template                             | Responsibility                                               |
-| ------------------- | ------------------------------------------- | ------------------------------------------------------------ |
-| Workbench Pages     | `workbench/wrangler.example.toml`           | SvelteKit UI on Pages                                        |
-| API Worker          | `wrangler.api.example.toml`                 | Identity, sessions, control API, telemetry reads             |
-| Gateway Worker      | `wrangler.gateway.example.toml`             | Model routing, policy, guardrails, usage/target state        |
-| MCP Worker          | `wrangler.mcp.example.toml`                 | Streamable-HTTP MCP ingress and hosted tool state            |
-| OTLP Worker         | `wrangler.otel.example.toml`                | OTLP auth, validation, staging, queueing                     |
-| Telemetry Pipeline  | `wrangler.telemetry-pipeline.example.toml`  | Ingest, gateway-telemetry, summary consumers                 |
-| Checks Worker       | `wrangler.checks.example.toml`              | Queued check execution and coordinator state                 |
-| Maintenance Worker  | `wrangler.maintenance.example.toml`         | Cron retention, metadata maintenance, webhook/work-item sync |
-| Warehouse Worker    | `wrangler.telemetry-warehouse.example.toml` | Deterministic shard routing for telemetry writes             |
-| Warehouse Container | `Dockerfile.telemetry-warehouse`            | Iceberg append, snapshot replacement, retention              |
+| Deployment          | Config template                             | Responsibility                                                  |
+| ------------------- | ------------------------------------------- | --------------------------------------------------------------- |
+| Workbench Pages     | `workbench/wrangler.example.toml`           | SvelteKit UI on Pages                                           |
+| API Worker          | `wrangler.api.example.toml`                 | Identity, sessions, control API, telemetry reads, check context |
+| Gateway Worker      | `wrangler.gateway.example.toml`             | Model routing, policy, guardrails, usage/target state           |
+| MCP Worker          | `wrangler.mcp.example.toml`                 | Streamable-HTTP MCP ingress and hosted tool state               |
+| OTLP Worker         | `wrangler.otel.example.toml`                | OTLP auth, validation, staging, queueing                        |
+| Telemetry Pipeline  | `wrangler.telemetry-pipeline.example.toml`  | Ingest, gateway-telemetry, summary consumers                    |
+| Maintenance Worker  | `wrangler.maintenance.example.toml`         | Cron retention, metadata maintenance, usage tasks               |
+| Warehouse Worker    | `wrangler.telemetry-warehouse.example.toml` | Deterministic shard routing for telemetry writes                |
+| Warehouse Container | `Dockerfile.telemetry-warehouse`            | Iceberg append, snapshot replacement, retention                 |
 
 Templates use `provon-demo-*` names for the public demo profile. Rename them for your account
 and keep demo/staging coordinates isolated; never reuse production resource IDs in demo configs.
@@ -132,7 +128,6 @@ services/cloudflare/wrangler.gateway.example.toml
 services/cloudflare/wrangler.mcp.example.toml
 services/cloudflare/wrangler.otel.example.toml
 services/cloudflare/wrangler.telemetry-pipeline.example.toml
-services/cloudflare/wrangler.checks.example.toml
 services/cloudflare/wrangler.maintenance.example.toml
 services/cloudflare/wrangler.telemetry-warehouse.example.toml
 services/cloudflare/workbench/wrangler.example.toml
@@ -169,14 +164,13 @@ pnpm exec wrangler r2 bucket create provon-demo-blobs
 pnpm exec wrangler r2 bucket create provon-demo-telemetry
 pnpm exec wrangler basin catalog enable provon-demo-telemetry
 
-# Queues: three primary, three dead-letter, checks
+# Queues: three primary, three dead-letter
 pnpm exec wrangler queues create provon-demo-ingest
 pnpm exec wrangler queues create provon-demo-ingest-dlq
 pnpm exec wrangler queues create provon-demo-telemetry-summary
 pnpm exec wrangler queues create provon-demo-telemetry-summary-dlq
 pnpm exec wrangler queues create provon-demo-gateway-telemetry
 pnpm exec wrangler queues create provon-demo-gateway-telemetry-dlq
-pnpm exec wrangler queues create provon-demo-checks
 
 # Pages
 pnpm exec wrangler pages project create provon-demo-app --production-branch main
@@ -184,44 +178,37 @@ pnpm exec wrangler pages project create provon-demo-app --production-branch main
 
 Record both D1 IDs, the KV namespace ID, the Basin Catalog URI and warehouse name, and the
 account ID. Every worker shares the same meta D1 (API, Gateway, MCP, OTLP, pipeline,
-checks, maintenance); the metering D1 is shared by API, pipeline, checks, and
-maintenance. Do not create per-worker copies. The three DLQ bindings are optional in code —
+maintenance); the metering D1 is shared by API, pipeline, and maintenance. Do not create per-worker copies. The three DLQ bindings are optional in code —
 without them, exhaustion records fall back to an R2 replay manifest — but the example templates
 bind all three.
 
 ## 3. Bindings matrix
 
-| Binding kind                            | API                     | Gateway                    | MCP                | OTLP                       | Pipeline                     | Checks                   | Maintenance | Warehouse          |
-| --------------------------------------- | ----------------------- | -------------------------- | ------------------ | -------------------------- | ---------------------------- | ------------------------ | ----------- | ------------------ |
-| Meta D1 `PROVON_META_DB`                | yes                     | yes                        | yes                | yes                        | yes                          | yes                      | yes         | —                  |
-| Metering D1 `PROVON_METERING_DB`        | yes                     | —                          | —                  | —                          | yes                          | yes                      | yes         | —                  |
-| Blob R2 `PROVON_BLOB_BUCKET`            | yes                     | yes                        | —                  | yes                        | yes                          | yes                      | yes         | —                  |
-| Gateway cache KV `PROVON_GATEWAY_CACHE` | —                       | yes                        | —                  | —                          | —                            | —                        | —           | —                  |
-| Queue producers/consumers               | —                       | gateway-telemetry producer | —                  | ingest + summary producers | 3 consumers; 3 DLQ producers | checks producer/consumer | —           | —                  |
-| Service bindings                        | Warehouse, Gateway, MCP | —                          | Gateway, Warehouse | Warehouse                  | Warehouse + optional Gateway | Warehouse + Gateway      | Warehouse   | —                  |
-| Durable Objects                         | Coordinator (remote)    | Usage + target state       | Runtime state      | —                          | Coordinator (remote)         | Coordinator (local)      | —           | Executor container |
+| Binding kind                            | API                     | Gateway                    | MCP                | OTLP                       | Pipeline                     | Maintenance | Warehouse          |
+| --------------------------------------- | ----------------------- | -------------------------- | ------------------ | -------------------------- | ---------------------------- | ----------- | ------------------ |
+| Meta D1 `PROVON_META_DB`                | yes                     | yes                        | yes                | yes                        | yes                          | yes         | —                  |
+| Metering D1 `PROVON_METERING_DB`        | yes                     | —                          | —                  | —                          | yes                          | yes         | —                  |
+| Blob R2 `PROVON_BLOB_BUCKET`            | yes                     | yes                        | —                  | yes                        | yes                          | yes         | —                  |
+| Gateway cache KV `PROVON_GATEWAY_CACHE` | —                       | yes                        | —                  | —                          | —                            | —           | —                  |
+| Queue producers/consumers               | —                       | gateway-telemetry producer | —                  | ingest + summary producers | 3 consumers; 3 DLQ producers | —           | —                  |
+| Service bindings                        | Warehouse, Gateway, MCP | —                          | Gateway, Warehouse | Warehouse                  | Warehouse + optional Gateway | Warehouse   | —                  |
+| Durable Objects                         | Coordinator (remote)    | Usage + target state       | Runtime state      | —                          | Coordinator (remote)         | —           | Executor container |
 
 Worker-specific notes:
 
 - **API:** both D1s and blob bucket; Basin SQL coordinates; warehouse executor,
   `GatewayRuntimeEntrypoint`, and `McpRuntimeEntrypoint` bindings; Workbench origins, cookie
-  policy, and the two rate-limiter bindings.
+  policy, and the two rate-limiter bindings. The API renders check context from project rules
+  without calling a model.
 - **Gateway:** meta D1, cache KV, blob bucket, gateway-telemetry producer; preserve
   `GatewayUsageStateDurableObject` and `GatewayTargetStateDurableObject` migrations. API and
-  checks reach it over `PROVON_GATEWAY_RUNTIME`.
-- **MCP:** meta D1 and `McpRuntimeStateDurableObject`; optional Gateway runtime for internal
-  model review; API reaches it over `PROVON_MCP`.
+  MCP reach it over `PROVON_GATEWAY_RUNTIME`.
+- **MCP:** meta D1 and `McpRuntimeStateDurableObject`; API reaches it over `PROVON_MCP`.
 - **OTLP:** meta D1, blob bucket, ingest/summary producers, warehouse service; same Basin SQL
   coordinates as readers.
 - **Pipeline:** both D1s, blob bucket, three consumers, DLQ producers, warehouse service;
   optional Gateway binding enables inline memory extraction. It does not otherwise call models.
-- **Checks:** both D1s, checks queue, local coordinator DO, Gateway and warehouse
-  bindings; it needs the shared `PROVON_AUTH_SECRET` to sign Finding webhook events.
-- **Maintenance:** both D1s, blob bucket, warehouse service, and crons
-  `0 */6 * * *` and `*/1 * * * *`. API, Checks, and Maintenance share
-  `PROVON_AUTH_SECRET` so Maintenance can unseal webhook signing secrets created by API; set
-  `PROVON_WEBHOOK_ALLOW_PRIVATE_URLS=true` only for guarded private-network deployments (the
-  default is public https-only).
+- **Maintenance:** both D1s, blob bucket, warehouse service, and the `0 */6 * * *` cron.
 - **Warehouse:** the render derives `PROVON_BASIN_CATALOG_URI`,
   `PROVON_BASIN_CATALOG_WAREHOUSE`, and R2 coordinates from the account ID; set the catalog
   token, preserve the Container and executor DO bindings, and keep `workers_dev` disabled.
@@ -271,7 +258,6 @@ control and push them with the release entrypoint:
 pnpm release:secrets --only api --file secrets.api.json
 pnpm release:secrets --only otel --file secrets.otel.json
 pnpm release:secrets --only telemetry-pipeline --file secrets.telemetry-pipeline.json
-pnpm release:secrets --only checks --file secrets.checks.json
 pnpm release:secrets --only maintenance --file secrets.maintenance.json
 pnpm release:secrets --only telemetry-warehouse --file secrets.telemetry-warehouse.json
 ```
@@ -329,7 +315,7 @@ curl --fail --silent https://api.provon.example/healthz
 curl --fail --silent https://otel.provon.example/healthz
 ```
 
-Request-facing workers return JSON health; pipeline, checks, and maintenance return plain
+Request-facing workers return JSON health; pipeline and maintenance return plain
 `healthz: ok`; the warehouse responds on `/health`.
 
 <Steps>
@@ -360,7 +346,7 @@ Copy `.dev.vars.example` to `.dev.vars` (`PROVON_AUTH_SECRET`, plus
 `PROVON_BASIN_SQL_TOKEN` when querying real telemetry), then:
 
 ```bash
-pnpm dev:cf          # API primary process plus OTLP/Gateway/MCP/pipeline/checks/maintenance
+pnpm dev:cf          # API primary process plus OTLP/Gateway/MCP/pipeline/maintenance
 pnpm dev:pages       # Workbench separately
 ```
 

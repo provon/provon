@@ -1,12 +1,9 @@
 <script lang="ts">
   /**
-   * Conversation (trace) console.
+   * Sessions list console.
    *
-   * One row per conversation. Clicking a row opens the fused
-   * trace/conversation detail view in the Trajectory view: a conversation has
-   * no trace of its own, so its most recent trace becomes the anchor and the
-   * trajectory loads the whole conversation around it. The Tree view of that
- * view shows the span forest of every trace in the conversation.
+   * One row per conversation. Clicking a row opens that conversation's own
+   * detail subject (Trajectory and Tree derived from the whole conversation).
    */
   import { onMount, tick } from 'svelte';
   import EmptyState from '$lib/components/ui/empty-state/EmptyState.svelte';
@@ -23,7 +20,6 @@
   import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
   import CircleHelp from '@lucide/svelte/icons/circle-help';
   import Copy from '@lucide/svelte/icons/copy';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import XCircle from '@lucide/svelte/icons/x-circle';
   import { toast } from 'svelte-sonner';
   import {
@@ -65,12 +61,7 @@
   } from './conversation-console.view-model';
   import { createConversationPagination } from './conversation-pagination.svelte';
   import { apiClient } from '$lib/api/browser-client';
-  import {
-    listConversationTraces,
-    type ListConversationsParams,
-  } from '$lib/api/traces';
-  import { traceListItemAdapter } from '$lib/observability/summary-adapter';
-  import type { TraceListItem } from '$lib/api/observability-read-model';
+  import { type ListConversationsParams } from '$lib/api/traces';
   import { userIdForScope, type ConversationListSource } from '$lib/observability/list-source';
   import type { TraceIssueFilter } from '@provon/observability/trace-summary/issue-filter';
   import {
@@ -99,7 +90,7 @@
     tablePreferencesKey = 'observability.trace-explorer.v2',
     framed = true,
     emptyMessage = 'No sessions match your filters.',
-    onOpenTrace = null,
+    onOpenConversation = null,
     onOpenUser = null,
   }: {
     projectId: string;
@@ -117,7 +108,7 @@
     tablePreferencesKey?: string;
     framed?: boolean;
     emptyMessage?: string;
-    onOpenTrace?: ((trace: TraceListItem) => void) | null;
+    onOpenConversation?: ((conversationId: string) => void) | null;
     onOpenUser?: ((userId: string) => void) | null;
   } = $props();
 
@@ -131,7 +122,6 @@
   let copiedConversationIdTimer: number | null = null;
   let activeJsonPreviewKey = $state<string | null>(null);
   let tableRef = $state<EntityDataTableHandle | null>(null);
-  let openingConversationId = $state<string | null>(null);
   let searchEffectInitialized = false;
   let lastRequestSignature: string | null = null;
 
@@ -240,23 +230,11 @@
    * and used as the anchor; the trajectory then pages the rest of the
    * conversation around it.
    */
-  async function openConversationById(conversationId: string): Promise<void> {
-    if (!conversationId || openingConversationId === conversationId) return;
-    openingConversationId = conversationId;
-    try {
-      const res = await listConversationTraces(client, conversationId, { limit: 1 });
-      const anchor = res.traces[0];
-      if (!anchor) {
-        toast.error('This conversation has no traces to open.');
-        return;
-      }
-      onOpenTrace?.(traceListItemAdapter.fromConversationTrace(anchor));
-    } catch (e) {
-      toast.error(`Could not open the trace: ${(e as Error).message}`);
-    } finally {
-      if (openingConversationId === conversationId) openingConversationId = null;
-    }
+  function openConversationRow(conversationId: string): void {
+    if (!conversationId) return;
+    onOpenConversation?.(conversationId);
   }
+
 
   function jsonPreviewKey(row: ConversationConsoleRow, columnId: 'input' | 'output'): string {
     return `${row.key}:${columnId}`;
@@ -364,13 +342,10 @@
     bind:visibleColumnIds
     bind:columnOrderIds
     bind:rowHeight
-    selectedRowKey={openingConversationId
-      ? `conversation:${openingConversationId}`
-      : null}
     entityLabel="sessions"
     {tablePreferencesKey}
     {emptyMessage}
-    onRowClick={(row: ConversationConsoleRow) => void openConversationById(row.conversationId)}
+    onRowClick={(row: ConversationConsoleRow) => openConversationRow(row.conversationId)}
     showToolbar={false}
     serverPagination={{
       page: pagination.page,
@@ -429,12 +404,7 @@
             class="min-w-0 truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-label text-muted-foreground"
             title={row.conversationId}>{row.conversationId}</code
           >
-          {#if openingConversationId === row.conversationId}
-            <LoaderCircle
-              class="ml-auto size-3.5 shrink-0 animate-spin text-muted-foreground"
-              aria-label="Opening trace"
-            />
-          {:else if row.conversationId}
+          {#if row.conversationId}
             <Button
               variant="ghost"
               size="icon-xs"

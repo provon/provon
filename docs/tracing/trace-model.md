@@ -135,14 +135,15 @@ span.setAttribute(
 
 ## Check readiness
 
-| Level      | Minimum evidence                                                   | Provon result             |
-| ---------- | ------------------------------------------------------------------ | ------------------------- |
-| Visible    | Trace/span ids, timestamps, names                                  | Tree and timing           |
-| Searchable | Service, operation, conversation, user, model, status              | Lists, filters, summaries |
-| Checkable  | Goal, ordered messages, tool I/O, errors, retries, terminal answer | Trajectory and Rules      |
+| Level      | Minimum evidence                                                   | Provon result                    |
+| ---------- | ------------------------------------------------------------------ | -------------------------------- |
+| Visible    | Trace/span ids, timestamps, names                                  | Tree and timing                  |
+| Searchable | Service, operation, conversation, user, model, status              | Lists, filters, summaries        |
+| Reviewable | Goal, ordered messages, tool I/O, errors, retries, terminal answer | Trajectory and memory extraction |
 
-Aim for checkable traces on Finding-fed workflows. Sampling, redaction, projected-only retention
-lower the level — document the trade-off first.
+Aim for reviewable traces on workflows that depend on memory extraction. Sampling, redaction,
+projected-only retention lower the level — document the trade-off first. Agent check results
+reference the artifact itself, not the trace.
 
 ## Limitations
 

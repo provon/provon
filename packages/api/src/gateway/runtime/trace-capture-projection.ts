@@ -14,10 +14,9 @@ import type {
  *   check filters (latency/cost/tokens/status/error category/recovery),
  *   including any operator-configured `decision_action` filter.
  * - Guardrail hit retention is per rule: every enabled rule's decisions force
- *   retention through a rule-scoped `decision_rule` filter (both `trace` and
- *   `finding` destinations need the trace). The supporting-evidence policy
- *   contributes the `failed_response` outcome filter and the model-review span
- *   switch.
+ *   retention through a rule-scoped `decision_rule` filter. The
+ *   supporting-evidence policy contributes the `failed_response` outcome filter
+ *   and the model-review span switch.
  *
  * `off`/`all` keep their engine semantics: the evaluator short-circuits before
  * inspecting filters, so projection always merges the slices into one config

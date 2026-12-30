@@ -20,7 +20,7 @@
   type ToolbarColumn = { id: string; label: string; defaultVisible?: boolean };
 
   /**
-   * Shared borderless toolbar for project-scoped consoles (Traces, Findings,
+   * Shared borderless toolbar for project-scoped consoles (Traces,
    * and the Dashboard). It owns the toolbar chrome and the
    * standard query controls so the consoles can never drift apart:
    *

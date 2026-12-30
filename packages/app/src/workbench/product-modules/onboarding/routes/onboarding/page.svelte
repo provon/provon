@@ -10,7 +10,6 @@
   import FolderKanban from '@lucide/svelte/icons/folder-kanban';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import ScanSearch from '@lucide/svelte/icons/scan-search';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import { apiClient } from '$lib/api/browser-client';
   import { provisionWorkspace } from '$lib/api/workspace';
@@ -258,7 +257,7 @@
       {#if data.stage === 'workspace'}
         {@render stageHeading(
           'Name your workspace',
-          'An organization holds your projects; each project holds its traces and Findings.',
+          'An organization holds your projects; each project holds its traces and tasks.',
         )}
 
         {#if provisionError}
@@ -341,8 +340,8 @@
             : 'Verify your baseline rules',
           ruleVerified
             ? projectLive
-              ? 'Blocks land in task traces automatically, and recurring issues cluster into Findings.'
-              : 'Connect your agent and run a task to see decisions and Findings here.'
+              ? 'Blocks land in task traces automatically and guardrail decisions stay recorded.'
+              : 'Connect your agent and run a task to see decisions here.'
             : 'New projects start with two rules enabled. Run a check to see them block a risky call before your agent acts.',
         )}
 
@@ -354,7 +353,7 @@
         />
 
         {#if ruleVerified}
-          <div class="mt-4 grid grid-cols-2 gap-3">
+          <div class="mt-4 grid grid-cols-1 gap-3">
             <a href={workspaceProjectRoutes.home(data.project.slug)} class="signal-link">
               <span
                 class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
@@ -368,22 +367,6 @@
                 </span>
                 <span class="mt-0.5 block text-caption leading-4 text-muted-foreground">
                   Dispatch work and review its trace
-                </span>
-              </span>
-            </a>
-            <a href={workspaceProjectRoutes.findings(data.project.slug)} class="signal-link">
-              <span
-                class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
-              >
-                <ScanSearch class="size-4" />
-              </span>
-              <span class="min-w-0">
-                <span class="flex items-center gap-1 text-label font-medium text-foreground">
-                  Findings
-                  <ArrowRight class="size-3.5 text-muted-foreground" />
-                </span>
-                <span class="mt-0.5 block text-caption leading-4 text-muted-foreground">
-                  Same-kind issues with counts
                 </span>
               </span>
             </a>

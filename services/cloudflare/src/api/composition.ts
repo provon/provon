@@ -15,7 +15,6 @@ import { backendStringEnv, resolveAuthSecret } from '../platform/auth/auth-secre
 import { createWorkerRuntimeAdapters } from '../platform/runtime-adapters.js';
 import { loadWorkerConfigFromBindings } from '../config/worker-config.js';
 import { CloudflareGatewayRuntimeClient } from '../platform/gateway-client.js';
-import { CloudflareConversationCheckTasks } from '../platform/check-tasks.js';
 import { CloudflareAuthEmailDelivery } from '../platform/email/email-sender.js';
 import { CloudflareAuthRateLimiter } from '../platform/auth/rate-limiter.js';
 import { createDeploymentProviderRegistry } from '@provon/gateway/providers/registry';
@@ -31,11 +30,6 @@ export function getApiRuntime(env: ApiEnv): ApiHostAssembly {
   const telemetryBackend = config.telemetryBackend;
   if (!telemetryBackend) {
     throw new Error('Telemetry backend config is required for workspace telemetry storage');
-  }
-  if (!env.PROVON_CHECKS_COORDINATOR) {
-    throw new Error(
-      'Provon API worker configuration is invalid: Missing PROVON_CHECKS_COORDINATOR binding',
-    );
   }
   if (!env.PROVON_GATEWAY_RUNTIME) {
     throw new Error(
@@ -102,9 +96,6 @@ export function getApiRuntime(env: ApiEnv): ApiHostAssembly {
     }),
     appFactory: createWorkerDeployment,
     includeOtlp: false,
-    conversationCheckTaskDispatcher: new CloudflareConversationCheckTasks(
-      env.PROVON_CHECKS_COORDINATOR,
-    ),
     ...(blobStore ? { blobStore } : {}),
   });
 

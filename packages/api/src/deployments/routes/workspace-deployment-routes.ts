@@ -10,9 +10,9 @@ import { createGuardRoutes } from '../../guard/guard-routes.js';
 import { createWorkspaceRoutes } from './workspace.js';
 import { createPlaygroundRoutes } from '../../playground/routes.js';
 import { createMcpManagementRoutes } from '../../mcp/management/routes.js';
-import { createWebhookRoutes } from '../../webhooks/routes.js';
 import { createMemoryRoutes } from '../../memory/memory-routes.js';
 import { createTaskRoutes } from '../../tasks/routes.js';
+import { createInboxRoutes } from '../../inbox/routes.js';
 import { createQuestionRoutes } from '../../questions/routes.js';
 import type { ApiRouteModules } from '../route-modules.js';
 
@@ -42,14 +42,14 @@ export function createWorkspaceDeploymentRoutes(routes: ApiRouteModules): Hono {
   if (routes.mcpManagement) {
     app.route('/', createMcpManagementRoutes(routes.mcpManagement));
   }
-  if (routes.webhooks) {
-    app.route('/', createWebhookRoutes(routes.webhooks));
-  }
   if (routes.memory) {
     app.route('/', createMemoryRoutes(routes.memory));
   }
   if (routes.tasks) {
     app.route('/', createTaskRoutes(routes.tasks));
+  }
+  if (routes.inbox) {
+    app.route('/', createInboxRoutes(routes.inbox));
   }
   if (routes.questions) {
     app.route('/', createQuestionRoutes(routes.questions));

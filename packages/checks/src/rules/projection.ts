@@ -1,31 +1,26 @@
 import type { Rule } from '@provon/rules';
 import {
   checkRuleDefinition,
+  isCheckRuleKey,
   normalizeCheckRuleConfiguration,
   type CheckRule,
   type CheckRuleConfiguration,
   type CheckRuleKey,
   type CheckRuleStatus,
 } from './definitions.js';
-import { REVIEWER_DISCOVERY_POLICIES, type ReviewerDiscoveryPolicy } from '../review/coverage.js';
-import { pinnedReviewModel } from '../review/model-route.js';
 
 /**
  * Lossless projection between a neutral check {@link Rule} and the
  * checks-native {@link CheckRuleConfiguration}.
  *
- * The mapping keeps the two thresholds on the neutral adjudication slots
- * (`threshold` = minimum signal score, `minConfidence` = publication
- * confidence), keywords on `match.keywords`, and the reviewer/model and the
- * domain-specific signal/lexicon/detector settings on evaluator parameters.
- * Name/description/category metadata stays owned by the built-in definitions.
+ * Check rules are delivered to the user's agent as session context or a skill,
+ * so the canonical trigger is `agent_context` and the evaluator kind is
+ * `agent`. The concrete check configuration rides the evaluator params.
  */
 
 export const CHECKS_OWNER = 'checks';
-export const CHECKS_BINDING_ID = 'check-findings';
-const SIGNAL_DETECTOR = 'conversation-signals';
+export const CHECKS_BINDING_ID = 'agent-checks';
 const TELEMETRY_TARGET = 'telemetry';
-const FINDINGS_TARGET = 'findings';
 
 export interface CheckRuleProjection {
   id: string;
@@ -34,92 +29,38 @@ export interface CheckRuleProjection {
   configuration: CheckRuleConfiguration;
 }
 
-function ruleSignalOverrides(
-  configuration: CheckRuleConfiguration,
-  categoryKeys: readonly string[],
-): NonNullable<CheckRuleConfiguration['signalOverrides']> {
-  return Object.fromEntries(
-    Object.entries(configuration.signalOverrides ?? {}).filter(([key]) =>
-      categoryKeys.includes(key),
-    ),
-  );
-}
-
 export function checkRuleToCanonical(input: CheckRuleProjection): Rule {
   const configuration = input.configuration;
-  const definition = checkRuleDefinition(input.key);
-  const reviewModel = pinnedReviewModel(configuration.reviewModel) ?? undefined;
   return {
     id: input.id,
     key: input.key,
     enabled: input.status === 'enabled',
-    trigger: 'conversation_settled',
-    ...(configuration.keywords.length > 0
-      ? { match: { keywords: [...configuration.keywords] } }
-      : {}),
+    trigger: 'agent_context',
     evaluators: [
       {
-        kind: 'deterministic',
-        detector: SIGNAL_DETECTOR,
-        params: {
-          signalOverrides: ruleSignalOverrides(configuration, definition.categoryKeys),
-          lexicon: configuration.lexicon ?? {},
-          detectorSettings: configuration.detectorSettings ?? {},
-        },
-      },
-      {
-        kind: 'llm',
-        task: 'review',
-        ...(reviewModel ? { modelRef: reviewModel } : {}),
-        params: { reviewerDiscoveryPolicy: configuration.reviewerDiscoveryPolicy },
+        kind: 'agent',
+        params: { ruleKey: input.key, configuration },
       },
     ],
     adjudication: {
-      threshold: configuration.minSignalScore,
-      minConfidence: configuration.minCheckConfidence,
       failPolicy: 'closed',
-      review: 'model',
+      review: 'none',
     },
-    actions: [
-      { verb: 'record', target: TELEMETRY_TARGET },
-      { verb: 'emit', target: FINDINGS_TARGET, options: { ruleKey: input.key } },
-    ],
+    actions: [{ verb: 'record', target: TELEMETRY_TARGET }],
   };
 }
 
-/** Reconstructs the native configuration from a canonical check rule. */
-export function canonicalToCheckConfiguration(rule: Rule): CheckRuleConfiguration {
-  const signalEvaluator = rule.evaluators.find((evaluator) => evaluator.kind === 'deterministic');
-  const reviewEvaluator = rule.evaluators.find((evaluator) => evaluator.kind === 'llm');
-  const signalParams = signalEvaluator?.params ?? {};
-  const reviewParams = reviewEvaluator?.params ?? {};
+function configurationFromRule(rule: Rule, key: CheckRuleKey): CheckRuleConfiguration {
+  const evaluator = rule.evaluators[0];
+  const raw = evaluator?.params?.['configuration'];
+  return normalizeCheckRuleConfiguration(key, raw);
+}
 
-  const discoveryPolicy = reviewParams['reviewerDiscoveryPolicy'];
-  const reviewerDiscoveryPolicy: ReviewerDiscoveryPolicy =
-    typeof discoveryPolicy === 'string' &&
-    (REVIEWER_DISCOVERY_POLICIES as readonly string[]).includes(discoveryPolicy)
-      ? (discoveryPolicy as ReviewerDiscoveryPolicy)
-      : 'candidates_only';
-
-  const reviewModel =
-    reviewEvaluator && 'modelRef' in reviewEvaluator && typeof reviewEvaluator.modelRef === 'string'
-      ? reviewEvaluator.modelRef
-      : null;
-
-  return normalizeCheckRuleConfiguration({
-    keywords: [...(rule.match?.keywords ?? [])],
-    minSignalScore:
-      typeof rule.adjudication.threshold === 'number' ? rule.adjudication.threshold : 0.25,
-    minCheckConfidence:
-      typeof rule.adjudication.minConfidence === 'number' ? rule.adjudication.minConfidence : 0.5,
-    reviewerDiscoveryPolicy,
-    reviewModel,
-    signalOverrides:
-      (signalParams['signalOverrides'] as CheckRuleConfiguration['signalOverrides']) ?? {},
-    lexicon: (signalParams['lexicon'] as CheckRuleConfiguration['lexicon']) ?? {},
-    detectorSettings:
-      (signalParams['detectorSettings'] as CheckRuleConfiguration['detectorSettings']) ?? {},
-  });
+export function canonicalToCheckConfiguration(
+  rule: Rule,
+  key: CheckRuleKey,
+): CheckRuleConfiguration {
+  return configurationFromRule(rule, key);
 }
 
 export function canonicalToCheckStatus(rule: Rule): CheckRuleStatus {
@@ -128,24 +69,20 @@ export function canonicalToCheckStatus(rule: Rule): CheckRuleStatus {
 
 /**
  * Joins a canonical rule with its built-in definition metadata to reconstruct
- * the full checks-native rule the runtime and UI consume. Unknown keys are
- * rejected because only built-in families exist in this round.
+ * the full checks-native rule the runtime and UI consume.
  */
 export function canonicalToCheckRule(rule: Rule): CheckRule {
   const key = rule.key;
-  if (!key) throw new Error('Canonical check rule is missing its stable key');
-  const definition = checkRuleDefinition(key as CheckRuleKey);
-  const configuration = canonicalToCheckConfiguration(rule);
+  if (!key || !isCheckRuleKey(key)) {
+    throw new Error(`Canonical check rule has an unknown key: ${String(key)}`);
+  }
+  const definition = checkRuleDefinition(key);
   return {
     id: rule.id,
-    key: definition.key,
+    key,
     name: definition.name,
     description: definition.description,
     status: canonicalToCheckStatus(rule),
-    categoryKeys: [...definition.categoryKeys],
-    configuration: {
-      ...configuration,
-      signalOverrides: ruleSignalOverrides(configuration, definition.categoryKeys),
-    },
+    configuration: configurationFromRule(rule, key),
   };
 }

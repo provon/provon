@@ -56,7 +56,7 @@ describe('dispatchable agent registry', () => {
         model: null,
         reasoningEffort: null,
         workspaceDir: '/tmp',
-        resumeSessionId: 'sess-1',
+        resumeAgentSessionId: 'sess-1',
       });
       expect(invocation.args.includes('sess-1'), adapter.id).toBe(adapter.launch.resume);
     }
@@ -69,11 +69,11 @@ describe('buildTaskPrompt', () => {
       prompt: 'Fix the failing test',
       contextRefs: [
         { kind: 'session', id: 'sess-1', label: 'Login trace' },
-        { kind: 'finding', id: 'find-2' },
+        { kind: 'session', id: 'sess-2' },
       ],
     });
     expect(prompt).toContain('- session sess-1 (Login trace)');
-    expect(prompt).toContain('- finding find-2');
+    expect(prompt).toContain('- session sess-2');
     expect(prompt.endsWith('Fix the failing test')).toBe(true);
   });
 
@@ -131,6 +131,18 @@ describe('buildTaskPrompt', () => {
     expect(prompt).toContain('- /tmp/a.png (a.png)');
     expect(prompt.endsWith('\n')).toBe(false);
   });
+
+  it('injects the project check context before the user prompt', () => {
+    const prompt = buildTaskPrompt({
+      prompt: 'Do it',
+      contextRefs: [],
+      checkContext:
+        'Project check rules (apply the rules that fit your current task):\n- Code file naming',
+    });
+    expect(prompt).toContain('Project check rules');
+    expect(prompt.indexOf('Project check rules')).toBeLessThan(prompt.indexOf('Do it'));
+    expect(prompt.endsWith('Do it')).toBe(true);
+  });
 });
 
 describe('session resume', () => {
@@ -141,7 +153,7 @@ describe('session resume', () => {
       model: null,
       reasoningEffort: null,
       workspaceDir: '/tmp',
-      resumeSessionId: 'sess-1',
+      resumeAgentSessionId: 'sess-1',
     });
     expect(claude.args[claude.args.indexOf('--resume') + 1]).toBe('sess-1');
 
@@ -151,7 +163,7 @@ describe('session resume', () => {
       model: null,
       reasoningEffort: null,
       workspaceDir: '/tmp',
-      resumeSessionId: 'sess-2',
+      resumeAgentSessionId: 'sess-2',
     });
     expect(dsh.args[dsh.args.indexOf('--session-id') + 1]).toBe('sess-2');
 
@@ -161,7 +173,7 @@ describe('session resume', () => {
       model: null,
       reasoningEffort: null,
       workspaceDir: '/tmp',
-      resumeSessionId: 'sess-3',
+      resumeAgentSessionId: 'sess-3',
     });
     expect(codex.args).not.toContain('resume');
     expect(codex.args).not.toContain('sess-3');
@@ -172,7 +184,7 @@ describe('session resume', () => {
       model: null,
       reasoningEffort: null,
       workspaceDir: '/tmp',
-      resumeSessionId: 'sess-4',
+      resumeAgentSessionId: 'sess-4',
     });
     expect(pi.args).toEqual(['-p', 'p', '--mode', 'json']);
   });
@@ -291,7 +303,7 @@ describe('agent stream parsing', () => {
     const claude = dispatchableAgent('claude-code')!;
     expect(
       claude.parseLine(JSON.stringify({ type: 'system', session_id: 'sess-1' })),
-    ).toMatchObject({ sessionId: 'sess-1', events: [] });
+    ).toMatchObject({ agentSessionId: 'sess-1', events: [] });
     const assistant = claude.parseLine(
       JSON.stringify({
         type: 'assistant',
@@ -345,7 +357,7 @@ describe('agent stream parsing', () => {
         },
       }),
     );
-    expect(result).toMatchObject({ finalText: 'Fixed', sessionId: 'sess-1' });
+    expect(result).toMatchObject({ finalText: 'Fixed', agentSessionId: 'sess-1' });
     expect(result?.events.map((event) => event.kind)).toEqual(['usage', 'result']);
     expect(result?.events[0]?.payload).toEqual({
       input_tokens: 10,
@@ -361,7 +373,7 @@ describe('agent stream parsing', () => {
     const codex = dispatchableAgent('codex')!;
     expect(
       codex.parseLine(JSON.stringify({ type: 'thread.started', thread_id: 't-1' })),
-    ).toMatchObject({ sessionId: 't-1' });
+    ).toMatchObject({ agentSessionId: 't-1' });
     expect(
       codex.parseLine(
         JSON.stringify({
@@ -436,7 +448,7 @@ describe('agent stream parsing', () => {
     const dsh = dispatchableAgent('deepseek-harness')!;
     expect(
       dsh.parseLine(JSON.stringify({ type: 'session', sessionId: 'session-1', cwd: '/tmp' })),
-    ).toEqual({ events: [], sessionId: 'session-1' });
+    ).toEqual({ events: [], agentSessionId: 'session-1' });
     expect(dsh.parseLine(JSON.stringify({ type: 'text', text: 'Running the tests' }))).toEqual({
       events: [{ kind: 'text', payload: { text: 'Running the tests' } }],
       finalText: 'Running the tests',
@@ -507,8 +519,10 @@ describe('agent stream parsing', () => {
         }),
       ),
     ).toEqual({
-      events: [{ kind: 'result', payload: { text: 'All tests pass', session_id: 'session-1' } }],
-      sessionId: 'session-1',
+      events: [
+        { kind: 'result', payload: { text: 'All tests pass', agent_session_id: 'session-1' } },
+      ],
+      agentSessionId: 'session-1',
       finalText: 'All tests pass',
     });
     expect(
@@ -543,7 +557,7 @@ describe('agent stream parsing', () => {
     const pi = dispatchableAgent('pi')!;
     expect(pi.parseLine(JSON.stringify({ type: 'session', version: 3, id: 'p-1' }))).toEqual({
       events: [],
-      sessionId: 'p-1',
+      agentSessionId: 'p-1',
     });
     expect(
       pi.parseLine(

@@ -508,10 +508,6 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
       widget,
       row,
     });
-    if (target.kind === 'href') {
-      void goto(target.href);
-      return;
-    }
     openTraceExplorerList(projectId, target.filters);
   }
 
@@ -690,7 +686,7 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
         {/snippet}
         <EmptyState
           title="This dashboard is empty"
-          description="Add widgets to track sessions, failures, findings, guardrail matches, cost, and usage."
+          description="Add widgets to track sessions, failures, guardrail matches, cost, and usage."
           class="{dashboardMode === 'interactive' ? 'min-h-80' : 'h-full'} border-none p-px"
           actions={emptyDashboardActions}
         />

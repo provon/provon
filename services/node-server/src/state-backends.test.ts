@@ -12,10 +12,8 @@ import { applyJobsDbMigrations } from './platform/libsql/migrations/jobs.js';
 import { LibsqlGatewayUsageStateStore } from './platform/libsql/gateway/usage-state-store.js';
 import { LibsqlIngestQueue } from './platform/libsql/queues/ingest.js';
 import { LibsqlGatewayTelemetryQueue } from './platform/libsql/queues/gateway-telemetry.js';
-import { LibsqlChecksQueue } from './platform/libsql/queues/checks.js';
 import { LibsqlTraceSummaryQueue } from './platform/libsql/queues/trace-summary.js';
 import type { GatewayTelemetrySinkWrite } from '@provon/api/gateway/telemetry-sink';
-import { type CheckRunTask } from '@provon/api/checks/tasks';
 import { createStateBackends } from './state-backends.js';
 
 const organizationId = 'org_1';
@@ -231,27 +229,6 @@ describe('Node server libSQL state backends', () => {
     expect(serverSpan?.events).toMatchObject([{ name: 'provon.guard.match' }]);
   });
 
-  it('claims conversation analysis exactly once across concurrent queue instances', async () => {
-    const database = await jobsDatabase();
-    const queueA = new LibsqlChecksQueue({
-      client: await database.openClient(),
-      now: () => 4_000,
-    });
-    const queueB = new LibsqlChecksQueue({
-      client: await database.openClient(),
-      now: () => 4_000,
-    });
-    await queueA.dispatch(createCheckTask());
-
-    const [claimsA, claimsB] = await Promise.all([
-      queueA.claim({ max: 1, lockMs: 1_000, nowMs: 4_000 }),
-      queueB.claim({ max: 1, lockMs: 1_000, nowMs: 4_000 }),
-    ]);
-
-    expect([...claimsA, ...claimsB]).toHaveLength(1);
-    expect([...claimsA, ...claimsB][0]?.job).toMatchObject({ id: 'analysis_atomic' });
-  });
-
   it('persists gateway usage windows and reservations across stores', async () => {
     const database = await gatewayDatabase();
     const policy = createUsagePolicy({ id: 'gwpol_restart', limitValue: 2 });
@@ -344,26 +321,6 @@ async function gatewayDatabase(): Promise<TestDatabase> {
 async function rowCount(client: Client, table: string): Promise<number> {
   const result = await client.execute(`SELECT count(*) AS rows FROM ${table}`);
   return Number(result.rows[0]?.rows ?? 0);
-}
-
-function createCheckTask(): CheckRunTask {
-  return {
-    kind: 'check.rule',
-
-    id: 'analysis_atomic',
-    scopeKey: 'analysis_scope',
-    revision: 'revision_1',
-    projectId,
-    ruleIds: ['rule_1'],
-    conversationId: 'conversation_1',
-    traceIds: ['trace_1'],
-    evidenceSnapshotRef: 'snapshot_1',
-    evidenceSnapshotRevision: 'revision_1',
-    activityWatermark: 4_000,
-    origin: 'automatic',
-    availableAt: 4_000,
-    createdAt: 4_000,
-  };
 }
 
 function createGatewayTelemetryWrite(): GatewayTelemetrySinkWrite {

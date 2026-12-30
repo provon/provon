@@ -270,7 +270,7 @@
 <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
   <Dialog.Content
     showCloseButton={false}
-    overlayClass="z-[60] bg-foreground/30 supports-backdrop-filter:backdrop-blur-sm"
+    overlayClass="bg-foreground/30 supports-backdrop-filter:backdrop-blur-sm"
     class="z-(--z-popover) flex h-[min(700px,calc(100dvh-32px))] w-[min(720px,calc(100vw-32px))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
   >
     <Dialog.Header class="flex shrink-0 flex-row items-start justify-between gap-4 px-6 pb-3 pt-6">
@@ -553,7 +553,7 @@
               {:else if pendingCount > 0}
                 {pendingCount} new model{pendingCount === 1 ? '' : 's'} selected
                 {#if pendingCount > ENABLE_MODELS_BATCH_SIZE}
-                  <span class="text-muted-foreground/80">· {Math.ceil(pendingCount / ENABLE_MODELS_BATCH_SIZE)} batches</span>
+                  <span class="text-muted-foreground">· {Math.ceil(pendingCount / ENABLE_MODELS_BATCH_SIZE)} batches</span>
                 {/if}
               {:else}
                 No new models selected

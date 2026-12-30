@@ -17,21 +17,14 @@ export const RULE_CAPABILITIES: readonly RuleCapability[] = [
     owner: GUARDRAILS_OWNER,
     synchronous: true,
     triggers: ['tool_call_pre', 'model_request_pre', 'model_response_post'],
-    actions: [
-      { verb: 'enforce' },
-      { verb: 'record', targets: ['telemetry', 'check_record'] },
-      { verb: 'emit', targets: ['findings'] },
-    ],
+    actions: [{ verb: 'enforce' }, { verb: 'record', targets: ['telemetry', 'check_record'] }],
   },
   {
     bindingId: CHECKS_BINDING_ID,
     owner: CHECKS_OWNER,
     synchronous: false,
-    triggers: ['conversation_settled', 'backfill'],
-    actions: [
-      { verb: 'record', targets: ['telemetry'] },
-      { verb: 'emit', targets: ['findings'] },
-    ],
+    triggers: ['agent_context'],
+    actions: [{ verb: 'record', targets: ['telemetry'] }],
   },
   {
     bindingId: MEMORY_BINDING_ID,

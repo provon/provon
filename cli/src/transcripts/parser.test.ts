@@ -1132,7 +1132,7 @@ describe('host transcript attribution and tool spans', () => {
         output: { type: 'text', text: 'OK' },
       }),
     ].join('\n');
-    const filePath = `/Users/tester/.codebuddy/projects/-repo/${sessionId}.jsonl`;
+    const filePath = `/Users/test-user/.codebuddy/projects/-repo/${sessionId}.jsonl`;
     const transcript = parseAgentTranscript({ text, filePath });
     const spans = projectAgentTranscriptToSpans(transcript);
 
@@ -1227,7 +1227,7 @@ describe('host transcript attribution and tool spans', () => {
         message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] },
       }),
     ].join('\n');
-    const filePath = `/Users/tester/.factory/sessions/-work/${sessionId}.jsonl`;
+    const filePath = `/Users/test-user/.factory/sessions/-work/${sessionId}.jsonl`;
     const transcript = parseAgentTranscript({ text, filePath });
     const spans = projectAgentTranscriptToSpans(transcript);
 
@@ -1296,7 +1296,7 @@ describe('host transcript attribution and tool spans', () => {
         message: { content: [{ type: 'text', text: 'OK' }] },
       }),
     ].join('\n');
-    const filePath = `/Users/tester/.grok/agent-host/projects/-ws/agent-transcripts/${sessionId}/${sessionId}.jsonl`;
+    const filePath = `/Users/test-user/.grok/agent-host/projects/-ws/agent-transcripts/${sessionId}/${sessionId}.jsonl`;
     const transcript = parseAgentTranscript({ text, filePath });
     const spans = projectAgentTranscriptToSpans(transcript);
 
@@ -1402,7 +1402,7 @@ describe('host transcript attribution and tool spans', () => {
         message: { role: 'model', parts: [{ text: 'OK' }] },
       }),
     ].join('\n');
-    const filePath = `/Users/tester/.qwen/projects/-work/chats/${sessionId}.jsonl`;
+    const filePath = `/Users/test-user/.qwen/projects/-work/chats/${sessionId}.jsonl`;
     const transcript = parseAgentTranscript({ text, filePath });
     const spans = projectAgentTranscriptToSpans(transcript);
 
@@ -1477,7 +1477,7 @@ describe('host transcript attribution and tool spans', () => {
     ].join('\n');
     const transcript = parseAgentTranscript({
       text,
-      filePath: `/Users/tester/.qwen/projects/-work/chats/${sessionId}.jsonl`,
+      filePath: `/Users/test-user/.qwen/projects/-work/chats/${sessionId}.jsonl`,
     });
     const toolEvent = transcript.events.find((event) => event.kind === 'tool_call');
     expect(toolEvent?.usage).toMatchObject({ inputTokens: 10, outputTokens: 2 });
@@ -1556,7 +1556,7 @@ describe('host transcript attribution and tool spans', () => {
         parentId: 'e4',
       }),
     ].join('\n');
-    const filePath = `/Users/tester/.copilot/session-state/${sessionId}/events.jsonl`;
+    const filePath = `/Users/test-user/.copilot/session-state/${sessionId}/events.jsonl`;
     const transcript = parseAgentTranscript({ text, filePath });
     const spans = projectAgentTranscriptToSpans(transcript);
 
@@ -1703,7 +1703,7 @@ describe('host transcript attribution and tool spans', () => {
     ].join('\n');
     const transcript = parseAgentTranscript({
       text,
-      filePath: '/Users/tester/.pi/agent/sessions/-repo/pi-session-undated.jsonl',
+      filePath: '/Users/test-user/.pi/agent/sessions/-repo/pi-session-undated.jsonl',
     });
 
     expect(transcript.source).toBe('pi');
@@ -1749,7 +1749,7 @@ describe('Antigravity tool results and user text cleaning', () => {
       }),
     ].join('\n');
     const filePath =
-      '/Users/tester/.gemini/antigravity-cli/brain/conv-generic/.system_generated/logs/transcript.jsonl';
+      '/Users/test-user/.gemini/antigravity-cli/brain/conv-generic/.system_generated/logs/transcript.jsonl';
     const transcript = parseAgentTranscript({ text, filePath });
     const spans = projectAgentTranscriptToSpans(transcript);
 
@@ -1800,7 +1800,7 @@ describe('Antigravity tool results and user text cleaning', () => {
     const transcript = parseAgentTranscript({
       text,
       filePath:
-        '/Users/tester/.gemini/antigravity-cli/brain/conv-deny/.system_generated/logs/transcript.jsonl',
+        '/Users/test-user/.gemini/antigravity-cli/brain/conv-deny/.system_generated/logs/transcript.jsonl',
     });
     const result = transcript.events.find((event) => event.kind === 'tool_result');
     expect(result).toMatchObject({

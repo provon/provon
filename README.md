@@ -24,10 +24,10 @@ runs, so you can step away without losing your place.
 ## One task, from first run to review
 
 You ask your agent to fix a bug and go back to your work. The agent commits the fix, but GitHub
-rejects the push because its credentials expired. Here’s the kind of handoff you can see in
-[Tasks](./docs/tasks/index.md#when-a-task-needs-you):
+rejects the push because its credentials expired. Here’s the kind of handoff you can see in your
+[Inbox](./docs/tasks/index.md#inbox):
 
-> **Needs you: Restore Git push access to continue.**
+> **Needs input: Restore Git push access to continue.**
 >
 > - **Last confirmed:** commit `4b7c1e2`.
 > - **Next:** Restore access on the runner, then select **Continue task**.
@@ -58,9 +58,9 @@ gives supported agents the same decisions and conventions at session start, even
 different coding agents. [Guardrails](./docs/guardrails/index.md) enforce project rules at
 connected boundaries.
 
-[Checks](./docs/checks/index.md) review recorded runs for problems such as skipped verification,
-retries that made no progress, and actions that broke an explicit restriction. When a problem
-recurs, [Findings](./docs/findings/index.md) group it and point to the runs that show it.
+[Checks](./docs/checks/index.md) deliver team rules — such as file naming, required files, and
+terminology — to agents as context or skills; the agent decides which rules fit its current task
+and checks its own work.
 
 ## Quickstart
 
@@ -78,8 +78,8 @@ You can [explore the demo](https://demo.provon.dev) or run a task with your own 
    it is still open, or **Why?** if Provon answered it. The next run uses the answer and reports
    its recommendation in the same task.
 
-Keep the runner online while work is executing. To get notified when a task needs you, open
-[Needs you notifications](./docs/tasks/index.md#needs-you-notifications) in Project Settings and
+Keep the runner online while work is executing. To get notified when a task needs input, open
+[Inbox notifications](./docs/tasks/index.md#inbox-notifications) in Project Settings and
 keep the project open in Workbench.
 
 ## Learn more

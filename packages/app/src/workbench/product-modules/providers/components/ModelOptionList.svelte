@@ -106,10 +106,10 @@
             </span>
             {#if priceText(model)}
               <span
-                class="hidden shrink-0 items-center gap-1.5 text-micro tabular-nums text-muted-foreground/80 min-[640px]:inline-flex"
+                class="hidden shrink-0 items-center gap-1.5 text-micro tabular-nums text-muted-foreground min-[640px]:inline-flex"
                 title="Input / output price per 1M tokens. Reference price for entry and trace cost estimation."
               >
-                <span aria-hidden="true" class="text-muted-foreground/40">·</span>
+                <span aria-hidden="true" class="text-muted-foreground">·</span>
                 {priceText(model)}
               </span>
             {/if}
@@ -121,7 +121,7 @@
             {@render rowActions(model)}
           {/if}
           <ChevronRight
-            class="size-4 shrink-0 text-muted-foreground/50 transition-all duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+            class="size-4 shrink-0 text-muted-foreground transition-all duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
             aria-hidden="true"
           />
         </div>

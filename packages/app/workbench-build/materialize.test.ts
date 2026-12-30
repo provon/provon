@@ -67,8 +67,7 @@ describe('Workbench materialization', () => {
     expectRouteFile(workbench.routes, 'projects/[projectId]/providers/[provider]/+page.ts');
     expectRouteFile(workbench.routes, 'projects/[projectId]/dashboard/+page.ts');
     expectRouteFile(workbench.routes, 'projects/[projectId]/dashboard/+page.svelte');
-    expectRouteFile(workbench.routes, 'projects/[projectId]/findings/+page.svelte');
-    expectRouteFile(workbench.routes, 'projects/[projectId]/findings/[findingId]/+page.svelte');
+    expect(existsSync(join(workbench.routes, 'projects/[projectId]/findings'))).toBe(false);
     expectRouteFile(workbench.routes, 'projects/[projectId]/tasks/[taskId]/+page.svelte');
     expect(existsSync(join(workbench.routes, 'projects/[projectId]/sessions'))).toBe(false);
     expect(existsSync(join(workbench.routes, 'projects/[projectId]/users'))).toBe(false);

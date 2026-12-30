@@ -138,20 +138,22 @@ Configuration errors always deny regardless of fail mode. Choose `closed` when u
 during an outage is unacceptable. The hook launches the exact Node binary and CLI entry captured at
 install time, so a minimal GUI `PATH` does not need a global `provon`.
 
-## Memory injection
+## Session context injection
 
 With the default `--memory-mode inject`, Claude Code, CodeBuddy, Droid, Qwen Code, Qoder, Kimi
 Code, ZCode, MiniMax Code, TRAE, WorkBuddy, and Cursor attach the shared project memory through
 `hookSpecificOutput.additionalContext` on the session-start event (`SessionStart` /
-`sessionStart`). The hook fetches `GET /memories/context` once and freezes the bounded block for
-the session:
+`sessionStart`). The same event also delivers the enabled project check rules from
+`GET /checks/context` (independent of memory mode), so the agent can apply the rules that fit its
+current task. The hook fetches each block once and freezes the bounded result for the session:
 
 ```bash
 provon hook install --memory-mode inject   # session-start memory context (default)
 provon hook install --memory-mode off       # no memory context
 ```
 
-Injection is best-effort with a 4-second timeout and never affects guarding. Codex, OpenCode, Pi,
+Injection is best-effort with a 4-second timeout and never affects guarding. Project keys need
+`checks:read` for check rules; the desktop device and task runner keys include it. Codex, OpenCode, Pi,
 Oh-My-Pi, Antigravity, Copilot CLI, and Hermes have no verified stdout context contract for the
 injected shape; they can call the Memory REST API. Qwen Code and Qoder project hooks require
 approving the project hook configuration or trusting the folder before they run.

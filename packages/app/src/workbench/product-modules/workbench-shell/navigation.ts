@@ -1,6 +1,5 @@
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import Settings from '@lucide/svelte/icons/settings';
-import Sparkles from '@lucide/svelte/icons/sparkles';
 import type { NavItem, SettingsMenuGroup } from './navigation-types';
 import type { ProjectRoutePath } from '$lib/workspace/project-routes';
 import { workbenchHostCapabilities } from '$workbench/host';
@@ -25,13 +24,6 @@ export function createWorkspaceNavigation({
       href: projectHref('/dashboard'),
       icon: LayoutDashboard,
       match: (pathname: string) => pathname.startsWith('/dashboard'),
-    },
-    {
-      id: 'findings',
-      label: 'Findings',
-      href: projectHref('/findings'),
-      icon: Sparkles,
-      match: (pathname: string) => pathname.startsWith('/findings'),
     },
   ];
 

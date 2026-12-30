@@ -29,8 +29,6 @@ export function createApiAssemblyAdapters(
 ): ApiAssemblyAdapters {
   const controlAdapters = createMetaStoreApiAssemblyAdapters({
     credentialSecretKey: options.credentialSecretKey,
-    environment: process.env,
-    allowPrivateIntegrationUrls: true,
     gatewayProviderRegistry: options.gatewayProviderRegistry,
     ...(options.gatewayBaseUrlPolicy ? { gatewayBaseUrlPolicy: options.gatewayBaseUrlPolicy } : {}),
     createIngestQueue: () => options.stateBackends.createIngestQueue(),

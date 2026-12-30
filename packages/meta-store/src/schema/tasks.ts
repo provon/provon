@@ -19,9 +19,7 @@ import type {
   AgentTaskStage,
   TaskSourceFolder,
 } from '@provon/tasks/tasks';
-import type { TaskAttentionNotificationScope } from '@provon/tasks/attention-notifications';
-import type { TaskAttentionKind } from '@provon/tasks/task-attention';
-import { projects, users } from './tenancy.js';
+import { projects } from './tenancy.js';
 
 export const projectTaskSourceFolders = sqliteTable(
   'project_task_source_folders',
@@ -74,7 +72,9 @@ export const taskRunners = sqliteTable(
 export const agentTasks = sqliteTable(
   'agent_tasks',
   {
-    projectId: text('project_id').notNull(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
     id: text('id').notNull(),
     prompt: text('prompt').notNull(),
     attachments: text('attachments', { mode: 'json' })
@@ -121,7 +121,8 @@ export const agentTaskRuns = sqliteTable(
     model: text('model'),
     reasoningEffort: text('reasoning_effort'),
     prompt: text('prompt').notNull(),
-    resumeSessionId: text('resume_session_id'),
+    resumeAgentSessionId: text('resume_agent_session_id'),
+    agentSessionId: text('agent_session_id'),
     status: text('status').$type<AgentTaskRunStatus>().notNull(),
     attempts: integer('attempts').notNull().default(0),
     maxAttempts: integer('max_attempts').notNull().default(3),
@@ -205,6 +206,7 @@ export const agentTaskComments = sqliteTable(
       .$type<AgentTaskAttachment[]>()
       .notNull()
       .default([]),
+    replyToCommentId: text('reply_to_comment_id'),
     createdAt: integer('created_at').notNull(),
   },
   (table) => ({
@@ -220,25 +222,6 @@ export const agentTaskComments = sqliteTable(
       table.taskId,
       table.createdAt,
     ),
-  }),
-);
-
-export const projectAttentionNotifications = sqliteTable(
-  'project_attention_notifications',
-  {
-    projectId: text('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    userId: text('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    scope: text('scope').$type<TaskAttentionNotificationScope>().notNull().default('mine'),
-    kinds: text('kinds', { mode: 'json' }).$type<Record<TaskAttentionKind, boolean>>().notNull(),
-    system: integer('system', { mode: 'boolean' }).notNull().default(false),
-    updatedAt: integer('updated_at').notNull(),
-  },
-  (table) => ({
-    pk: primaryKey({ columns: [table.projectId, table.userId] }),
   }),
 );
 

@@ -1,7 +1,6 @@
 import { McpServer, fromJsonSchema, type CallToolResult } from '@modelcontextprotocol/server';
 import {
   ProvonApiError,
-  type FindingFilters,
   type ProvonClient,
   type TraceFilterInput,
   type TraceSpanKeyInput,
@@ -17,9 +16,6 @@ import {
   projectConversationSummary,
   projectConversationTrajectory,
   projectCheckRule,
-  projectFindingDetail,
-  projectFindingStats,
-  projectFindingSummary,
   projectGuardrailProfile,
   projectGuardrailStats,
   projectObservedUserSummary,
@@ -32,16 +28,8 @@ import {
 } from './projections.js';
 import {
   GET_CONVERSATION_TOOL,
+  GET_CHECK_CONTEXT_TOOL,
   GET_CONVERSATION_TRAJECTORY_TOOL,
-  HANDOFF_FINDING_TOOL,
-  REQUEST_RULE_BACKFILL_TOOL,
-  RESOLVE_FINDING_TOOL,
-  REVIEW_FINDING_TOOL,
-  RUN_CONVERSATION_CHECK_TOOL,
-  SYNC_FINDING_WORK_ITEM_TOOL,
-  GET_FINDING_COUNTS_TOOL,
-  GET_FINDING_STATS_TOOL,
-  GET_FINDING_TOOL,
   GET_GUARDRAILS_TOOL,
   GET_GUARDRAIL_STATS_TOOL,
   GET_OBSERVED_USER_TOOL,
@@ -53,7 +41,6 @@ import {
   GET_TRACE_TOOL,
   LIST_CONVERSATIONS_TOOL,
   LIST_CHECK_RULES_TOOL,
-  LIST_FINDINGS_TOOL,
   LIST_OBSERVED_USERS_TOOL,
   SEARCH_TRACES_TOOL,
   type ProvonToolDefinition,
@@ -62,35 +49,27 @@ import {
 export const PROVON_MCP_SERVER_NAME = 'provon';
 export const PROVON_MCP_SERVER_VERSION = '0.0.1';
 export const PROVON_MCP_INSTRUCTIONS =
-  'Read-only Provon investigation server. Start with get_project, then use search_traces, ' +
-  'list_conversations, list_observed_users, or list_findings to locate activity. Inspect a trace ' +
+  'Provon investigation and check-rules server. Start with get_project; use get_check_context ' +
+  'to load the project check rules and apply the rules that fit your current task. Use ' +
+  'search_traces, list_conversations, list_observed_users to locate activity. Inspect a trace ' +
   'with get_trace and get_span/get_spans, a conversation with get_conversation and ' +
-  'get_conversation_trajectory/get_trajectory_content, and a checked defect with get_finding. ' +
-  'Use get_trace_stats, get_finding_stats, and get_guardrail_stats for trends. Pass nextCursor ' +
-  'back as cursor to page through results.';
+  'get_conversation_trajectory/get_trajectory_content. Use get_trace_stats and ' +
+  'get_guardrail_stats for trends. Pass nextCursor back as cursor to page through results.';
 
 export interface CreateProvonMcpServerOptions {
   version?: string;
-  /** Register the optional write tools. Defaults to false (read-only server). */
-  writesEnabled?: boolean;
 }
 
 export function createProvonMcpServer(
   client: ProvonClient,
   options: CreateProvonMcpServerOptions = {},
 ): McpServer {
-  const writesEnabled = options.writesEnabled === true;
   const server = new McpServer(
     {
       name: PROVON_MCP_SERVER_NAME,
       version: options.version ?? PROVON_MCP_SERVER_VERSION,
     },
-    {
-      instructions: writesEnabled
-        ? `${PROVON_MCP_INSTRUCTIONS} Write tools are enabled: review/resolve Findings, hand off ` +
-          'or sync repair work items, run conversation check, and request rule backfills.'
-        : PROVON_MCP_INSTRUCTIONS,
-    },
+    { instructions: PROVON_MCP_INSTRUCTIONS },
   );
 
   server.registerTool(
@@ -226,7 +205,6 @@ export function createProvonMcpServer(
       try {
         const input = asRecord(args);
         const conversationId = requiredString(input['conversation_id']);
-        if (!conversationId) return failureMessage('conversation_id is required.');
         const cursor = optionalString(input['cursor']);
         const forest = await client.getConversation(
           conversationId,
@@ -251,7 +229,6 @@ export function createProvonMcpServer(
       try {
         const input = asRecord(args);
         const conversationId = requiredString(input['conversation_id']);
-        if (!conversationId) return failureMessage('conversation_id is required.');
         const cursor = optionalString(input['cursor']);
         const anchorTraceId = optionalString(input['anchor_trace_id']);
         if (cursor && anchorTraceId) {
@@ -418,76 +395,6 @@ export function createProvonMcpServer(
   );
 
   server.registerTool(
-    LIST_FINDINGS_TOOL.name,
-    toolConfig(LIST_FINDINGS_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const cursor = optionalString(input['cursor']);
-        const page = await client.listFindings({
-          ...findingFilters(input),
-          limit: boundedInteger(input['limit'], 1, 50, 20),
-          ...(cursor ? { cursor } : {}),
-        });
-        return success({
-          findings: page.findings.map(projectFindingSummary),
-          nextCursor: page.nextCursor,
-        });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    GET_FINDING_TOOL.name,
-    toolConfig(GET_FINDING_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const findingId = requiredString(input['finding_id']);
-        if (!findingId) return failureMessage('finding_id is required.');
-        const finding = await client.getFinding(findingId);
-        return finding
-          ? success({ finding: projectFindingDetail(finding) })
-          : failureMessage(`Finding not found: ${findingId}`);
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    GET_FINDING_COUNTS_TOOL.name,
-    toolConfig(GET_FINDING_COUNTS_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const counts = await client.getFindingCounts(findingFilters(asRecord(args)));
-        return success({ counts });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    GET_FINDING_STATS_TOOL.name,
-    toolConfig(GET_FINDING_STATS_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const stats = await client.getFindingStats({
-          ...findingFilters(input),
-          range: optionalString(input['range']) ?? '7d',
-        });
-        return success({ stats: projectFindingStats(stats) });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
     LIST_CHECK_RULES_TOOL.name,
     toolConfig(LIST_CHECK_RULES_TOOL),
     async (args): Promise<CallToolResult> => {
@@ -497,6 +404,23 @@ export function createProvonMcpServer(
         const rules = await client.listCheckRules();
         return success({
           rules: rules.map((rule) => projectCheckRule(rule, includeDetails)),
+        });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    GET_CHECK_CONTEXT_TOOL.name,
+    toolConfig(GET_CHECK_CONTEXT_TOOL),
+    async (): Promise<CallToolResult> => {
+      try {
+        const context = await client.getCheckContext();
+        return success({
+          context: context.context,
+          skill: context.skill,
+          rules: context.rules.map((rule) => projectCheckRule(rule, true)),
         });
       } catch (error) {
         return failure(error);
@@ -553,187 +477,7 @@ export function createProvonMcpServer(
     },
   );
 
-  if (writesEnabled) {
-    registerWriteTools(server, client);
-  }
-
   return server;
-}
-
-const FINDING_DISMISSAL_REASONS = [
-  'false_positive',
-  'duplicate',
-  'accepted_risk',
-  'not_actionable',
-  'other',
-];
-const FINDING_WORK_ITEM_PROVIDERS = ['github', 'gitlab', 'linear', 'jira'];
-
-function registerWriteTools(server: McpServer, client: ProvonClient): void {
-  server.registerTool(
-    REVIEW_FINDING_TOOL.name,
-    toolConfig(REVIEW_FINDING_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const findingId = requiredString(input['finding_id']);
-        if (!findingId) return failureMessage('finding_id is required.');
-        const reviewStatus = optionalString(input['review_status']);
-        if (reviewStatus !== 'confirmed' && reviewStatus !== 'dismissed') {
-          return failureMessage('review_status must be confirmed or dismissed.');
-        }
-        const dismissalReason = optionalString(input['dismissal_reason']);
-        if (reviewStatus === 'dismissed') {
-          if (!dismissalReason || !FINDING_DISMISSAL_REASONS.includes(dismissalReason)) {
-            return failureMessage(
-              `dismissal_reason must be one of: ${FINDING_DISMISSAL_REASONS.join(', ')}.`,
-            );
-          }
-        }
-        const finding = await client.updateFinding(findingId, {
-          reviewStatus,
-          ...(reviewStatus === 'dismissed' && dismissalReason ? { dismissalReason } : {}),
-        });
-        return success({ finding: projectFindingDetail(finding) });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    RESOLVE_FINDING_TOOL.name,
-    toolConfig(RESOLVE_FINDING_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const findingId = requiredString(input['finding_id']);
-        const resolutionStatus = optionalString(input['resolution_status']);
-        if (!findingId) return failureMessage('finding_id is required.');
-        if (resolutionStatus !== 'resolved' && resolutionStatus !== 'unresolved') {
-          return failureMessage('resolution_status must be resolved or unresolved.');
-        }
-        const finding = await client.updateFinding(findingId, { resolutionStatus });
-        return success({ finding: projectFindingDetail(finding) });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    HANDOFF_FINDING_TOOL.name,
-    toolConfig(HANDOFF_FINDING_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const findingId = requiredString(input['finding_id']);
-        const provider = optionalString(input['provider']);
-        if (!findingId) return failureMessage('finding_id is required.');
-        if (!provider || !FINDING_WORK_ITEM_PROVIDERS.includes(provider)) {
-          return failureMessage(
-            `provider must be one of: ${FINDING_WORK_ITEM_PROVIDERS.join(', ')}.`,
-          );
-        }
-        const destination: Record<string, string> = {};
-        for (const [key, value] of Object.entries(asRecord(input['destination']))) {
-          if (typeof value !== 'string' || !value.trim()) {
-            return failureMessage(`destination.${key} must be a non-empty string.`);
-          }
-          destination[key.trim()] = value.trim();
-        }
-        const finding = await client.createFindingHandoff(findingId, {
-          provider,
-          ...(Object.keys(destination).length > 0 ? { destination } : {}),
-        });
-        return success({ finding: projectFindingDetail(finding) });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    SYNC_FINDING_WORK_ITEM_TOOL.name,
-    toolConfig(SYNC_FINDING_WORK_ITEM_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const findingId = requiredString(input['finding_id']);
-        const workItemId = requiredString(input['work_item_id']);
-        if (!findingId) return failureMessage('finding_id is required.');
-        if (!workItemId) return failureMessage('work_item_id is required.');
-        const result = await client.syncFindingWorkItem(findingId, workItemId);
-        return success({
-          outcome: result.outcome,
-          finding: projectFindingDetail(result.finding),
-        });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    RUN_CONVERSATION_CHECK_TOOL.name,
-    toolConfig(RUN_CONVERSATION_CHECK_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const conversationId = requiredString(input['conversation_id']);
-        const lastActivityAt = optionalNonNegativeInteger(input['last_activity_at']);
-        if (!conversationId) return failureMessage('conversation_id is required.');
-        if (lastActivityAt === undefined) {
-          return failureMessage('last_activity_at must be a non-negative epoch-millisecond value.');
-        }
-        const traceIds = stringArray(input['trace_ids']);
-        const result = await client.runConversationCheck({
-          conversationId,
-          lastActivityAt,
-          ...(traceIds.length > 0 ? { traceIds } : {}),
-        });
-        return success({ result });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    REQUEST_RULE_BACKFILL_TOOL.name,
-    toolConfig(REQUEST_RULE_BACKFILL_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const ruleId = requiredString(input['rule_id']);
-        const startMs = optionalNonNegativeInteger(input['start_ms']);
-        const endMs = optionalNonNegativeInteger(input['end_ms']);
-        if (!ruleId) return failureMessage('rule_id is required.');
-        if (startMs === undefined || endMs === undefined) {
-          return failureMessage(
-            'start_ms and end_ms must be non-negative epoch-millisecond values.',
-          );
-        }
-        if (startMs >= endMs) return failureMessage('start_ms must be earlier than end_ms.');
-        const maxConversations = optionalNonNegativeInteger(input['max_conversations']);
-        if (maxConversations !== undefined && maxConversations < 1) {
-          return failureMessage('max_conversations must be a positive integer.');
-        }
-        const result = await client.requestRuleBackfill(
-          ruleId,
-          {
-            startMs,
-            endMs,
-            ...(maxConversations !== undefined ? { maxConversations } : {}),
-          },
-          optionalString(input['idempotency_key']),
-        );
-        return success({ result });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
 }
 
 function toolConfig(tool: ProvonToolDefinition) {
@@ -762,33 +506,6 @@ function traceFilters(input: Record<string, unknown>): TraceFilterInput {
     ...(issue ? { issue } : {}),
     ...(environments.length > 0 ? { environments } : {}),
     ...(models.length > 0 ? { models } : {}),
-  };
-}
-
-function findingFilters(input: Record<string, unknown>): FindingFilters {
-  const query = optionalString(input['query']);
-  const severities = stringArray(input['severities']);
-  const trackers = stringArray(input['trackers']);
-  const reviewStatus = optionalString(input['review_status']);
-  const resolutionStatus = optionalString(input['resolution_status']);
-  const queue = optionalString(input['queue']);
-  const stages = stringArray(input['stages']);
-  const minScore = optionalUnitNumber(input['min_score']);
-  const minConfidence = optionalUnitNumber(input['min_confidence']);
-  const lastSeenAfter = optionalNonNegativeInteger(input['last_seen_after']);
-  const lastSeenBefore = optionalNonNegativeInteger(input['last_seen_before']);
-  return {
-    ...(query ? { query } : {}),
-    ...(severities.length > 0 ? { severities } : {}),
-    ...(trackers.length > 0 ? { trackers } : {}),
-    ...(reviewStatus ? { reviewStatus } : {}),
-    ...(resolutionStatus ? { resolutionStatus } : {}),
-    ...(queue ? { queue } : {}),
-    ...(stages.length > 0 ? { stages } : {}),
-    ...(minScore !== undefined ? { minScore } : {}),
-    ...(minConfidence !== undefined ? { minConfidence } : {}),
-    ...(lastSeenAfter !== undefined ? { lastSeenAfter } : {}),
-    ...(lastSeenBefore !== undefined ? { lastSeenBefore } : {}),
   };
 }
 
@@ -858,12 +575,6 @@ function boundedInteger(value: unknown, min: number, max: number, fallback: numb
   return typeof value === 'number' && Number.isInteger(value)
     ? Math.max(min, Math.min(max, value))
     : fallback;
-}
-
-function optionalUnitNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(0, Math.min(1, value))
-    : undefined;
 }
 
 function optionalNonNegativeInteger(value: unknown): number | undefined {

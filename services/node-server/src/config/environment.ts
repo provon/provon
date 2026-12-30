@@ -36,15 +36,9 @@ const DEFAULT_BACKGROUND_META_STORE_MAINTENANCE_BATCH_SIZE = 1_000;
 const DEFAULT_BACKGROUND_TRACE_SUMMARY_MATERIALIZATION_INTERVAL_MS = 5_000;
 const DEFAULT_BACKGROUND_TRACE_SUMMARY_MATERIALIZATION_BATCH_SIZE = 1_000;
 const DEFAULT_BACKGROUND_TRACE_SUMMARY_MATERIALIZATION_LOCK_MS = 60_000;
-const DEFAULT_BACKGROUND_FINDING_WORK_ITEM_SYNC_INTERVAL_MS = 300_000;
-const DEFAULT_BACKGROUND_CHECKS_INTERVAL_MS = 1_000;
-const DEFAULT_BACKGROUND_CHECKS_BATCH_SIZE = 100;
-const DEFAULT_BACKGROUND_CHECKS_LOCK_MS = 5 * 60 * 1_000;
 const DEFAULT_BACKGROUND_GATEWAY_STALE_RESERVATION_INTERVAL_MS = 60_000;
 const DEFAULT_BACKGROUND_GATEWAY_STALE_RESERVATION_MS = 10 * 60_000;
 const DEFAULT_BACKGROUND_GATEWAY_STALE_RESERVATION_BATCH_SIZE = 100;
-const DEFAULT_BACKGROUND_WEBHOOK_DELIVERY_INTERVAL_MS = 5_000;
-const DEFAULT_BACKGROUND_WEBHOOK_DELIVERY_BATCH_SIZE = 50;
 /** New incremental facts are accepted for 90 days after their original occurrence. */
 const DEFAULT_USAGE_REPLAY_WINDOW_MS = 90 * 24 * 60 * 60_000;
 const DEFAULT_PSEUDONYMIZATION_KEY_ID = '1';
@@ -62,18 +56,6 @@ export interface BackgroundRuntimeConfig {
     readonly batchSize: number;
   };
   readonly traceSummaryMaterialization: {
-    readonly intervalMs: number;
-    readonly batchSize: number;
-    readonly lockMs: number;
-  };
-  readonly findingWorkItemSync: {
-    readonly intervalMs: number;
-  };
-  readonly webhookDelivery: {
-    readonly intervalMs: number;
-    readonly batchSize: number;
-  };
-  readonly checks: {
     readonly intervalMs: number;
     readonly batchSize: number;
     readonly lockMs: number;
@@ -269,36 +251,6 @@ function loadBackgroundRuntimeConfig(source: Record<string, unknown>): Backgroun
       lockMs: parsePositiveInteger(
         optionalString(source, 'PROVON_TELEMETRY_SUMMARY_MATERIALIZATION_LOCK_MS'),
         DEFAULT_BACKGROUND_TRACE_SUMMARY_MATERIALIZATION_LOCK_MS,
-      ),
-    },
-    findingWorkItemSync: {
-      intervalMs: parseNonNegativeInteger(
-        optionalString(source, 'PROVON_FINDING_WORK_ITEM_SYNC_INTERVAL_MS'),
-        DEFAULT_BACKGROUND_FINDING_WORK_ITEM_SYNC_INTERVAL_MS,
-      ),
-    },
-    webhookDelivery: {
-      intervalMs: parseNonNegativeInteger(
-        optionalString(source, 'PROVON_WEBHOOK_DELIVERY_INTERVAL_MS'),
-        DEFAULT_BACKGROUND_WEBHOOK_DELIVERY_INTERVAL_MS,
-      ),
-      batchSize: parsePositiveInteger(
-        optionalString(source, 'PROVON_WEBHOOK_DELIVERY_BATCH_SIZE'),
-        DEFAULT_BACKGROUND_WEBHOOK_DELIVERY_BATCH_SIZE,
-      ),
-    },
-    checks: {
-      intervalMs: parseNonNegativeInteger(
-        optionalString(source, 'PROVON_CHECKS_INTERVAL_MS'),
-        DEFAULT_BACKGROUND_CHECKS_INTERVAL_MS,
-      ),
-      batchSize: parsePositiveInteger(
-        optionalString(source, 'PROVON_CHECKS_BATCH_SIZE'),
-        DEFAULT_BACKGROUND_CHECKS_BATCH_SIZE,
-      ),
-      lockMs: parsePositiveInteger(
-        optionalString(source, 'PROVON_CHECKS_LOCK_MS'),
-        DEFAULT_BACKGROUND_CHECKS_LOCK_MS,
       ),
     },
     gatewayUsageStaleReservation: {

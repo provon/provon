@@ -3,7 +3,7 @@ import {
   AGENT_TASK_LEASE_MS,
   AGENT_TASK_STATUS_GROUP_STAGES,
   TASK_RUNNER_HEARTBEAT_INTERVAL_MS,
-  agentTaskRunSessionId,
+  agentTaskRunAgentSessionId,
   buildAgentTaskRunPrompt,
   isTaskRunnerOnline,
   taskRunnerView,
@@ -30,11 +30,10 @@ import type { BlobBody, BlobStore } from '@provon/observability/blob-store';
 import { createAgentTaskAttachmentId } from '@provon/tasks/task-ids';
 import { taskAttachmentBlobKey, validateTaskImages, type TaskImageInput } from './task-images.js';
 import type { TaskQuestionResponder } from './question-responder.js';
-import { taskAttentionFor, type TaskAttentionNotice } from '@provon/tasks/task-attention';
-import {
-  defaultAttentionNotificationPreferences,
-  type AttentionNotificationPreferences,
-} from '@provon/tasks/attention-notifications';
+import { inboxItemForTask } from '@provon/inbox/inbox';
+import { inboxActivityExcerpt, inboxCommentRecipients } from '@provon/inbox/inbox-activities';
+import type { InboxMemberDirectory } from '@provon/inbox/inbox-members';
+import type { InboxStore } from '@provon/inbox/inbox-store';
 
 /** Domain error mapped by the route module onto a JSON error response. */
 export class TaskError extends Error {
@@ -106,6 +105,10 @@ export interface TaskServiceOptions {
   blobStore?: BlobStore;
   /** Question-answering bridge; absent keeps every question waiting for a person. */
   questionResponder?: TaskQuestionResponder;
+  /** Records mention, reply, and follow-up comment activity for member inboxes. */
+  inboxStore?: InboxStore;
+  /** Resolves project members addressed by mentions and replies. */
+  memberDirectory?: InboxMemberDirectory;
   now?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
@@ -120,6 +123,8 @@ export class TaskService {
   private readonly store: AgentTaskStore;
   private readonly blobStore?: BlobStore;
   private readonly questionResponder?: TaskQuestionResponder;
+  private readonly inboxStore?: InboxStore;
+  private readonly memberDirectory?: InboxMemberDirectory;
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
 
@@ -127,6 +132,8 @@ export class TaskService {
     this.store = options.store;
     this.blobStore = options.blobStore;
     this.questionResponder = options.questionResponder;
+    this.inboxStore = options.inboxStore;
+    this.memberDirectory = options.memberDirectory;
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? sleepFor;
   }
@@ -249,56 +256,6 @@ export class TaskService {
     return this.viewsFor(tasks);
   }
 
-  async listTaskAttention(projectId: string, userId: string): Promise<TaskAttentionNotice[]> {
-    const preferences =
-      (await this.store.getAttentionNotificationPreferences(projectId, userId)) ??
-      defaultAttentionNotificationPreferences();
-    const tasks = await this.store.listTasks(projectId, {
-      stages: ['working', 'needs_you', 'review'],
-      ...(preferences.scope === 'mine' ? { createdByUserId: userId } : {}),
-      limit: 100,
-    });
-    if (tasks.length === 0) return [];
-    const [views, runners] = await Promise.all([this.viewsFor(tasks), this.listRunners(projectId)]);
-    const runnerById = new Map(runners.map((runner) => [runner.id, runner]));
-    return views.flatMap((task) => {
-      const runner = task.latest_run ? runnerById.get(task.latest_run.runner_id) : undefined;
-      const attention = taskAttentionFor(task, runner);
-      return attention
-        ? [
-            {
-              taskId: task.id,
-              taskTitle: task.prompt.replace(/\s+/g, ' ').trim().slice(0, 100) || 'Task',
-              attention,
-            },
-          ]
-        : [];
-    });
-  }
-
-  async getAttentionNotificationPreferences(
-    projectId: string,
-    userId: string,
-  ): Promise<AttentionNotificationPreferences> {
-    return (
-      (await this.store.getAttentionNotificationPreferences(projectId, userId)) ??
-      defaultAttentionNotificationPreferences()
-    );
-  }
-
-  async updateAttentionNotificationPreferences(
-    projectId: string,
-    userId: string,
-    preferences: AttentionNotificationPreferences,
-  ): Promise<AttentionNotificationPreferences> {
-    return this.store.setAttentionNotificationPreferences(
-      projectId,
-      userId,
-      preferences,
-      this.now(),
-    );
-  }
-
   async getTask(projectId: string, taskId: string): Promise<AgentTaskView> {
     const task = await this.store.getTask(projectId, taskId);
     if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
@@ -308,6 +265,14 @@ export class TaskService {
   async listRuns(projectId: string, taskId: string): Promise<AgentTaskRun[]> {
     await this.getTask(projectId, taskId);
     return this.store.listRuns(projectId, taskId);
+  }
+
+  async getRun(projectId: string, taskId: string, runId: string): Promise<AgentTaskRun> {
+    const run = await this.store.getRun(projectId, runId);
+    if (!run || run.task_id !== taskId) {
+      throw new TaskError(404, 'TASK_RUN_NOT_FOUND', 'Task run not found.');
+    }
+    return run;
   }
 
   async listThread(
@@ -347,8 +312,19 @@ export class TaskService {
     actor: TaskActor,
     body: string,
     images: readonly TaskImageInput[] = [],
+    replyToCommentId: string | null = null,
   ): Promise<{ comment: AgentTaskComment; task: AgentTaskView }> {
-    await this.getTask(projectId, taskId);
+    const task = await this.getTask(projectId, taskId);
+    if (replyToCommentId) {
+      const comments = await this.store.listComments(projectId, taskId);
+      if (!comments.some((candidate) => candidate.id === replyToCommentId)) {
+        throw new TaskError(
+          400,
+          'REPLY_TARGET_NOT_FOUND',
+          'The comment being replied to was not found.',
+        );
+      }
+    }
     const now = this.now();
     const invalid = validateTaskImages(images);
     if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
@@ -363,6 +339,7 @@ export class TaskService {
         authorId: actor.id,
         body,
         attachments,
+        replyToCommentId,
         now,
       });
     } catch (error) {
@@ -373,6 +350,7 @@ export class TaskService {
       await this.deleteTaskImages(blobKeys);
       throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
     }
+    await this.recordCommentNotifications(task, comment);
     return { comment, task: await this.getTask(projectId, taskId) };
   }
 
@@ -509,6 +487,7 @@ export class TaskService {
     if (!result) {
       throw new TaskError(409, 'TASK_NOT_IN_REVIEW', 'Only a task in review can be accepted.');
     }
+    await this.recordCommentNotifications(result.task, result.comment);
     return this.viewFor(result.task);
   }
 
@@ -543,9 +522,11 @@ export class TaskService {
         author_id: actor.id,
         body: feedback,
         attachments,
+        reply_to_comment_id: null,
         created_at: now,
       };
       const prompt = await this.promptForRun({ task, pendingComment });
+      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
       const waitNote = await this.waitNoteFor(latest, now);
       const result = await this.store.enqueueRun({
         projectId,
@@ -566,7 +547,7 @@ export class TaskService {
           model: latest.model,
           reasoningEffort: latest.reasoning_effort,
           prompt,
-          resumeSessionId: agentTaskRunSessionId(latest),
+          resumeAgentSessionId,
         },
         now,
       });
@@ -577,6 +558,7 @@ export class TaskService {
           'Only a task in review can receive requested changes.',
         );
       }
+      await this.recordCommentNotifications(result.task, result.comment);
       return { ...result.task, latest_run: result.run, open_question: null };
     } catch (error) {
       await this.deleteTaskImages(blobKeys);
@@ -598,7 +580,7 @@ export class TaskService {
     const questions = await this.store.listQuestions(projectId, taskId);
     const question = questions.find((candidate) => candidate.id === questionId);
     if (!question) throw new TaskError(404, 'TASK_QUESTION_NOT_FOUND', 'Task question not found.');
-    if (question.status !== 'open' || task.stage !== 'needs_you') {
+    if (question.status !== 'open' || task.stage !== 'needs_input') {
       throw new TaskError(
         409,
         'TASK_QUESTION_NOT_OPEN',
@@ -627,6 +609,7 @@ export class TaskService {
         pendingAnsweredQuestion: answeredQuestion,
         resumeFrom: latest,
       });
+      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
       const waitNote = await this.waitNoteFor(latest, now);
       result = await this.store.answerQuestion({
         projectId,
@@ -644,7 +627,7 @@ export class TaskService {
           model: latest.model,
           reasoningEffort: latest.reasoning_effort,
           prompt,
-          resumeSessionId: agentTaskRunSessionId(latest),
+          resumeAgentSessionId,
         },
         now,
       });
@@ -684,7 +667,7 @@ export class TaskService {
   ): Promise<AgentTaskView> {
     const task = await this.store.getTask(projectId, taskId);
     if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
-    if (task.stage !== 'needs_you') {
+    if (task.stage !== 'needs_input') {
       throw new TaskError(
         409,
         'TASK_NOT_CONTINUABLE',
@@ -717,10 +700,12 @@ export class TaskService {
               author_id: actor.id,
               body: noteText,
               attachments,
+              reply_to_comment_id: null,
               created_at: now,
             }
           : null;
       const prompt = await this.promptForRun({ task, pendingComment, resumeFrom: latest });
+      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
       const waitNote = await this.waitNoteFor(latest, now);
       const result = await this.store.enqueueRun({
         projectId,
@@ -743,7 +728,7 @@ export class TaskService {
           model: latest.model,
           reasoningEffort: latest.reasoning_effort,
           prompt,
-          resumeSessionId: agentTaskRunSessionId(latest),
+          resumeAgentSessionId,
         },
         now,
       });
@@ -754,6 +739,7 @@ export class TaskService {
           'Only a task waiting on the team can continue with a new run.',
         );
       }
+      await this.recordCommentNotifications(result.task, result.comment);
       return { ...result.task, latest_run: result.run, open_question: null };
     } catch (error) {
       await this.deleteTaskImages(blobKeys);
@@ -928,11 +914,48 @@ export class TaskService {
     };
   }
 
-  async cancelRunAck(projectId: string, runnerId: string, runId: string): Promise<AgentTaskRun> {
-    const run = await this.store.cancelRunAck(projectId, runnerId, runId, this.now());
+  async cancelRunAck(
+    projectId: string,
+    runnerId: string,
+    runId: string,
+    checkpoint?: Record<string, unknown>,
+  ): Promise<AgentTaskRun> {
+    const run = await this.store.cancelRunAck(projectId, runnerId, runId, this.now(), checkpoint);
     if (!run)
       throw new TaskError(409, 'TASK_NOT_ACTIVE', 'Run cannot be cancelled by this runner.');
     return run;
+  }
+
+  private async recordCommentNotifications(
+    task: AgentTask,
+    comment: AgentTaskComment | null,
+  ): Promise<void> {
+    if (!comment || !this.inboxStore || !this.memberDirectory) return;
+    try {
+      const [comments, members] = await Promise.all([
+        this.store.listComments(task.project_id, task.id),
+        this.memberDirectory.listMembers(task.project_id),
+      ]);
+      const prior = comments.filter((candidate) => candidate.id !== comment.id);
+      const recipients = inboxCommentRecipients({ task, comments: prior, comment, members });
+      if (recipients.length === 0) return;
+      const excerpt = inboxActivityExcerpt(comment.body);
+      await this.inboxStore.recordInboxActivities(
+        recipients.map((recipient) => ({
+          projectId: task.project_id,
+          taskId: task.id,
+          commentId: comment.id,
+          kind: recipient.kind,
+          actorType: comment.author_type,
+          actorId: comment.author_id,
+          recipientUserId: recipient.userId,
+          excerpt,
+          createdAt: comment.created_at,
+        })),
+      );
+    } catch (error) {
+      console.error('[tasks] inbox comment notification failed', error);
+    }
   }
 
   private async viewsFor(tasks: readonly AgentTask[]): Promise<AgentTaskView[]> {
@@ -986,19 +1009,26 @@ export class TaskService {
       questions: allQuestions,
     });
     if (!input.resumeFrom) return prompt;
-    const attention = taskAttentionFor({
+    const item = inboxItemForTask({
       ...input.task,
       open_question: input.pendingAnsweredQuestion ?? null,
       latest_run: input.resumeFrom,
     });
-    if (!attention) return prompt;
-    const progress = attention.progress.map((item) => `${item.label} ${item.value}`).join(', ');
+    if (!item) return prompt;
+    const progress = item.progress.map((entry) => `${entry.label} ${entry.value}`).join(', ');
     const instructions = [
       'This continues an interrupted task. Inspect the existing workspace and preserve completed work.',
       ...(progress ? [`Last confirmed progress: ${progress}.`] : []),
       'Verify the result of any previous external write before repeating it.',
     ];
     return `${prompt}\n\nResume instructions:\n${instructions.join(' ')}`;
+  }
+
+  /** Only queue a session resume when the bound runner reports session-resume support. */
+  private async resumeAgentSessionIdFor(latest: AgentTaskRun): Promise<string | null> {
+    const runner = await this.store.getRunner(latest.project_id, latest.runner_id);
+    if (!runner?.capabilities.session_resume) return null;
+    return agentTaskRunAgentSessionId(latest);
   }
 
   private async waitNoteFor(latest: AgentTaskRun, now: number): Promise<string | null> {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { collectTaskChanges } from './task-changes.js';
+import { captureTaskWorkspaceSnapshot, collectTaskChanges } from './task-changes.js';
 
 const cleanupDirs: string[] = [];
 
@@ -86,8 +86,56 @@ describe('collectTaskChanges', () => {
 
   it('marks binary files without a text diff', async () => {
     const { directory, baseCommit } = createRepository();
-    fs.writeFileSync(path.join(directory, 'image.bin'), Buffer.from([0, 1, 2, 0, 255]));
+    const bytes = Buffer.from([0, 1, 2, 0, 255]);
+    fs.writeFileSync(path.join(directory, 'image.bin'), bytes);
     const changes = await collectTaskChanges({ directory, baseCommit, env: process.env });
-    expect(changes?.files).toEqual([{ path: 'image.bin', added: 0, deleted: 0, binary: true }]);
+    expect(changes?.files).toEqual([
+      {
+        path: 'image.bin',
+        added: 0,
+        deleted: 0,
+        binary: true,
+      },
+    ]);
+  });
+
+  it('reports only changes made after the pre-run snapshot', async () => {
+    const { directory } = createRepository();
+    fs.appendFileSync(path.join(directory, 'keep.txt'), 'pre-existing edit\n');
+    fs.writeFileSync(path.join(directory, 'preexisting-untracked.txt'), 'already here\n');
+    const baseline = await captureTaskWorkspaceSnapshot({ directory, env: process.env });
+    expect(baseline).not.toBeNull();
+    try {
+      fs.appendFileSync(path.join(directory, 'keep.txt'), 'task edit\n');
+      fs.writeFileSync(path.join(directory, 'task-added.txt'), 'from task\n');
+      fs.rmSync(path.join(directory, 'remove.txt'));
+
+      const changes = await collectTaskChanges({ directory, env: process.env, baseline });
+      expect(changes).toMatchObject({ cwd: directory, total: 3 });
+      const files = Object.fromEntries((changes?.files ?? []).map((file) => [file.path, file]));
+      expect(files['keep.txt']?.diff).toContain('+task edit');
+      expect(files['keep.txt']?.diff).not.toContain('+pre-existing edit');
+      expect(files['task-added.txt']?.diff).toContain('+from task');
+      expect(files['remove.txt']).toMatchObject({ added: 0, deleted: 1 });
+      expect(files['preexisting-untracked.txt']).toBeUndefined();
+      expect(git(directory, 'diff', '--cached', '--name-only')).toBe('');
+      expect(git(directory, 'status', '--porcelain')).toContain('?? preexisting-untracked.txt');
+    } finally {
+      await baseline?.cleanup();
+    }
+  });
+
+  it('returns undefined when the task changes nothing despite pre-existing dirty state', async () => {
+    const { directory } = createRepository();
+    fs.appendFileSync(path.join(directory, 'keep.txt'), 'pre-existing edit\n');
+    fs.writeFileSync(path.join(directory, 'preexisting-untracked.txt'), 'already here\n');
+    const baseline = await captureTaskWorkspaceSnapshot({ directory, env: process.env });
+    try {
+      await expect(
+        collectTaskChanges({ directory, env: process.env, baseline }),
+      ).resolves.toBeUndefined();
+    } finally {
+      await baseline?.cleanup();
+    }
   });
 });

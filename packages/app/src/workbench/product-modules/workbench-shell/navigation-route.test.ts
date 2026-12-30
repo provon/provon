@@ -59,7 +59,7 @@ describe('matchesRouteSection', () => {
 
     expect(matchesRouteSection(section, '/projects/acme/traces')).toBe(true);
     expect(matchesRouteSection(section, '/projects/acme/traces/123')).toBe(true);
-    expect(matchesRouteSection(section, '/projects/acme/findings')).toBe(false);
+    expect(matchesRouteSection(section, '/projects/acme/dashboard')).toBe(false);
   });
 
   it('passes the workspace-relative path to a function matcher', () => {

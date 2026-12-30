@@ -1,17 +1,17 @@
 ---
-description: Connect any MCP client to Provon with @provon/mcp-server — read traces, conversations, Findings, and guardrails over stdio, with opt-in write tools.
+description: Connect any MCP client to Provon with @provon/mcp-server — read traces, conversations, check rules, and guardrails over stdio.
 updated: 2026-12-19
 ---
 
 # MCP Server
 
-`@provon/mcp-server` is a standalone [Model Context Protocol](https://modelcontextprotocol.io/) server that lets a coding agent investigate **one Provon project** — traces, spans, conversations, Findings, and guardrails — through the Provon API. It is an **API client plus MCP transport** (no database or server state), read-only by default; write tools are opt-in.
+`@provon/mcp-server` is a standalone [Model Context Protocol](https://modelcontextprotocol.io/) server that lets a coding agent investigate **one Provon project** — traces, spans, conversations, check rules/context, and guardrails — through the Provon API. It is an **API client plus MCP transport** (no database or server state) and is read-only.
 
 ```mermaid
 flowchart LR
   C["MCP client<br/>Claude Code · Codex · Cursor"] -->|"stdio JSON-RPC"| M["@provon/mcp-server"]
   M -->|"project API key"| A["Provon API"]
-  A --> T["Traces · Findings · Rules"]
+  A --> T["Traces · Check rules · Guardrails"]
 ```
 
 This is the read/investigation companion, not the server-side **MCP gateway** that governs tools your agents call. For blocking decisions use [Agent Hooks](./agent-hooks.md) or the [SDKs](./sdks.md).
@@ -31,13 +31,12 @@ The server speaks JSON-RPC over stdio; operational errors go to stderr and the k
 
 ## Configuration
 
-| Variable                   | Required | Default                  | Meaning                                                                          |
-| -------------------------- | -------- | ------------------------ | -------------------------------------------------------------------------------- |
-| `PROVON_API_KEY`           | yes      | —                        | Project API key; read from env, never written to output.                         |
-| `PROVON_API_URL`           | no       | `https://api.provon.dev` | API origin; trailing `/v1` accepted and normalized. Use your self-hosted origin. |
-| `PROVON_PROJECT_ID`        | no       | discovered               | Set only when the key can reach multiple projects.                               |
-| `PROVON_MCP_TIMEOUT_MS`    | no       | `30000`                  | Per-request timeout in milliseconds.                                             |
-| `PROVON_MCP_ENABLE_WRITES` | no       | `false`                  | Register write tools; requires a key with `checks:write`.                        |
+| Variable                | Required | Default                  | Meaning                                                                          |
+| ----------------------- | -------- | ------------------------ | -------------------------------------------------------------------------------- |
+| `PROVON_API_KEY`        | yes      | —                        | Project API key; read from env, never written to output.                         |
+| `PROVON_API_URL`        | no       | `https://api.provon.dev` | API origin; trailing `/v1` accepted and normalized. Use your self-hosted origin. |
+| `PROVON_PROJECT_ID`     | no       | discovered               | Set only when the key can reach multiple projects.                               |
+| `PROVON_MCP_TIMEOUT_MS` | no       | `30000`                  | Per-request timeout in milliseconds.                                             |
 
 ## Connect a coding agent
 
@@ -94,50 +93,35 @@ Any stdio MCP client can run `npx -y @provon/mcp-server` with the variables abov
 
 All default tools are project-scoped and never mutate data:
 
-| Group               | Tools                                                                                             |
-| ------------------- | ------------------------------------------------------------------------------------------------- |
-| Project             | `get_project`                                                                                     |
-| Traces              | `search_traces`, `get_trace`, `get_span`, `get_spans`, `get_trace_stats`                          |
-| Conversations       | `list_conversations`, `get_conversation`, `get_conversation_trajectory`, `get_trajectory_content` |
-| Observed users      | `list_observed_users`, `get_observed_user`                                                        |
-| Findings            | `list_findings`, `get_finding`, `get_finding_counts`, `get_finding_stats`                         |
-| Checks / guardrails | `list_check_rules`, `get_guardrails`, `get_guardrail_stats`                                       |
+| Group                    | Tools                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------- |
+| Project                  | `get_project`                                                                                     |
+| Traces                   | `search_traces`, `get_trace`, `get_span`, `get_spans`, `get_trace_stats`                          |
+| Conversations            | `list_conversations`, `get_conversation`, `get_conversation_trajectory`, `get_trajectory_content` |
+| Observed users           | `list_observed_users`, `get_observed_user`                                                        |
+| Check rules / guardrails | `list_check_rules`, `get_check_context`, `get_guardrails`, `get_guardrail_stats`                  |
 
 List/stats tools default to the last 7 days unless `range` is supplied: relative `1h`, `24h`, `7d`, or absolute `"<startMs>-<endMs>"`. List results carry `nextCursor` for pagination. Trace/conversation previews are capped; use `get_span` / `get_spans` for full payloads.
 
-The same evidence is in the [Trace Read API](../api/traces.md), [Findings API](../api/findings.md), and the [CLI trace](../cli/traces.md) / [Findings](../cli/findings.md) commands. Memories are delivered through session-start context injection and the [Memory API](../api/memories.md); the MCP server does not expose memory tools.
-
-## Optional write tools
-
-Set `PROVON_MCP_ENABLE_WRITES=true` with a key that includes `checks:write` (the default project key does not):
-
-| Tool                     | Action                                                        |
-| ------------------------ | ------------------------------------------------------------- |
-| `review_finding`         | Confirm or dismiss a Finding; a dismissal reason is required. |
-| `resolve_finding`        | Mark a Finding resolved or unresolved.                        |
-| `handoff_finding`        | Create a GitHub, GitLab, Linear, or Jira work item.           |
-| `sync_finding_work_item` | Refresh one external work item and its Finding state.         |
-| `run_conversation_check` | Enqueue an on-demand check run.                               |
-| `request_rule_backfill`  | Enqueue a historical backfill for a check rule.               |
-
-Write tools are annotated mutating (`readOnlyHint: false`); `handoff_finding` and `sync_finding_work_item` also declare `openWorldHint: true`.
+`get_check_context` returns the project's enabled check rules rendered as session context and a
+Markdown skill document, so MCP-connected agents can apply the rules that fit their current task.
+The same evidence is in the [Trace Read API](../api/traces.md) and the [CLI trace](../cli/traces.md) commands. Memories are delivered through session-start context injection and the [Memory API](../api/memories.md); the MCP server does not expose memory tools.
 
 ## Security
 
-- Read tools use `GET`; full trajectory content uses the batch read endpoint because complete messages are addressed by a request body.
-- The project-scoped key cannot read another project's traces or Findings.
+- All tools use `GET`; full trajectory content uses the batch read endpoint because complete messages are addressed by a request body.
+- The project-scoped key cannot read another project's traces.
 - Prefer the client's secret/environment mechanism over inline values; never commit keys.
 - For self-hosted deployments keep the origin on loopback or behind your reverse proxy per the [self-hosting security guide](../self-hosting/security.md).
 
 ## Troubleshooting
 
-| Symptom                                    | Cause                               | Fix                                                           |
-| ------------------------------------------ | ----------------------------------- | ------------------------------------------------------------- |
-| Server exits with `Missing PROVON_API_KEY` | Env not passed to the stdio process | Set the key in the client `env` block.                        |
-| Tools return `403`                         | Key lacks read capabilities         | Use a default project key or grant `telemetry:read` etc.      |
-| Only read tools appear                     | Writes disabled by default          | Set `PROVON_MCP_ENABLE_WRITES=true` and a `checks:write` key. |
-| Wrong project data                         | Key reaches multiple projects       | Set `PROVON_PROJECT_ID`.                                      |
-| Requests time out                          | Slow API or large payloads          | Raise `PROVON_MCP_TIMEOUT_MS`; page with cursors.             |
+| Symptom                                    | Cause                               | Fix                                                      |
+| ------------------------------------------ | ----------------------------------- | -------------------------------------------------------- |
+| Server exits with `Missing PROVON_API_KEY` | Env not passed to the stdio process | Set the key in the client `env` block.                   |
+| Tools return `403`                         | Key lacks read capabilities         | Use a default project key or grant `telemetry:read` etc. |
+| Wrong project data                         | Key reaches multiple projects       | Set `PROVON_PROJECT_ID`.                                 |
+| Requests time out                          | Slow API or large payloads          | Raise `PROVON_MCP_TIMEOUT_MS`; page with cursors.        |
 
 ## Next
 

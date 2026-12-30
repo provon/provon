@@ -187,7 +187,7 @@
       </div>
     </section>
   {:else}
-    <!-- Statement: the record's headline content, styled like Finding summary callouts. -->
+    <!-- Statement: the record's headline content, styled like summary callouts. -->
     <div class="flex gap-2.5 rounded-md border border-border/40 bg-muted/10 p-3">
       <Brain class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div class="min-w-0 flex-1">
@@ -272,7 +272,7 @@
 {/snippet}
 
 <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
-  <!-- Dialog title strip: matches Finding / Trace drawers -->
+  <!-- Dialog title strip: matches Trace drawers -->
   <div class="flex h-11 min-h-11 shrink-0 items-center gap-2.5 border-b border-border px-3">
     <span
       class="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground"

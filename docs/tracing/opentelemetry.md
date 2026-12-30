@@ -6,7 +6,7 @@ updated: 2026-12-19
 # OpenTelemetry
 
 Provon accepts standard OTLP/HTTP telemetry: keep your SDK, semantic conventions, and Collector;
-Provon adds trace views and conversation check.
+Provon adds trace views, guard decisions, and check rules.
 
 > [!NOTE]
 > OTel is a **passive evidence path** — it cannot block a model/tool call. For real-time enforcement
@@ -298,7 +298,6 @@ readiness.
 | No traces                    | OTLP/HTTP not gRPC; flushed; endpoint ends `/v1/traces`                        |
 | Only traces, no logs/metrics | Configure each signal pipeline; unsupported signals return `501`               |
 | No conversation grouping     | Add a stable recognized conversation attribute/header                          |
-| No Findings                  | Trajectory evidence, Rule scheduling, thresholds, review state                 |
 | Rejected request             | Content type, encoding, body size, protobuf availability                       |
 | Accepted but missing data    | Background validation errors — [full guide](../get-started/troubleshooting.md) |
 

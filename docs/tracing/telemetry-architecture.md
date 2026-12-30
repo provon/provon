@@ -23,12 +23,13 @@ flowchart LR
   C --> I
   I --> S["Staging + queue"] --> N["Normalize + project"] --> D["Trace store"]
   D --> SUM["Summaries"]
-  SUM --> X["Check → Findings"]
   SUM --> M["Memory extraction"]
 ```
 
-Settled traces feed [Findings](../findings/index.md) and [Memory](../memory/index.md); memories are
-reviewed and injected via [memory injection](../memory/injection.md).
+Settled conversations feed [Memory](../memory/index.md); memories are reviewed and injected via
+[memory injection](../memory/injection.md). [Checks](../checks/index.md) deliver rules to the
+agent as context/skills and record the results the agent reports; conversation traces are not
+check evidence.
 
 ## Two boundaries, different evidence
 
@@ -37,7 +38,7 @@ reviewed and injected via [memory injection](../memory/injection.md).
 | OTLP/HTTP exporter          | Spans, logs, metrics with recognized attributes        | Guardrail decisions; provider details unless recorded  | `telemetry:ingest`; OTLP/HTTP target              |
 | CLI hooks / transcript sync | Messages, tool calls, results, usage, session identity | Provider bodies beyond the transcript; guardrail facts | Authenticated CLI; transcript files or live hooks |
 
-Both converge on project-scoped traces, but a transcript Finding cannot claim a guard fired on a model
+Both converge on project-scoped traces, but a transcript span cannot claim a guard fired on a model
 call, and OTLP-only cannot show an unemitted tool step. Combining sources is additive — gaps stay
 empty.
 

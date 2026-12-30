@@ -78,6 +78,7 @@ export function dedupedSpansCte(input: {
   traceIds?: readonly string[];
   spanKeys?: readonly { traceId: string; spanId: string }[];
   conversationIds?: readonly string[];
+  taskRunIds?: readonly string[];
   /** Extra predicate applied before dedupe ranking to restrict the scanned traces. */
   traceFilter?: SQL;
 }): SQL {
@@ -92,6 +93,7 @@ export function dedupedSpansCte(input: {
       ...stringSubsetConditions('trace_id', input.traceIds),
       ...spanKeyConditions(input.spanKeys),
       ...stringSubsetConditions('conversation_id', input.conversationIds),
+      ...stringSubsetConditions('task_run_id', input.taskRunIds),
       ...(input.traceFilter ? [input.traceFilter] : []),
     ],
   });

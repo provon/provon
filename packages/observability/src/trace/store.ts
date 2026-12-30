@@ -121,6 +121,15 @@ export interface TracePayloadReader {
     traceIds: readonly string[],
     opts: BudgetedTraceReadOptions,
   ): Promise<BudgetedSpanResult>;
+  /**
+   * Hydrate spans emitted under one dispatched task run, ordered chronologically
+   * across traces. Spans carry the run's task_run_id column at ingestion time.
+   */
+  listTaskRunSpans(
+    projectId: string,
+    taskRunId: string,
+    opts: BudgetedTraceReadOptions,
+  ): Promise<BudgetedSpanResult>;
   /** Read complete payloads for exactly the addressed spans. */
   listTraceSpansByKeys(
     projectId: string,

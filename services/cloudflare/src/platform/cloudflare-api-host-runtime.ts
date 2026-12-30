@@ -5,7 +5,6 @@ import {
   managedProviderModelNames,
   type ManagedProviderEnv,
 } from '@provon/api/gateway/runtime/managed-provider';
-import type { CheckCreditsGate } from '@provon/api/checks/check-rule-service';
 import type {
   OperationPolicy,
   WorkspaceLifecycleHooks,
@@ -33,10 +32,6 @@ import { createWorkerMeteringDb } from './d1/metering-db.js';
 import { D1MeteredUsageLedger } from '@provon/metering-store/usage/d1-metered-usage-ledger';
 import { createWorkerRuntimeAdapters } from './runtime-adapters.js';
 import { CloudflareGatewayRuntimeClient } from './gateway-client.js';
-import {
-  CloudflareConversationCheckTasks,
-  type ChecksCoordinatorNamespace,
-} from './check-tasks.js';
 import { CloudflareAuthRateLimiter } from './auth/rate-limiter.js';
 import {
   CloudflareAuthEmailDelivery,
@@ -45,7 +40,6 @@ import {
 import type { AuthRateLimiter } from '@provon/api/auth/rate-limit';
 import type { AuthEmailDeliveryAdapter } from '@provon/auth/email-tokens/delivery';
 
-export type { ChecksCoordinatorNamespace };
 export { createWorkerMetaDb } from './d1/meta-db.js';
 export { createD1SqlExecutor } from './d1/sql-executor.js';
 export { createWorkerMeteringDb } from './d1/metering-db.js';
@@ -72,7 +66,6 @@ export interface CloudflareApiHostRuntimeEnv extends ManagedProviderEnv {
   readonly PROVON_METERING_DB?: D1Database;
   readonly PROVON_BLOB_BUCKET?: unknown;
   readonly PROVON_GATEWAY_RUNTIME?: GatewayRuntimeBinding;
-  readonly PROVON_CHECKS_COORDINATOR?: ChecksCoordinatorNamespace;
   readonly PROVON_MCP?: McpRuntimeBinding;
   readonly PROVON_INGEST_QUEUE?: unknown;
   readonly PROVON_INGEST_DLQ?: unknown;
@@ -100,7 +93,6 @@ export interface CloudflareApiHostRuntimeEnv extends ManagedProviderEnv {
 }
 
 export interface CloudflareApiHostRuntimeOptions {
-  readonly checkCreditsGate?: CheckCreditsGate;
   /**
    * Neutral create-operation policy forwarded to the public host resources.
    * Absent keeps the community allow-all default; the SaaS composition injects
@@ -234,11 +226,6 @@ export function createCloudflareApiHostRuntime(
     : requireControlBindings
       ? requiredBinding('PROVON_GATEWAY_RUNTIME')
       : undefined;
-  const checkDispatcher = env.PROVON_CHECKS_COORDINATOR
-    ? new CloudflareConversationCheckTasks(env.PROVON_CHECKS_COORDINATOR)
-    : requireControlBindings
-      ? requiredBinding('PROVON_CHECKS_COORDINATOR')
-      : undefined;
   const hasTelemetryWriteExecutor =
     Boolean(env.PROVON_TELEMETRY_WAREHOUSE_EXECUTOR) || Boolean(options.telemetryWriteExecutor);
   if (requireControlBindings && !hasTelemetryWriteExecutor) {
@@ -337,7 +324,6 @@ export function createCloudflareApiHostRuntime(
     gatewayProviderRegistry: createDeploymentProviderRegistry({
       managedModels: managedProviderModelNames(env),
     }),
-    ...(checkDispatcher ? { conversationCheckTaskDispatcher: checkDispatcher } : {}),
     ...(blobStore ? { blobStore } : {}),
     // OTLP ingest and MCP data plane are separate Cloudflare Workers. The API
     // Worker must not mount their route modules; the worker deployment factory
@@ -352,7 +338,6 @@ export function createCloudflareApiHostRuntime(
           mcpToolGateway: new CloudflareMcpToolGatewayClient(env.PROVON_MCP),
         }
       : {}),
-    ...(options.checkCreditsGate ? { checkCreditsGate: options.checkCreditsGate } : {}),
     ...(options.operationPolicy ? { operationPolicy: options.operationPolicy } : {}),
     ...(options.workspaceLifecycleHooks
       ? { workspaceLifecycleHooks: options.workspaceLifecycleHooks }

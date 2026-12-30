@@ -6,9 +6,9 @@ updated: 2026-12-19
 # Connectors
 
 `provon connectors` stores project connector configuration, secrets, and enabled state.
-Interactive OAuth and issue search stay in the Workbench; the CLI persists the non-secret config
-and token so [`provon findings handoff`](./findings.md) can create work items. Connector routes
-are session-scoped — use `provon auth login`; a project key may return `auth.session_required`.
+Interactive OAuth stays in the Workbench; the CLI persists the non-secret config and token.
+Connector routes are session-scoped — use `provon auth login`; a project key may return
+`auth.session_required`.
 
 ```mermaid
 flowchart LR
@@ -16,7 +16,6 @@ flowchart LR
   C["--config-file JSON"] --> U
   S["--secret / --secret-stdin"] --> U
   U --> E["--enabled"]
-  E --> H["findings handoff"]
   U --> D["connectors delete"]
 ```
 
@@ -79,19 +78,18 @@ Removes the connector configuration for the kind; the CLI returns `{ kind, delet
 
 ## Troubleshooting
 
-| Symptom / code                 | Cause                            | Fix                                                        |
-| ------------------------------ | -------------------------------- | ---------------------------------------------------------- |
-| `auth.session_required`        | Project key on connector routes  | `provon auth login`                                        |
-| `connectors.missing_update`    | No config, secret, or state      | Pass at least one update flag                              |
-| `connectors.conflicting_state` | Both state flags                 | Use one of `--enabled` / `--disabled`                      |
-| `connectors.invalid_config`    | File is not a JSON object        | Validate with `jq . file.json`                             |
-| Unsupported kind               | Typo                             | Use one of the five kinds above                            |
-| Handoff fails while enabled    | Missing secret or default target | Re-run `update` with `--secret` and complete config fields |
+| Symptom / code                 | Cause                           | Fix                                   |
+| ------------------------------ | ------------------------------- | ------------------------------------- |
+| `auth.session_required`        | Project key on connector routes | `provon auth login`                   |
+| `connectors.missing_update`    | No config, secret, or state     | Pass at least one update flag         |
+| `connectors.conflicting_state` | Both state flags                | Use one of `--enabled` / `--disabled` |
+| `connectors.invalid_config`    | File is not a JSON object       | Validate with `jq . file.json`        |
+| Unsupported kind               | Typo                            | Use one of the five kinds above       |
 
 ## Next
 
 <CardGrid columns="3">
-  <Card title="Findings handoff" icon="stethoscope" href="./findings.md" desc="Create and sync tracker work items from Findings."/>
   <Card title="API keys" icon="key" href="./api-keys.md" desc="Manage the credential used by automation."/>
   <Card title="Workspace" icon="route" href="./workspace.md" desc="Projects and membership roles."/>
+  <Card title="Authentication" icon="key" href="./authentication.md" desc="Profiles, resolution order, and origins."/>
 </CardGrid>

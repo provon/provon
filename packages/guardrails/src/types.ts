@@ -3,8 +3,8 @@ import type { AttributeValue } from '@provon/telemetry-schema';
 
 /**
  * Supporting-evidence retention toggles. Every enabled rule retains its hits
- * in the request trace and publishes a Finding; this family setting only
- * governs incidental exchanges and review spans.
+ * in the request trace; this family setting only governs incidental exchanges
+ * and review spans.
  */
 export interface GuardrailEvidenceCaptureConfig {
   /** Also retain failed exchanges (4xx/5xx or upstream error) as supporting evidence. */

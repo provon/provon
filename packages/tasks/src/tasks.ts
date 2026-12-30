@@ -12,14 +12,12 @@
  * offline machine waits in the queue until that machine comes back.
  */
 
-import type { AttentionNotificationPreferences } from './attention-notifications.js';
-
 /** What the team needs to know about a task right now. */
 export type AgentTaskStage =
   | 'planned'
   | 'working'
   | 'waiting'
-  | 'needs_you'
+  | 'needs_input'
   | 'review'
   | 'accepted'
   | 'canceled';
@@ -122,7 +120,7 @@ export const AGENT_TASK_STAGES: readonly AgentTaskStage[] = [
   'planned',
   'working',
   'waiting',
-  'needs_you',
+  'needs_input',
   'review',
   'accepted',
   'canceled',
@@ -135,7 +133,7 @@ export const AGENT_TASK_STAGES: readonly AgentTaskStage[] = [
 export const AGENT_TASK_STATUS_GROUPS = [
   'queued',
   'in_progress',
-  'needs_you',
+  'needs_input',
   'review',
   'closed',
 ] as const;
@@ -148,7 +146,7 @@ export const AGENT_TASK_STATUS_GROUP_STAGES: Record<
 > = {
   queued: ['planned', 'waiting'],
   in_progress: ['working'],
-  needs_you: ['needs_you'],
+  needs_input: ['needs_input'],
   review: ['review'],
   closed: ['accepted', 'canceled'],
 };
@@ -243,7 +241,7 @@ export const MAX_AGENT_TASK_COMMENT_LENGTH = 8_000;
 export const MAX_AGENT_TASK_ANSWER_LENGTH = 8_000;
 export const MAX_AGENT_TASK_QUESTION_LENGTH = 4_000;
 
-export type AgentTaskContextRefKind = 'session' | 'finding';
+export type AgentTaskContextRefKind = 'session';
 
 export interface AgentTaskContextRef {
   kind: AgentTaskContextRefKind;
@@ -259,6 +257,8 @@ export interface TaskRunnerModelOption {
 
 export interface TaskRunnerCapabilities {
   models: TaskRunnerModelOption[];
+  /** Whether this runner's agent CLI supports continuing a previous session by id. */
+  session_resume?: boolean;
 }
 
 export interface TaskRunner {
@@ -314,7 +314,9 @@ export interface AgentTaskRun {
   /** The prompt handed to the agent for this run, including team follow-ups. */
   prompt: string;
   /** Session from the previous run to continue when the runner's agent supports it. */
-  resume_session_id: string | null;
+  resume_agent_session_id: string | null;
+  /** Agent session id this run itself reported while executing. */
+  agent_session_id: string | null;
   status: AgentTaskRunStatus;
   attempts: number;
   max_attempts: number;
@@ -345,6 +347,8 @@ export interface AgentTaskComment {
   author_id: string;
   body: string;
   attachments: AgentTaskAttachment[];
+  /** The comment this one replies to; null for top-level comments. */
+  reply_to_comment_id: string | null;
   created_at: number;
 }
 
@@ -487,6 +491,7 @@ export interface AddAgentTaskCommentInput {
   authorId: string;
   body: string;
   attachments?: AgentTaskAttachment[];
+  replyToCommentId?: string | null;
   now: number;
 }
 
@@ -519,7 +524,7 @@ export interface EnqueueAgentTaskRunInput {
     model: string | null;
     reasoningEffort: string | null;
     prompt: string;
-    resumeSessionId: string | null;
+    resumeAgentSessionId: string | null;
   };
   now: number;
 }
@@ -540,7 +545,7 @@ export interface AnswerAgentTaskQuestionInput {
     model: string | null;
     reasoningEffort: string | null;
     prompt: string;
-    resumeSessionId: string | null;
+    resumeAgentSessionId: string | null;
   };
   now: number;
 }
@@ -607,6 +612,8 @@ export interface AgentTaskStore {
     projectId: string,
     options?: { stages?: readonly AgentTaskStage[]; createdByUserId?: string; limit?: number },
   ): Promise<AgentTask[]>;
+  /** The tasks in `taskIds` that belong to the project, in no particular order. */
+  listTasksByIds(projectId: string, taskIds: readonly string[]): Promise<AgentTask[]>;
   /** Newest run of each task, in no particular order. */
   listLatestRuns(projectId: string, taskIds: readonly string[]): Promise<AgentTaskRun[]>;
   /** The open question of each task that has one, in no particular order. */
@@ -679,22 +686,13 @@ export interface AgentTaskStore {
     runnerId: string,
     runId: string,
     now: number,
+    checkpoint?: Record<string, unknown>,
   ): Promise<AgentTaskRun | null>;
   requestTaskCancel(
     projectId: string,
     taskId: string,
     now: number,
   ): Promise<{ task: AgentTask; run: AgentTaskRun | null } | null>;
-  getAttentionNotificationPreferences(
-    projectId: string,
-    userId: string,
-  ): Promise<AttentionNotificationPreferences | null>;
-  setAttentionNotificationPreferences(
-    projectId: string,
-    userId: string,
-    preferences: AttentionNotificationPreferences,
-    now: number,
-  ): Promise<AttentionNotificationPreferences>;
 }
 
 export function isAgentTaskStage(value: unknown): value is AgentTaskStage {
@@ -715,8 +713,8 @@ export function agentTaskStatusGroup(stage: AgentTaskStage): AgentTaskStatusGrou
       return 'queued';
     case 'working':
       return 'in_progress';
-    case 'needs_you':
-      return 'needs_you';
+    case 'needs_input':
+      return 'needs_input';
     case 'review':
       return 'review';
     case 'accepted':
@@ -773,7 +771,7 @@ export function normalizeAgentTaskContextRefs(value: unknown): AgentTaskContextR
   for (const entry of value) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const record = entry as { kind?: unknown; id?: unknown; label?: unknown };
-    const kind = record.kind === 'session' || record.kind === 'finding' ? record.kind : null;
+    const kind = record.kind === 'session' ? record.kind : null;
     const id = typeof record.id === 'string' ? record.id.trim() : '';
     if (!kind || !id) continue;
     const key = `${kind}:${id}`;
@@ -882,6 +880,7 @@ export function applyAgentTaskRunComplete(
   return {
     ...run,
     status: 'completed',
+    agent_session_id: agentSessionIdFromResult(result) ?? run.agent_session_id,
     result,
     lease_expires_at: null,
     cancel_requested_at: null,
@@ -903,6 +902,7 @@ export function applyAgentTaskRunFailure(
     ...run,
     status: 'failed',
     failure_reason: failureReason,
+    agent_session_id: agentSessionIdFromResult(checkpoint) ?? run.agent_session_id,
     result: { ...(run.result ?? {}), ...checkpoint, error: errorMessage ?? previousError },
     lease_expires_at: null,
     cancel_requested_at: null,
@@ -911,10 +911,17 @@ export function applyAgentTaskRunFailure(
   };
 }
 
-export function applyAgentTaskRunCancelAck(run: AgentTaskRun, now: number): AgentTaskRun {
+export function applyAgentTaskRunCancelAck(
+  run: AgentTaskRun,
+  now: number,
+  checkpoint: Record<string, unknown> = {},
+): AgentTaskRun {
   return {
     ...run,
     status: 'cancelled',
+    agent_session_id: agentSessionIdFromResult(checkpoint) ?? run.agent_session_id,
+    result:
+      Object.keys(checkpoint).length > 0 ? { ...(run.result ?? {}), ...checkpoint } : run.result,
     lease_expires_at: null,
     completed_at: now,
     updated_at: now,
@@ -956,7 +963,7 @@ export function applyAgentTaskRunCompleted(task: AgentTask, now: number): AgentT
 
 /** A run failed after its attempts: the team decides whether to retry or cancel. */
 export function applyAgentTaskRunFailed(task: AgentTask, now: number): AgentTask {
-  return { ...task, stage: 'needs_you', wait_note: null, updated_at: now };
+  return { ...task, stage: 'needs_input', wait_note: null, updated_at: now };
 }
 
 export function applyAgentTaskRunCancelled(task: AgentTask, now: number): AgentTask {
@@ -965,7 +972,7 @@ export function applyAgentTaskRunCancelled(task: AgentTask, now: number): AgentT
 
 /** The agent asked the team a question: the task waits on their answer. */
 export function applyAgentTaskQuestionAsked(task: AgentTask, now: number): AgentTask {
-  return { ...task, stage: 'needs_you', wait_note: null, updated_at: now };
+  return { ...task, stage: 'needs_input', wait_note: null, updated_at: now };
 }
 
 /** The team accepted a finished task. Returns null when the task is not in review. */
@@ -1065,8 +1072,17 @@ export function buildAgentTaskRunPrompt(input: {
   return base ? `${base}\n\n${followUps}` : followUps;
 }
 
-/** The agent session id a run reported, when its result carries one. */
-export function agentTaskRunSessionId(run: Pick<AgentTaskRun, 'result'> | null): string | null {
-  const value = run?.result?.['session_id'];
+/** The agent session id a run reported, preferring its structured column over legacy result payloads. */
+export function agentTaskRunAgentSessionId(
+  run: Pick<AgentTaskRun, 'agent_session_id' | 'result'> | null,
+): string | null {
+  if (!run) return null;
+  return run.agent_session_id ?? agentSessionIdFromResult(run.result);
+}
+
+function agentSessionIdFromResult(
+  result: Record<string, unknown> | null | undefined,
+): string | null {
+  const value = result?.['agent_session_id'];
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }

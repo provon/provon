@@ -4,8 +4,6 @@ import { prepareNormalizedTelemetrySpanForWrite } from '@provon/observability/te
 import { WorkspaceSessionUserResolver } from '../workspace/session-user-resolver.js';
 import type { CreateApiHostAssemblyOptions } from './options.js';
 import type { ApiHostResources } from './resources.js';
-import { FindingsDashboardQueryService } from '../dashboards/findings-query-service.js';
-import { ViewRoutingDashboardQueryService } from '../dashboards/view-routing-query-service.js';
 import { TraceBackedToolCallHistoryReader } from '../guard/trace-tool-call-history.js';
 import { commitGatewayTelemetryRecords } from '../gateway/telemetry-commit.js';
 import { RulesService } from '../rules/rules-service.js';
@@ -15,11 +13,16 @@ import { MemoryReconciliationExecutor } from '../memory/memory-reconciliation.js
 import { TraceStoreMemoryReconciliationSpanSink } from '../memory/memory-reconciliation-span.js';
 import { DrizzleMemoryStore } from '@provon/meta-store/memory/memory-store';
 import { DrizzleQuestionStore } from '@provon/meta-store/questions/question-store';
+import { DrizzleInboxStore } from '@provon/meta-store/inbox/inbox-store';
+import { listProjectMembers } from '@provon/meta-store/workspace/project-settings';
+import type { InboxMemberDirectory } from '@provon/inbox/inbox-members';
+import { InboxService } from '../inbox/inbox-service.js';
 import { QuestionService } from '../questions/question-service.js';
 import { createQuestionMemorySource } from '../questions/memory-question-source.js';
 import { GatewayQuestionModel } from '../questions/question-model.js';
 import { createTaskQuestionResponder } from '../questions/task-questions.js';
 import { TaskError, TaskService } from '../tasks/task-service.js';
+import { getTaskRunDetailSubject } from '@provon/observability/conversation/detail-subject';
 import type { MetaDb } from '@provon/meta-store/db/meta-db';
 import type { OTelSpan } from '@provon/telemetry-schema';
 
@@ -33,7 +36,7 @@ export function createApiHostRouteModules(
     gatewayManagement,
     gatewayRuntime,
     analysisStores,
-    checkRuleService,
+    checkService,
     projectActivationStore,
     platformServices,
     cookieSessionAuthResolver,
@@ -79,14 +82,7 @@ export function createApiHostRouteModules(
       }
     : undefined;
 
-  const spansDashboardQueryService = observability.dashboardQueryService;
-  const findingsStore = analysisStores.findingStore;
-  const dashboardQueryService = findingsStore
-    ? new ViewRoutingDashboardQueryService({
-        spans: spansDashboardQueryService,
-        findings: new FindingsDashboardQueryService(findingsStore),
-      })
-    : spansDashboardQueryService;
+  const dashboardQueryService = observability.dashboardQueryService;
 
   const rulesService = analysisStores.ruleStore
     ? new RulesService(analysisStores.ruleStore)
@@ -123,6 +119,17 @@ export function createApiHostRouteModules(
         })
       : undefined;
   let taskService: TaskService | undefined;
+  const inboxStore = opts.metaDb ? new DrizzleInboxStore(opts.metaDb as MetaDb) : undefined;
+  const inboxMembers: InboxMemberDirectory | undefined = opts.metaDb
+    ? {
+        listMembers: async (projectId) =>
+          (await listProjectMembers(opts.metaDb as MetaDb, projectId)).map((member) => ({
+            userId: member.userId,
+            name: member.name,
+            email: member.email,
+          })),
+      }
+    : undefined;
   const questionService = opts.metaDb
     ? new QuestionService({
         store: new DrizzleQuestionStore(opts.metaDb as MetaDb),
@@ -186,8 +193,18 @@ export function createApiHostRouteModules(
       store: analysisStores.taskStore,
       ...(opts.blobStore ? { blobStore: opts.blobStore } : {}),
       ...(taskQuestionResponder ? { questionResponder: taskQuestionResponder } : {}),
+      ...(inboxStore ? { inboxStore } : {}),
+      ...(inboxMembers ? { memberDirectory: inboxMembers } : {}),
     });
   }
+  const inboxService =
+    analysisStores.taskStore && inboxStore && inboxMembers
+      ? new InboxService({
+          taskStore: analysisStores.taskStore,
+          store: inboxStore,
+          memberDirectory: inboxMembers,
+        })
+      : undefined;
 
   const writeGuardrailModelReviewTrace = async (input: {
     organizationId: string;
@@ -307,19 +324,11 @@ export function createApiHostRouteModules(
           },
         }
       : {}),
-    ...(analysisStores.findingStore && analysisStores.findingWorkItemStore
+    ...(checkService
       ? {
           checks: {
             authResolver: routeAuthResolver,
-            findingStore: analysisStores.findingStore,
-            findingWorkItemStore: analysisStores.findingWorkItemStore,
-            ...(checkRuleService ? { ruleService: checkRuleService } : {}),
-            ...(analysisStores.findingHandoffService
-              ? { findingHandoffService: analysisStores.findingHandoffService }
-              : {}),
-            ...(analysisStores.findingWorkItemSyncService
-              ? { findingWorkItemSyncService: analysisStores.findingWorkItemSyncService }
-              : {}),
+            checkService,
           },
         }
       : {}),
@@ -347,6 +356,24 @@ export function createApiHostRouteModules(
             store: analysisStores.taskStore,
             ...(opts.blobStore ? { blobStore: opts.blobStore } : {}),
             service: taskService,
+            taskRunTraceReader: (projectId, taskRunId, readerOptions) =>
+              getTaskRunDetailSubject(
+                {
+                  summaryQueryService: observability.summaryQueryService,
+                  tracePayloadReader: observability.traceStore,
+                },
+                projectId,
+                taskRunId,
+                { ...(readerOptions?.signal ? { signal: readerOptions.signal } : {}) },
+              ),
+          },
+        }
+      : {}),
+    ...(inboxService
+      ? {
+          inbox: {
+            authResolver: routeAuthResolver,
+            service: inboxService,
           },
         }
       : {}),
@@ -397,14 +424,6 @@ export function createApiHostRouteModules(
           mcpProxy: {
             authResolver: routeAuthResolver,
             toolGateway: opts.mcpToolGateway,
-          },
-        }
-      : {}),
-    ...(resources.webhookService
-      ? {
-          webhooks: {
-            authResolver: routeAuthResolver,
-            service: resources.webhookService,
           },
         }
       : {}),

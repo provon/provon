@@ -30,7 +30,7 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
     trigger: 'conversation_settled',
     evaluators: [{ kind: 'deterministic', detector: 'sample' }],
     adjudication: { failPolicy: 'closed', minConfidence: 0.5 },
-    actions: [{ verb: 'emit', target: 'findings' }],
+    actions: [{ verb: 'record', target: 'telemetry' }],
     ...overrides,
   };
 }

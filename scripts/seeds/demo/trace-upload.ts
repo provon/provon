@@ -15,8 +15,7 @@ import { buildDemoReports } from './telemetry.js';
  * Demo OTLP trace projection.
  *
  * The online target reuses the same deterministic report generator as the local
- * seed instead of keeping a second trace inventory. Findings are anchored to
- * committed warehouse traces by `seedFindings()`; this module only stages the
+ * seed instead of keeping a second trace inventory; this module only stages the
  * trace evidence through the guarded demo OTLP endpoint.
  */
 
@@ -28,10 +27,6 @@ export interface DemoTelemetryPlan {
   estimatedBytes: number;
   fixtureFingerprint: string;
   traceIdSample: string[];
-  findings: {
-    status: 'pending-readback';
-    reason: 'Findings are generated only after warehouse readback confirms committed traces.';
-  };
 }
 
 export interface DemoTelemetryUploadResult {
@@ -197,10 +192,6 @@ export function planDemoTelemetryUpload(referenceNowMs = Date.now()): DemoTeleme
     estimatedBytes: built.payloads.reduce((total, payload) => total + payload.bytes, 0),
     fixtureFingerprint: built.fixtureFingerprint,
     traceIdSample: built.traceIds.slice(0, 12),
-    findings: {
-      status: 'pending-readback',
-      reason: 'Findings are generated only after warehouse readback confirms committed traces.',
-    },
   };
 }
 

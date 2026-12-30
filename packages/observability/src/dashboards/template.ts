@@ -66,22 +66,14 @@ export const DEFAULT_SYSTEM_TOPOLOGY_WIDGET: SystemTopologyWidgetDefinition = {
 
 export const DEFAULT_DASHBOARD_WIDGETS: WidgetDefinition[] = [
   DEFAULT_SYSTEM_TOPOLOGY_WIDGET,
-  spanWidget('open-findings', 'Open findings', 'summary', 'open_findings', {
-    view: 'findings',
-    query: {
-      dimensions: ['severity'],
-      filters: [{ column: 'queue', operator: 'eq', value: 'active' }],
-    },
-    layout: { columnSpan: 3, rowSpan: 1 },
-  }),
   spanWidget('failed-sessions-kpi', 'Failed sessions', 'metric', 'failed_conversations', {
-    layout: { columnSpan: 3, rowSpan: 1 },
+    layout: { columnSpan: 4, rowSpan: 1 },
   }),
   spanWidget('sessions', 'Sessions', 'metric', 'total_conversations', {
-    layout: { columnSpan: 3, rowSpan: 1 },
+    layout: { columnSpan: 4, rowSpan: 1 },
   }),
   spanWidget('cost', 'Cost', 'metric', 'total_cost', {
-    layout: { columnSpan: 3, rowSpan: 1 },
+    layout: { columnSpan: 4, rowSpan: 1 },
   }),
   spanWidget('failing-agents', 'Failures by subagent', 'horizontal_bar', 'failed_conversations', {
     query: { dimensions: ['agent'], limit: 5 },
@@ -115,4 +107,4 @@ export const DEFAULT_DASHBOARD = {
  */
 export const DEFAULT_PROJECT_DASHBOARD_NAME = 'Overview';
 export const DEFAULT_PROJECT_DASHBOARD_DESCRIPTION =
-  "Your project's system map, open findings, sessions, and spend at a glance.";
+  "Your project's system map, sessions, failures, and spend at a glance.";

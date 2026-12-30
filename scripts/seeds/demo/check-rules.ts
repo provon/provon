@@ -13,8 +13,8 @@ import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
 import type { MetaDb } from '@provon/meta-store/db/meta-db';
 
 /**
- * Seed the built-in check rules into the unified rule store, then apply
- * an operator customization that catches repetitive loops earlier.
+ * Seed the built-in check rules into the unified rule store, then
+ * apply an operator customization that demonstrates a terminology preference.
  */
 export async function seedCheckRules(db: MetaDb, projectId: string): Promise<number> {
   const store = new DrizzleRuleStore(db);
@@ -39,24 +39,19 @@ export async function seedCheckRules(db: MetaDb, projectId: string): Promise<num
   });
   await store.ensureRules(projectId, builtins);
 
-  // Catch repetition / no-progress loops earlier: lower the signal floor and
-  // raise the severity the loop category surfaces at.
-  const toolCorrectnessId = hashBuiltinCheckRuleId(projectId, 'tool-correctness');
-  const toolRule = await store.getRule(projectId, toolCorrectnessId);
-  if (toolRule) {
-    const configuration = normalizeCheckRuleConfiguration({
-      ...defaultCheckRuleConfiguration(),
-      minSignalScore: 0.18,
-      signalOverrides: {
-        'repetition-no-progress': { severity: 'high' },
-      },
+  const terminologyId = hashBuiltinCheckRuleId(projectId, 'docs-terminology');
+  const terminologyRule = await store.getRule(projectId, terminologyId);
+  if (terminologyRule) {
+    const configuration = normalizeCheckRuleConfiguration('docs-terminology', {
+      ...defaultCheckRuleConfiguration('docs-terminology'),
+      terms: [{ prefer: 'Provon', avoid: ['provon app'] }],
     });
     await store.updateRule(
       projectId,
-      toolCorrectnessId,
+      terminologyId,
       checkRuleToCanonical({
-        id: toolCorrectnessId,
-        key: 'tool-correctness',
+        id: terminologyId,
+        key: 'docs-terminology',
         status: 'enabled',
         configuration,
       }),

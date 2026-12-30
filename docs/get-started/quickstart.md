@@ -1,5 +1,5 @@
 ---
-description: Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Traces, Findings, and Memory.
+description: Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Traces and Memory.
 updated: 2026-12-24
 ---
 
@@ -11,7 +11,7 @@ same steps inside the UI.
 
 ```mermaid
 flowchart LR
-  A["1 · Connect"] --> B["2 · Rule"] --> C["3 · Block"] --> D["4 · Trace"] --> E["5 · Finding / Memory"]
+  A["1 · Connect"] --> B["2 · Rule"] --> C["3 · Block"] --> D["4 · Trace"] --> E["5 · Rules / Memory"]
 ```
 
 ## Prerequisites
@@ -180,35 +180,34 @@ runs record a `provon.guard.tool_call` span (or `provon.guard.match` events) wit
 fired, and the stable conversation id groups multi-turn work. For full transcript evidence from
 your own runtime, upload OTLP spans — see [OpenTelemetry](../tracing/opentelemetry.md).
 
-## 6. Turn repetition into Findings and Memory
+## 6. Deliver check rules and Memory
 
-- Enable a [check rule](../checks/rules.md) under **Settings → Rules → Checks**. After a conversation settles, checks
-  cluster repeated same-kind issues into one **Finding** with an occurrence count. Healthy
-  traffic producing no Finding is expected.
+- Enable a [check rule](../checks/rules.md) under **Settings → Rules → Checks**. Enabled rules are
+  injected into agent sessions and task prompts as context or skill; the agent decides which rules
+  fit its current task and checks its own work. `provon check context` prints the same rules.
 - Enable a memory rule under **Settings → Rules → Memory** to extract durable conventions and preferences.
   Review them in **Memory**, then inject them into future sessions.
 
-See [Findings](../findings/index.md), [Memory](../memory/index.md), and
-[repair handoff](../findings/repair-handoff.md).
+See [Checks](../checks/index.md) and [Memory](../memory/index.md).
 
 ## Success check
 
 <CardGrid columns="2">
   <Card title="Rule blocks" icon="shield-check" desc="Inline test returns blocked; a real run returns deny or an audited would_block."/>
   <Card title="Evidence lands" icon="radar" desc="The task run trace shows the run with the guard decision and a stable conversation id."/>
-  <Card title="Improvement starts" icon="stethoscope" desc="Repeated failures cluster into a Finding after check runs."/>
+  <Card title="Rules reach the agent" icon="stethoscope" desc="Enabled check rules arrive as session context or skill and fit the current task."/>
   <Card title="Context persists" icon="database" desc="Settled conversations produce cited memories you can review and inject."/>
 </CardGrid>
 
 ## Troubleshooting
 
-| Symptom                      | Fix                                                                                                                          |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Hook or SDK returns `403`    | Key lacks `guard:invoke`; create a default-capability key and re-run `provon hook install`.                                  |
-| The test is allowed          | Use an exact term; confirm the rule is enabled with action **Block**; check spelling/fuzzy distance in the catalog.          |
-| Hook denies everything       | A broad Block rule or fail `closed` during an outage; set the rule to **Log** and review it.                                 |
-| No trace appears             | Re-run `provon hook install` for the trace companion; verify key/project; see [setup troubleshooting](./troubleshooting.md). |
-| No Finding or Memory appears | Wait for the idle run or trigger a historical scan; check thresholds and model configuration.                                |
+| Symptom                   | Fix                                                                                                                          |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Hook or SDK returns `403` | Key lacks `guard:invoke`; create a default-capability key and re-run `provon hook install`.                                  |
+| The test is allowed       | Use an exact term; confirm the rule is enabled with action **Block**; check spelling/fuzzy distance in the catalog.          |
+| Hook denies everything    | A broad Block rule or fail `closed` during an outage; set the rule to **Log** and review it.                                 |
+| No trace appears          | Re-run `provon hook install` for the trace companion; verify key/project; see [setup troubleshooting](./troubleshooting.md). |
+| No Memory appears         | Wait for a conversation to settle, or check that the memory rule is enabled and has a model configured.                      |
 
 ## Optional: demo tour
 

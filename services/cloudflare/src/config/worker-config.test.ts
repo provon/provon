@@ -8,7 +8,6 @@ import {
 import { DEFAULT_DATA_RETENTION_INTERVAL_MS } from '@provon/observability/data-retention';
 import wranglerApiExampleSource from '../../wrangler.api.example.toml?raw';
 import wranglerTelemetryPipelineExampleSource from '../../wrangler.telemetry-pipeline.example.toml?raw';
-import wranglerChecksExampleSource from '../../wrangler.checks.example.toml?raw';
 import wranglerOtelExampleSource from '../../wrangler.otel.example.toml?raw';
 import wranglerTelemetryWarehouseExampleSource from '../../wrangler.telemetry-warehouse.example.toml?raw';
 import { TELEMETRY_WAREHOUSE_EXECUTOR_SHARD_COUNT } from '../telemetry-warehouse/sharding.js';
@@ -228,12 +227,10 @@ describe('loadWorkerConfigFromBindings', () => {
 
   it('routes telemetry warehouse mutations through the internal Worker Container service', () => {
     const pipeline = wranglerTelemetryPipelineExampleSource;
-    const checks = wranglerChecksExampleSource;
     const telemetryWarehouse = wranglerTelemetryWarehouseExampleSource;
 
     expect(pipeline).toContain('binding = "PROVON_TELEMETRY_WAREHOUSE_EXECUTOR"');
     expect(pipeline).toContain('service = "provon-demo-telemetry-warehouse"');
-    expect(checks).toContain('class_name = "ChecksCoordinatorDurableObject"');
     expect(telemetryWarehouse).toContain('name = "provon-demo-telemetry-warehouse"');
     expect(telemetryWarehouse).toContain('workers_dev = false');
     expect(telemetryWarehouse).toContain('name = "provon-demo-telemetry-warehouse-executor"');

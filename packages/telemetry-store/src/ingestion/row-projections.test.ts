@@ -38,6 +38,37 @@ describe('telemetrySpanRow', () => {
     expect(row['input_preview']).toBe('Hello');
     expect(row['output_preview']).toBe('Hi');
   });
+
+  it('flattens task attribution attributes into task_id and task_run_id hot columns', () => {
+    const row = telemetrySpanRow(
+      'project-1',
+      prepareTelemetrySpanForWrite({
+        trace_id: 'trace-1',
+        span_id: 'span-1',
+        name: 'chat',
+        start_ms: 1,
+        end_ms: 2,
+        attributes: { 'provon.task.id': 'task-1', 'provon.task.run.id': 'run-2' },
+      }),
+      3,
+    );
+    expect(row['task_id']).toBe('task-1');
+    expect(row['task_run_id']).toBe('run-2');
+
+    const untagged = telemetrySpanRow(
+      'project-1',
+      prepareTelemetrySpanForWrite({
+        trace_id: 'trace-1',
+        span_id: 'span-2',
+        name: 'chat',
+        start_ms: 1,
+        end_ms: 2,
+      }),
+      3,
+    );
+    expect(untagged['task_id']).toBeNull();
+    expect(untagged['task_run_id']).toBeNull();
+  });
   it('retains event facts without interpreting them when full payload retention is off', () => {
     const row = telemetrySpanRow(
       'project-1',

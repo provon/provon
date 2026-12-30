@@ -23,7 +23,7 @@ flowchart TD
 | Credential                         | Commands                                                              | Fits                            |
 | ---------------------------------- | --------------------------------------------------------------------- | ------------------------------- |
 | Browser session (`auth login`)     | Workspace/org administration, key and connector management, all reads | Interactive machines            |
-| Project API key (`auth token set`) | Traces, Findings, hooks, CI, automation                               | Scripts, CI, baked hook configs |
+| Project API key (`auth token set`) | Traces, check context, hooks, CI, automation                          | Scripts, CI, baked hook configs |
 
 Browser tokens refresh automatically when within 30 seconds of expiry; a failed refresh requires
 `provon auth login` again.
@@ -121,7 +121,7 @@ A key created without `--capabilities` receives the default set:
 | -------------------- | -------------------------------- |
 | `telemetry:ingest`   | Hook / SDK evidence upload       |
 | `telemetry:read`     | `traces` read commands           |
-| `checks:read`        | `findings list/get`, rule reads  |
+| `checks:read`        | Check context reads              |
 | `rules:read`         | Rules document reads             |
 | `memory:read`        | Memory list/context reads        |
 | `memory:write`       | Add, revise, and delete memories |
@@ -130,7 +130,7 @@ A key created without `--capabilities` receives the default set:
 | `model-pricing:read` | Pricing lookups                  |
 | `workspace:read`     | Organization/project reads       |
 
-Explicitly grantable beyond the default: `checks:write`, `rules:write`,
+Explicitly grantable beyond the default: `rules:write`,
 `gateway:manage`, `mcp:invoke`, `mcp:manage`, `model-pricing:write`, `workspace:write`,
 `models:manage`. (`memory:write` is already in the default set so the DSH plugin and API can add
 memories; pass an explicit read-only set to remove it.) Create and scope keys with [API keys](./api-keys.md);
@@ -151,7 +151,7 @@ the HTTP contract is in [API authentication](../api/authentication.md).
 | `auth.invalid_callback`      | State mismatch / bad callback     | Retry login; use `--no-open`                     |
 | `auth.token_exchange_failed` | Code rejected or origin wrong     | Check `PROVON_API_URL`; log in again             |
 | `auth.unknown_profile`       | `auth use` name missing           | Create it with `auth token set --profile <name>` |
-| `403` on traces/findings     | Missing read capability           | Recreate the key with the capability             |
+| `403` on traces/checks       | Missing read capability           | Recreate the key with the capability             |
 | Wrong origin                 | Profile points at managed default | `config set api-url <origin>`                    |
 
 ## Next

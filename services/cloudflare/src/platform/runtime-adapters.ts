@@ -62,7 +62,6 @@ export function createWorkerRuntimeAdapters(
   const credentialSecretKey = resolveAuthSecret(backendStringEnv(env));
   return createMetaStoreApiAssemblyAdapters({
     credentialSecretKey,
-    environment: backendStringEnv(env),
     ...(options.modelInvoker ? { modelInvoker: options.modelInvoker } : {}),
     ...(options.gatewayUsageRuntimeState
       ? { gatewayUsageRuntimeState: options.gatewayUsageRuntimeState }
@@ -132,7 +131,6 @@ export function createWorkerAuthResolver(env: WorkerRuntimeBindings): AuthResolv
   const metaSql = createD1SqlExecutor(env.PROVON_META_DB);
   const adapters = createMetaStoreApiAssemblyAdapters({
     credentialSecretKey: env.PROVON_AUTH_SECRET ?? '',
-    environment: backendStringEnv(env),
     createObservabilityServices: () => {
       throw new Error('Standalone worker auth resolver does not construct observability services');
     },

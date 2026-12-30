@@ -1,49 +1,38 @@
 ---
-description: Diagnose skipped or failed check runs, missing Findings, insufficient evidence, and noisy rules.
-updated: 2026-12-28
+description: Diagnose missing check context, rules that are not rendered, and host delivery gaps.
+updated: 2026-12-30
 ---
 
 # Checks troubleshooting
 
-A clean conversation, a disabled rule, and a failed reviewer can all leave the Findings
-queue empty. Check whether analysis ran and what it evaluated before drawing a conclusion from
-the queue.
+Checks only deliver project rules to the agent as context or skill; there are no check runs or
+results to inspect. When the agent does not see a rule, check the rule configuration and the host
+delivery path.
 
-## No Findings appear
+## The agent did not receive any rules
 
-1. **Rules:** Enable a relevant rule in **Settings → Rules → Checks**. `keywords`, if set, must match the
-   captured text.
-2. **Evidence:** Confirm that the trace is persisted, carries a stable conversation ID, and
-   includes the goal, ordered events, tool results, and outcome. Use the
-   [check-ready tracing guide](../tracing/best-practices.md) to check the evidence.
-3. **Timing:** Wait for the idle window (10 minutes by default), or use **Historical scan** for
-   earlier conversations. New activity can supersede a queued snapshot.
-4. **Reviewer:** Check **Settings → Models** for a working Auto Router or the rule’s pinned review
-   model.
-5. **Thresholds:** Inspect the [publication funnel](./rules.md#publication-funnel) for
-   candidates held by the evidence, signal, or confidence thresholds. A healthy conversation
-   may produce no candidates.
+1. **Rules are enabled and actionable.** Open **Settings → Rules → Checks** and confirm the
+   relevant rule is enabled and has concrete criteria (for example a required-file pattern or a
+   visual rubric). Removing a rule disables it and resets its configuration.
+2. **The host delivers context.** Run `provon hook install` (or `provon plugin install dsh`),
+   confirm the task prompt includes the project check rules, or call `provon check context` /
+   MCP `get_check_context`. Hosts without session-start context injection must fetch the context
+   or skill explicitly.
+3. **Check the rendered output.** `GET /v1/projects/:projectId/checks/context` returns `null`
+   context and skill when no enabled rule has actionable criteria. Rules without criteria are
+   intentionally omitted.
 
-To test detection separately from scheduling and review, run
-`provon check <source> --mode rule-signals`. It reports
-[deterministically verifiable candidates](./rules.md#what-the-no-model-sweep-recalls) locally
-and does not create server Findings.
+## A rule is missing from the context
 
-## Too many false positives
+The context is bounded to 6,000 characters. When enabled rules exceed the budget, remaining rules
+are replaced by an omission note. Narrow or disable less important rules, or split large rules
+into smaller scopes.
 
-Use [rule tuning](./rules.md#how-to-tune) to raise `minCheckConfidence`, narrow `keywords`, or
-disable a noisy signal with `signalOverrides`. Review the cited evidence before changing a
-threshold that affects every candidate.
+## A rule did not apply to the task
 
-## Rule run statuses
+Provon does not decide applicability: the agent chooses which delivered rules fit its current
+task. Make the rule's scope (`include` / `exclude`) and criteria explicit so the agent can tell
+when it applies.
 
-| Status                     | What it means                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------- |
-| `pending` / `in_progress`  | The snapshot is queued or being evaluated.                                                  |
-| `superseded`               | Newer activity replaced this snapshot.                                                      |
-| `skipped`                  | No enabled rule matched, or the conversation was unavailable or could not be reconstructed. |
-| `failed`                   | For example, the reviewer was unavailable, errored, or returned no clear verdict.           |
-| `completed`, zero Findings | Rules ran; either no problem was found or no candidate met the publication criteria.        |
-
-Read the [outcome for the submitted revision](../api/checks.md#read-a-run). For tracker and
-resolution issues, use [Findings troubleshooting](../findings/troubleshooting.md).
+To inspect the current rules an agent will receive, run
+[`provon check context`](../cli/check.md) or call `GET /v1/projects/:projectId/checks/context`.

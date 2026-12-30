@@ -22,7 +22,9 @@ function spanCount(payload: unknown): number {
   );
 }
 
-function uploadedSpans(call: unknown): Array<{ startTimeUnixNano?: string; name?: string }> {
+function uploadedSpans(
+  call: unknown,
+): Array<{ spanId?: string; startTimeUnixNano?: string; name?: string }> {
   const payload = (
     call as {
       payload?: {
@@ -37,6 +39,16 @@ function uploadedSpans(call: unknown): Array<{ startTimeUnixNano?: string; name?
       (resource.scopeSpans ?? []).flatMap((scope) => scope.spans ?? []),
     ) ?? []
   );
+}
+
+function otlpAttributes(span: unknown): Record<string, string> {
+  const list = (span as { attributes?: Array<{ key: string; value?: { stringValue?: string } }> })
+    ?.attributes;
+  const out: Record<string, string> = {};
+  for (const kv of list ?? []) {
+    if (typeof kv.value?.stringValue === 'string') out[kv.key] = kv.value.stringValue;
+  }
+  return out;
 }
 
 function uploadedStartMs(spans: ReturnType<typeof uploadedSpans>): number[] {
@@ -79,6 +91,66 @@ afterEach(() => {
 });
 
 describe('shipProjectedIncremental', () => {
+  it('attributes new event spans to the task run while keeping the shared session root untagged', async () => {
+    vi.stubEnv('PROVON_TASK_ID', 'task-1');
+    vi.stubEnv('PROVON_TASK_RUN_ID', 'run-1');
+    const store = createSessionCheckpointStore({ filePath: path.join(dir, 'cp-run.json') });
+    const run1Projected = projectedWith([
+      transcriptLine('u1', 'user', 'first turn'),
+      transcriptLine('a1', 'assistant', 'first answer'),
+    ]);
+    const rootSpanId = run1Projected.spans.find((span) => span.parent_span_id === null)!.span_id;
+    await shipProjectedIncremental({
+      target,
+      projected: run1Projected,
+      label: 'run-1',
+      checkpointStore: store,
+    });
+    const run1Spans = uploadedSpans(uploadMock.mock.calls[0]![0]);
+    expect(run1Spans.length).toBeGreaterThan(1);
+    const run1ChildIds = new Set<string>();
+    for (const span of run1Spans) {
+      const attrs = otlpAttributes(span);
+      if (String(span['spanId']) === rootSpanId) {
+        expect(attrs['provon.task.id']).toBeUndefined();
+        expect(attrs['provon.task.run.id']).toBeUndefined();
+        continue;
+      }
+      run1ChildIds.add(String(span['spanId']));
+      expect(attrs['provon.task.id']).toBe('task-1');
+      expect(attrs['provon.task.run.id']).toBe('run-1');
+    }
+    expect(run1ChildIds.size).toBeGreaterThan(0);
+
+    uploadMock.mockClear();
+    vi.stubEnv('PROVON_TASK_RUN_ID', 'run-2');
+    const run2Projected = projectedWith([
+      transcriptLine('u1', 'user', 'first turn'),
+      transcriptLine('a1', 'assistant', 'first answer'),
+      transcriptLine('u2', 'user', 'second turn'),
+    ]);
+    await shipProjectedIncremental({
+      target,
+      projected: run2Projected,
+      label: 'run-2',
+      checkpointStore: store,
+      forceRoot: true,
+    });
+    const run2Spans = uploadedSpans(uploadMock.mock.calls[0]![0]);
+    expect(run2Spans.some((span) => String(span['spanId']) === rootSpanId)).toBe(true);
+    for (const span of run2Spans) {
+      const attrs = otlpAttributes(span);
+      if (String(span['spanId']) === rootSpanId) {
+        expect(attrs['provon.task.id']).toBeUndefined();
+        expect(attrs['provon.task.run.id']).toBeUndefined();
+        continue;
+      }
+      expect(attrs['provon.task.id']).toBe('task-1');
+      expect(attrs['provon.task.run.id']).toBe('run-2');
+      expect(run1ChildIds.has(String(span['spanId']))).toBe(false);
+    }
+  });
+
   it('omits an unchanged root on the next pass but sends it when forced', async () => {
     const store = createSessionCheckpointStore({ filePath: path.join(dir, 'cp.json') });
     const projected = projectedWith([

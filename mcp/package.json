@@ -2,7 +2,7 @@
   "name": "@provon/mcp-server",
   "version": "0.0.1",
   "private": false,
-  "description": "Standalone MCP server for the Provon agent gateway: read-only investigation of one project's traces, conversations, check Findings, and guardrail configuration.",
+  "description": "Standalone MCP server for the Provon agent gateway: read-only investigation of one project's traces, conversations, check rules, and guardrail configuration.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -26,7 +26,7 @@
     "provon",
     "agents",
     "traces",
-    "findings"
+    "checks"
   ],
   "repository": {
     "type": "git",

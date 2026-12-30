@@ -12,7 +12,7 @@ export const AGENT_TASK_STAGE_LABELS: Record<AgentTaskStage, string> = {
   planned: 'Planned',
   working: 'In progress',
   waiting: 'Waiting',
-  needs_you: 'Needs you',
+  needs_input: 'Needs input',
   review: 'In review',
   accepted: 'Accepted',
   canceled: 'Canceled',
@@ -21,7 +21,7 @@ export const AGENT_TASK_STAGE_LABELS: Record<AgentTaskStage, string> = {
 export const AGENT_TASK_STATUS_LABELS: Record<AgentTaskStatusGroup, string> = {
   queued: 'Queued',
   in_progress: 'In progress',
-  needs_you: 'Needs you',
+  needs_input: 'Needs input',
   review: 'In review',
   closed: 'Closed',
 };
@@ -50,7 +50,7 @@ export function agentTaskStageTone(stage: AgentTaskStage): TaskStageBadgeVariant
       return 'secondary';
     case 'in_progress':
       return 'info';
-    case 'needs_you':
+    case 'needs_input':
       return 'destructive';
     case 'review':
       return 'warning';

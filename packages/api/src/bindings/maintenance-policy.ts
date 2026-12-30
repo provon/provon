@@ -1,8 +1,8 @@
 /**
  * Neutral seam for the `provon-maintenance` Cron Worker.
  *
- * The public Worker runs the neutral data-retention, metadata-store maintenance
- * and finding-sync tasks. Commercial deployments (private SaaS) append their own
+ * The public Worker runs the neutral data-retention and metadata-store
+ * maintenance tasks. Commercial deployments (private SaaS) append their own
  * metering / reconciliation tasks through this narrow port without forking the
  * neutral task runner or mutating its task ordering.
  *

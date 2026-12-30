@@ -92,7 +92,6 @@ pnpm dev:pages              # run the Workbench Pages Host with Vite
 pnpm preview:pages          # preview the built Pages deployment against the local API Worker
 pnpm dev:worker:api         # preview the management API Worker
 pnpm dev:worker:telemetry-pipeline   # preview the telemetry pipeline Worker
-pnpm dev:worker:checks # preview the conversation analysis Worker
 pnpm dev:worker:maintenance # preview the scheduled maintenance Worker
 pnpm dev:worker:otel        # preview the split OTel Worker
 pnpm dev:worker:gateway     # preview the split Gateway Worker
@@ -115,7 +114,6 @@ cp services/cloudflare/wrangler.api.example.toml services/cloudflare/wrangler.ap
 cp services/cloudflare/wrangler.otel.example.toml services/cloudflare/wrangler.otel.toml
 cp services/cloudflare/wrangler.gateway.example.toml services/cloudflare/wrangler.gateway.toml
 cp services/cloudflare/wrangler.telemetry-pipeline.example.toml services/cloudflare/wrangler.telemetry-pipeline.toml
-cp services/cloudflare/wrangler.checks.example.toml services/cloudflare/wrangler.checks.toml
 cp services/cloudflare/wrangler.maintenance.example.toml services/cloudflare/wrangler.maintenance.toml
 cp .dev.vars.example .dev.vars
 ```
@@ -138,7 +136,7 @@ pnpm dev:cf
 ```
 
 `pnpm dev:cf` starts the API Worker as the primary local Worker and runs the OTel,
-Gateway, telemetry pipeline, conversation analysis, and scheduled maintenance Workers as auxiliary
+Gateway, telemetry pipeline, and scheduled maintenance Workers as auxiliary
 Workers in the same Wrangler dev session.
 Run `pnpm dev:pages` separately for the Workbench. Use the per-Worker scripts
 only when you intentionally want to isolate one deployment.

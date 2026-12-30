@@ -70,8 +70,8 @@ const generatedConfigs = materializeWorkerConfigs({
       namespace.id = '00000000000000000000000000000001';
     }
     // Local smoke runs must observe queue consumption within seconds rather than
-    // the production batching window. Both consumer deployables (the telemetry
-    // pipeline and the checks worker) get a fast batch timeout.
+    // the production batching window. Consumer deployables (the telemetry
+    // pipeline) get a fast batch timeout.
     if (isTable(config.queues)) {
       for (const consumer of tableArray(config.queues.consumers)) {
         consumer.max_batch_timeout = 1;
@@ -87,7 +87,6 @@ const otlpConfig = configFor('otel');
 const gatewayConfig = configFor('gateway');
 const mcpConfig = configFor('mcp');
 const telemetryPipelineConfig = configFor('telemetry-pipeline');
-const checksConfig = configFor('checks');
 const maintenanceConfig = configFor('maintenance');
 assert.ok(
   apiConfig &&
@@ -95,7 +94,6 @@ assert.ok(
     gatewayConfig &&
     mcpConfig &&
     telemetryPipelineConfig &&
-    checksConfig &&
     maintenanceConfig,
 );
 const driverConfig = generatedConfigs.paths[sourceConfigs.length];
@@ -187,10 +185,10 @@ try {
   const health = await waitForJson(`${baseUrl}/healthz`, (body) => body.ok === true);
   assert.ok(Array.isArray(health.checks));
   // One health probe per HTTP endpoint the integration driver wires: api, otlp,
-  // gateway, mcp, telemetry-pipeline, checks, maintenance,
+  // gateway, mcp, telemetry-pipeline, maintenance,
   // and the telemetry warehouse. Keep this in sync with the SERVICE_ENDPOINTS list in
   // services/cloudflare/src/platform/integration-driver-entry.ts.
-  assert.equal(health.checks.length, 8);
+  assert.equal(health.checks.length, 7);
   console.log('[cloudflare integration] all Worker entrypoints are healthy');
 
   const modelPrices = await requestJson(`${baseUrl}/api/v1/projects/local/model-prices`, {

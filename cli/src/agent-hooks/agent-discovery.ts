@@ -167,7 +167,8 @@ export function createAgentDiscovery({
           executableEvidence.push({
             edition: app.edition,
             compatible:
-              app.compatibility === 'supported' && (entry.integration === 'hook' || !!cli),
+              app.compatibility === 'supported' &&
+              (app.executablePaths?.length ? cli !== null : entry.integration === 'hook' || !!cli),
             cli,
           });
         }

@@ -16,6 +16,7 @@ import {
   parseCopilotTranscript,
   readCopilotSessionIdFromText,
 } from '../../transcripts/copilot.js';
+import { parseCodexJsonlTranscript } from '../../transcripts/codex.js';
 import { readDroidSessionIdFromText } from '../../transcripts/droid.js';
 import { normalizeKimiRecord } from '../../transcripts/kimi.js';
 import { isMinimaxTranscriptRecord, normalizeMinimaxRecord } from '../../transcripts/minimax.js';
@@ -426,6 +427,10 @@ export function readGuardTranscript(path: string | undefined): GuardTranscript |
       : parseCopilotTranscript({ text: tail.text, filePath: path });
     return guardTranscriptFromEvents(parsed.events, parsed.sessionId);
   }
+  if (recordObjects.some(isCodexTranscriptRecord)) {
+    const parsed = parseCodexJsonlTranscript({ text: tail.text, filePath: path });
+    return guardTranscriptFromEvents(parsed.events, parsed.sessionId);
+  }
   const activeWorkbuddy = recordObjects.some(isWorkbuddyTranscriptRecord)
     ? new Set(activeWorkbuddyRecordIndexes(recordObjects))
     : null;
@@ -459,6 +464,16 @@ export function readGuardTranscript(path: string | undefined): GuardTranscript |
     compacted,
     sessionId: standaloneAgentId ?? sessionId,
   };
+}
+
+function isCodexTranscriptRecord(record: Record<string, unknown>): boolean {
+  const type = record.type;
+  return (
+    type === 'session_meta' ||
+    type === 'turn_context' ||
+    type === 'response_item' ||
+    type === 'event_msg'
+  );
 }
 
 function guardTranscriptFromEvents(

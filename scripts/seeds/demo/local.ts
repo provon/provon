@@ -48,7 +48,6 @@ import { seedGatewayUsageLimits } from './gateway-usage-limits.js';
 import { seedGatewayProviderKeys } from './provider-keys.js';
 import { seedModelPricing } from './model-pricing.js';
 import { seedMcpData } from './mcp.js';
-import { seedFindings } from './findings.js';
 import { seedProjectCapabilities } from './project-capabilities.js';
 import { buildEngineeringAIUsageReport, buildDemoReports } from './telemetry.js';
 import { applyDemoDatabaseMigrations } from './database-migrations.js';
@@ -183,8 +182,6 @@ export async function seedDemoData(
       projectId,
       auxiliaryAnchorMs,
     );
-    console.log('Seeding findings...');
-    const findings = await seedFindings(metaDb, projectId, reports);
     console.log('Seeding model pricing overrides...');
     const modelPricing = await seedModelPricing(
       metaDb,
@@ -234,7 +231,6 @@ export async function seedDemoData(
       evaluation,
       capabilities,
       gatewayUsageLimits,
-      findings,
       checkRules,
       guardrailRules,
       modelPricing,
@@ -320,7 +316,6 @@ async function assertEmptySeedTarget(
   ).reduce((total, rows) => total + rows.length, 0);
   const productRows = (
     await Promise.all([
-      metaDb.select({ id: metaSchema.findings.id }).from(metaSchema.findings),
       metaDb.select({ id: metaSchema.mcpServers.id }).from(metaSchema.mcpServers),
       metaDb.select({ id: metaSchema.mcpTools.id }).from(metaSchema.mcpTools),
     ])

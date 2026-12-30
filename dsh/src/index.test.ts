@@ -73,26 +73,28 @@ describe('apply', () => {
     expect(listeners.has('llm-pi-ai/request-headers')).toBe(true);
   });
 
-  it('registers session-start memory context injection in inject mode', () => {
+  it('registers session-start memory and check context injection in inject mode', () => {
     const context = { context: vi.fn(() => () => undefined) };
     const { ctx, listeners } = mockContext(context);
 
     apply(ctx, { ...config, memoryMode: 'inject' });
 
-    expect(context.context).toHaveBeenCalledTimes(1);
+    expect(context.context).toHaveBeenCalledTimes(2);
     const names = context.context.mock.calls.map((call) => (call[0] as { name: string }).name);
-    expect(names).toEqual(['provon:memory']);
+    expect(names).toEqual(['provon:memory', 'provon:checks']);
     expect(listeners.has('agent/pre-step')).toBe(true);
   });
 
-  it('does not register injection when memoryMode is off', () => {
+  it('keeps check context injection when memoryMode is off', () => {
     const context = { context: vi.fn(() => () => undefined) };
     const { ctx, listeners, pendingInjects } = mockContext(context);
 
     apply(ctx, { ...config, memoryMode: 'off' });
 
-    expect(context.context).not.toHaveBeenCalled();
-    expect(listeners.has('agent/pre-step')).toBe(false);
+    expect(context.context).toHaveBeenCalledTimes(1);
+    const names = context.context.mock.calls.map((call) => (call[0] as { name: string }).name);
+    expect(names).toEqual(['provon:checks']);
+    expect(listeners.has('agent/pre-step')).toBe(true);
     expect(pendingInjects).toHaveLength(0);
   });
 
@@ -133,9 +135,9 @@ describe('apply', () => {
     const context = { context: vi.fn(() => () => undefined) };
     provide('systemPrompt', context);
 
-    expect(context.context).toHaveBeenCalledTimes(1);
+    expect(context.context).toHaveBeenCalledTimes(2);
     const names = context.context.mock.calls.map((call) => (call[0] as { name: string }).name);
-    expect(names).toEqual(['provon:memory']);
+    expect(names).toEqual(['provon:memory', 'provon:checks']);
     expect(listeners.has('agent/pre-step')).toBe(true);
   });
 

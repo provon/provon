@@ -6,9 +6,6 @@ const PAGE_STACK_PATH = fileURLToPath(
   new URL('../../../../../../lib/components/shell/PageStack.svelte', import.meta.url),
 );
 const PROJECT_LAYOUT_PATH = fileURLToPath(new URL('./layout.svelte', import.meta.url));
-const FINDINGS_PAGE_LOAD_PATH = fileURLToPath(
-  new URL('../../../../findings/routes/projects/[projectId]/findings/page.ts', import.meta.url),
-);
 const TASK_DETAIL_LOAD_PATH = fileURLToPath(
   new URL('../../../../tasks/routes/projects/[projectId]/tasks/[taskId]/page.ts', import.meta.url),
 );
@@ -29,16 +26,10 @@ describe('project page overflow ownership', () => {
   });
 
   it('dense console views declare contained scroll from their own load', () => {
-    const findingsLoad = readFileSync(FINDINGS_PAGE_LOAD_PATH, 'utf8');
     const taskDetailLoad = readFileSync(TASK_DETAIL_LOAD_PATH, 'utf8');
 
-    for (const [name, source] of [
-      ['findings console', findingsLoad],
-      ['task detail', taskDetailLoad],
-    ] as const) {
-      expect(source, `${name} should declare contained scroll`).toContain(
-        "scrollMode: 'contained' as const",
-      );
-    }
+    expect(taskDetailLoad, 'task detail should declare contained scroll').toContain(
+      "scrollMode: 'contained' as const",
+    );
   });
 });

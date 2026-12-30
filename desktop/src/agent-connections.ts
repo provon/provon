@@ -17,7 +17,14 @@ import {
 export type AgentPresence = 'installed' | 'config-only' | 'not-found';
 
 /** Capabilities granted to the per-project device key created by the desktop. */
-const DESKTOP_DEVICE_KEY_CAPABILITIES = ['guard:invoke', 'telemetry:ingest', 'tasks:run'] as const;
+const DESKTOP_DEVICE_KEY_CAPABILITIES = [
+  'guard:invoke',
+  'telemetry:ingest',
+  'tasks:run',
+  'memory:read',
+  'memory:write',
+  'checks:read',
+] as const;
 
 interface HookInstallationStatus {
   presence: AgentPresence;
@@ -1025,8 +1032,8 @@ async function resolveProjectKey(
     }
     const view = (await listResponse.json()) as ProjectApiKeysView;
     const current = (view.apiKeys ?? []).find((key) => key.id === existing.keyId);
-    // Keys minted before task dispatch existed lack `tasks:run`; replace them
-    // so the bundled task runner can claim work with the same device credential.
+    // Keys minted before newer capabilities (tasks, memory) existed are
+    // replaced so the runner and agent integrations share one current credential.
     const capabilities = current?.capabilities ?? [];
     if (DESKTOP_DEVICE_KEY_CAPABILITIES.every((capability) => capabilities.includes(capability))) {
       return { ...existing, created: false };

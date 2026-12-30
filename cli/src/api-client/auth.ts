@@ -17,6 +17,40 @@ import {
 } from '../auth-store.js';
 import type { CliApiClientOptions } from './base-client.js';
 
+interface TaskTraceTarget {
+  apiUrl?: string;
+  apiKey?: string;
+  projectId?: string;
+}
+
+/** Reads project credentials the task runner or hooks put in the process env. */
+function taskTraceTarget(env: Record<string, string | undefined>): TaskTraceTarget | null {
+  const raw =
+    optionalString(env['PROVON_TASK_TRACE_CONFIG']) ?? optionalString(env['PROVON_TRACE_CONFIG']);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    const elements = Array.isArray(parsed) ? parsed : [parsed];
+    for (const element of elements) {
+      if (!element || typeof element !== 'object' || Array.isArray(element)) continue;
+      const record = element as Record<string, unknown>;
+      const apiUrl = optionalString(record['api_url'] ?? record['apiUrl']);
+      const apiKey = optionalString(record['api_key'] ?? record['apiKey']);
+      const projectId = optionalString(record['project_id'] ?? record['projectId']);
+      if (apiKey && projectId) {
+        return {
+          ...(apiUrl ? { apiUrl } : {}),
+          apiKey,
+          projectId,
+        };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export async function resolveApiClientOptions(input: {
   apiKey?: string;
   projectId?: string;
@@ -30,10 +64,14 @@ export async function resolveApiClientOptions(input: {
     env: input.env,
     profile: input.profile,
   });
-  const apiUrl = optionalString(input.env['PROVON_API_URL']) ?? auth.profile?.apiUrl;
+  const taskTarget = taskTraceTarget(input.env);
+  const apiUrl =
+    optionalString(input.env['PROVON_API_URL']) ?? auth.profile?.apiUrl ?? taskTarget?.apiUrl;
   const resolvedApiUrl = stripTrailingSlash(apiUrl ?? DEFAULT_API_URL);
   const apiKeyOverride =
-    optionalString(input.apiKey) ?? optionalString(input.env['PROVON_API_KEY']);
+    optionalString(input.apiKey) ??
+    optionalString(input.env['PROVON_API_KEY']) ??
+    taskTarget?.apiKey;
   let credential: AuthCredential | undefined = apiKeyOverride
     ? { type: 'project_api_key', apiKey: apiKeyOverride }
     : auth.profile?.credential;
@@ -56,7 +94,8 @@ export async function resolveApiClientOptions(input: {
   const projectId =
     optionalString(input.projectId) ??
     optionalString(input.env['PROVON_PROJECT_ID']) ??
-    auth.profile?.projectId;
+    auth.profile?.projectId ??
+    taskTarget?.projectId;
   if (!credential) {
     throw new CliConfigError(
       'auth.missing_credential',

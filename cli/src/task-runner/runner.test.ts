@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CliRuntime } from '../cli-runtime.js';
-import { runTaskRunner } from './runner.js';
-import { runnerPaths, writePidRecord } from './state.js';
+import { runTaskRunner, runnerStateMatchesSelection, taskTelemetryEnvironment } from './runner.js';
+import { runnerPaths, writePidRecord, type TaskRunnerState } from './state.js';
 
 const directories: string[] = [];
 const children: ReturnType<typeof spawn>[] = [];
@@ -71,5 +71,49 @@ describe('runTaskRunner', () => {
     await expect(
       runTaskRunner({ runtime, version: '0.0.0' }, new AbortController().signal),
     ).rejects.toMatchObject({ code: 'runner.no_profiles' });
+  });
+});
+
+describe('runnerStateMatchesSelection', () => {
+  const state: TaskRunnerState = {
+    version: 1,
+    deviceId: 'device',
+    deviceName: 'device',
+    pid: 1,
+    entry: 'provon',
+    cliVersion: '0.0.0',
+    startedAt: 1,
+    profiles: {
+      default: { projectId: 'project', runners: { 'claude-code': 'runner-1' } },
+    },
+  };
+
+  it('matches the same connected agents regardless of key order', () => {
+    expect(runnerStateMatchesSelection(state, { default: ['claude-code'] })).toBe(true);
+  });
+
+  it('detects newly connected and removed agents', () => {
+    expect(runnerStateMatchesSelection(state, { default: ['claude-code', 'codex'] })).toBe(false);
+    expect(runnerStateMatchesSelection(state, {})).toBe(false);
+  });
+
+  it('does not restart when the desired selection is unknown', () => {
+    expect(runnerStateMatchesSelection(state, null)).toBe(true);
+  });
+});
+
+describe('taskTelemetryEnvironment', () => {
+  it('carries the task project credentials and keeps memory injection enabled', () => {
+    const env = taskTelemetryEnvironment(
+      { projectId: 'project', apiUrl: 'http://127.0.0.1:3001', token: 'sk_test' },
+      { task_id: 'task', id: 'run' },
+    );
+    expect(JSON.parse(env['PROVON_TASK_TRACE_CONFIG']!)).toEqual({
+      project_id: 'project',
+      api_key: 'sk_test',
+      api_url: 'http://127.0.0.1:3001',
+      guard_fail_mode: 'open',
+      memory_mode: 'inject',
+    });
   });
 });

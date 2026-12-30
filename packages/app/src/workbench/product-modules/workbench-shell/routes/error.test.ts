@@ -18,4 +18,21 @@ describe('Workbench error page', () => {
     expect(source).toContain('Try again');
     expect(source).toContain('window.location.reload()');
   });
+
+  it('leads with the human-readable title and keeps the status code in a quiet badge', () => {
+    expect(source).toContain('Error {page.status}');
+    expect(source).toContain('font-size: var(--text-heading)');
+    expect(source).not.toContain('var(--text-display)');
+  });
+
+  it('pairs the primary action with an outlined pill instead of muted bare text', () => {
+    expect(source).toContain('variant="outline"');
+    expect(source).not.toContain('variant="ghost"');
+  });
+
+  it('gives immediate retry feedback and re-arms when restored from bfcache', () => {
+    expect(source).toContain('isRetrying = $state(false)');
+    expect(source).toContain('disabled={isRetrying}');
+    expect(source).toContain('pageshow');
+  });
 });

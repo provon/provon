@@ -1,6 +1,6 @@
 export const filterOperators = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains'] as const;
 
-export type ObservabilityViewId = 'spans' | 'findings';
+export type ObservabilityViewId = 'spans';
 export type ObservabilityValueFormat = 'number' | 'percent' | 'duration_ms' | 'currency_usd';
 export type ObservabilityFilterValueType = 'string' | 'number' | 'boolean';
 export type ObservabilityFilterOperator = (typeof filterOperators)[number];

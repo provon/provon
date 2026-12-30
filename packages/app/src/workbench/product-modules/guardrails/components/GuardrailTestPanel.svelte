@@ -937,7 +937,7 @@
                     </div>
                     <p class="mt-0.5 text-caption leading-snug text-muted-foreground">{row.detail}</p>
                     {#if row.meta}
-                      <p class="mt-0.5 text-micro text-muted-foreground/70">{row.meta}</p>
+                      <p class="mt-0.5 text-micro text-muted-foreground">{row.meta}</p>
                     {/if}
                     {#if row.needsModel && onConfigureModels}
                       <button

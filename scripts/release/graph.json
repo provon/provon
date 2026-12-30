@@ -58,11 +58,6 @@
       "baseName": "provon-gateway-telemetry-dlq"
     },
     {
-      "id": "queue:checks",
-      "kind": "queue",
-      "baseName": "provon-checks"
-    },
-    {
       "id": "kv:gateway-cache",
       "kind": "kv",
       "baseName": "provon-demo-gateway-cache"
@@ -78,20 +73,12 @@
         "component:gateway",
         "component:mcp",
         "component:telemetry-warehouse",
-        "component:checks",
         "dbInit:meta",
         "dbInit:metering"
       ],
       "validation": {
         "gzipKiB": 625,
         "forbiddenInputs": [
-          "packages/api/src/checks/services.ts",
-          "packages/api/dist/checks/services.js",
-          "packages/api/src/checks/model-signal-reviewer.ts",
-          "packages/api/dist/checks/model-signal-reviewer.js",
-          "services/cloudflare/src/checks/composition.ts",
-          "services/cloudflare/src/checks/queue-handler.ts",
-          "services/cloudflare/src/checks/coordinator.ts",
           "packages/api/src/gateway/runtime-assembly.ts",
           "packages/api/src/gateway/runtime-adapters.ts",
           "packages/api/src/gateway/proxy/routes.ts",
@@ -157,29 +144,12 @@
       },
       "dependsOn": [
         "component:telemetry-warehouse",
-        "component:checks",
         "resource:r2:blobs",
         "dbInit:meta",
         "dbInit:metering"
       ],
       "validation": {
         "gzipKiB": 365
-      }
-    },
-    {
-      "id": "checks",
-      "kind": "worker",
-      "baseName": "provon-checks",
-      "configTemplate": "services/cloudflare/wrangler.checks.example.toml",
-      "dependsOn": [
-        "component:gateway",
-        "component:telemetry-warehouse",
-        "resource:r2:blobs",
-        "dbInit:meta",
-        "dbInit:metering"
-      ],
-      "validation": {
-        "gzipKiB": 380
       }
     },
     {

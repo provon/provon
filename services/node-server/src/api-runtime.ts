@@ -1,9 +1,5 @@
 import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
 import { createRuleBackedToolCheckPolicySource } from '@provon/api/mcp/tool-check-settings';
-import { createChecksServices } from '@provon/api/checks/services';
-import { createGatewayCheckModelReadinessResolver } from '@provon/api/checks/model-readiness';
-import { cacheCheckModelReadinessResolver } from '@provon/api/checks/model-readiness-cache';
-import type { CheckRuleService } from '@provon/api/checks/check-rule-service';
 import { MemoryService } from '@provon/api/memory/memory-service';
 import { MemoryExtractionExecutor } from '@provon/api/memory/memory-extraction';
 import {
@@ -52,7 +48,6 @@ export interface CreateApiRuntimeOptions {
 
 export interface ApiRuntime {
   readonly runtime: ApiHostAssembly & {
-    checkRuleProcessor?: CheckRuleService;
     /** Trace-driven memory extraction recorder used by the materialization loop. */
     memoryExtractionRecorder?: MemoryExtractionRecorder;
     /** On-demand aggregate rebuild from the raw DuckDB warehouse (manual only). */
@@ -139,15 +134,8 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
     authSecret: opts.authSecret,
     authRateLimiter: new InMemoryAuthRateLimiter(),
     env: opts.authEnv,
-    webhookHostnameResolver: async (hostname) =>
-      (await lookup(hostname, { all: true })).map((entry) => entry.address),
     trustedBrowserOrigins: parseWorkbenchOrigins(opts.authEnv.PROVON_WORKBENCH_ORIGINS),
     gatewayConnectionTester: testGatewayProviderConnection,
-    ...(opts.resources.stateBackends.conversationCheckTasks
-      ? {
-          conversationCheckTaskDispatcher: opts.resources.stateBackends.conversationCheckTasks,
-        }
-      : {}),
     mcpStores,
     mcpConnectionPool: opts.resources.mcpConnectionPool,
     mcpToolGateway,
@@ -167,22 +155,7 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
     throw new Error('API assembly did not provide Node control stores.');
   }
 
-  // Mirrors the Cloudflare composition: the reviewer resolves each project's
-  // review route (Auto Router unless a Rule pins one) through the same readiness
-  // probe the dashboard already reports.
   const projectOrganizations = runtime.workspaceReadModel!.projectOrganizations;
-  const analysisModelReadiness = cacheCheckModelReadinessResolver(
-    createGatewayCheckModelReadinessResolver({
-      projectOrganizations,
-      ...(runtime.gatewayManagement.gatewayProjectRuntimeResolver
-        ? { projectRuntimeResolver: runtime.gatewayManagement.gatewayProjectRuntimeResolver }
-        : {}),
-      ...(runtime.gatewayManagement.gatewayCapabilityMatrixResolver
-        ? { capabilityMatrixResolver: runtime.gatewayManagement.gatewayCapabilityMatrixResolver }
-        : {}),
-    }),
-  );
-
   const memoryEvidence = runtime.observability.conversationEvidenceQueryService;
   const memoryExtractionRecorder =
     analysisStores.ruleStore && memoryEvidence && gatewayRuntime?.modelInvoker
@@ -206,17 +179,6 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
   return {
     runtime: {
       ...runtime,
-      checkRuleProcessor: createChecksServices({
-        traceStore: runtime.observability.traceStore,
-        usageRecorder,
-        analysisStores,
-        projectOrganizations,
-        conversationEvidenceQueryService: runtime.observability.conversationEvidenceQueryService,
-        jobDispatcher: opts.resources.stateBackends.conversationCheckTasks,
-        blobStore: opts.resources.blobStore,
-        modelInvoker: gatewayRuntime?.modelInvoker,
-        modelReadiness: analysisModelReadiness,
-      }).checkRuleService,
       ...(memoryExtractionRecorder ? { memoryExtractionRecorder } : {}),
       usageAggregateRebuilder,
     },

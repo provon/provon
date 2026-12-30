@@ -2,7 +2,7 @@
   "name": "@provon/cli",
   "version": "0.0.2",
   "private": false,
-  "description": "Command-line interface for Provon: agent traces, evidence-backed Findings, and guard/trace hook setup.",
+  "description": "Command-line interface for Provon: agent traces, project check rules, and guard/trace hook setup.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -31,7 +31,7 @@
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
     "@provon/connectors": "workspace:*",
-    "@provon/checks": "workspace:*",
+    "@provon/dsh": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/guardrails": "workspace:*",
     "@provon/mcp": "workspace:*",

@@ -3,6 +3,7 @@
 // api_url / otel_url / api_key / project_id, and provides the active-target
 // context used by dispatch and the per-source handlers.
 
+import { TASK_TRACE_CONFIG_ENV } from '@provon/observability/trace/task-telemetry';
 import { CONFIG_ENV, type TraceConfigElement } from '../merge.js';
 import { normalizeMemoryMode } from '../memory-mode.js';
 
@@ -116,7 +117,11 @@ export type TraceConfigLoad =
  * explicitly disabled.
  */
 export function loadTraceConfig(): TraceConfigLoad {
-  const raw = process.env[CONFIG_ENV];
+  // A task runner supplies PROVON_TASK_TRACE_CONFIG for the agent process it owns:
+  // it wins over install-time PROVON_TRACE_CONFIG baked into hook commands or
+  // extensions so dispatched work always reports to the task's own project and
+  // runner key rather than stale installation-time targets.
+  const raw = process.env[TASK_TRACE_CONFIG_ENV] || process.env[CONFIG_ENV];
   if (!raw) return { status: 'absent', targets: [] };
   let parsed: unknown;
   try {

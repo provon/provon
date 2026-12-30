@@ -63,8 +63,10 @@ describe('buildBuiltinRuleSet', () => {
       expect(stored.rule.key).toBeTruthy();
       expect(stored.revision).toBe(1);
     }
-    const safety = builtin.rules.find((r) => r.rule.key === 'safety');
-    expect(safety?.rule.id.startsWith('ckrl')).toBe(true);
+    const fileNaming = builtin.rules.find(
+      (r) => r.owner === 'checks' && r.rule.key === 'file-naming',
+    );
+    expect(fileNaming?.rule.id.startsWith('ckrl')).toBe(true);
   });
 
   it('provides empty default family settings for both owners', () => {

@@ -5,13 +5,9 @@ import type {
 } from '@provon/api/bindings/maintenance-policy';
 import { getMaintenanceRuntime, type MaintenanceCompositionOptions } from './composition.js';
 import {
-  runFindingWorkItemSyncScheduledTick,
   runMetaStoreMaintenanceScheduledTick,
   runUsageReceiptPruneScheduledTick,
   runUsageRecoveryScheduledTick,
-  runWebhookDeliveryScheduledTick,
-  WEBHOOK_DELIVERY_CRON,
-  type FindingWorkItemSyncTickResult,
 } from './jobs.js';
 
 export async function handleMaintenance(
@@ -22,16 +18,6 @@ export async function handleMaintenance(
   const runtime = await getMaintenanceRuntime(env, options);
   const failures: ScheduledTaskFailure[] = [];
 
-  // The per-minute webhook cron runs only delivery draining; the heavier
-  // six-hour maintenance tasks stay on the full cron path.
-  if (event.cron === WEBHOOK_DELIVERY_CRON) {
-    await runScheduledTask('webhook-delivery', failures, () =>
-      runWebhookDeliveryScheduledTick(runtime),
-    );
-    throwScheduledFailures(failures);
-    return;
-  }
-
   await runScheduledTask('data-retention', failures, () => runtime.runDataRetentionOnce());
   await runScheduledTask('meta-store-maintenance', failures, () =>
     runMetaStoreMaintenanceScheduledTick(env),
@@ -39,14 +25,6 @@ export async function handleMaintenance(
   await runScheduledTask('usage-recovery', failures, () => runUsageRecoveryScheduledTick(env));
   await runScheduledTask('usage-receipt-prune', failures, () =>
     runUsageReceiptPruneScheduledTick(env),
-  );
-  await runScheduledTask('finding-work-item-sync', failures, () =>
-    runFindingWorkItemSyncScheduledTick(runtime),
-  );
-  // Safety net for the six-hour invocation; the per-minute cron normally
-  // drains deliveries well before this point.
-  await runScheduledTask('webhook-delivery', failures, () =>
-    runWebhookDeliveryScheduledTick(runtime),
   );
 
   for (const task of runtime.extraScheduledTasks ?? []) {
@@ -68,7 +46,7 @@ async function runExtraScheduledTask(
   };
   const result = await task.run(context);
   if (!result.ok) {
-    throw new Error(result.summary || `scheduled task ${task.name} reported failure`);
+    throw new Error(`scheduled task ${task.name} reported failure: ${result.summary}`);
   }
 }
 
@@ -93,19 +71,10 @@ async function runScheduledTask(
 ): Promise<void> {
   const startedAt = Date.now();
   try {
-    const result = await task();
-    if (isFindingWorkItemSyncTickResult(result)) {
-      for (const failure of result.failures) {
-        failures.push({
-          name: `finding-work-item-sync:${failure.projectId}`,
-          error: failure.error,
-        });
-      }
-    }
+    await task();
     console.info('[provon.worker.scheduled] task completed', {
       task: name,
       durationMs: Date.now() - startedAt,
-      projectFailures: isFindingWorkItemSyncTickResult(result) ? result.failures.length : 0,
     });
   } catch (error) {
     failures.push({ name, error });
@@ -115,14 +84,6 @@ async function runScheduledTask(
       error: formatScheduledTaskError(error),
     });
   }
-}
-
-function isFindingWorkItemSyncTickResult(value: unknown): value is FindingWorkItemSyncTickResult {
-  return (
-    Boolean(value) &&
-    typeof value === 'object' &&
-    Array.isArray((value as { failures?: unknown }).failures)
-  );
 }
 
 function formatScheduledTaskError(error: unknown): string {

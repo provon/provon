@@ -9,8 +9,8 @@ function hookStatus(partial: Partial<HookTargetStatus>): HookTargetStatus {
     target: 'claude',
     presence: 'installed',
     connectable: true,
-    guard: { installed: true, path: '/home/.claude/settings.json' },
-    trace: { installed: true, path: '/home/.claude/settings.json' },
+    guard: { installed: true, path: '/home/test-user/.claude/settings.json' },
+    trace: { installed: true, path: '/home/test-user/.claude/settings.json' },
     binding: null,
     editions: [],
     selectedEdition: null,
@@ -30,9 +30,9 @@ function dshProfile(
     projectId: 'project-a',
     mode: 'protect',
     guardFailMode: null,
-    configPath: `/home/.dsh/profiles/${profile}/cordis.patch.yml`,
-    manifestPath: `/home/.dsh/profiles/${profile}/package.json`,
-    lockfilePath: `/home/.dsh/profiles/${profile}/pnpm-lock.yaml`,
+    configPath: `/home/test-user/.dsh/profiles/${profile}/cordis.patch.yml`,
+    manifestPath: `/home/test-user/.dsh/profiles/${profile}/package.json`,
+    lockfilePath: `/home/test-user/.dsh/profiles/${profile}/pnpm-lock.yaml`,
     ...overrides,
   };
 }

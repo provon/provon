@@ -14,6 +14,10 @@ import {
   type JsonValue,
   type OTelSpan,
 } from '@provon/telemetry-schema';
+import {
+  TASK_ID_ATTRIBUTE,
+  TASK_RUN_ID_ATTRIBUTE,
+} from '@provon/observability/trace/task-telemetry';
 import { HOUR_MS, TEST_ACCOUNT_ID, USERS, type TasksSeedResult } from './seed-data.js';
 
 /**
@@ -175,6 +179,7 @@ export async function seedTasks(
       { id: 'opus', label: 'Opus', reasoning_efforts: [] },
       { id: 'haiku', label: 'Haiku', reasoning_efforts: [] },
     ],
+    session_resume: true,
   };
   const codexCapabilities: TaskRunnerCapabilities = {
     models: [
@@ -263,15 +268,20 @@ export async function seedTasks(
   let messageCount = 0;
 
   const addRun = (taskId: string, run: RunRow, messages: readonly SeedMessage[]): void => {
-    let sessionId: string | null = null;
+    let agentSessionId: string | null = null;
     if (messages.length > 0) {
-      const recorded =
-        typeof run.result?.['session_id'] === 'string' ? run.result['session_id'].trim() : '';
-      sessionId = recorded || id('atsn', `session:${run.id}`);
+      const recordedValue = run.result?.['agent_session_id'];
+      const recorded = typeof recordedValue === 'string' ? recordedValue.trim() : '';
+      agentSessionId =
+        run.agentSessionId ||
+        recorded ||
+        run.resumeAgentSessionId ||
+        id('atsn', `session:${run.id}`);
+      run.agentSessionId = agentSessionId;
       const terminal =
         run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled';
       if (terminal && run.result && typeof run.result === 'object') {
-        run.result = { ...run.result, session_id: sessionId };
+        run.result = { ...run.result, agent_session_id: agentSessionId };
       }
       traceSeeds.push({
         taskId,
@@ -282,15 +292,17 @@ export async function seedTasks(
         status: String(run.status ?? 'completed'),
         startedAt: Number(run.startedAt ?? run.createdAt ?? anchorMs),
         completedAt: run.completedAt === null ? null : Number(run.completedAt ?? anchorMs),
-        sessionId,
+        agentSessionId,
         messages,
       });
     }
     runRows.push(run);
     for (const message of messages) {
       const payload =
-        message.kind === 'session' && sessionId && typeof message.payload['session_id'] !== 'string'
-          ? { ...message.payload, session_id: sessionId }
+        message.kind === 'session' &&
+        agentSessionId &&
+        typeof message.payload['agent_session_id'] !== 'string'
+          ? { ...message.payload, agent_session_id: agentSessionId }
           : message.payload;
       messageRows.push({
         projectId,
@@ -313,6 +325,10 @@ export async function seedTasks(
   const checkoutTaskId = id('attk', 'checkout-rounding');
   const checkoutRunOneId = id('atrn', 'checkout-rounding:run-1');
   const checkoutRunTwoId = id('atrn', 'checkout-rounding:run-2');
+  const checkoutAgentSessionId = id('atsn', 'checkout-rounding:session');
+  const checkoutReviewFeedback =
+    'Please also cover zero-decimal currencies like JPY before this ships — the rounding helper assumes two fraction digits.';
+  const checkoutFollowUpPrompt = `${checkoutPrompt}\n\nFollow-up from the team (oldest first):\n- Requested changes: ${checkoutReviewFeedback}`;
   const checkoutCreatedAt = anchorMs - 6 * HOUR_MS;
   const checkoutRunOneStartedAt = checkoutCreatedAt + 15_000;
   const checkoutRunOneCompletedAt = anchorMs - 5 * HOUR_MS - 10 * MINUTE_MS;
@@ -348,7 +364,8 @@ export async function seedTasks(
       model: 'sonnet',
       reasoningEffort: null,
       prompt: checkoutPrompt,
-      resumeSessionId: null,
+      agentSessionId: checkoutAgentSessionId,
+      resumeAgentSessionId: null,
       status: 'completed',
       attempts: 1,
       maxAttempts: 3,
@@ -491,7 +508,7 @@ export async function seedTasks(
     kind: 'rejection',
     authorType: 'user',
     authorId: USERS[0]!.id,
-    body: 'Please also cover zero-decimal currencies like JPY before this ships — the rounding helper assumes two fraction digits.',
+    body: checkoutReviewFeedback,
     createdAt: anchorMs - 4 * HOUR_MS - 30 * MINUTE_MS,
   });
 
@@ -505,8 +522,9 @@ export async function seedTasks(
       agent: 'claude-code',
       model: 'sonnet',
       reasoningEffort: null,
-      prompt: checkoutPrompt,
-      resumeSessionId: null,
+      prompt: checkoutFollowUpPrompt,
+      agentSessionId: checkoutAgentSessionId,
+      resumeAgentSessionId: checkoutAgentSessionId,
       status: 'completed',
       attempts: 1,
       maxAttempts: 3,
@@ -646,7 +664,7 @@ export async function seedTasks(
     ],
   );
 
-  // --- Needs you: Git rejected the push credentials ----------------------------
+  // --- Inbox: Git rejected the push credentials ----------------------------
 
   const pushPrompt = 'Fix the flaky session refresh test and open a pull request.';
   const pushTaskId = id('attk', 'session-refresh-push');
@@ -661,7 +679,7 @@ export async function seedTasks(
     prompt: pushPrompt,
     contextRefs: [],
     sourceFolders: webFolders,
-    stage: 'needs_you' satisfies AgentTaskStage,
+    stage: 'needs_input' satisfies AgentTaskStage,
     waitNote: null,
     createdByType: 'user',
     createdById: TEST_ACCOUNT_ID,
@@ -682,7 +700,7 @@ export async function seedTasks(
       model: 'sonnet',
       reasoningEffort: null,
       prompt: pushPrompt,
-      resumeSessionId: null,
+      resumeAgentSessionId: null,
       status: 'failed' satisfies AgentTaskRunStatus,
       attempts: 1,
       maxAttempts: 3,
@@ -697,7 +715,6 @@ export async function seedTasks(
         duration_ms: pushRunFailedAt - pushRunStartedAt,
         base_commit: COMMITS.sessionRefreshBase,
         head_commit: COMMITS.sessionRefreshHead,
-        session_id: 'seed-session-refresh',
       },
       createdAt: pushCreatedAt,
       updatedAt: pushRunFailedAt,
@@ -831,7 +848,7 @@ export async function seedTasks(
     ],
   );
 
-  // --- Needs you: the agent asked a question ----------------------------------
+  // --- Inbox: the agent asked a question ----------------------------------
 
   const questionPrompt =
     'Migrate the project settings page to the new form components. Ask before changing the saved route structure.';
@@ -848,7 +865,7 @@ export async function seedTasks(
     prompt: questionPrompt,
     contextRefs: [],
     sourceFolders: webFolders,
-    stage: 'needs_you',
+    stage: 'needs_input',
     waitNote: null,
     createdByType: 'user',
     createdById: TEST_ACCOUNT_ID,
@@ -869,7 +886,7 @@ export async function seedTasks(
       model: 'opus',
       reasoningEffort: null,
       prompt: questionPrompt,
-      resumeSessionId: null,
+      resumeAgentSessionId: null,
       status: 'completed',
       attempts: 1,
       maxAttempts: 3,
@@ -1035,7 +1052,7 @@ export async function seedTasks(
       model: 'sonnet',
       reasoningEffort: null,
       prompt: exportPrompt,
-      resumeSessionId: null,
+      resumeAgentSessionId: null,
       status: 'queued',
       attempts: 0,
       maxAttempts: 3,
@@ -1086,7 +1103,7 @@ export async function seedTasks(
       model: 'gpt-5.1-codex',
       reasoningEffort: 'high',
       prompt: paginationPrompt,
-      resumeSessionId: null,
+      resumeAgentSessionId: null,
       status: 'queued',
       attempts: 0,
       maxAttempts: 3,
@@ -1142,7 +1159,7 @@ export async function seedTasks(
       model: 'sonnet',
       reasoningEffort: null,
       prompt: releasePrompt,
-      resumeSessionId: null,
+      resumeAgentSessionId: null,
       status: 'completed',
       attempts: 1,
       maxAttempts: 3,
@@ -1320,7 +1337,7 @@ export async function seedTasks(
       model: 'sonnet',
       reasoningEffort: null,
       prompt: chartsPrompt,
-      resumeSessionId: null,
+      resumeAgentSessionId: null,
       status: 'cancelled',
       attempts: 1,
       maxAttempts: 3,
@@ -1330,7 +1347,10 @@ export async function seedTasks(
       startedAt: chartsRunStartedAt,
       completedAt: chartsRunCompletedAt,
       failureReason: null,
-      result: null,
+      result: {
+        exit_code: null,
+        duration_ms: chartsRunCompletedAt - chartsRunStartedAt,
+      },
       createdAt: anchorMs - 35 * HOUR_MS,
       updatedAt: chartsRunCompletedAt,
     },
@@ -1383,7 +1403,7 @@ export async function seedTasks(
     createdAt: anchorMs - 33 * HOUR_MS,
   });
 
-  // --- Needs you: the runner restarted mid-run -----------------------------------
+  // --- Inbox: the runner restarted mid-run -----------------------------------
 
   const e2ePrompt = 'Investigate the intermittent e2e timeout in the checkout smoke suite.';
   const e2eTaskId = id('attk', 'e2e-timeout');
@@ -1398,7 +1418,7 @@ export async function seedTasks(
     prompt: e2ePrompt,
     contextRefs: [],
     sourceFolders: studioFolders,
-    stage: 'needs_you',
+    stage: 'needs_input',
     waitNote: null,
     createdByType: 'user',
     createdById: TEST_ACCOUNT_ID,
@@ -1419,7 +1439,7 @@ export async function seedTasks(
       model: 'gpt-5.1-codex',
       reasoningEffort: 'medium',
       prompt: e2ePrompt,
-      resumeSessionId: null,
+      resumeAgentSessionId: null,
       status: 'failed',
       attempts: 2,
       maxAttempts: 3,
@@ -1512,7 +1532,7 @@ export async function seedTasks(
       model: 'sonnet',
       reasoningEffort: null,
       prompt: shortcutsPrompt,
-      resumeSessionId: null,
+      resumeAgentSessionId: null,
       status: 'running',
       attempts: 1,
       maxAttempts: 3,
@@ -1625,7 +1645,7 @@ interface TaskTraceSeed {
   status: string;
   startedAt: number;
   completedAt: number | null;
-  sessionId: string;
+  agentSessionId: string;
   messages: readonly SeedMessage[];
 }
 
@@ -1686,9 +1706,9 @@ function taskAgentLabel(agent: string): string {
   return agent || 'Coding Agent';
 }
 
-function taskAgentConversationId(agent: string, sessionId: string): string {
-  if (agent === 'deepseek-harness' || !agent) return sessionId;
-  return `${agent}:${sessionId}`;
+function taskAgentConversationId(agent: string, agentSessionId: string): string {
+  if (agent === 'deepseek-harness' || !agent) return agentSessionId;
+  return `${agent}:${agentSessionId}`;
 }
 
 /**
@@ -1709,7 +1729,7 @@ function buildTaskRunSpans(
     const agentLabel = taskAgentLabel(agent);
     const provider = agent === 'codex' ? 'openai' : 'anthropic';
     const model = seed.model ?? (agent === 'codex' ? 'gpt-5.1-codex' : 'sonnet');
-    const conversationId = taskAgentConversationId(agent, seed.sessionId);
+    const conversationId = taskAgentConversationId(agent, seed.agentSessionId);
     const traceId = `provon-demo-task-trace-${seed.runId}`;
     const rootSpanId = `${traceId}-root`;
     const user = USERS[0]!;
@@ -1727,10 +1747,12 @@ function buildTaskRunSpans(
     const commonAttributes: Record<string, AttributeValue> = {
       'provon.seed': 'demo',
       'provon.seed.scenario': 'task-run',
+      [TASK_ID_ATTRIBUTE]: seed.taskId,
+      [TASK_RUN_ID_ATTRIBUTE]: seed.runId,
       'gen_ai.conversation.id': conversationId,
       'gen_ai.agent.id': agent || 'agent',
       'gen_ai.agent.name': agentLabel,
-      'session.id': seed.sessionId,
+      'session.id': seed.agentSessionId,
       'service.name': `provon-demo-task-${agent || 'agent'}`,
       'service.version': '1.0.0',
       'deployment.environment.name': 'production',

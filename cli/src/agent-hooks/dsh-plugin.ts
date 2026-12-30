@@ -9,6 +9,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { CliCommandInputError } from '../cli-errors.js';
 import { createAgentDiscovery, type AgentPresence } from './agent-discovery.js';
@@ -18,6 +19,49 @@ export const DSH_PLUGIN_PACKAGE = '@provon/dsh';
 
 /** dsh reads the project key from this env var when `apiKey` is absent and `apiKeyEnv` is unset. */
 const DEFAULT_API_KEY_ENV = 'PROVON_API_KEY';
+
+/**
+ * Package spec passed to `dsh plugin add`. The CLI ships with a matching plugin
+ * build: a desktop-bundled copy or a checkout directory is installed by path so
+ * local changes apply, while a published CLI pins the registry version it was
+ * released with instead of resolving whatever `latest` happens to be.
+ */
+export function resolveDshPluginPackageSpec(): string {
+  const cliRoot = findCliPackageRoot();
+  if (cliRoot) {
+    const bundled = path.join(cliRoot, 'dsh-plugin');
+    if (fs.existsSync(path.join(bundled, 'package.json'))) return bundled;
+  }
+  try {
+    const manifestPath = fileURLToPath(import.meta.resolve('@provon/dsh/package.json'));
+    const packageRoot = fs.realpathSync(path.dirname(manifestPath));
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { version?: unknown };
+    if (!packageRoot.split(path.sep).includes('node_modules')) return packageRoot;
+    return typeof manifest.version === 'string' && manifest.version
+      ? `${DSH_PLUGIN_PACKAGE}@${manifest.version}`
+      : DSH_PLUGIN_PACKAGE;
+  } catch {
+    return DSH_PLUGIN_PACKAGE;
+  }
+}
+
+function findCliPackageRoot(): string | null {
+  let directory = path.dirname(fileURLToPath(import.meta.url));
+  for (let depth = 0; depth < 6; depth += 1) {
+    try {
+      const manifest = JSON.parse(
+        fs.readFileSync(path.join(directory, 'package.json'), 'utf8'),
+      ) as { name?: unknown };
+      if (manifest.name === '@provon/cli') return directory;
+    } catch {
+      /* keep walking up */
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  return null;
+}
 
 export interface DshRunResult {
   status: number | null;
@@ -92,6 +136,15 @@ function patchPathFor(profile: string | null): string | null {
 function outputTail(result: DshRunResult, max = 800): string {
   const text = `${result.stdout}\n${result.stderr}`.trim();
   return text.length > max ? text.slice(-max) : text;
+}
+
+function lastOutputLine(output: string): string | null {
+  const line = output
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .at(-1);
+  return line ? line.slice(0, 240) : null;
 }
 
 export interface DshPluginConfigOverrides {
@@ -214,6 +267,37 @@ export function dshBundlePresent(profile: string | null): boolean {
   return false;
 }
 
+/** Version of the plugin package installed in a profile, if readable. */
+export function dshBundleVersion(profile: string | null): string | null {
+  if (!profile) return null;
+  try {
+    const manifest = JSON.parse(
+      fs.readFileSync(
+        path.join(profileDir(profile), 'node_modules', DSH_PLUGIN_PACKAGE, 'package.json'),
+        'utf8',
+      ),
+    ) as { version?: unknown };
+    return typeof manifest.version === 'string' ? manifest.version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Version a package spec installs, for path specs and pinned registry specs. */
+export function dshPluginSpecVersion(spec = resolveDshPluginPackageSpec()): string | null {
+  const prefix = `${DSH_PLUGIN_PACKAGE}@`;
+  if (spec.startsWith(prefix)) return spec.slice(prefix.length) || null;
+  if (spec === DSH_PLUGIN_PACKAGE) return null;
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(spec, 'package.json'), 'utf8')) as {
+      version?: unknown;
+    };
+    return typeof manifest.version === 'string' ? manifest.version : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface DshPluginInstallResult {
   profile: string | null;
   profiles: string[];
@@ -229,6 +313,8 @@ export interface DshPluginInstallResult {
 export interface InstallDshPluginOptions extends DshPluginConfigOverrides {
   profile?: string;
   runner?: DshRunner;
+  /** Override the package spec passed to `dsh plugin add` (tests or explicit installs). */
+  packageSpec?: string;
 }
 
 export function installDshPlugin(options: InstallDshPluginOptions): DshPluginInstallResult {
@@ -249,17 +335,19 @@ export function installDshPlugin(options: InstallDshPluginOptions): DshPluginIns
     );
   }
 
+  const packageSpec = options.packageSpec ?? resolveDshPluginPackageSpec();
   const args = [
     'plugin',
     ...(resolved.profile ? ['--profile', resolved.profile] : []),
     'add',
-    DSH_PLUGIN_PACKAGE,
+    packageSpec,
   ];
   const add = run(args);
   if (add.status !== 0) {
+    const detail = add.error ?? lastOutputLine(outputTail(add));
     throw new CliCommandInputError(
       'plugin.dsh.install_failed',
-      `\`dsh plugin add ${DSH_PLUGIN_PACKAGE}\` failed${add.error ? `: ${add.error}` : ''}.`,
+      `\`dsh plugin add ${packageSpec}\` failed${detail ? `: ${detail}` : ''}.`,
       { details: { args, output: outputTail(add) } },
     );
   }
@@ -296,7 +384,7 @@ export function installDshPlugin(options: InstallDshPluginOptions): DshPluginIns
 
   if (!keyConfigured) {
     warnings.push(
-      'No project API key was provided. Set it in dsh Settings → Plugins → Provon (apiKey), or export PROVON_API_KEY before starting dsh. The key needs guard:invoke and telemetry:ingest.',
+      'No project API key was provided. Set it in dsh Settings → Plugins → Provon (apiKey), or export PROVON_API_KEY before starting dsh. The key needs guard:invoke, telemetry:ingest, and memory:read.',
     );
   }
   warnings.push(

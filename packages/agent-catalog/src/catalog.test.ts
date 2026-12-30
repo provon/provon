@@ -84,7 +84,11 @@ describe('AGENT_CATALOG', () => {
       },
     ]);
     expect(agentCatalogEntry('codex')?.discovery.macApplications).toMatchObject([
-      { bundleId: 'com.openai.codex', compatibility: 'unverified' },
+      {
+        bundleId: 'com.openai.codex',
+        compatibility: 'supported',
+        executablePaths: ['Contents/Resources/codex-cli/bin/codex'],
+      },
     ]);
     expect(agentCatalogEntry('dsh')?.discovery.macApplications).toMatchObject([
       { bundleId: 'com.deepseek.dsh', executablePaths: ['Contents/Resources/runtime/cli/bin/dsh'] },

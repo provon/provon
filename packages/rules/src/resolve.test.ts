@@ -17,14 +17,11 @@ const capabilities: readonly RuleCapability[] = [
     actions: [{ verb: 'enforce' }, { verb: 'record', targets: ['telemetry', 'check_record'] }],
   },
   {
-    bindingId: 'check-findings',
+    bindingId: 'checks-agent-context',
     owner: 'checks',
     synchronous: false,
-    triggers: ['conversation_settled', 'backfill'],
-    actions: [
-      { verb: 'record', targets: ['telemetry'] },
-      { verb: 'emit', targets: ['findings'] },
-    ],
+    triggers: ['agent_context'],
+    actions: [{ verb: 'record', targets: ['telemetry'] }],
   },
   {
     bindingId: 'memory-write',
@@ -52,19 +49,12 @@ const guardRule: Rule = {
 };
 
 const checkRule: Rule = {
-  id: 'rule-safety-001',
+  id: 'rule-check-001',
   enabled: true,
-  trigger: 'conversation_settled',
-  evaluators: [
-    { kind: 'deterministic', detector: 'constraint-violated' },
-    { kind: 'decision_model', modelRef: 'calibrated-gate', threshold: 0.5 },
-    { kind: 'llm', task: 'review', modelRef: 'reviewer-default' },
-  ],
-  adjudication: { minConfidence: 0.5, failPolicy: 'closed', review: 'model' },
-  actions: [
-    { verb: 'record', target: 'telemetry' },
-    { verb: 'emit', target: 'findings', options: { category: 'constraint-violated' } },
-  ],
+  trigger: 'agent_context',
+  evaluators: [{ kind: 'agent', params: { ruleKey: 'file-naming' } }],
+  adjudication: { failPolicy: 'closed', review: 'none' },
+  actions: [{ verb: 'record', target: 'telemetry' }],
 };
 
 const memoryRule: Rule = {
@@ -93,7 +83,7 @@ describe('rule capability resolution', () => {
     expect(owners(guardRule)).toEqual(['guardrails']);
   });
 
-  it('binds a settled-conversation emit rule to the check owner only', () => {
+  it('binds an agent-context rule to the check owner only', () => {
     expect(validateRule(checkRule, capabilities).valid).toBe(true);
     expect(owners(checkRule)).toEqual(['checks']);
   });
@@ -129,7 +119,7 @@ describe('rule capability resolution', () => {
 
   it('rejects a target the binding does not own', () => {
     const rule: Rule = {
-      ...checkRule,
+      ...memoryRule,
       actions: [{ verb: 'emit', target: 'unregistered-sink' }],
     };
     const validation = validateRule(rule, capabilities);

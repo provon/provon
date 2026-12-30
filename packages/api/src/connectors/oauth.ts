@@ -61,7 +61,7 @@ export function connectorAuthRedirectPath(
   status: 'connected' | 'error' | 'unconfigured' | 'unavailable',
 ): string {
   const params = new URLSearchParams({ tracker: kind, auth: status });
-  return `/projects/${encodeURIComponent(projectId)}/findings?${params.toString()}`;
+  return `/projects/${encodeURIComponent(projectId)}?${params.toString()}`;
 }
 
 export function connectorCallbackUri(origin: string, kind: ProjectConnectorKind): string {

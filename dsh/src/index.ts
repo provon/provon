@@ -1,7 +1,13 @@
 import type { Context } from './dsh-types.js';
 import type { Config } from './config.js';
 import { errorMessage } from './content.js';
-import { MEMORY_CONTEXT_NAME, MEMORY_CONTEXT_ORDER } from './memory-session-context.js';
+import {
+  CHECKS_CONTEXT_NAME,
+  CHECKS_CONTEXT_ORDER,
+  MEMORY_CONTEXT_NAME,
+  MEMORY_CONTEXT_ORDER,
+  preStepSessionId,
+} from './session-context.js';
 import { ProvonRuntime } from './runtime.js';
 import { registerStatusCommand } from './status.js';
 
@@ -43,7 +49,7 @@ export function apply(ctx: Context, config: Config): void {
       runtime.annotateModelRequest(request, headers, next),
     );
 
-    registerMemoryInjection(ctx, runtime);
+    registerSessionContextInjection(ctx, runtime);
 
     registerStatusCommand(ctx, runtime);
 
@@ -64,10 +70,10 @@ export function apply(ctx: Context, config: Config): void {
 }
 
 /**
- * Wire session-start memory delivery into the host's dynamic context. The
- * `agent/pre-step` waterfall freezes the server-rendered project memory block
- * once per session before request admission re-evaluates the
- * `systemPrompt.context()` provider, so the stable prefix stays cacheable.
+ * Wire session-start context delivery (project memories and check rules) into
+ * the host's dynamic context. The `agent/pre-step` waterfall freezes each
+ * server-rendered block once per session before request admission re-evaluates
+ * the `systemPrompt.context()` provider, so the stable prefix stays cacheable.
  *
  * Profile plugins mount concurrently, so the `systemPrompt` service can become
  * active after this plugin applies. A Cordis injected child fiber keeps this
@@ -75,24 +81,42 @@ export function apply(ctx: Context, config: Config): void {
  * unloads, and never loads on hosts without the service, leaving guard/trace
  * unaffected.
  */
-function registerMemoryInjection(ctx: Context, runtime: ProvonRuntime): void {
-  if (runtime.config.memoryMode !== 'inject') return;
-
+function registerSessionContextInjection(ctx: Context, runtime: ProvonRuntime): void {
   ctx.inject(['systemPrompt'], (scope) => {
     const systemPrompt = scope.get('systemPrompt');
     if (!systemPrompt) return;
 
+    if (runtime.config.memoryMode === 'inject') {
+      scope.effect(() =>
+        systemPrompt.context({
+          name: MEMORY_CONTEXT_NAME,
+          order: MEMORY_CONTEXT_ORDER,
+          interpolate: false,
+          text: (assembly) => runtime.memoryContext.textFor(assembly?.session?.id),
+        }),
+      );
+    }
+
     scope.effect(() =>
       systemPrompt.context({
-        name: MEMORY_CONTEXT_NAME,
-        order: MEMORY_CONTEXT_ORDER,
+        name: CHECKS_CONTEXT_NAME,
+        order: CHECKS_CONTEXT_ORDER,
         interpolate: false,
-        text: (assembly) => runtime.memoryContext.textFor(assembly?.session?.id),
+        text: (assembly) => runtime.checksContext.textFor(assembly?.session?.id),
       }),
     );
 
-    scope.on('agent/pre-step', (payload, next) =>
-      runtime.memoryContext.handlePreStep(payload, next),
-    );
+    scope.on('agent/pre-step', async (payload, next) => {
+      const sessionId = preStepSessionId(payload);
+      const warming = [
+        runtime.memoryContext.warm(sessionId),
+        runtime.checksContext.warm(sessionId),
+      ];
+      try {
+        return await next();
+      } finally {
+        await Promise.all(warming);
+      }
+    });
   });
 }

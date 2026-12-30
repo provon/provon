@@ -40,9 +40,9 @@ const LAYERS: readonly (readonly string[])[] = [
   // Gateway composes provider routing and pipeline policy; capability domains
   // such as guardrails are inverted behind ports and composed by the API layer.
   ['gateway', 'tenancy', 'playground', 'tasks'],
-  // Product capability domains: guardrail detection/decisions and check
-  // semantics consuming observed evidence.
-  ['guardrails', 'checks', 'memory', 'questions'],
+  // Product capability domains: guardrail detection/decisions, check rule
+  // delivery, memory, questions, and the project inbox.
+  ['guardrails', 'checks', 'memory', 'questions', 'inbox'],
   // Persistence adapters implementing ports declared by the domains above.
   ['meta-store', 'metering-store', 'telemetry-store'],
   // HTTP API and composition root.

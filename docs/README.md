@@ -1,8 +1,8 @@
 # Provon documentation
 
 Provon is the **decision layer for agents**. Put rules in front of every model call and tool
-action, get a synchronous `allow` / `deny` / `ask`, and turn what happens next into evidence,
-findings, and durable memory.
+action, get a synchronous `allow` / `deny` / `ask`, and turn what happens next into evidence and
+durable memory.
 
 ```mermaid
 flowchart LR
@@ -11,7 +11,7 @@ flowchart LR
   B -->|"deny / ask"| D["Stopped or confirmed"]
   C --> E["Trace evidence"]
   D --> E
-  E --> F["Findings + memories"]
+  E --> F["Memories + rule tuning"]
   F --> G["Fix rules and workflow"]
   G --> B
   F -->|"context next session"| A
@@ -27,7 +27,7 @@ flowchart LR
 | Connect Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](./connect/agent-hooks.md)                                                                                              |
 | Guard my own runtime from code                      | [SDK](./connect/sdks.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
 | Use DeepSeek Harness                                | [DSH plugin](./connect/dsh.md)                                                                                                       |
-| Let an agent query traces and findings              | [MCP server](./connect/mcp-server.md)                                                                                                |
+| Let an agent query traces and check rules           | [MCP server](./connect/mcp-server.md)                                                                                                |
 | Self-host on Node or Cloudflare                     | [Self-hosting](./self-hosting/index.md) · [Install](./get-started/install.md)                                                        |
 
 ## Choose an integration
@@ -41,15 +41,15 @@ They differ only in where the decision is enforced.
 | [SDK](./connect/sdks.md)                     | Yes — in your runtime        | Your own app, service, or script                         |
 | [DSH plugin](./connect/dsh.md)               | Yes — in process             | DeepSeek Harness profiles                                |
 | [OTLP ingestion](./tracing/opentelemetry.md) | No — observe only            | Existing instrumentation, evidence-only                  |
-| [MCP server](./connect/mcp-server.md)        | No — read/investigate        | Agents that inspect traces, findings, and rules          |
+| [MCP server](./connect/mcp-server.md)        | No — read/investigate        | Agents that inspect traces, check rules, and guardrails  |
 
 ## Configure and operate
 
 - **Tasks** — [dispatch and review work](./tasks/index.md) ·
-  [resume a task that needs you](./tasks/index.md#when-a-task-needs-you)
+  [open the inbox for tasks that need attention](./tasks/index.md#inbox)
 - **Rules** — one unified surface in **Settings → Rules** with three families:
   [Guardrails](./guardrails/index.md) (synchronous actions),
-  [Checks](./checks/index.md) (analysis of recorded runs), and
+  [Checks](./checks/index.md) (project rules delivered to agents as context and skill), and
   [Memory](./memory/index.md) (what the project remembers).
 - **Guardrails** — [overview](./guardrails/index.md) · [rule catalog](./guardrails/rules.md) ·
   [sensitive data](./guardrails/sensitive-data.md) · [prompt safety](./guardrails/prompt-safety.md) ·
@@ -60,7 +60,6 @@ They differ only in where the decision is enforced.
   [explore](./tracing/explore.md) · [OpenTelemetry](./tracing/opentelemetry.md)
 - **Checks** — [overview](./checks/index.md) · [rule catalog](./checks/rules.md) ·
   [troubleshooting](./checks/troubleshooting.md) · [Checks API](./api/checks.md)
-- **Findings** — [overview](./findings/index.md) · [repair handoff](./findings/repair-handoff.md)
 - **Memory** — [overview](./memory/index.md) · [memory rules](./memory/rules.md) ·
   [agent injection](./memory/injection.md) · [Memory API](./api/memories.md)
 - **CLI** — [overview](./cli/index.md) · [hook setup](./cli/install-hooks.md) ·
@@ -74,8 +73,7 @@ They differ only in where the decision is enforced.
 ## When something goes wrong
 
 Start with the [setup troubleshooting](./get-started/troubleshooting.md),
-[Checks troubleshooting](./checks/troubleshooting.md),
-[Findings troubleshooting](./findings/troubleshooting.md), or the
+[Checks troubleshooting](./checks/troubleshooting.md), or the
 [guardrail testing guide](./guardrails/testing-and-observability.md).
 
 For a machine-readable index of every page, see [`llms.txt`](./llms.txt).

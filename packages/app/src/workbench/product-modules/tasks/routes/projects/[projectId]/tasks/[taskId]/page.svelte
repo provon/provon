@@ -21,5 +21,6 @@
     initialQuestions={data.initialQuestions}
     runners={data.runners}
     members={data.members}
+    initialInboxEntry={data.initialInboxEntry}
   />
 {/key}

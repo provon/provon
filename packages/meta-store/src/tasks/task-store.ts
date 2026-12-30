@@ -66,7 +66,6 @@ import {
   createTaskRunnerId,
 } from '@provon/tasks/task-ids';
 import type { TasksDb } from '../db/scopes.js';
-import type { AttentionNotificationPreferences } from '@provon/tasks/attention-notifications';
 import {
   taskRunners,
   agentTasks,
@@ -74,7 +73,6 @@ import {
   agentTaskMessages,
   agentTaskComments,
   agentTaskQuestions,
-  projectAttentionNotifications,
   projectTaskSourceFolders,
 } from '../schema/tasks.js';
 
@@ -249,7 +247,8 @@ export class DrizzleTaskStore implements AgentTaskStore {
       model: input.model,
       reasoning_effort: input.reasoningEffort,
       prompt: input.prompt,
-      resume_session_id: null,
+      resume_agent_session_id: null,
+      agent_session_id: null,
       status: 'queued',
       attempts: 0,
       max_attempts: AGENT_TASK_MAX_ATTEMPTS,
@@ -300,6 +299,16 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .where(and(...conditions))
       .orderBy(desc(agentTasks.updatedAt), desc(agentTasks.id))
       .limit(limit)
+      .all();
+    return rows.map(taskFromRow);
+  }
+
+  async listTasksByIds(projectId: string, taskIds: readonly string[]): Promise<AgentTask[]> {
+    if (taskIds.length === 0) return [];
+    const rows = await this.db
+      .select()
+      .from(agentTasks)
+      .where(and(eq(agentTasks.projectId, projectId), inArray(agentTasks.id, [...taskIds])))
       .all();
     return rows.map(taskFromRow);
   }
@@ -394,6 +403,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
       author_id: input.authorId,
       body: input.body,
       attachments: input.attachments ?? [],
+      reply_to_comment_id: input.replyToCommentId ?? null,
       created_at: input.now,
     };
     await this.db.insert(agentTaskComments).values(commentToRow(input.projectId, comment));
@@ -430,6 +440,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
         author_id: input.actorId,
         body: input.comment,
         attachments: [],
+        reply_to_comment_id: null,
         created_at: input.now,
       };
       await this.db.insert(agentTaskComments).values(commentToRow(input.projectId, comment));
@@ -468,6 +479,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
         author_id: input.comment.authorId,
         body: input.comment.body,
         attachments: input.comment.attachments ?? [],
+        reply_to_comment_id: null,
         created_at: input.now,
       };
       await this.db.insert(agentTaskComments).values(commentToRow(input.projectId, comment));
@@ -481,7 +493,8 @@ export class DrizzleTaskStore implements AgentTaskStore {
       model: input.run.model,
       reasoning_effort: input.run.reasoningEffort,
       prompt: input.run.prompt,
-      resume_session_id: input.run.resumeSessionId,
+      resume_agent_session_id: input.run.resumeAgentSessionId,
+      agent_session_id: null,
       status: 'queued',
       attempts: 0,
       max_attempts: AGENT_TASK_MAX_ATTEMPTS,
@@ -504,7 +517,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
     input: AnswerAgentTaskQuestionInput,
   ): Promise<{ task: AgentTask; question: AgentTaskQuestion; run: AgentTaskRun } | null> {
     const existing = await this.getTask(input.projectId, input.taskId);
-    if (!existing || existing.stage !== 'needs_you') return null;
+    if (!existing || existing.stage !== 'needs_input') return null;
     const next = applyAgentTaskEnqueued(existing, {
       waitNote: input.waitNote,
       now: input.now,
@@ -518,7 +531,8 @@ export class DrizzleTaskStore implements AgentTaskStore {
       model: input.run.model,
       reasoning_effort: input.run.reasoningEffort,
       prompt: input.run.prompt,
-      resume_session_id: input.run.resumeSessionId,
+      resume_agent_session_id: input.run.resumeAgentSessionId,
+      agent_session_id: null,
       status: 'queued',
       attempts: 0,
       max_attempts: AGENT_TASK_MAX_ATTEMPTS,
@@ -533,7 +547,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
       updated_at: input.now,
     };
     // One atomic transition: the task update is the gate (the task still waits
-    // in needs_you on this open question), and every later statement applies
+    // in needs_input on this open question), and every later statement applies
     // only when the previous one changed a row (`changes()`), so the answer,
     // the task stage, the follow-up run and the runner wake commit together or
     // not at all.
@@ -545,7 +559,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
           and(
             eq(agentTasks.projectId, input.projectId),
             eq(agentTasks.id, input.taskId),
-            eq(agentTasks.stage, 'needs_you'),
+            eq(agentTasks.stage, 'needs_input'),
             sql`exists (select 1 from ${agentTaskQuestions} where ${agentTaskQuestions.projectId} = ${input.projectId} and ${agentTaskQuestions.taskId} = ${input.taskId} and ${agentTaskQuestions.id} = ${input.questionId} and ${agentTaskQuestions.status} = 'open')`,
           ),
         )
@@ -581,7 +595,10 @@ export class DrizzleTaskStore implements AgentTaskStore {
             model: nullableSql(run.model).as('model'),
             reasoningEffort: nullableSql(run.reasoning_effort).as('reasoning_effort'),
             prompt: sql`${run.prompt}`.as('prompt'),
-            resumeSessionId: nullableSql(run.resume_session_id).as('resume_session_id'),
+            resumeAgentSessionId: nullableSql(run.resume_agent_session_id).as(
+              'resume_agent_session_id',
+            ),
+            agentSessionId: nullableSql(run.agent_session_id).as('agent_session_id'),
             status: sql`${run.status}`.as('status'),
             attempts: sql`${run.attempts}`.as('attempts'),
             maxAttempts: sql`${run.max_attempts}`.as('max_attempts'),
@@ -812,6 +829,13 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .values(rows)
       .onConflictDoNothing()
       .returning({ id: agentTaskMessages.id });
+    const reportedAgentSessionId = lastMessageAgentSessionId(messages);
+    if (reportedAgentSessionId && reportedAgentSessionId !== run.agent_session_id) {
+      await this.db
+        .update(agentTaskRuns)
+        .set({ agentSessionId: reportedAgentSessionId })
+        .where(and(eq(agentTaskRuns.projectId, projectId), eq(agentTaskRuns.id, runId)));
+    }
     return inserted.length;
   }
 
@@ -848,6 +872,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
     return this.settleActiveRun(projectId, runnerId, runId, {
       run: (run) => applyAgentTaskRunComplete(run, now, result),
       taskStage: 'review',
+      checkpoint: result,
       now,
     });
   }
@@ -863,7 +888,8 @@ export class DrizzleTaskStore implements AgentTaskStore {
   ): Promise<AgentTaskRun | null> {
     return this.settleActiveRun(projectId, runnerId, runId, {
       run: (run) => applyAgentTaskRunFailure(run, now, failureReason, errorMessage, checkpoint),
-      taskStage: 'needs_you',
+      taskStage: 'needs_input',
+      ...(checkpoint !== undefined ? { checkpoint } : {}),
       now,
     });
   }
@@ -878,8 +904,9 @@ export class DrizzleTaskStore implements AgentTaskStore {
       // The team asked to cancel: settle as canceled instead of parking the
       // task on a question nobody is waiting to answer.
       await this.settleActiveRun(input.projectId, input.runnerId, input.runId, {
-        run: (run) => applyAgentTaskRunCancelAck(run, input.now),
+        run: (run) => applyAgentTaskRunCancelAck(run, input.now, input.result),
         taskStage: 'canceled',
+        checkpoint: input.result,
         now: input.now,
       });
       return null;
@@ -936,10 +963,12 @@ export class DrizzleTaskStore implements AgentTaskStore {
     runnerId: string,
     runId: string,
     now: number,
+    checkpoint?: Record<string, unknown>,
   ): Promise<AgentTaskRun | null> {
     return this.settleActiveRun(projectId, runnerId, runId, {
-      run: (run) => applyAgentTaskRunCancelAck(run, now),
+      run: (run) => applyAgentTaskRunCancelAck(run, now, checkpoint),
       taskStage: 'canceled',
+      ...(checkpoint !== undefined ? { checkpoint } : {}),
       now,
     });
   }
@@ -1090,6 +1119,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
     transition: {
       run: (run: AgentTaskRun) => AgentTaskRun;
       taskStage: AgentTaskStage;
+      checkpoint?: Record<string, unknown>;
       now: number;
     },
   ): Promise<AgentTaskRun | null> {
@@ -1101,7 +1131,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
     // ends canceled instead of silently dropping the user's request.
     const cancelPending = existing.cancel_requested_at !== null;
     const next = cancelPending
-      ? applyAgentTaskRunCancelAck(existing, transition.now)
+      ? applyAgentTaskRunCancelAck(existing, transition.now, transition.checkpoint)
       : transition.run(existing);
     const updated = await this.db
       .update(agentTaskRuns)
@@ -1201,64 +1231,24 @@ export class DrizzleTaskStore implements AgentTaskStore {
         )
         .returning();
       if (updated[0]?.status === 'failed') {
-        await this.moveTaskStage(next.task_id, projectId, 'needs_you', now);
+        await this.moveTaskStage(next.task_id, projectId, 'needs_input', now);
       }
     }
-  }
-
-  async getAttentionNotificationPreferences(
-    projectId: string,
-    userId: string,
-  ): Promise<AttentionNotificationPreferences | null> {
-    const row = await this.db
-      .select({
-        scope: projectAttentionNotifications.scope,
-        kinds: projectAttentionNotifications.kinds,
-        system: projectAttentionNotifications.system,
-      })
-      .from(projectAttentionNotifications)
-      .where(
-        and(
-          eq(projectAttentionNotifications.projectId, projectId),
-          eq(projectAttentionNotifications.userId, userId),
-        ),
-      )
-      .limit(1)
-      .then((rows) => rows[0]);
-    return row ? { scope: row.scope, kinds: row.kinds, system: row.system } : null;
-  }
-
-  async setAttentionNotificationPreferences(
-    projectId: string,
-    userId: string,
-    preferences: AttentionNotificationPreferences,
-    now: number,
-  ): Promise<AttentionNotificationPreferences> {
-    const values = {
-      projectId,
-      userId,
-      scope: preferences.scope,
-      kinds: preferences.kinds,
-      system: preferences.system,
-      updatedAt: now,
-    };
-    await this.db
-      .insert(projectAttentionNotifications)
-      .values(values)
-      .onConflictDoUpdate({
-        target: [projectAttentionNotifications.projectId, projectAttentionNotifications.userId],
-        set: {
-          scope: values.scope,
-          kinds: values.kinds,
-          system: values.system,
-          updatedAt: values.updatedAt,
-        },
-      });
-    return { scope: preferences.scope, kinds: preferences.kinds, system: preferences.system };
   }
 }
 
 /** Bind a nullable scalar in an insert-select list; drizzle omits `null`/`undefined` in sql templates. */
+function lastMessageAgentSessionId(
+  messages: readonly AppendAgentTaskMessageInput[],
+): string | null {
+  let agentSessionId: string | null = null;
+  for (const message of messages) {
+    const value = message.payload['agent_session_id'];
+    if (typeof value === 'string' && value.trim()) agentSessionId = value.trim();
+  }
+  return agentSessionId;
+}
+
 function nullableSql(value: string | number | null | undefined): SQL {
   return value === null || value === undefined ? sql`null` : sql`${value}`;
 }
@@ -1316,7 +1306,8 @@ function runFromRow(row: AgentTaskRunRow): AgentTaskRun {
     model: row.model,
     reasoning_effort: row.reasoningEffort,
     prompt: row.prompt,
-    resume_session_id: row.resumeSessionId,
+    resume_agent_session_id: row.resumeAgentSessionId,
+    agent_session_id: row.agentSessionId,
     status: row.status,
     attempts: row.attempts,
     max_attempts: row.maxAttempts,
@@ -1353,6 +1344,7 @@ function commentFromRow(row: AgentTaskCommentRow): AgentTaskComment {
     author_id: row.authorId,
     body: row.body,
     attachments: row.attachments ?? [],
+    reply_to_comment_id: row.replyToCommentId ?? null,
     created_at: row.createdAt,
   };
 }
@@ -1416,7 +1408,8 @@ function runToRow(run: AgentTaskRun): typeof agentTaskRuns.$inferInsert {
     model: run.model,
     reasoningEffort: run.reasoning_effort,
     prompt: run.prompt,
-    resumeSessionId: run.resume_session_id,
+    resumeAgentSessionId: run.resume_agent_session_id,
+    agentSessionId: run.agent_session_id,
     status: run.status,
     attempts: run.attempts,
     maxAttempts: run.max_attempts,
@@ -1442,6 +1435,7 @@ function runStatusColumns(run: AgentTaskRun): Partial<typeof agentTaskRuns.$infe
     startedAt: run.started_at,
     completedAt: run.completed_at,
     failureReason: run.failure_reason,
+    agentSessionId: run.agent_session_id,
     result: run.result,
     updatedAt: run.updated_at,
   };
@@ -1460,6 +1454,7 @@ function commentToRow(
     authorId: comment.author_id,
     body: comment.body,
     attachments: comment.attachments,
+    replyToCommentId: comment.reply_to_comment_id,
     createdAt: comment.created_at,
   };
 }

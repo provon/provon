@@ -29,6 +29,18 @@
       "path": "../gateway"
     },
     {
+      "path": "../inbox"
+    },
+    {
+      "path": "../memory"
+    },
+    {
+      "path": "../questions"
+    },
+    {
+      "path": "../tasks"
+    },
+    {
       "path": "../meta-store"
     },
     {

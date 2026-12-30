@@ -1,6 +1,5 @@
 import type { WorkerRuntimeTestEnv } from './runtime-test-env.js';
 export { GatewayUsageStateDurableObject } from '../gateway/state/usage-state.js';
-export { ChecksCoordinatorDurableObject } from '../checks/coordinator.js';
 export { McpRuntimeStateDurableObject } from '../mcp/state/runtime-state-do.js';
 
 export default {

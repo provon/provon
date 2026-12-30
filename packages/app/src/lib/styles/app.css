@@ -664,7 +664,7 @@ h3 {
 }
 
 /*
-  Content-sized chips (e.g. the issue-tracker avatar stack) hide their label
+  Content-sized chips (e.g. the model avatar stack) hide their label
   but must not be forced into a 2rem square: the avatar cluster is the icon.
   Higher specificity + later source order overrides the square geometry above.
 */

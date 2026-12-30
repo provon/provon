@@ -509,7 +509,14 @@ describe('agent connections', () => {
     await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
 
     const key = [...f.keys.values()][0]!;
-    expect(key.capabilities).toEqual(['guard:invoke', 'telemetry:ingest', 'tasks:run']);
+    expect(key.capabilities).toEqual([
+      'guard:invoke',
+      'telemetry:ingest',
+      'tasks:run',
+      'memory:read',
+      'memory:write',
+      'checks:read',
+    ]);
     expect(f.calls).toContainEqual(['runner', 'start']);
   });
 
@@ -522,7 +529,14 @@ describe('agent connections', () => {
     await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
     expect(f.creations).toBe(2);
     const replacement = [...f.keys.values()].find((key) => key.id !== legacyKey.id);
-    expect(replacement?.capabilities).toEqual(['guard:invoke', 'telemetry:ingest', 'tasks:run']);
+    expect(replacement?.capabilities).toEqual([
+      'guard:invoke',
+      'telemetry:ingest',
+      'tasks:run',
+      'memory:read',
+      'memory:write',
+      'checks:read',
+    ]);
     const state = await f.deps.stateStore.read();
     expect(state.keys.p2?.keyId).toBe(replacement?.id);
   });

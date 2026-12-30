@@ -21,26 +21,27 @@
 
   let {
     projectId,
-    trace,
+    trace = null,
+    conversationId = null,
     requestedView = null,
     providerCatalog = EMPTY_GATEWAY_PROVIDER_CATALOG,
     onClose = null,
     onOpenUser = null,
   } = $props<{
     projectId: string;
-    trace: TraceListItem;
+    trace?: TraceListItem | null;
+    conversationId?: string | null;
     requestedView?: TraceDetailViewMode | null;
     providerCatalog?: GatewayProviderCatalog;
     onClose?: (() => void) | null;
     onOpenUser?: ((userId: string) => void) | null;
   }>();
 
-  const traceId = $derived(trace?.traceId ?? null);
-
   const session = createTraceDetailSession(() => apiClient.withProject(projectId));
+  const traceId = $derived(conversationId ? (session.trace?.traceId ?? null) : (trace?.traceId ?? null));
   let openedKey: string | null = null;
   let viewOverride = $state<{ key: string; view: TraceDetailViewMode } | null>(null);
-  const traceKey = $derived(JSON.stringify([projectId, traceId]));
+  const traceKey = $derived(JSON.stringify([projectId, conversationId ?? null, trace?.traceId ?? null]));
   const viewKey = $derived(JSON.stringify([traceKey, requestedView]));
   const activeView = $derived(
     viewOverride?.key === viewKey
@@ -49,15 +50,20 @@
   );
 
   $effect(() => {
-    const id = traceId;
+    const targetConversationId = conversationId?.trim() || null;
+    const id = trace?.traceId ?? null;
     const key = traceKey;
-    const summary = trace;
+    const summary = trace ?? undefined;
     const view = activeView;
-    if (!id) return;
+    if (!targetConversationId && !id) return;
     untrack(() => {
       if (openedKey !== key) {
         openedKey = key;
-        void session.openTrace({ traceId: id, summary }, view);
+        if (targetConversationId) {
+          void session.openConversation({ conversationId: targetConversationId }, view);
+        } else if (id) {
+          void session.openTrace({ traceId: id, summary }, view);
+        }
       } else {
         void session.loadView(view);
       }
@@ -141,6 +147,8 @@
   });
 </script>
 
+<div class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-card">
+  <div class="min-h-0 flex-1 overflow-hidden">
 <TraceDetailView
   trace={session.trace ?? trace}
   {traceId}
@@ -185,3 +193,5 @@
   {onClose}
   {onOpenUser}
 />
+  </div>
+</div>

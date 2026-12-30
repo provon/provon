@@ -11,7 +11,7 @@ Neutral rule statement contract for Provon.
 
 ## Boundaries
 
-- MUST NOT import or name any product capability domain (guardrails, checks, memory, findings, and so on). Ownership is expressed by the composition-layer capability registry, never by a discriminator on `Rule`.
+- MUST NOT import or name any product capability domain (guardrails, checks, memory, and so on). Ownership is expressed by the composition-layer capability registry, never by a discriminator on `Rule`.
 - MUST stay side-effect free and depend on no workspace package or third-party runtime dependency. It is safe in Node, Workers, the Workbench, and tests.
 - Does not execute rules, register detectors, call models, persist anything, or discover plugins. Concrete capability registries and executors live in the composition root and owning domains.
 - Action verbs are a closed generic set (`enforce`/`record`/`emit`/`write`); action targets are open strings resolved by registered capabilities. Unknown values are preserved, never coerced into a known member.

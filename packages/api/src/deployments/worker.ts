@@ -42,9 +42,9 @@ const WORKER_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
   'rules',
   'playground',
   'mcpManagement',
-  'webhooks',
   'memory',
   'tasks',
+  'inbox',
   'questions',
 ] as const);
 const WORKER_DEPLOYMENT_REQUIRED_ROUTES = [

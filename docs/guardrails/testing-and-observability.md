@@ -57,8 +57,9 @@ Open **Settings → Rules → Guardrails** and use a rule's **Test** button.
 
 Records are bounded and carry no raw sample/policy/replacement. Incremental streaming passes are
 sampled once per rule and direction; one request emits at most one decision event per rule, and the
-first blocking decision intercepts. Every enabled rule retains matching requests and publishes a
-`safety-policy-block` Finding from the match event. `guardrails.evidenceCapture` keeps only supporting
+first blocking decision intercepts. Every enabled rule retains matching requests as trace
+evidence; guardrail hits remain trace evidence only and never create review artifacts.
+`guardrails.evidenceCapture` keeps only supporting
 toggles for failed exchanges and model-review child spans; see
 [model request capture](../tracing/production.md#model-request-capture-rules).
 

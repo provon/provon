@@ -37,7 +37,7 @@ function guardrailRule(
 function checkRule(
   key: CheckRuleKey,
   status: 'enabled' | 'disabled',
-  configuration = defaultCheckRuleConfiguration(),
+  configuration = defaultCheckRuleConfiguration(key),
 ): CheckRule {
   return {
     id: `ckrl_test_${key}`,
@@ -45,12 +45,17 @@ function checkRule(
     name: key,
     description: key,
     status,
-    categoryKeys: [],
     configuration,
   };
 }
 
-const ALL_KEYS: CheckRuleKey[] = ['runtime-reliability', 'tool-correctness', 'safety'];
+const ALL_KEYS: CheckRuleKey[] = [
+  'file-naming',
+  'required-files',
+  'docs-terminology',
+  'docs-structure',
+  'ui-visual',
+];
 
 function allCheckRules(): CheckRule[] {
   return ALL_KEYS.map((key) => checkRule(key, 'enabled'));
@@ -76,19 +81,19 @@ function allMemoryRules(): MemoryRule[] {
 }
 
 describe('rule roster mapping', () => {
-  it('maps all 17 guardrail plugins, 3 check rules, and the single memory policy', () => {
+  it('maps all 17 guardrail plugins, 5 check rules, and the single memory policy', () => {
     const roster = buildRoster([], allCheckRules(), allMemoryRules());
     expect(roster.filter((entry) => entry.family === 'guardrails')).toHaveLength(17);
-    expect(roster.filter((entry) => entry.family === 'checks')).toHaveLength(3);
+    expect(roster.filter((entry) => entry.family === 'checks')).toHaveLength(5);
     expect(roster.filter((entry) => entry.family === 'memory')).toHaveLength(1);
-    expect(new Set(roster.map((entry) => entry.uid)).size).toBe(21);
+    expect(new Set(roster.map((entry) => entry.uid)).size).toBe(23);
   });
 
   it('assigns every rule to one of the six categories', () => {
     const roster = buildRoster([], allCheckRules(), allMemoryRules());
     const groups = groupEntriesByCategory(roster);
     const categorized = groups.flatMap((group) => group.entries);
-    expect(categorized).toHaveLength(21);
+    expect(categorized).toHaveLength(23);
     expect(groups.map((group) => group.category.id)).toEqual([
       'data',
       'tooling',
@@ -112,10 +117,13 @@ describe('rule roster mapping', () => {
     expect(categoryOf('pii')).toBe('data');
     expect(categoryOf('structured_output')).toBe('data');
     expect(categoryOf('tool_call_denylist')).toBe('tooling');
-    expect(categoryOf('tool-correctness')).toBe('quality');
-    expect(categoryOf('runtime-reliability')).toBe('tooling');
+    expect(categoryOf('file-naming')).toBe('tooling');
+    expect(categoryOf('required-files')).toBe('quality');
+    expect(categoryOf('docs-terminology')).toBe('quality');
+    expect(categoryOf('docs-structure')).toBe('quality');
+    expect(categoryOf('ui-visual')).toBe('quality');
     expect(categoryOf('injection')).toBe('security');
-    expect(categoryOf('safety')).toBe('security');
+    expect(categoryOf('content_safety')).toBe('security');
     expect(categoryOf('estimated_input_tokens')).toBe('budget');
   });
 });
@@ -146,20 +154,20 @@ describe('presence / add state', () => {
     expect(roster.find((entry) => entry.key === 'pii')?.added).toBe(true);
   });
 
-  it('treats an enabled check family as added', () => {
-    expect(isCheckAdded(checkRule('safety', 'enabled'))).toBe(true);
+  it('treats an enabled check rule as added', () => {
+    expect(isCheckAdded(checkRule('file-naming', 'enabled'))).toBe(true);
   });
 
-  it('hides a disabled default check family', () => {
-    expect(isCheckAdded(checkRule('tool-correctness', 'disabled'))).toBe(false);
+  it('hides a disabled default check rule', () => {
+    expect(isCheckAdded(checkRule('required-files', 'disabled'))).toBe(false);
   });
 
-  it('keeps a disabled but tuned check family added', () => {
+  it('keeps a disabled but tuned check rule added', () => {
     const configuration = {
-      ...defaultCheckRuleConfiguration(),
-      minSignalScore: 0.18,
+      ...defaultCheckRuleConfiguration('docs-terminology'),
+      severity: 'high' as const,
     };
-    expect(isCheckAdded(checkRule('tool-correctness', 'disabled', configuration))).toBe(true);
+    expect(isCheckAdded(checkRule('docs-terminology', 'disabled', configuration))).toBe(true);
   });
 });
 
@@ -169,7 +177,7 @@ describe('filters and search', () => {
       guardrailRule(guardrailPluginIds.pii, true),
       guardrailRule(guardrailPluginIds.content_safety, false),
     ],
-    [checkRule('safety', 'enabled'), checkRule('tool-correctness', 'disabled')],
+    [checkRule('file-naming', 'enabled'), checkRule('required-files', 'disabled')],
     [memoryRule('memory', 'disabled')],
   );
 
@@ -177,10 +185,10 @@ describe('filters and search', () => {
     const visible = selectVisibleEntries(roster, 'all', '');
     const keys = visible.map((entry) => entry.key);
     expect(keys).toContain('pii');
-    expect(keys).toContain('safety');
+    expect(keys).toContain('file-naming');
     expect(keys).toContain('memory');
     expect(keys).not.toContain('content_safety');
-    expect(keys).not.toContain('tool-correctness');
+    expect(keys).not.toContain('required-files');
   });
 
   it('filters by family', () => {
@@ -192,8 +200,8 @@ describe('filters and search', () => {
   });
 
   it('searches label and summary', () => {
-    expect(selectCatalogEntries(roster, 'all', 'correctness').map((e) => e.key)).toContain(
-      'tool-correctness',
+    expect(selectCatalogEntries(roster, 'all', 'naming').map((e) => e.key)).toContain(
+      'file-naming',
     );
     expect(selectCatalogEntries(roster, 'all', 'zzzz-no-match')).toHaveLength(0);
   });

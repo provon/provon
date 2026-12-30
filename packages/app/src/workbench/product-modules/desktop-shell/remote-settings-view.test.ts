@@ -4,8 +4,8 @@ import { remoteOverrideNotice, remoteSettingsResultPresentation } from './remote
 
 function state(overrides: Partial<ShellRemoteSettingsState> = {}): ShellRemoteSettingsState {
   return {
-    effective: { workbench: 'https://app.provon.dev', api: 'https://api.provon.dev' },
-    defaults: { workbench: 'https://app.provon.dev', api: 'https://api.provon.dev' },
+    effective: { workbench: 'https://app.example.test', api: 'https://api.example.test' },
+    defaults: { workbench: 'https://app.example.test', api: 'https://api.example.test' },
     saved: {},
     overrides: { workbench: null, api: null },
     ...overrides,
