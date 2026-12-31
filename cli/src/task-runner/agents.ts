@@ -204,13 +204,28 @@ export function dispatchableAgentIds(): string[] {
   return DISPATCHABLE_AGENTS.map((adapter) => adapter.id);
 }
 
+/** Marker line an agent ends its reply with when it needs a decision from the team. */
+export const TASK_QUESTION_MARKER = 'PROVON_QUESTION:';
+
+/** Extract the last question an agent wrote with the marker line, if any. */
+export function extractTaskQuestion(text: string | undefined): string | null {
+  if (!text) return null;
+  const lines = text.split(/\r?\n/);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]?.trim() ?? '';
+    if (!line.startsWith(TASK_QUESTION_MARKER)) continue;
+    const body = line.slice(TASK_QUESTION_MARKER.length).trim();
+    if (body) return body.slice(0, 4_000);
+  }
+  return null;
+}
+
 /** Assemble the brief handed to the local agent: context refs, source folders, attachments, the prompt, then how to ask the team. */
 export function buildTaskPrompt(input: {
   prompt: string;
   contextRefs: readonly AgentTaskContextRef[];
   sourceFolders?: readonly TaskSourceFolder[];
   attachments?: readonly { path: string; filename: string | null }[];
-  questionFilePath?: string | null;
 }): string {
   const parts: string[] = [];
   if (input.contextRefs.length > 0) {
@@ -236,11 +251,9 @@ export function buildTaskPrompt(input: {
     );
   }
   if (input.prompt.trim()) parts.push(input.prompt);
-  if (input.questionFilePath) {
-    parts.push(
-      `If you need a decision from the team before you can continue, write your one question (plain text) to ${input.questionFilePath} and finish your turn. The task will wait for the team's answer and continue in a new run.`,
-    );
-  }
+  parts.push(
+    `If you need a decision from the team before you can continue, stop and end your reply with one line:\n${TASK_QUESTION_MARKER} <your one question>\nThe task will wait for the team's answer and continue in a new run.`,
+  );
   return parts.join('\n\n');
 }
 

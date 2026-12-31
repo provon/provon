@@ -66,8 +66,6 @@ async function createTask(runnerId: string, now = 2_000) {
       { path: '/workspace/project', primary: true },
       { path: '/workspace/dun-1', primary: false },
     ],
-    stage: 'planned',
-    waitNote: null,
     now,
   });
 }
@@ -100,6 +98,16 @@ describe('DrizzleTaskStore', () => {
       { device_id: 'device-2', folders: original },
     ]);
     expect(await store.listTaskSourceFolders('another-project')).toEqual([]);
+
+    // Reconfiguring the device's project folders applies to the next claimed run.
+    const claimed = await store.claimNextRun({
+      projectId,
+      runnerId: runner.id,
+      now: 10_000,
+      leaseMs: 60_000,
+    });
+    expect(claimed?.source_folders).toEqual(updated);
+    expect(await store.getTask(projectId, task.id)).toMatchObject({ source_folders: updated });
   });
 
   it('persists task prompt attachments and includes them in the next claim', async () => {
@@ -123,8 +131,6 @@ describe('DrizzleTaskStore', () => {
       reasoningEffort: null,
       contextRefs: [],
       sourceFolders: [{ path: '/workspace/project', primary: true }],
-      stage: 'planned',
-      waitNote: null,
       now: 2_000,
     });
     expect(task.attachments).toEqual([attachment]);
@@ -290,8 +296,6 @@ describe('DrizzleTaskStore', () => {
       projectId,
       taskId: task.id,
       expectedStage: 'canceled',
-      nextStage: 'planned',
-      waitNote: null,
       comment: null,
       run: {
         runnerId: runner.id,
@@ -376,8 +380,6 @@ describe('DrizzleTaskStore', () => {
       projectId,
       taskId: task.id,
       expectedStage: 'review',
-      nextStage: 'planned',
-      waitNote: null,
       comment: {
         kind: 'rejection',
         authorType: 'user',
@@ -395,7 +397,7 @@ describe('DrizzleTaskStore', () => {
       },
       now: 5_000,
     });
-    expect(rejected?.task.stage).toBe('planned');
+    expect(rejected?.task.stage).toBe('queued');
     expect(rejected?.comment).toMatchObject({
       kind: 'rejection',
       body: 'Add a regression test.',
@@ -408,8 +410,6 @@ describe('DrizzleTaskStore', () => {
         projectId,
         taskId: task.id,
         expectedStage: 'review',
-        nextStage: 'planned',
-        waitNote: null,
         comment: null,
         run: {
           runnerId: runner.id,
@@ -500,8 +500,6 @@ describe('DrizzleTaskStore', () => {
       attachments: [answerAttachment],
       answeredByType: 'user',
       answeredById: 'user-2',
-      nextStage: 'planned',
-      waitNote: null,
       run: {
         runnerId: runner.id,
         agent: 'claude',
@@ -519,7 +517,7 @@ describe('DrizzleTaskStore', () => {
       answered_by_id: 'user-2',
       answered_at: 4_000,
     });
-    expect(answered?.task.stage).toBe('planned');
+    expect(answered?.task.stage).toBe('queued');
     expect(answered?.run).toMatchObject({ status: 'queued', task_id: task.id });
     expect(await store.listOpenQuestions(projectId, [task.id])).toEqual([]);
 
@@ -555,8 +553,6 @@ describe('DrizzleTaskStore', () => {
         answer: 'again',
         answeredByType: 'user',
         answeredById: 'user-2',
-        nextStage: 'planned',
-        waitNote: null,
         run: {
           runnerId: runner.id,
           agent: 'claude',
@@ -595,8 +591,6 @@ describe('DrizzleTaskStore', () => {
       answer: 'UTC+8',
       answeredByType: 'user',
       answeredById: 'user-2',
-      nextStage: 'planned',
-      waitNote: null,
       run: {
         runnerId: runner.id,
         agent: 'claude',
@@ -633,8 +627,6 @@ describe('DrizzleTaskStore', () => {
       answer: 'UTC',
       answeredByType: 'user',
       answeredById: 'user-1',
-      nextStage: 'planned',
-      waitNote: null,
       run: {
         runnerId: runner.id,
         agent: 'claude',
@@ -644,7 +636,7 @@ describe('DrizzleTaskStore', () => {
       },
       now: 4_000,
     });
-    expect(answered?.task.stage).toBe('planned');
+    expect(answered?.task.stage).toBe('queued');
 
     const corrected = await store.updateQuestionAnswer({
       projectId,
@@ -664,7 +656,7 @@ describe('DrizzleTaskStore', () => {
     const questions = await store.listQuestions(projectId, task.id);
     expect(questions[0]).toMatchObject({ answer: 'UTC+8' });
     expect((await store.listRuns(projectId, task.id)).length).toBe(2);
-    expect((await store.getTask(projectId, task.id))?.stage).toBe('planned');
+    expect((await store.getTask(projectId, task.id))?.stage).toBe('queued');
     expect(
       await store.updateQuestionAnswer({
         projectId,
@@ -775,7 +767,7 @@ describe('DrizzleTaskStore', () => {
     expect(await store.completeRun(projectId, otherRunner.id, run.id, {}, 3_500)).toBeNull();
 
     const cancelled = await store.requestTaskCancel(projectId, task.id, 4_000);
-    expect(cancelled?.task).toMatchObject({ stage: 'canceled', wait_note: null });
+    expect(cancelled?.task).toMatchObject({ stage: 'canceled' });
     expect((await store.listQuestions(projectId, task.id)).map((q) => q.status)).toEqual([
       'withdrawn',
     ]);
@@ -784,6 +776,33 @@ describe('DrizzleTaskStore', () => {
       .markRunnerOffline(projectId, otherRunner.id, 5_000)
       .then(() => store.getRunner(projectId, otherRunner.id));
     expect(offline?.status).toBe('offline');
+  });
+
+  it('settles cancellations the runner never acknowledges and releases offline runs', async () => {
+    const runner = await registerRunner(1_000);
+    const cancelTask = await createTask(runner.id, 2_000);
+    await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
+    await store.markRunRunning(projectId, runner.id, cancelTask.run.id, 3_500);
+    await store.requestTaskCancel(projectId, cancelTask.task.id, 4_000);
+    await store.reconcileProjectTasks(projectId, 4_000 + 30_000);
+    expect((await store.getTask(projectId, cancelTask.task.id))?.stage).toBe('canceled');
+    expect((await store.getRun(projectId, cancelTask.run.id))?.status).toBe('cancelled');
+
+    const offlineCancel = await createTask(runner.id, 10_000);
+    await store.claimNextRun({ projectId, runnerId: runner.id, now: 10_100, leaseMs: 60_000 });
+    await store.markRunRunning(projectId, runner.id, offlineCancel.run.id, 10_200);
+    await store.markRunnerOffline(projectId, runner.id, 10_300);
+    const cancelled = await store.requestTaskCancel(projectId, offlineCancel.task.id, 10_400);
+    expect(cancelled?.task.stage).toBe('canceled');
+    expect(cancelled?.run?.status).toBe('cancelled');
+
+    await store.heartbeatRunner(projectId, runner.id, 20_000);
+    const lost = await createTask(runner.id, 21_000);
+    await store.claimNextRun({ projectId, runnerId: runner.id, now: 21_100, leaseMs: 60_000 });
+    await store.markRunRunning(projectId, runner.id, lost.run.id, 21_200);
+    await store.reconcileProjectTasks(projectId, 21_300 + 5 * 60_000);
+    expect((await store.getTask(projectId, lost.task.id))?.stage).toBe('needs_input');
+    expect((await store.getRun(projectId, lost.run.id))?.failure_reason).toBe('runner_lost');
   });
 
   it('lists latest runs and filters tasks by stage group', async () => {
@@ -804,7 +823,7 @@ describe('DrizzleTaskStore', () => {
 
     const inReview = await store.listTasks(projectId, { stages: ['review'] });
     expect(inReview.map((task) => task.id)).toEqual([first.task.id]);
-    const queued = await store.listTasks(projectId, { stages: ['planned', 'waiting'] });
+    const queued = await store.listTasks(projectId, { stages: ['queued'] });
     expect(queued.map((task) => task.id)).toEqual([second.task.id]);
     const all = await store.listTasks(projectId);
     expect(all.map((task) => task.id).sort()).toEqual([first.task.id, second.task.id].sort());

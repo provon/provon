@@ -29,7 +29,7 @@ describe('terminal Git push authentication', () => {
     expect(push.isTerminalAuthenticationFailure).toBe(false);
   });
 
-  it('leaves optional pushes superseded by further tool work out of the blocker', () => {
+  it('keeps the blocker when unrelated tool work follows the rejected push', () => {
     const push = new GitPushStatus();
     push.observe('tool_call', { call_id: 'first', name: 'Bash', input: { command: 'git push' } });
     push.observe('tool_result', {
@@ -38,7 +38,18 @@ describe('terminal Git push authentication', () => {
       content: 'git@example.test: Permission denied (publickey).',
     });
     expect(push.isTerminalAuthenticationFailure).toBe(true);
-    push.observe('tool_call', { call_id: 'other', name: 'publish_branch', input: {} });
+    push.observe('tool_call', {
+      call_id: 'other',
+      name: 'command',
+      input: { command: 'git status' },
+    });
+    push.observe('tool_result', { call_id: 'other', status: 'completed', content: 'clean' });
+    expect(push.isTerminalAuthenticationFailure).toBe(true);
+    push.observe('tool_call', {
+      call_id: 'retry',
+      name: 'Bash',
+      input: { command: 'git -C /repo push origin HEAD' },
+    });
     expect(push.isTerminalAuthenticationFailure).toBe(false);
   });
 });

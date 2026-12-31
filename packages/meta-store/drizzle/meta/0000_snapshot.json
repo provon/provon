@@ -629,13 +629,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "wait_note": {
-          "name": "wait_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_by_type": {
           "name": "created_by_type",
           "type": "text",

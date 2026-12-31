@@ -18,6 +18,7 @@ import {
   applyAgentTaskRunDispatched,
   applyAgentTaskRunFailed,
   applyAgentTaskRunFailure,
+  applyAgentTaskRunQueued,
   applyAgentTaskRunStart,
   applyAgentTaskRunStarted,
   applyAgentTaskRunCancelled,
@@ -70,8 +71,7 @@ function task(overrides: Partial<AgentTask> = {}): AgentTask {
     attachments: [],
     context_refs: [],
     source_folders: [{ path: '/workspace/project', primary: true }],
-    stage: 'planned',
-    wait_note: null,
+    stage: 'queued',
     created_by_type: 'user',
     created_by_id: 'user-1',
     accepted_at: null,
@@ -264,13 +264,13 @@ describe('task run state machine', () => {
 });
 
 describe('task stage transitions', () => {
-  it('moves a task from planned through working, review, and accepted', () => {
+  it('moves a task from queued through working, review, and accepted', () => {
     const dispatched = applyAgentTaskRunDispatched(task(), 2_000);
-    expect(dispatched).toMatchObject({ stage: 'working', wait_note: null });
+    expect(dispatched.stage).toBe('working');
     const started = applyAgentTaskRunStarted(dispatched, 3_000);
     expect(started.stage).toBe('working');
     const review = applyAgentTaskRunCompleted(started, 4_000);
-    expect(review).toMatchObject({ stage: 'review', wait_note: null });
+    expect(review.stage).toBe('review');
     const accepted = applyAgentTaskAccepted(review, 'user', 'user-1', 5_000);
     expect(accepted).toMatchObject({
       stage: 'accepted',
@@ -286,26 +286,16 @@ describe('task stage transitions', () => {
   it('asks the team for a decision and resumes when enqueued again', () => {
     const working = applyAgentTaskRunDispatched(task(), 2_000);
     const failed = applyAgentTaskRunFailed(working, 3_000);
-    expect(failed).toMatchObject({ stage: 'needs_input', wait_note: null });
-    const waiting = applyAgentTaskEnqueued(failed, {
-      waitNote: 'Waiting for macbook to come online.',
-      now: 4_000,
-    });
-    expect(waiting).toMatchObject({
-      stage: 'waiting',
-      wait_note: 'Waiting for macbook to come online.',
-    });
-    const planned = applyAgentTaskEnqueued(failed, { waitNote: null, now: 4_000 });
-    expect(planned).toMatchObject({ stage: 'planned', wait_note: null });
-
+    expect(failed.stage).toBe('needs_input');
+    expect(applyAgentTaskEnqueued(failed, 4_000)).toMatchObject({ stage: 'queued' });
+    expect(applyAgentTaskRunQueued(working, 4_000)).toMatchObject({ stage: 'queued' });
     const asked = applyAgentTaskQuestionAsked(working, 3_500);
-    expect(asked).toMatchObject({ stage: 'needs_input', wait_note: null });
+    expect(asked.stage).toBe('needs_input');
   });
 
   it('closes a task when canceled or its run is canceled, without reopening closed tasks', () => {
     expect(applyAgentTaskCanceled(task({ stage: 'review' }), 3_000)).toMatchObject({
       stage: 'canceled',
-      wait_note: null,
     });
     expect(applyAgentTaskRunCancelled(task({ stage: 'working' }), 3_000).stage).toBe('canceled');
     const accepted = task({ stage: 'accepted', accepted_at: 1_000 });
@@ -532,8 +522,7 @@ describe('task status groups', () => {
       const group = agentTaskStatusGroup(stage);
       expect(AGENT_TASK_STATUS_GROUP_STAGES[group]).toContain(stage);
     }
-    expect(agentTaskStatusGroup('planned')).toBe('queued');
-    expect(agentTaskStatusGroup('waiting')).toBe('queued');
+    expect(agentTaskStatusGroup('queued')).toBe('queued');
     expect(agentTaskStatusGroup('working')).toBe('in_progress');
     expect(agentTaskStatusGroup('accepted')).toBe('closed');
     expect(agentTaskStatusGroup('canceled')).toBe('closed');

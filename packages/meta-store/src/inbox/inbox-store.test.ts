@@ -61,8 +61,6 @@ async function createTask() {
     reasoningEffort: null,
     contextRefs: [],
     sourceFolders: [{ path: '/workspace/project', primary: true }],
-    stage: 'planned',
-    waitNote: null,
     now: 2_000,
   });
   return task;

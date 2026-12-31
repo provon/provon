@@ -90,6 +90,29 @@ export function listAgentTaskMessages(
   );
 }
 
+/** Read every stored message of a run (or the newest run), paging past the server limit. */
+export async function loadAgentTaskMessages(
+  client: ApiClient,
+  taskId: string,
+  options: { run_id?: string; after_seq?: number } = {},
+): Promise<AgentTaskMessage[]> {
+  const pageSize = 1_000;
+  const messages: AgentTaskMessage[] = [];
+  let afterSeq = options.after_seq ?? 0;
+  for (let page = 0; page < 20; page += 1) {
+    const result = await listAgentTaskMessages(client, taskId, {
+      ...(options.run_id ? { run_id: options.run_id } : {}),
+      after_seq: afterSeq,
+      limit: pageSize,
+    });
+    if (result.messages.length === 0) break;
+    messages.push(...result.messages);
+    afterSeq = Math.max(afterSeq, ...result.messages.map((message) => message.seq));
+    if (result.messages.length < pageSize) break;
+  }
+  return messages;
+}
+
 export function getAgentTaskThread(
   client: ApiClient,
   taskId: string,

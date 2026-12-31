@@ -95,7 +95,6 @@ CREATE TABLE `agent_tasks` (
 	`context_refs` text DEFAULT '[]' NOT NULL,
 	`source_folders` text NOT NULL,
 	`stage` text NOT NULL,
-	`wait_note` text,
 	`created_by_type` text NOT NULL,
 	`created_by_id` text NOT NULL,
 	`accepted_at` integer,

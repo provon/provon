@@ -11,9 +11,8 @@
   import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import Sparkles from '@lucide/svelte/icons/sparkles';
-  import WifiOff from '@lucide/svelte/icons/wifi-off';
   import type { ProjectMember } from '@provon/api/workbench/api-types';
-  import { inboxItemForTask, type InboxEntry } from '@provon/inbox/inbox';
+  import type { InboxEntry } from '@provon/inbox/inbox';
   import {
     primaryTaskSourceFolder,
     taskSourceFolderLabel,
@@ -39,7 +38,7 @@
     continueAgentTask,
     getAgentTask,
     getAgentTaskThread,
-    listAgentTaskMessages,
+    loadAgentTaskMessages,
     listAgentTaskRuns,
     listTaskRunners,
     requestAgentTaskChanges,
@@ -97,7 +96,7 @@
     { id: 'tree', label: 'Tree' },
   ];
 
-  type FollowUpMode = 'answer' | 'continue' | 'changes' | 'running' | 'waiting' | 'closed';
+  type FollowUpMode = 'answer' | 'continue' | 'changes' | 'running' | 'closed';
 
   function parseTaskDetailView(value: string | null): TaskDetailView {
     return value === 'trajectory' || value === 'tree' ? value : 'chat';
@@ -189,11 +188,11 @@
   const latestRunner = $derived(
     currentRunners.find((candidate) => candidate.id === latestRun?.runner_id) ?? null,
   );
-  const inboxItem = $derived(inboxItemForTask(task, latestRunner));
+  const attention = $derived(task.attention);
 
   let lastMarkedReadItemId: string | null = null;
   $effect(() => {
-    const itemId = inboxEntry?.item.id ?? inboxItem?.id ?? null;
+    const itemId = inboxEntry?.item.id ?? attention?.id ?? null;
     const taskId = task.id;
     if (!itemId || lastMarkedReadItemId === itemId) return;
     lastMarkedReadItemId = itemId;
@@ -257,8 +256,7 @@
     if (task.open_question) return 'answer';
     if (task.stage === 'needs_input') return 'continue';
     if (task.stage === 'review') return 'changes';
-    if (task.stage === 'waiting') return 'waiting';
-    if (task.stage === 'planned' || task.stage === 'working') return 'running';
+    if (task.stage === 'queued' || task.stage === 'working') return 'running';
     return 'closed';
   });
   const showFollowUp = $derived(
@@ -276,11 +274,9 @@
         return '';
     }
   });
-  const footerVisible = $derived(
-    Boolean(error || task.stage === 'waiting' || inboxItem || showFollowUp),
-  );
+  const footerVisible = $derived(Boolean(error || attention || showFollowUp));
   const failureCoveredByInboxItem = $derived(
-    selectedRun?.status === 'failed' && selectedRun.id === latestRun?.id && inboxItem !== null,
+    selectedRun?.status === 'failed' && selectedRun.id === latestRun?.id && attention !== null,
   );
   const followUpActionLabel = $derived.by(() => {
     switch (followUpMode) {
@@ -406,11 +402,11 @@
     lastSeq = 0;
     processExpanded = false;
     if (nextLatestId) {
-      const loadedMessages = await listAgentTaskMessages(client, task.id, {
+      const loadedMessages = await loadAgentTaskMessages(client, task.id, {
         run_id: nextLatestId,
-      }).catch(() => ({ messages: [] as AgentTaskMessage[] }));
+      }).catch(() => [] as AgentTaskMessage[]);
       if (task.latest_run?.id !== nextLatestId || selectedRunId !== null) return;
-      messages = loadedMessages.messages;
+      messages = loadedMessages;
       lastSeq = messages.reduce((max, message) => Math.max(max, message.seq), 0);
     }
   }
@@ -477,7 +473,7 @@
           next.latest_run &&
           !isTerminalAgentTaskRunStatus(next.latest_run.status)
         ) {
-          const incoming = await listAgentTaskMessages(client, task.id, {
+          const incoming = await loadAgentTaskMessages(client, task.id, {
             run_id: next.latest_run.id,
             after_seq: untrack(() => lastSeq),
           });
@@ -485,7 +481,7 @@
           // The view may have switched to an older run while the request was
           // in flight; never append this run's messages to another run's list.
           if (viewedRunId() !== next.latest_run.id) return;
-          const fresh = incoming.messages.filter((message) => message.seq > untrack(() => lastSeq));
+          const fresh = incoming.filter((message) => message.seq > untrack(() => lastSeq));
           if (fresh.length > 0) {
             lastSeq = Math.max(
               untrack(() => lastSeq),
@@ -518,10 +514,10 @@
         lastSeq = 0;
         return;
       }
-      const loaded = await listAgentTaskMessages(client, task.id, { run_id: targetId });
+      const loaded = await loadAgentTaskMessages(client, task.id, { run_id: targetId });
       if (viewedRunId() !== targetId) return;
-      messages = loaded.messages;
-      lastSeq = loaded.messages.reduce((max, message) => Math.max(max, message.seq), 0);
+      messages = loaded;
+      lastSeq = loaded.reduce((max, message) => Math.max(max, message.seq), 0);
     } catch (cause) {
       if (viewedRunId() === targetId) {
         error = cause instanceof Error ? cause.message : 'Could not load this run.';
@@ -1285,19 +1281,7 @@
         </div>
       {/if}
 
-      {#if task.stage === 'waiting'}
-        <div
-          class="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3 text-label"
-          role="status"
-        >
-          <WifiOff class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span class="text-foreground">
-            {task.wait_note ?? 'Waiting for the next step before this task can continue.'}
-          </span>
-        </div>
-      {/if}
-
-      {#if inboxItem}
+      {#if attention}
         <section
           id="task-inbox-item"
           class="flex flex-col gap-2 rounded-xl border border-border bg-card px-3.5 py-3"
@@ -1306,22 +1290,22 @@
           <div class="flex items-start gap-2.5">
             <CircleAlert class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <div class="min-w-0 flex-1" aria-live="polite">
-              <h2 id="task-inbox-item-title" class="m-0 text-label font-semibold text-foreground">{inboxItem.headline}</h2>
-              {#if inboxItem.guidance}
-                <p class="m-0 mt-1 text-label text-foreground">{inboxItem.guidance}</p>
+              <h2 id="task-inbox-item-title" class="m-0 text-label font-semibold text-foreground">{attention.headline}</h2>
+              {#if attention.guidance}
+                <p class="m-0 mt-1 text-label text-foreground">{attention.guidance}</p>
               {/if}
-              {#if inboxItem.kind !== 'review'}
-                {#if inboxItem.progress.length > 0}
+              {#if attention.kind !== 'review'}
+                {#if attention.progress.length > 0}
                   <p class="m-0 mt-1 text-caption text-muted-foreground">
-                    Last confirmed: {inboxItem.progress
+                    Last confirmed: {attention.progress
                       .map((item) => `${item.label} ${item.value}`)
-                      .join(' · ')}{#if inboxItem.continuesContext} · Continuing keeps the recorded context.{/if}
+                      .join(' · ')}{#if attention.continuesContext} · Continuing keeps the recorded context.{/if}
                   </p>
-                {:else if inboxItem.kind === 'unblock' || inboxItem.kind === 'reconnect' || inboxItem.kind === 'decide'}
+                {:else if attention.kind === 'unblock' || attention.kind === 'reconnect' || attention.kind === 'decide'}
                   <p class="m-0 mt-1 text-caption text-muted-foreground">
-                    No confirmed progress reported.{#if inboxItem.continuesContext} Continuing keeps the recorded context.{/if}
+                    No confirmed progress reported.{#if attention.continuesContext} Continuing keeps the recorded context.{/if}
                   </p>
-                {:else if inboxItem.continuesContext}
+                {:else if attention.continuesContext}
                   <p class="m-0 mt-1 text-caption text-muted-foreground">
                     Continuing keeps the recorded context.
                   </p>
@@ -1334,7 +1318,7 @@
                 </details>
               {/if}
             </div>
-            {#if inboxItem.kind === 'review'}
+            {#if attention.kind === 'review'}
               <Button
                 size="sm"
                 class="shrink-0 gap-1.5"

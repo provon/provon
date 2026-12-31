@@ -173,7 +173,7 @@ function runner(overrides: Partial<TaskRunner> = {}): TaskRunner {
     agent: 'claude',
     agent_version: '1.0.0',
     status: 'online',
-    capabilities: { models: [] },
+    capabilities: { models: [], session_resume: true },
     max_concurrent_tasks: 1,
     wake_seq: 0,
     last_seen_at: 9_000,
@@ -192,7 +192,6 @@ function task(overrides: Partial<AgentTask> = {}): AgentTask {
     context_refs: [],
     source_folders: [{ path: '/workspace/project', primary: true }],
     stage: 'needs_input',
-    wait_note: null,
     created_by_type: 'user',
     created_by_id: OWNER,
     accepted_at: null,
@@ -301,6 +300,7 @@ function taskStoreFor(fixture: {
     async listRunners(projectId: string) {
       return fixture.runners.filter((entry) => entry.project_id === projectId);
     },
+    async reconcileProjectTasks() {},
   } as unknown as AgentTaskStore;
 }
 
@@ -595,7 +595,7 @@ describe('inbox routes', () => {
         task({ id: 'atask_handoff', updated_at: 4_000 }),
         task({
           id: 'atask_comment',
-          stage: 'planned',
+          stage: 'queued',
           prompt: 'Polish the docs',
           updated_at: 2_000,
         }),

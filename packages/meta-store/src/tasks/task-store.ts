@@ -6,6 +6,7 @@ import {
   gt,
   inArray,
   isNotNull,
+  isNull,
   lte,
   ne,
   notInArray,
@@ -13,9 +14,11 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import {
+  AGENT_TASK_CANCEL_ACK_TIMEOUT_MS,
   AGENT_TASK_MAX_ATTEMPTS,
   AGENT_TASK_MAX_MESSAGES,
   AGENT_TASK_REDELIVERY_GRACE_MS,
+  AGENT_TASK_RUNNER_OFFLINE_GRACE_MS,
   DEFAULT_TASK_RUNNER_MAX_CONCURRENT_TASKS,
   applyAgentTaskAccepted,
   applyAgentTaskCanceled,
@@ -84,7 +87,7 @@ type AgentTaskCommentRow = typeof agentTaskComments.$inferSelect;
 type AgentTaskQuestionRow = typeof agentTaskQuestions.$inferSelect;
 
 const DEFAULT_LIST_LIMIT = 50;
-const MAX_LIST_LIMIT = 100;
+const MAX_LIST_LIMIT = 1_000;
 const DEFAULT_MESSAGE_LIMIT = 500;
 const MAX_MESSAGE_LIMIT = 2_000;
 const CLAIM_CANDIDATE_SCAN = 8;
@@ -228,8 +231,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
       attachments: input.attachments ?? [],
       context_refs: input.contextRefs,
       source_folders: input.sourceFolders,
-      stage: input.stage,
-      wait_note: input.waitNote,
+      stage: 'queued',
       created_by_type: input.createdByType,
       created_by_id: input.createdById,
       accepted_at: null,
@@ -262,9 +264,14 @@ export class DrizzleTaskStore implements AgentTaskStore {
       created_at: input.now,
       updated_at: input.now,
     };
-    await this.db.insert(agentTasks).values(taskToRow(task));
-    await this.db.insert(agentTaskRuns).values(runToRow(run));
-    await this.bumpRunnerWake(input.projectId, input.runnerId, input.now);
+    await this.db.batch([
+      this.db.insert(agentTasks).values(taskToRow(task)),
+      this.db.insert(agentTaskRuns).values(runToRow(run)),
+      this.db
+        .update(taskRunners)
+        .set({ wakeSeq: sql`${taskRunners.wakeSeq} + 1`, updatedAt: input.now })
+        .where(and(eq(taskRunners.projectId, input.projectId), eq(taskRunners.id, input.runnerId))),
+    ]);
     return { task, run };
   }
 
@@ -453,37 +460,20 @@ export class DrizzleTaskStore implements AgentTaskStore {
   ): Promise<{ task: AgentTask; run: AgentTaskRun; comment: AgentTaskComment | null } | null> {
     const existing = await this.getTask(input.projectId, input.taskId);
     if (!existing || existing.stage !== input.expectedStage) return null;
-    const next = applyAgentTaskEnqueued(existing, {
-      waitNote: input.waitNote,
-      now: input.now,
-    });
-    const updated = await this.db
-      .update(agentTasks)
-      .set(taskWorkColumns(next))
-      .where(
-        and(
-          eq(agentTasks.projectId, input.projectId),
-          eq(agentTasks.id, input.taskId),
-          eq(agentTasks.stage, input.expectedStage),
-        ),
-      )
-      .returning();
-    if (!updated[0]) return null;
-    let comment: AgentTaskComment | null = null;
-    if (input.comment) {
-      comment = {
-        id: createAgentTaskCommentId(),
-        task_id: input.taskId,
-        kind: input.comment.kind,
-        author_type: input.comment.authorType,
-        author_id: input.comment.authorId,
-        body: input.comment.body,
-        attachments: input.comment.attachments ?? [],
-        reply_to_comment_id: null,
-        created_at: input.now,
-      };
-      await this.db.insert(agentTaskComments).values(commentToRow(input.projectId, comment));
-    }
+    const next = applyAgentTaskEnqueued(existing, input.now);
+    const comment: AgentTaskComment | null = input.comment
+      ? {
+          id: createAgentTaskCommentId(),
+          task_id: input.taskId,
+          kind: input.comment.kind,
+          author_type: input.comment.authorType,
+          author_id: input.comment.authorId,
+          body: input.comment.body,
+          attachments: input.comment.attachments ?? [],
+          reply_to_comment_id: null,
+          created_at: input.now,
+        }
+      : null;
     const run: AgentTaskRun = {
       id: createAgentTaskRunId(),
       project_id: input.projectId,
@@ -508,8 +498,92 @@ export class DrizzleTaskStore implements AgentTaskStore {
       created_at: input.now,
       updated_at: input.now,
     };
-    await this.db.insert(agentTaskRuns).values(runToRow(run));
-    await this.bumpRunnerWake(input.projectId, input.run.runnerId, input.now);
+    const gatedTask = () =>
+      and(
+        eq(agentTasks.projectId, input.projectId),
+        eq(agentTasks.id, input.taskId),
+        sql`changes() = 1`,
+      );
+    const statements = [
+      this.db
+        .update(agentTasks)
+        .set(taskWorkColumns(next))
+        .where(
+          and(
+            eq(agentTasks.projectId, input.projectId),
+            eq(agentTasks.id, input.taskId),
+            eq(agentTasks.stage, input.expectedStage),
+          ),
+        )
+        .returning(),
+      ...(comment
+        ? [
+            this.db.insert(agentTaskComments).select((query) =>
+              query
+                .select({
+                  projectId: sql`${input.projectId}`.as('project_id'),
+                  id: sql`${comment.id}`.as('id'),
+                  taskId: sql`${input.taskId}`.as('task_id'),
+                  kind: sql`${comment.kind}`.as('kind'),
+                  authorType: sql`${comment.author_type}`.as('author_type'),
+                  authorId: sql`${comment.author_id}`.as('author_id'),
+                  body: sql`${comment.body}`.as('body'),
+                  attachments: sql`${JSON.stringify(comment.attachments)}`.as('attachments'),
+                  replyToCommentId: sql`null`.as('reply_to_comment_id'),
+                  createdAt: sql`${comment.created_at}`.as('created_at'),
+                })
+                .from(agentTasks)
+                .where(gatedTask()),
+            ),
+          ]
+        : []),
+      this.db.insert(agentTaskRuns).select((query) =>
+        query
+          .select({
+            projectId: sql`${run.project_id}`.as('project_id'),
+            id: sql`${run.id}`.as('id'),
+            taskId: sql`${run.task_id}`.as('task_id'),
+            runnerId: sql`${run.runner_id}`.as('runner_id'),
+            agent: sql`${run.agent}`.as('agent'),
+            model: nullableSql(run.model).as('model'),
+            reasoningEffort: nullableSql(run.reasoning_effort).as('reasoning_effort'),
+            prompt: sql`${run.prompt}`.as('prompt'),
+            resumeAgentSessionId: nullableSql(run.resume_agent_session_id).as(
+              'resume_agent_session_id',
+            ),
+            agentSessionId: nullableSql(run.agent_session_id).as('agent_session_id'),
+            status: sql`${run.status}`.as('status'),
+            attempts: sql`${run.attempts}`.as('attempts'),
+            maxAttempts: sql`${run.max_attempts}`.as('max_attempts'),
+            leaseExpiresAt: nullableSql(run.lease_expires_at).as('lease_expires_at'),
+            cancelRequestedAt: nullableSql(run.cancel_requested_at).as('cancel_requested_at'),
+            dispatchedAt: nullableSql(run.dispatched_at).as('dispatched_at'),
+            startedAt: nullableSql(run.started_at).as('started_at'),
+            completedAt: nullableSql(run.completed_at).as('completed_at'),
+            failureReason: nullableSql(run.failure_reason).as('failure_reason'),
+            result: sql`null`.as('result'),
+            createdAt: sql`${run.created_at}`.as('created_at'),
+            updatedAt: sql`${run.updated_at}`.as('updated_at'),
+          })
+          .from(agentTasks)
+          .where(gatedTask()),
+      ),
+      this.db
+        .update(taskRunners)
+        .set({ wakeSeq: sql`${taskRunners.wakeSeq} + 1`, updatedAt: input.now })
+        .where(
+          and(
+            eq(taskRunners.projectId, input.projectId),
+            eq(taskRunners.id, input.run.runnerId),
+            sql`changes() = 1`,
+          ),
+        ),
+    ];
+    const results = await this.db.batch(
+      statements as unknown as Parameters<typeof this.db.batch>[0],
+    );
+    const updated = results[0] as unknown as AgentTaskRow[];
+    if (!updated?.[0]) return null;
     return { task: taskFromRow(updated[0]), run, comment };
   }
 
@@ -518,10 +592,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
   ): Promise<{ task: AgentTask; question: AgentTaskQuestion; run: AgentTaskRun } | null> {
     const existing = await this.getTask(input.projectId, input.taskId);
     if (!existing || existing.stage !== 'needs_input') return null;
-    const next = applyAgentTaskEnqueued(existing, {
-      waitNote: input.waitNote,
-      now: input.now,
-    });
+    const next = applyAgentTaskEnqueued(existing, input.now);
     const run: AgentTaskRun = {
       id: createAgentTaskRunId(),
       project_id: input.projectId,
@@ -665,7 +736,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
   async claimNextRun(input: ClaimNextAgentTaskRunInput): Promise<AgentTaskRunClaim | null> {
     const runner = await this.getRunner(input.projectId, input.runnerId);
     if (!runner) return null;
-    await this.reclaimExpiredLeases(input.projectId, input.runnerId, input.now);
+    await this.reclaimExpiredLeases(input.projectId, input.now, input.runnerId);
     if (input.heldRunIds !== undefined) {
       await this.redeliverUnheldRuns(input.projectId, input.runnerId, input.heldRunIds, input.now);
     }
@@ -723,10 +794,28 @@ export class DrizzleTaskStore implements AgentTaskStore {
         .returning();
       if (!updated[0]) continue;
       await this.moveTaskStage(next.task_id, input.projectId, 'working', input.now);
+      const binding = await this.db
+        .select({ folders: projectTaskSourceFolders.folders })
+        .from(projectTaskSourceFolders)
+        .where(
+          and(
+            eq(projectTaskSourceFolders.projectId, input.projectId),
+            eq(projectTaskSourceFolders.deviceId, runner.device_id),
+          ),
+        )
+        .get();
+      const effectiveFolders =
+        binding && binding.folders.length > 0 ? binding.folders : candidate.sourceFolders;
+      if (JSON.stringify(effectiveFolders) !== JSON.stringify(candidate.sourceFolders)) {
+        await this.db
+          .update(agentTasks)
+          .set({ sourceFolders: effectiveFolders })
+          .where(and(eq(agentTasks.projectId, input.projectId), eq(agentTasks.id, next.task_id)));
+      }
       return {
         ...runFromRow(updated[0]),
         context_refs: candidate.contextRefs,
-        source_folders: candidate.sourceFolders,
+        source_folders: effectiveFolders,
         attachments: await this.listTaskAttachments(input.projectId, next.task_id),
       };
     }
@@ -989,8 +1078,13 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .all();
     const active = runs.find((row) => isAgentTaskActiveRunStatus(row.status));
     if (active) {
-      const nextRun = applyAgentTaskRunCancelRequest(runFromRow(active), now);
-      if (nextRun !== runFromRow(active)) {
+      const activeRun = runFromRow(active);
+      const runner = await this.getRunner(projectId, active.runnerId);
+      if (runner && isTaskRunnerOnline(runner, now)) {
+        // The runner is reachable: ask it to stop the agent process, then wait
+        // for its acknowledgement (or the cancel timeout in reconciliation).
+        const nextRun = applyAgentTaskRunCancelRequest(activeRun, now);
+        if (nextRun === activeRun) return { task: existing, run: activeRun };
         const updated = await this.db
           .update(agentTaskRuns)
           .set(runStatusColumns(nextRun))
@@ -1004,34 +1098,43 @@ export class DrizzleTaskStore implements AgentTaskStore {
           .returning();
         return {
           task: existing,
-          run: updated[0] ? runFromRow(updated[0]) : runFromRow(active),
+          run: updated[0] ? runFromRow(updated[0]) : activeRun,
         };
       }
-      return { task: existing, run: runFromRow(active) };
+      // No reachable runner can acknowledge: settle the cancellation locally so
+      // the task is not locked. Stale runner reports are rejected on arrival.
+      const cancelled = await this.settleActiveRun(projectId, active.runnerId, active.id, {
+        run: (run) => applyAgentTaskRunCancelAck(run, now),
+        taskStage: 'canceled',
+        now,
+      });
+      if (!cancelled) return { task: existing, run: null };
+      const task = (await this.getTask(projectId, taskId)) ?? { ...existing, stage: 'canceled' };
+      return { task, run: cancelled };
     }
-    const queued = runs.find((row) => row.status === 'queued');
+    const queued = runs.filter((row) => row.status === 'queued');
     let cancelledRun: AgentTaskRun | null = null;
-    if (queued) {
-      const nextRun = applyAgentTaskRunCancelRequest(runFromRow(queued), now);
+    for (const row of queued) {
+      const nextRun = applyAgentTaskRunCancelRequest(runFromRow(row), now);
       const updated = await this.db
         .update(agentTaskRuns)
         .set(runStatusColumns(nextRun))
         .where(
           and(
             eq(agentTaskRuns.projectId, projectId),
-            eq(agentTaskRuns.id, queued.id),
+            eq(agentTaskRuns.id, row.id),
             eq(agentTaskRuns.status, 'queued'),
           ),
         )
         .returning();
-      cancelledRun = updated[0] ? runFromRow(updated[0]) : nextRun;
+      const settled = updated[0] ? runFromRow(updated[0]) : nextRun;
+      cancelledRun ??= settled;
     }
     await this.withdrawOpenQuestions(projectId, taskId);
     const nextTask = applyAgentTaskCanceled(existing, now);
-    const nextTaskColumns = taskWorkColumns(nextTask);
     const updatedTask = await this.db
       .update(agentTasks)
-      .set(nextTaskColumns)
+      .set(taskWorkColumns(nextTask))
       .where(
         and(
           eq(agentTasks.projectId, projectId),
@@ -1043,6 +1146,67 @@ export class DrizzleTaskStore implements AgentTaskStore {
     return { task: updatedTask[0] ? taskFromRow(updatedTask[0]) : nextTask, run: cancelledRun };
   }
 
+  /**
+   * Re-align server-owned task state with time. Called before task reads and
+   * claims so a lost runner or an unacknowledged cancellation cannot leave a
+   * task in progress forever without a background lease of its own.
+   */
+  async reconcileProjectTasks(projectId: string, now: number): Promise<void> {
+    await this.reclaimExpiredLeases(projectId, now);
+
+    const cancelCutoff = now - AGENT_TASK_CANCEL_ACK_TIMEOUT_MS;
+    const pendingCancels = await this.db
+      .select()
+      .from(agentTaskRuns)
+      .where(
+        and(
+          eq(agentTaskRuns.projectId, projectId),
+          inArray(agentTaskRuns.status, ['dispatched', 'running']),
+          isNotNull(agentTaskRuns.cancelRequestedAt),
+          lte(agentTaskRuns.cancelRequestedAt, cancelCutoff),
+        ),
+      )
+      .all();
+    for (const row of pendingCancels) {
+      await this.settleActiveRun(projectId, row.runnerId, row.id, {
+        run: (run) => applyAgentTaskRunCancelAck(run, now),
+        taskStage: 'canceled',
+        now,
+      });
+    }
+
+    const offlineCutoff = now - AGENT_TASK_RUNNER_OFFLINE_GRACE_MS;
+    const runners = await this.listRunners(projectId);
+    const runnerById = new Map(runners.map((runner) => [runner.id, runner]));
+    const activeRows = await this.db
+      .select()
+      .from(agentTaskRuns)
+      .where(
+        and(
+          eq(agentTaskRuns.projectId, projectId),
+          inArray(agentTaskRuns.status, ['dispatched', 'running']),
+          isNull(agentTaskRuns.cancelRequestedAt),
+        ),
+      )
+      .all();
+    for (const row of activeRows) {
+      const runner = runnerById.get(row.runnerId);
+      if (runner && isTaskRunnerOnline(runner, now)) continue;
+      if (runner && runner.last_seen_at > offlineCutoff) continue;
+      await this.settleActiveRun(projectId, row.runnerId, row.id, {
+        run: (run) =>
+          applyAgentTaskRunFailure(
+            run,
+            now,
+            'runner_lost',
+            'The runner stopped reporting before the task finished.',
+          ),
+        taskStage: 'needs_input',
+        now,
+      });
+    }
+  }
+
   async getRun(projectId: string, runId: string): Promise<AgentTaskRun | null> {
     const row = await this.db
       .select()
@@ -1051,13 +1215,6 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .limit(1)
       .get();
     return row ? runFromRow(row) : null;
-  }
-
-  private async bumpRunnerWake(projectId: string, runnerId: string, now: number): Promise<void> {
-    await this.db
-      .update(taskRunners)
-      .set({ wakeSeq: sql`${taskRunners.wakeSeq} + 1`, updatedAt: now })
-      .where(and(eq(taskRunners.projectId, projectId), eq(taskRunners.id, runnerId)));
   }
 
   private async touchTask(projectId: string, taskId: string, now: number): Promise<void> {
@@ -1086,17 +1243,20 @@ export class DrizzleTaskStore implements AgentTaskStore {
     projectId: string,
     stage: AgentTaskStage,
     now: number,
+    fromStages?: readonly AgentTaskStage[],
   ): Promise<void> {
+    const conditions = [
+      eq(agentTasks.projectId, projectId),
+      eq(agentTasks.id, taskId),
+      notInArray(agentTasks.stage, ['accepted', 'canceled']),
+    ];
+    if (fromStages && fromStages.length > 0) {
+      conditions.push(inArray(agentTasks.stage, [...fromStages]));
+    }
     await this.db
       .update(agentTasks)
-      .set({ stage, waitNote: null, updatedAt: now })
-      .where(
-        and(
-          eq(agentTasks.projectId, projectId),
-          eq(agentTasks.id, taskId),
-          notInArray(agentTasks.stage, ['accepted', 'canceled']),
-        ),
-      );
+      .set({ stage, updatedAt: now })
+      .where(and(...conditions));
   }
 
   private async withdrawOpenQuestions(projectId: string, taskId: string): Promise<void> {
@@ -1181,7 +1341,31 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .all();
     for (const row of rows) {
       if (held.has(row.id)) continue;
-      await this.db
+      const current = runFromRow(row);
+      if (current.attempts >= current.max_attempts) {
+        const failed = applyAgentTaskRunFailure(
+          current,
+          now,
+          'delivery_lost',
+          'The runner never received this run after repeated delivery attempts.',
+        );
+        const updated = await this.db
+          .update(agentTaskRuns)
+          .set(runStatusColumns(failed))
+          .where(
+            and(
+              eq(agentTaskRuns.projectId, projectId),
+              eq(agentTaskRuns.id, row.id),
+              eq(agentTaskRuns.status, 'dispatched'),
+            ),
+          )
+          .returning();
+        if (updated[0]) {
+          await this.moveTaskStage(current.task_id, projectId, 'needs_input', now);
+        }
+        continue;
+      }
+      const updated = await this.db
         .update(agentTaskRuns)
         .set({
           status: 'queued',
@@ -1195,26 +1379,29 @@ export class DrizzleTaskStore implements AgentTaskStore {
             eq(agentTaskRuns.id, row.id),
             eq(agentTaskRuns.status, 'dispatched'),
           ),
-        );
+        )
+        .returning();
+      if (updated[0]) {
+        await this.moveTaskStage(current.task_id, projectId, 'queued', now, ['working']);
+      }
     }
   }
 
   private async reclaimExpiredLeases(
     projectId: string,
-    runnerId: string,
     now: number,
+    runnerId?: string,
   ): Promise<void> {
+    const conditions = [
+      eq(agentTaskRuns.projectId, projectId),
+      eq(agentTaskRuns.status, 'dispatched'),
+      lte(agentTaskRuns.leaseExpiresAt, now),
+    ];
+    if (runnerId) conditions.push(eq(agentTaskRuns.runnerId, runnerId));
     const stale = await this.db
       .select()
       .from(agentTaskRuns)
-      .where(
-        and(
-          eq(agentTaskRuns.projectId, projectId),
-          eq(agentTaskRuns.runnerId, runnerId),
-          eq(agentTaskRuns.status, 'dispatched'),
-          lte(agentTaskRuns.leaseExpiresAt, now),
-        ),
-      )
+      .where(and(...conditions))
       .all();
     for (const row of stale) {
       const next = reclaimExpiredAgentTaskRun(runFromRow(row), now);
@@ -1230,8 +1417,11 @@ export class DrizzleTaskStore implements AgentTaskStore {
           ),
         )
         .returning();
-      if (updated[0]?.status === 'failed') {
+      if (!updated[0]) continue;
+      if (updated[0].status === 'failed') {
         await this.moveTaskStage(next.task_id, projectId, 'needs_input', now);
+      } else {
+        await this.moveTaskStage(next.task_id, projectId, 'queued', now, ['working']);
       }
     }
   }
@@ -1285,7 +1475,6 @@ function taskFromRow(row: AgentTaskRow): AgentTask {
     context_refs: row.contextRefs,
     source_folders: row.sourceFolders,
     stage: row.stage,
-    wait_note: row.waitNote,
     created_by_type: row.createdByType,
     created_by_id: row.createdById,
     accepted_at: row.acceptedAt,
@@ -1376,7 +1565,6 @@ function taskToRow(task: AgentTask): typeof agentTasks.$inferInsert {
     contextRefs: task.context_refs,
     sourceFolders: task.source_folders,
     stage: task.stage,
-    waitNote: task.wait_note,
     createdByType: task.created_by_type,
     createdById: task.created_by_id,
     acceptedAt: task.accepted_at,
@@ -1390,7 +1578,6 @@ function taskToRow(task: AgentTask): typeof agentTasks.$inferInsert {
 function taskWorkColumns(task: AgentTask): Partial<typeof agentTasks.$inferInsert> {
   return {
     stage: task.stage,
-    waitNote: task.wait_note,
     acceptedAt: task.accepted_at,
     acceptedByType: task.accepted_by_type,
     acceptedById: task.accepted_by_id,

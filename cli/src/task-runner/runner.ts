@@ -1,10 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   TASK_RUNNER_HEARTBEAT_INTERVAL_MS,
   AGENT_TASK_CLAIM_WAIT_MAX_MS,
-  MAX_AGENT_TASK_QUESTION_LENGTH,
   primaryTaskSourceFolder,
   type TaskRunnerCapabilities,
   type AgentTaskRunClaim,
@@ -29,6 +28,7 @@ import {
   buildTaskPrompt,
   DISPATCHABLE_AGENTS,
   dispatchableAgentIds,
+  extractTaskQuestion,
   type DetectedDispatchableAgent,
   type DispatchableAgentAdapter,
 } from './agents.js';
@@ -95,7 +95,10 @@ interface RunnerSlot {
   projectId: string;
   apiUrl: string;
   api: RunnerApi;
+  /** Runner-only credential: claims and reports runs. */
   token: string;
+  /** Credential handed to agent processes: guard, telemetry, memory and check reads. */
+  agentToken: string;
   adapter: DispatchableAgentAdapter;
   command: string;
   runnerId: string;
@@ -104,13 +107,20 @@ interface RunnerSlot {
   requestCancel: (runId: string) => void;
 }
 
+interface RunnerTokens {
+  runnerToken: string;
+  agentToken: string;
+}
+
+/** The runner key only claims, reports and settles tasks. */
+const RUNNER_KEY_CAPABILITIES = ['tasks:run'] as const;
+
 /**
- * Capabilities of the project key the runner provisions for itself: it claims
- * and reports tasks, and the agent's in-process Provon plugin uses the same key
- * for guard decisions, trace ingestion, and project memory injection.
+ * The agent process gets a separate key for its Provon integration so a task
+ * cannot claim or settle other tasks or read project data outside those
+ * integration endpoints.
  */
-const RUNNER_KEY_CAPABILITIES = [
-  'tasks:run',
+const AGENT_KEY_CAPABILITIES = [
   'guard:invoke',
   'telemetry:ingest',
   'memory:read',
@@ -193,13 +203,28 @@ export async function runTaskRunner(
     profiles: {},
   };
 
-  const persistState = async () => {
+  let persistStateChain: Promise<void> = Promise.resolve();
+  const persistState = () => {
     for (const slot of slots) {
       const entry = (profileState[slot.profileName] ??= { projectId: slot.projectId, runners: {} });
       entry.runners[slot.adapter.id] = slot.runnerId;
     }
     state = { ...state, profiles: profileState };
-    await writeRunnerState(paths, state);
+    const snapshot = {
+      ...state,
+      profiles: Object.fromEntries(
+        Object.entries(profileState).map(([name, profile]) => [
+          name,
+          { projectId: profile.projectId, runners: { ...profile.runners } },
+        ]),
+      ),
+    };
+    persistStateChain = persistStateChain
+      .then(() => writeRunnerState(paths, snapshot))
+      .catch((error: unknown) => {
+        logInfo(`could not persist runner state: ${errorMessage(error)}`);
+      });
+    return persistStateChain;
   };
 
   let connectedAgentAvailable = false;
@@ -217,9 +242,9 @@ export async function runTaskRunner(
     }
     connectedAgentAvailable = true;
     const api = new RunnerApi({ apiUrl: profile.apiUrl, fetchImpl: options.runtime.fetchImpl });
-    let token: string;
+    let tokens: RunnerTokens;
     try {
-      token = await resolveRunnerToken(profile, api, deviceName, keyStore, paths);
+      tokens = await resolveRunnerToken(profile, api, deviceName, keyStore, paths);
     } catch (error) {
       logInfo(`profile ${profile.name}: credential setup failed: ${errorMessage(error)}`);
       continue;
@@ -229,7 +254,7 @@ export async function runTaskRunner(
       try {
         const registered = await registerRunner(
           api,
-          token,
+          tokens.runnerToken,
           profile.projectId,
           deviceId,
           deviceName,
@@ -240,7 +265,8 @@ export async function runTaskRunner(
           projectId: profile.projectId,
           apiUrl: profile.apiUrl,
           api,
-          token,
+          token: tokens.runnerToken,
+          agentToken: tokens.agentToken,
           adapter,
           command,
           runnerId: registered.runner.id,
@@ -259,14 +285,14 @@ export async function runTaskRunner(
           error instanceof CliApiError &&
           (error.status === 401 || error.status === 403)
         ) {
-          // A stored runner key may have been revoked; mint a fresh one once.
+          // A stored runner key may have been revoked; mint a fresh pair once.
           delete keyStore.keys[profile.name];
           await writeRunnerKeys(paths, keyStore);
           try {
-            token = await resolveRunnerToken(profile, api, deviceName, keyStore, paths);
+            tokens = await resolveRunnerToken(profile, api, deviceName, keyStore, paths);
             const registered = await registerRunner(
               api,
-              token,
+              tokens.runnerToken,
               profile.projectId,
               deviceId,
               deviceName,
@@ -277,7 +303,8 @@ export async function runTaskRunner(
               projectId: profile.projectId,
               apiUrl: profile.apiUrl,
               api,
-              token,
+              token: tokens.runnerToken,
+              agentToken: tokens.agentToken,
               adapter,
               command,
               runnerId: registered.runner.id,
@@ -326,8 +353,15 @@ export async function runTaskRunner(
   ensureDshPluginInstalled(slots, logInfo);
 
   const activeTasks: ActiveTaskRecord[] = [];
-  const persistActiveTasks = async () => {
-    await writeActiveTasks(paths, activeTasks);
+  let persistActiveChain: Promise<void> = Promise.resolve();
+  const persistActiveTasks = () => {
+    const snapshot = activeTasks.map((record) => ({ ...record }));
+    persistActiveChain = persistActiveChain
+      .then(() => writeActiveTasks(paths, snapshot))
+      .catch((error: unknown) => {
+        logInfo(`could not persist active tasks: ${errorMessage(error)}`);
+      });
+    return persistActiveChain;
   };
   await recoverLeftoverTasks(slots, paths, logInfo);
 
@@ -496,38 +530,63 @@ async function resolveRunnerToken(
   deviceName: string,
   keyStore: Awaited<ReturnType<typeof readRunnerKeys>>,
   paths: RunnerPaths,
-): Promise<string> {
-  if (profile.credentialType === 'project_api_key') return profile.credentialToken;
+): Promise<RunnerTokens> {
+  if (profile.credentialType === 'project_api_key') {
+    // A caller-supplied project key cannot be split by the runner.
+    return { runnerToken: profile.credentialToken, agentToken: profile.credentialToken };
+  }
   const existing = keyStore.keys[profile.name];
   if (
     existing &&
     existing.projectId === profile.projectId &&
     existing.apiUrl === profile.apiUrl &&
-    RUNNER_KEY_CAPABILITIES.every((capability) => existing.capabilities?.includes(capability))
+    RUNNER_KEY_CAPABILITIES.every((capability) => existing.capabilities?.includes(capability)) &&
+    existing.agentApiKey &&
+    AGENT_KEY_CAPABILITIES.every((capability) => existing.agentCapabilities?.includes(capability))
   ) {
-    return existing.apiKey;
+    return { runnerToken: existing.apiKey, agentToken: existing.agentApiKey };
   }
-  const name = `Runner (${deviceName})`;
+  const runnerName = `Runner (${deviceName})`;
   const created = await api.createProjectApiKey(profile.credentialToken, profile.projectId, {
-    name,
+    name: runnerName,
     capabilities: [...RUNNER_KEY_CAPABILITIES],
   });
+  let agentKey: Awaited<ReturnType<RunnerApi['createProjectApiKey']>>;
+  try {
+    agentKey = await api.createProjectApiKey(profile.credentialToken, profile.projectId, {
+      name: `Task agent (${deviceName})`,
+      capabilities: [...AGENT_KEY_CAPABILITIES],
+    });
+  } catch (error) {
+    await api
+      .revokeProjectApiKey(profile.credentialToken, profile.projectId, created.id)
+      .catch(() => undefined);
+    throw error;
+  }
   if (existing && existing.projectId === profile.projectId) {
-    // The stored key predates the plugin capabilities; retire it once replaced.
+    // Stored keys predate the split credentials; retire them once replaced.
     await api
       .revokeProjectApiKey(profile.credentialToken, profile.projectId, existing.keyId)
       .catch(() => undefined);
+    if (existing.agentKeyId) {
+      await api
+        .revokeProjectApiKey(profile.credentialToken, profile.projectId, existing.agentKeyId)
+        .catch(() => undefined);
+    }
   }
   keyStore.keys[profile.name] = {
     keyId: created.id,
     apiKey: created.secretKey,
-    name,
+    name: runnerName,
     projectId: profile.projectId,
     apiUrl: profile.apiUrl,
     capabilities: [...RUNNER_KEY_CAPABILITIES],
+    agentKeyId: agentKey.id,
+    agentApiKey: agentKey.secretKey,
+    agentCapabilities: [...AGENT_KEY_CAPABILITIES],
   };
   await writeRunnerKeys(paths, keyStore);
-  return created.secretKey;
+  return { runnerToken: created.secretKey, agentToken: agentKey.secretKey };
 }
 
 /**
@@ -550,7 +609,7 @@ function ensureDshPluginInstalled(slots: RunnerSlot[], log: (message: string) =>
   try {
     installDshPlugin({
       profile: 'headless',
-      apiKey: slot.token,
+      apiKey: slot.agentToken,
       apiOrigin: slot.apiUrl,
       projectId: slot.projectId,
     });
@@ -569,7 +628,7 @@ async function writeProvonPluginPatch(
 ): Promise<string | undefined> {
   const content = slot.adapter.provonPluginConfig?.({
     apiUrl: slot.apiUrl,
-    apiKey: slot.token,
+    apiKey: slot.agentToken,
     projectId: slot.projectId,
   });
   if (!content) return undefined;
@@ -673,7 +732,7 @@ async function runSlotWorker(context: SlotWorkerContext): Promise<void> {
           max_runs: 1,
           wait_ms: AGENT_TASK_CLAIM_WAIT_MAX_MS,
           since_wake_seq: slot.wakeSeq,
-          held_run_ids: [],
+          held_run_ids: context.activeTasks.map((record) => record.runId),
         },
         claimSignal,
       );
@@ -702,7 +761,6 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
   // Follow-up runs of the same task work in the same bound project folders and,
   // when the adapter supports it, continue the previous agent session.
   const baseFile = join(paths.tasks, `${run.task_id}.base`);
-  const questionFile = join(paths.tasks, `${run.task_id}.question.txt`);
   const activeRecord: ActiveTaskRecord = {
     runId: run.id,
     runnerId: slot.runnerId,
@@ -716,7 +774,6 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
 
   const cleanup = async () => {
     slot.requestCancel = () => undefined;
-    await rm(questionFile, { force: true }).catch(() => undefined);
     const index = activeTasks.indexOf(activeRecord);
     if (index >= 0) activeTasks.splice(index, 1);
     await persistActiveTasks();
@@ -735,7 +792,6 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     return;
   }
 
-  await rm(questionFile, { force: true }).catch(() => undefined);
   let provonPluginPatchPath: string | undefined;
   let baseline: TaskWorkspaceSnapshot | null = null;
   let resolvedFolders: ResolvedTaskSourceFolders;
@@ -796,7 +852,6 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       path,
       filename: attachment.filename,
     })),
-    questionFilePath: questionFile,
   });
   const pendingMessages: RunnerMessagePayload[] = [];
   let nextSeq = 1;
@@ -807,19 +862,51 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
   let stderrTail = '';
   let cancelled = false;
   let stdoutBuffer = '';
+  let messagesStopped = false;
+  let stopLocalRun: () => void = () => undefined;
+  let flushChain: Promise<void> = Promise.resolve();
   const gitPush = new GitPushStatus();
 
-  const flushMessages = async () => {
-    if (pendingMessages.length === 0) return;
-    const batch = pendingMessages.splice(0, pendingMessages.length);
+  const flushBatch = async (): Promise<void> => {
+    if (messagesStopped || pendingMessages.length === 0) return;
+    const batch = pendingMessages.splice(0, MESSAGE_FLUSH_BATCH);
+    let retry = false;
     await slot.api
       .reportMessages(slot.token, slot.projectId, slot.runnerId, run.id, batch)
       .catch((error: unknown) => {
+        if (error instanceof CliApiError && error.status === 409) {
+          // The server settled this run (canceled or lost); stop the local
+          // agent instead of streaming into a run nobody accepts.
+          messagesStopped = true;
+          pendingMessages.length = 0;
+          log(`run ${run.id}: server no longer accepts messages; stopping the agent`);
+          stopLocalRun();
+          return;
+        }
+        pendingMessages.unshift(...batch);
+        retry = true;
         log(`run ${run.id}: message report failed: ${errorMessage(error)}`);
       });
+    if (!retry) return;
+    // Leave the batch queued; the next flush (or the final drain) retries it.
+  };
+
+  const flushMessages = (): Promise<void> => {
+    flushChain = flushChain.then(flushBatch);
+    return flushChain;
+  };
+
+  const drainMessages = async (): Promise<void> => {
+    let failedRounds = 0;
+    while (pendingMessages.length > 0 && !messagesStopped && failedRounds < 3) {
+      const before = pendingMessages.length;
+      await flushMessages();
+      if (pendingMessages.length >= before) failedRounds += 1;
+    }
   };
 
   const recordEvent = (kind: RunnerMessagePayload['kind'], payload: Record<string, unknown>) => {
+    if (messagesStopped) return;
     gitPush.observe(kind, payload);
     pendingMessages.push({ seq: nextSeq, kind, payload: truncatePayload(payload) });
     nextSeq += 1;
@@ -896,11 +983,15 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       if (child.exitCode === null && child.signalCode === null) killChild('SIGKILL');
     }, CANCEL_GRACE_MS).unref();
   };
+  stopLocalRun = cancelHandler;
   slot.requestCancel = (runId: string) => {
     if (runId === run.id) cancelHandler();
   };
   const onShutdown = () => {
     if (child.exitCode === null && child.signalCode === null) killChild('SIGTERM');
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) killChild('SIGKILL');
+    }, CANCEL_GRACE_MS).unref();
   };
   signal.addEventListener('abort', onShutdown, { once: true });
   if (preparationCancel.signal.aborted) cancelHandler();
@@ -950,20 +1041,35 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       for (const event of parsed.events) recordEvent(event.kind, event.payload);
     }
   }
-  await flushMessages();
+  await drainMessages();
   slot.requestCancel = () => undefined;
 
   const durationMs = Date.now() - startedAt;
   const checkpointFor = async () => {
     const head = baseCommit ? await captureGitBaseCommit({ directory: workspaceDir, env }) : null;
+    const changes =
+      baseline || baseCommit
+        ? await collectTaskChanges({
+            directory: workspaceDir,
+            ...(baseline ? { baseline } : {}),
+            ...(baseCommit ? { baseCommit } : {}),
+            env,
+          }).catch((error: unknown) => {
+            log(`run ${run.id}: could not collect folder changes: ${errorMessage(error)}`);
+            return undefined;
+          })
+        : undefined;
     return {
       exit_code: exit.code,
       duration_ms: durationMs,
       ...(baseCommit ? { base_commit: baseCommit } : {}),
       ...(head ? { head_commit: head } : {}),
       ...(lastAgentSessionId ? { agent_session_id: lastAgentSessionId } : {}),
+      ...(changes ? { changes } : {}),
     };
   };
+  const finalText = lastFinalText?.slice(0, MAX_MESSAGE_TEXT_CHARS);
+  const question = extractTaskQuestion(lastFinalText);
   try {
     if (cancelled) {
       await slot.api
@@ -983,6 +1089,23 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
           await checkpointFor(),
         )
         .catch(() => undefined);
+    } else if (question) {
+      const reported = await slot.api
+        .askQuestion(slot.token, slot.projectId, slot.runnerId, run.id, question, {
+          ...(await checkpointFor()),
+          ...(finalText ? { text: finalText } : {}),
+        })
+        .catch((error: unknown) => {
+          log(`run ${run.id}: question report failed: ${errorMessage(error)}`);
+          return null;
+        });
+      if (reported) {
+        log(
+          reported.question.status === 'answered'
+            ? `run ${run.id} question was answered by Provon`
+            : `run ${run.id} is waiting for a team answer`,
+        );
+      }
     } else if (exit.error || exit.code !== 0 || streamError) {
       const reason = gitPush.isTerminalAuthenticationFailure
         ? 'git_push_authentication'
@@ -1010,65 +1133,29 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
         .catch((error: unknown) => {
           log(`run ${run.id}: fail report failed: ${errorMessage(error)}`);
         });
+    } else if (gitPush.isTerminalAuthenticationFailure) {
+      await slot.api
+        .failRun(
+          slot.token,
+          slot.projectId,
+          slot.runnerId,
+          run.id,
+          'git_push_authentication',
+          'Git rejected authentication during the last push.',
+          await checkpointFor(),
+        )
+        .catch((error: unknown) => {
+          log(`run ${run.id}: could not report blocked push: ${errorMessage(error)}`);
+        });
     } else {
-      const question = await readQuestionText(questionFile);
-      if (question) {
-        const reported = await slot.api
-          .askQuestion(slot.token, slot.projectId, slot.runnerId, run.id, question, {
-            ...(await checkpointFor()),
-            ...(lastFinalText ? { text: lastFinalText.slice(0, MAX_MESSAGE_TEXT_CHARS) } : {}),
-          })
-          .catch((error: unknown) => {
-            log(`run ${run.id}: question report failed: ${errorMessage(error)}`);
-            return null;
-          });
-        if (reported) {
-          log(
-            reported.question.status === 'answered'
-              ? `run ${run.id} question was answered by Provon`
-              : `run ${run.id} is waiting for a team answer`,
-          );
-        }
-      } else if (gitPush.isTerminalAuthenticationFailure) {
-        await slot.api
-          .failRun(
-            slot.token,
-            slot.projectId,
-            slot.runnerId,
-            run.id,
-            'git_push_authentication',
-            'Git rejected authentication during the last push.',
-            await checkpointFor(),
-          )
-          .catch((error: unknown) => {
-            log(`run ${run.id}: could not report blocked push: ${errorMessage(error)}`);
-          });
-      } else {
-        const changes =
-          baseline || baseCommit
-            ? await collectTaskChanges({
-                directory: workspaceDir,
-                ...(baseline ? { baseline } : {}),
-                ...(baseCommit ? { baseCommit } : {}),
-                env,
-              }).catch((error: unknown) => {
-                log(`run ${run.id}: could not collect folder changes: ${errorMessage(error)}`);
-                return undefined;
-              })
-            : undefined;
-        await slot.api
-          .completeRun(slot.token, slot.projectId, slot.runnerId, run.id, {
-            exit_code: exit.code,
-            duration_ms: durationMs,
-            ...(baseCommit ? { base_commit: baseCommit } : {}),
-            ...(lastAgentSessionId ? { agent_session_id: lastAgentSessionId } : {}),
-            ...(lastFinalText ? { text: lastFinalText.slice(0, MAX_MESSAGE_TEXT_CHARS) } : {}),
-            ...(changes ? { changes } : {}),
-          })
-          .catch((error: unknown) => {
-            log(`run ${run.id}: complete report failed: ${errorMessage(error)}`);
-          });
-      }
+      await slot.api
+        .completeRun(slot.token, slot.projectId, slot.runnerId, run.id, {
+          ...(await checkpointFor()),
+          ...(finalText ? { text: finalText } : {}),
+        })
+        .catch((error: unknown) => {
+          log(`run ${run.id}: complete report failed: ${errorMessage(error)}`);
+        });
     }
   } finally {
     await baseline?.cleanup();
@@ -1077,13 +1164,6 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       `run ${run.id} finished (${cancelled ? 'cancelled' : exit.code === 0 ? 'completed' : 'failed'})`,
     );
   }
-}
-
-/** The one question the agent wrote for the team, if it stopped to ask. */
-async function readQuestionText(file: string): Promise<string | null> {
-  const raw = await readFile(file, 'utf8').catch(() => null);
-  const text = raw?.trim() ?? '';
-  return text ? text.slice(0, MAX_AGENT_TASK_QUESTION_LENGTH) : null;
 }
 
 async function runHeartbeatLoop(
@@ -1157,7 +1237,7 @@ async function runHeartbeatLoop(
  * default install and the dsh headless plugin patch.
  */
 export function taskTelemetryEnvironment(
-  slot: Pick<RunnerSlot, 'projectId' | 'apiUrl' | 'token'>,
+  slot: Pick<RunnerSlot, 'projectId' | 'apiUrl' | 'agentToken'>,
   run: Pick<AgentTaskRunClaim, 'task_id' | 'id'>,
 ): Record<string, string> {
   return {
@@ -1165,7 +1245,7 @@ export function taskTelemetryEnvironment(
     [TASK_RUN_ID_ENV]: run.id,
     [TASK_TRACE_CONFIG_ENV]: JSON.stringify({
       project_id: slot.projectId,
-      api_key: slot.token,
+      api_key: slot.agentToken,
       api_url: slot.apiUrl,
       guard_fail_mode: 'open',
       memory_mode: 'inject',

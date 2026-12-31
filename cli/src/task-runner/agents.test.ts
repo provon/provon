@@ -8,6 +8,7 @@ import {
   DISPATCHABLE_AGENTS,
   dispatchableAgent,
   dispatchableAgentIds,
+  extractTaskQuestion,
 } from './agents.js';
 
 describe('dispatchable agent registry', () => {
@@ -74,21 +75,23 @@ describe('buildTaskPrompt', () => {
     });
     expect(prompt).toContain('- session sess-1 (Login trace)');
     expect(prompt).toContain('- session sess-2');
-    expect(prompt.endsWith('Fix the failing test')).toBe(true);
+    expect(prompt).toContain('Fix the failing test');
   });
 
-  it('returns the bare prompt without context', () => {
-    expect(buildTaskPrompt({ prompt: 'Do it', contextRefs: [] })).toBe('Do it');
+  it('keeps the prompt and appends the portable question marker instruction', () => {
+    const prompt = buildTaskPrompt({ prompt: 'Do it', contextRefs: [] });
+    expect(prompt.startsWith('Do it\n\n')).toBe(true);
+    expect(prompt).toContain('PROVON_QUESTION: <your one question>');
   });
 
-  it('tells the agent where to write a question for the team', () => {
-    const prompt = buildTaskPrompt({
-      prompt: 'Do it',
-      contextRefs: [],
-      questionFilePath: '/tmp/run-1.question.txt',
-    });
-    expect(prompt).toContain('Do it');
-    expect(prompt).toContain('/tmp/run-1.question.txt');
+  it('extracts the last marked question and ignores unmarked replies', () => {
+    expect(extractTaskQuestion('All done.')).toBeNull();
+    expect(extractTaskQuestion('Need input\nPROVON_QUESTION: Which timezone?')).toBe(
+      'Which timezone?',
+    );
+    expect(
+      extractTaskQuestion('PROVON_QUESTION: First?\nMore text\nPROVON_QUESTION: Second?'),
+    ).toBe('Second?');
   });
 
   it('lists the bound source folders and marks the primary working directory', () => {
@@ -103,7 +106,7 @@ describe('buildTaskPrompt', () => {
     expect(prompt).toContain('Source folders on this computer:');
     expect(prompt).toContain('- /workspace/project (primary working directory)');
     expect(prompt).toContain('- /workspace/dun-1');
-    expect(prompt.endsWith('Do it')).toBe(true);
+    expect(prompt).toContain('Do it');
   });
 
   it('lists local image attachments so the agent can open them', () => {
@@ -119,7 +122,7 @@ describe('buildTaskPrompt', () => {
     });
     expect(prompt).toContain('Images attached to the task thread');
     expect(prompt).toContain('- /tmp/runner/tasks/attk_1.attachments/atca_1-shot.png (shot.png)');
-    expect(prompt.endsWith('Fix the header')).toBe(true);
+    expect(prompt).toContain('Fix the header');
   });
 
   it('omits an empty prompt when a task only carries images', () => {

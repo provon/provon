@@ -4,7 +4,9 @@ import type { RequestContext } from '@provon/auth/request-context';
 import type { MembershipRole } from '@provon/auth/access/roles';
 import type { BlobStore } from '@provon/observability/blob-store';
 import {
+  AGENT_TASK_CANCEL_ACK_TIMEOUT_MS,
   AGENT_TASK_LEASE_MS,
+  AGENT_TASK_RUNNER_OFFLINE_GRACE_MS,
   applyAgentTaskAccepted,
   applyAgentTaskCanceled,
   applyAgentTaskEnqueued,
@@ -157,6 +159,51 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     return [...this.runners.values()].filter((runner) => runner.project_id === projectId);
   }
 
+  async reconcileProjectTasks(projectId: string, now: number): Promise<void> {
+    for (const run of [...this.runs.values()]) {
+      if (run.project_id !== projectId) continue;
+      if (
+        run.status === 'dispatched' &&
+        run.lease_expires_at !== null &&
+        run.lease_expires_at <= now
+      ) {
+        const reclaimed = reclaimExpiredAgentTaskRun(run, now);
+        if (reclaimed) {
+          this.runs.set(run.id, reclaimed);
+          this.moveStage(
+            run.task_id,
+            reclaimed.status === 'failed' ? 'needs_input' : 'queued',
+            now,
+          );
+        }
+        continue;
+      }
+      if (run.status !== 'dispatched' && run.status !== 'running') continue;
+      if (
+        run.cancel_requested_at !== null &&
+        run.cancel_requested_at <= now - AGENT_TASK_CANCEL_ACK_TIMEOUT_MS
+      ) {
+        this.runs.set(run.id, applyAgentTaskRunCancelAck(run, now));
+        this.moveStage(run.task_id, 'canceled', now);
+        continue;
+      }
+      if (run.cancel_requested_at !== null) continue;
+      const runner = this.runners.get(run.runner_id);
+      if (runner && isTaskRunnerOnline(runner, now)) continue;
+      if (runner && runner.last_seen_at > now - AGENT_TASK_RUNNER_OFFLINE_GRACE_MS) continue;
+      this.runs.set(
+        run.id,
+        applyAgentTaskRunFailure(
+          run,
+          now,
+          'runner_lost',
+          'The runner stopped reporting before the task finished.',
+        ),
+      );
+      this.moveStage(run.task_id, 'needs_input', now);
+    }
+  }
+
   async createTask(input: CreateAgentTaskInput): Promise<{ task: AgentTask; run: AgentTaskRun }> {
     const task: AgentTask = {
       id: createAgentTaskId(),
@@ -165,8 +212,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       attachments: input.attachments ?? [],
       context_refs: input.contextRefs,
       source_folders: input.sourceFolders,
-      stage: input.stage,
-      wait_note: input.waitNote,
+      stage: 'queued',
       created_by_type: input.createdByType,
       created_by_id: input.createdById,
       accepted_at: null,
@@ -327,7 +373,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   ): Promise<{ task: AgentTask; run: AgentTaskRun; comment: AgentTaskComment | null } | null> {
     const task = await this.getTask(input.projectId, input.taskId);
     if (!task || task.stage !== input.expectedStage) return null;
-    const next = applyAgentTaskEnqueued(task, { waitNote: input.waitNote, now: input.now });
+    const next = applyAgentTaskEnqueued(task, input.now);
     this.tasks.set(next.id, next);
     let comment: AgentTaskComment | null = null;
     if (input.comment) {
@@ -384,7 +430,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
         entry.id === answered.id ? answered : entry,
       ),
     );
-    const next = applyAgentTaskEnqueued(task, { waitNote: input.waitNote, now: input.now });
+    const next = applyAgentTaskEnqueued(task, input.now);
     this.tasks.set(next.id, next);
     const run = this.newRun({
       projectId: input.projectId,
@@ -661,9 +707,17 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     const runs = await this.listRuns(projectId, taskId);
     const active = runs.find((run) => isAgentTaskActiveRunStatus(run.status));
     if (active) {
-      const next = applyAgentTaskRunCancelRequest(active, now);
-      this.runs.set(next.id, next);
-      return { task, run: next };
+      const runner = this.runners.get(active.runner_id);
+      if (runner && isTaskRunnerOnline(runner, now)) {
+        const next = applyAgentTaskRunCancelRequest(active, now);
+        this.runs.set(next.id, next);
+        return { task, run: next };
+      }
+      const cancelled = applyAgentTaskRunCancelAck(active, now);
+      this.runs.set(cancelled.id, cancelled);
+      const nextTask = { ...task, stage: 'canceled' as const, updated_at: now };
+      this.tasks.set(nextTask.id, nextTask);
+      return { task: nextTask, run: cancelled };
     }
     const queued = runs.find((run) => run.status === 'queued');
     let cancelledRun: AgentTaskRun | null = null;
@@ -723,7 +777,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   private moveStage(taskId: string, stage: AgentTask['stage'], now: number): void {
     const task = this.tasks.get(taskId);
     if (!task || isAgentTaskClosed(task.stage)) return;
-    this.tasks.set(taskId, { ...task, stage, wait_note: null, updated_at: now });
+    this.tasks.set(taskId, { ...task, stage, updated_at: now });
   }
 
   private withdrawOpenQuestions(taskId: string): void {
@@ -983,7 +1037,7 @@ describe('agent task routes', () => {
     const created = await member.request(`${BASE}/tasks`, json('POST', task));
     expect(created.status).toBe(201);
     expect(await created.json()).toMatchObject({
-      task: { created_by_id: 'user-member', source_folders: SOURCE_FOLDERS, stage: 'planned' },
+      task: { created_by_id: 'user-member', source_folders: SOURCE_FOLDERS, stage: 'queued' },
     });
     const updatedFolders = [{ path: '/workspace/other', primary: true }];
     await admin.request(
@@ -1064,7 +1118,7 @@ describe('agent task routes', () => {
     const taskView = ((await created.json()) as { task: AgentTask & { latest_run: AgentTaskRun } })
       .task;
     expect(taskView).toMatchObject({
-      stage: 'planned',
+      stage: 'queued',
       created_by_type: 'api_key',
       created_by_id: 'key-test',
       context_refs: [{ kind: 'session', id: 'sess-1', label: 'Login trace' }],
@@ -1182,7 +1236,7 @@ describe('agent task routes', () => {
         task: AgentTask & { latest_run: AgentTaskRun };
       }
     ).task;
-    expect(rejectedTask.stage).toBe('planned');
+    expect(rejectedTask.stage).toBe('queued');
     expect(rejectedTask.latest_run).toMatchObject({
       status: 'queued',
       task_id: task.id,
@@ -1663,7 +1717,7 @@ describe('agent task routes', () => {
     expect(answered.status).toBe(200);
     const resumed = ((await answered.json()) as { task: AgentTask & { latest_run: AgentTaskRun } })
       .task;
-    expect(resumed.stage).toBe('planned');
+    expect(resumed.stage).toBe('queued');
     expect(resumed.latest_run.status).toBe('queued');
     expect(resumed.latest_run.prompt).toContain(
       'Question: Which timezone should I reproduce with?',
@@ -1732,7 +1786,7 @@ describe('agent task routes', () => {
     const afterAuto = (await (await app.request(`${BASE}/tasks/${task.id}`)).json()) as {
       task: AgentTask & { latest_run: AgentTaskRun; open_question: AgentTaskQuestion | null };
     };
-    expect(afterAuto.task.stage).toBe('planned');
+    expect(afterAuto.task.stage).toBe('queued');
     expect(afterAuto.task.open_question).toBeNull();
     expect(afterAuto.task.latest_run.status).toBe('queued');
     expect(afterAuto.task.latest_run.prompt).toContain(
@@ -1794,7 +1848,7 @@ describe('agent task routes', () => {
         task: AgentTask & { latest_run: AgentTaskRun };
       }
     ).task;
-    expect(resumed.stage).toBe('planned');
+    expect(resumed.stage).toBe('queued');
     expect(resumed.latest_run.status).toBe('queued');
     expect(resumed.latest_run.prompt).toContain(
       'Team comment: Run the suite with a single worker.',
@@ -1976,8 +2030,12 @@ describe('agent task routes', () => {
 
     const waiting = await createTask(app, runner.id, 'Offline task');
     expect(waiting.task).toMatchObject({
-      stage: 'waiting',
-      wait_note: 'Waiting for macbook to come online.',
+      stage: 'queued',
+      attention: {
+        kind: 'reconnect',
+        headline: 'Waiting for macbook to come online',
+        guidance: 'Start the runner on macbook to run this task.',
+      },
     });
     expect((await claimRun(app, runner.id)).runs).toEqual([]);
 

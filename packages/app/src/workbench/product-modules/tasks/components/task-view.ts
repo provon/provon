@@ -9,9 +9,8 @@ import {
 } from '@provon/tasks/tasks';
 
 export const AGENT_TASK_STAGE_LABELS: Record<AgentTaskStage, string> = {
-  planned: 'Planned',
+  queued: 'Queued',
   working: 'In progress',
-  waiting: 'Waiting',
   needs_input: 'Needs input',
   review: 'In review',
   accepted: 'Accepted',
@@ -102,6 +101,7 @@ export function isTerminalAgentTaskRunStatus(status: AgentTaskRunStatus): boolea
 
 const AGENT_TASK_FAILURE_LABELS: Readonly<Record<string, string>> = {
   lease_expired: 'The task lease expired before the runner finished',
+  delivery_lost: 'The runner never received this run',
   source_folder_unavailable: 'Source folder is unavailable on this computer',
   plugin_config_failed: 'Could not prepare the agent plugin',
   spawn_failed: 'Could not start the agent',
@@ -110,6 +110,7 @@ const AGENT_TASK_FAILURE_LABELS: Readonly<Record<string, string>> = {
   git_push_authentication: 'Git rejected the push credentials',
   runner_shutdown: 'The runner stopped before the task finished',
   runner_restarted: 'The runner restarted before the task finished',
+  runner_lost: 'The runner stopped reporting before the task finished',
 };
 
 export function agentTaskFailureLabel(reason: string | null | undefined): string | null {

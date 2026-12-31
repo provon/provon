@@ -105,7 +105,7 @@ describe('runnerStateMatchesSelection', () => {
 describe('taskTelemetryEnvironment', () => {
   it('carries the task project credentials and keeps memory injection enabled', () => {
     const env = taskTelemetryEnvironment(
-      { projectId: 'project', apiUrl: 'http://127.0.0.1:3001', token: 'sk_test' },
+      { projectId: 'project', apiUrl: 'http://127.0.0.1:3001', agentToken: 'sk_test' },
       { task_id: 'task', id: 'run' },
     );
     expect(JSON.parse(env['PROVON_TASK_TRACE_CONFIG']!)).toEqual({

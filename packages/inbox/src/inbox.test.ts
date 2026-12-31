@@ -58,6 +58,7 @@ describe('inboxItemForTask', () => {
       online: false,
       last_seen_at: 1,
       device_name: 'Alex’s MacBook Pro',
+      session_resume: true,
     });
     expect(entry).toMatchObject({
       kind: 'unblock',
@@ -133,14 +134,59 @@ describe('inboxItemForTask', () => {
       null,
     );
     expect(entry).toMatchObject({ kind: 'review', since: 4_000, progress: [] });
+
+    const resumed = inboxItemForTask(
+      task({
+        stage: 'review',
+        latest_run: {
+          id: 'atrn_5',
+          completed_at: 4_000,
+          failure_reason: null,
+          result: { agent_session_id: 'sess-2' },
+        },
+      }),
+      { online: true, last_seen_at: 1, device_name: 'macbook', session_resume: false },
+    );
+    expect(resumed?.continuesContext).toBeNull();
   });
 
   it('produces nothing once the task moved on', () => {
-    expect(inboxItemForTask(task({ stage: 'planned' }), null)).toBeNull();
+    expect(inboxItemForTask(task({ stage: 'queued' }), null)).toBeNull();
     expect(inboxItemForTask(task({ stage: 'accepted' }), null)).toBeNull();
     expect(
-      inboxItemForTask(task({ stage: 'working' }), { online: true, last_seen_at: 1 }),
+      inboxItemForTask(task({ stage: 'queued' }), {
+        online: true,
+        last_seen_at: 1,
+        device_name: 'macbook',
+      }),
     ).toBeNull();
+    expect(
+      inboxItemForTask(task({ stage: 'working' }), {
+        online: true,
+        last_seen_at: 1,
+        device_name: 'macbook',
+      }),
+    ).toBeNull();
+  });
+
+  it('surfaces a queued task whose bound runner is offline', () => {
+    const entry = inboxItemForTask(
+      task({
+        stage: 'queued',
+        latest_run: {
+          id: 'atrn_queued',
+          completed_at: null,
+          failure_reason: null,
+          result: null,
+        },
+      }),
+      { online: false, last_seen_at: 2_000, device_name: 'Studio Mac' },
+    );
+    expect(entry).toMatchObject({
+      id: 'atrn_queued:runner-offline:2000',
+      kind: 'reconnect',
+      headline: 'Waiting for Studio Mac to come online',
+    });
   });
 
   it('represents the latest comment activity when it is newer than the handoff', () => {

@@ -87,7 +87,6 @@ export const agentTasks = sqliteTable(
       .default([]),
     sourceFolders: text('source_folders', { mode: 'json' }).$type<TaskSourceFolder[]>().notNull(),
     stage: text('stage').$type<AgentTaskStage>().notNull(),
-    waitNote: text('wait_note'),
     createdByType: text('created_by_type').notNull(),
     createdById: text('created_by_id').notNull(),
     acceptedAt: integer('accepted_at'),

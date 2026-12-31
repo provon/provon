@@ -33,6 +33,10 @@ export interface RunnerKeyRecord {
   projectId: string;
   apiUrl: string;
   capabilities?: string[];
+  /** Narrow key handed to agent processes: guard, telemetry, memory and check reads only. */
+  agentKeyId?: string;
+  agentApiKey?: string;
+  agentCapabilities?: string[];
 }
 
 export interface RunnerKeyStore {
@@ -110,7 +114,7 @@ export async function readJsonFile<T>(file: string): Promise<T | null> {
 
 export async function writeJsonFile(file: string, value: unknown, mode = 0o600): Promise<void> {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  const temp = `${file}.${process.pid}.tmp`;
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode });
   await rename(temp, file);
 }

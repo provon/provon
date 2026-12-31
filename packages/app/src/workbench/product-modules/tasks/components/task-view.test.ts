@@ -52,8 +52,7 @@ function runner(overrides: Partial<TaskRunnerView> = {}): TaskRunnerView {
 
 describe('agent task view model', () => {
   it('maps stages and run statuses to tones and terminal states', () => {
-    expect(agentTaskStageTone('planned')).toBe('secondary');
-    expect(agentTaskStageTone('waiting')).toBe('secondary');
+    expect(agentTaskStageTone('queued')).toBe('secondary');
     expect(agentTaskStageTone('working')).toBe('info');
     expect(agentTaskStageTone('needs_input')).toBe('destructive');
     expect(agentTaskStageTone('review')).toBe('warning');
@@ -79,8 +78,7 @@ describe('agent task view model', () => {
     for (const group of AGENT_TASK_STATUS_GROUPS) {
       expect(AGENT_TASK_STATUS_LABELS[group]).toBeTruthy();
     }
-    expect(agentTaskStatusLabel('planned')).toBe('Queued');
-    expect(agentTaskStatusLabel('waiting')).toBe('Queued');
+    expect(agentTaskStatusLabel('queued')).toBe('Queued');
     expect(agentTaskStatusLabel('working')).toBe('In progress');
     expect(agentTaskStatusLabel('needs_input')).toBe('Needs input');
     expect(agentTaskStatusLabel('review')).toBe('In review');
@@ -90,7 +88,7 @@ describe('agent task view model', () => {
 
   it('filters sidebar tasks by coarse status group', () => {
     const tasks = [
-      { id: 'planned', stage: 'planned' as const },
+      { id: 'queued', stage: 'queued' as const },
       { id: 'working', stage: 'working' as const },
       { id: 'needs-input', stage: 'needs_input' as const },
       { id: 'accepted', stage: 'accepted' as const },
@@ -98,7 +96,7 @@ describe('agent task view model', () => {
 
     expect(filterAgentTasksByStatusGroup(tasks, '')).toEqual(tasks);
     expect(filterAgentTasksByStatusGroup(tasks, 'queued').map((task) => task.id)).toEqual([
-      'planned',
+      'queued',
     ]);
     expect(filterAgentTasksByStatusGroup(tasks, 'in_progress').map((task) => task.id)).toEqual([
       'working',

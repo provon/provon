@@ -14,9 +14,8 @@
 
 /** What the team needs to know about a task right now. */
 export type AgentTaskStage =
-  | 'planned'
+  | 'queued'
   | 'working'
-  | 'waiting'
   | 'needs_input'
   | 'review'
   | 'accepted'
@@ -117,9 +116,8 @@ export function taskSourceFolderLabel(path: string): string {
 }
 
 export const AGENT_TASK_STAGES: readonly AgentTaskStage[] = [
-  'planned',
+  'queued',
   'working',
-  'waiting',
   'needs_input',
   'review',
   'accepted',
@@ -144,7 +142,7 @@ export const AGENT_TASK_STATUS_GROUP_STAGES: Record<
   AgentTaskStatusGroup,
   readonly AgentTaskStage[]
 > = {
-  queued: ['planned', 'waiting'],
+  queued: ['queued'],
   in_progress: ['working'],
   needs_input: ['needs_input'],
   review: ['review'],
@@ -227,6 +225,18 @@ export const AGENT_TASK_REDELIVERY_GRACE_MS = 5_000;
 /** Attempts before an expired lease fails the run instead of requeueing it. */
 export const AGENT_TASK_MAX_ATTEMPTS = 3;
 
+/**
+ * How long a requested cancellation waits for the runner's acknowledgement
+ * before the server settles the run as canceled on its own.
+ */
+export const AGENT_TASK_CANCEL_ACK_TIMEOUT_MS = 30_000;
+
+/**
+ * How long an active run may outlive its runner's liveness before the server
+ * treats the run as lost and hands the task back to the team.
+ */
+export const AGENT_TASK_RUNNER_OFFLINE_GRACE_MS = 5 * 60_000;
+
 /** Maximum number of streamed messages retained for one run. */
 export const AGENT_TASK_MAX_MESSAGES = 4_000;
 
@@ -291,8 +301,6 @@ export interface AgentTask {
   context_refs: AgentTaskContextRef[];
   source_folders: TaskSourceFolder[];
   stage: AgentTaskStage;
-  /** What a waiting task waits on, one line; cleared as soon as work resumes. */
-  wait_note: string | null;
   created_by_type: string;
   created_by_id: string;
   accepted_at: number | null;
@@ -368,10 +376,59 @@ export interface AgentTaskQuestion {
   answered_at: number | null;
 }
 
-/** Task as the Workbench and API clients read it: the item plus its current run and open question. */
+export const TASK_ATTENTION_KINDS = ['answer', 'unblock', 'reconnect', 'decide', 'review'] as const;
+
+export type TaskAttentionKind = (typeof TASK_ATTENTION_KINDS)[number];
+
+/** One piece of progress a runtime confirmed it saved. */
+export interface TaskAttentionProgress {
+  label: string;
+  value: string;
+}
+
+/**
+ * What a person needs to know about a task right now: why it stopped, what was
+ * last confirmed saved, and whether continuing carries the previous context.
+ * Derived from task state and runner presence, never stored.
+ */
+export interface TaskAttention {
+  id: string;
+  kind: TaskAttentionKind;
+  since: number;
+  headline: string;
+  guidance: string | null;
+  progress: TaskAttentionProgress[];
+  continuesContext: boolean | null;
+}
+
+/** The task facts attention depends on. */
+export interface TaskAttentionSubject {
+  stage: AgentTaskStage;
+  updated_at: number;
+  latest_run: {
+    id: string;
+    completed_at: number | null;
+    failure_reason: string | null;
+    result: Record<string, unknown> | null;
+    agent_session_id?: string | null;
+    cancel_requested_at?: number | null;
+  } | null;
+  open_question: { id: string; asked_at: number } | null;
+}
+
+/** Runtime facts about the runner a task is bound to. */
+export interface TaskRunnerPresence {
+  online: boolean;
+  last_seen_at: number;
+  device_name: string;
+  session_resume?: boolean;
+}
+
+/** Task as the Workbench and API clients read it: the item, its latest run, open question and attention. */
 export interface AgentTaskView extends AgentTask {
   latest_run: AgentTaskRun | null;
   open_question: AgentTaskQuestion | null;
+  attention: TaskAttention | null;
 }
 
 export interface AgentTaskMessage {
@@ -439,12 +496,15 @@ export function parseTaskChanges(value: unknown): TaskChanges | null {
       ...(diff !== undefined ? { diff } : {}),
     });
   }
+  const declaredTotal = nonNegativeInteger(record['total']);
+  const declaredAdded = nonNegativeInteger(record['added']);
+  const declaredDeleted = nonNegativeInteger(record['deleted']);
   return {
     cwd: record['cwd'],
     files,
-    total: files.length,
-    added: files.reduce((sum, file) => sum + file.added, 0),
-    deleted: files.reduce((sum, file) => sum + file.deleted, 0),
+    total: declaredTotal !== null && declaredTotal >= files.length ? declaredTotal : files.length,
+    added: declaredAdded ?? files.reduce((sum, file) => sum + file.added, 0),
+    deleted: declaredDeleted ?? files.reduce((sum, file) => sum + file.deleted, 0),
   };
 }
 
@@ -470,9 +530,6 @@ export interface CreateAgentTaskInput {
   reasoningEffort: string | null;
   contextRefs: AgentTaskContextRef[];
   sourceFolders: TaskSourceFolder[];
-  /** `waiting` when the bound runner is offline; otherwise `planned`. */
-  stage: 'planned' | 'waiting';
-  waitNote: string | null;
   now: number;
 }
 
@@ -509,8 +566,6 @@ export interface EnqueueAgentTaskRunInput {
   taskId: string;
   /** The stage the task must be in for the new run to be queued. */
   expectedStage: AgentTaskStage;
-  nextStage: 'planned' | 'waiting';
-  waitNote: string | null;
   comment: {
     kind: AgentTaskCommentKind;
     authorType: string;
@@ -537,8 +592,6 @@ export interface AnswerAgentTaskQuestionInput {
   attachments?: AgentTaskAttachment[];
   answeredByType: string;
   answeredById: string;
-  nextStage: 'planned' | 'waiting';
-  waitNote: string | null;
   run: {
     runnerId: string;
     agent: string;
@@ -606,6 +659,12 @@ export interface AgentTaskStore {
   markRunnerOffline(projectId: string, runnerId: string, now: number): Promise<void>;
   getRunner(projectId: string, runnerId: string): Promise<TaskRunner | null>;
   listRunners(projectId: string): Promise<TaskRunner[]>;
+  /**
+   * Bring server-owned task state back in line with time: requeue or fail
+   * expired leases, settle cancellations the runner never acknowledged, and
+   * hand runs whose runner stayed offline back to the team.
+   */
+  reconcileProjectTasks(projectId: string, now: number): Promise<void>;
   createTask(input: CreateAgentTaskInput): Promise<{ task: AgentTask; run: AgentTaskRun }>;
   getTask(projectId: string, taskId: string): Promise<AgentTask | null>;
   listTasks(
@@ -708,8 +767,7 @@ export function isAgentTaskStatusGroup(value: unknown): value is AgentTaskStatus
 /** The coarse status group a task stage rolls up into. */
 export function agentTaskStatusGroup(stage: AgentTaskStage): AgentTaskStatusGroup {
   switch (stage) {
-    case 'planned':
-    case 'waiting':
+    case 'queued':
       return 'queued';
     case 'working':
       return 'in_progress';
@@ -949,30 +1007,35 @@ export function applyAgentTaskRunCancelRequest(run: AgentTaskRun, now: number): 
 
 /** A run was claimed (dispatched): the team's work is now in progress. */
 export function applyAgentTaskRunDispatched(task: AgentTask, now: number): AgentTask {
-  return { ...task, stage: 'working', wait_note: null, updated_at: now };
+  return { ...task, stage: 'working', updated_at: now };
 }
 
 export function applyAgentTaskRunStarted(task: AgentTask, now: number): AgentTask {
-  return { ...task, stage: 'working', wait_note: null, updated_at: now };
+  return { ...task, stage: 'working', updated_at: now };
 }
 
 /** A run finished normally: the result waits for a team member to accept it. */
 export function applyAgentTaskRunCompleted(task: AgentTask, now: number): AgentTask {
-  return { ...task, stage: 'review', wait_note: null, updated_at: now };
+  return { ...task, stage: 'review', updated_at: now };
 }
 
 /** A run failed after its attempts: the team decides whether to retry or cancel. */
 export function applyAgentTaskRunFailed(task: AgentTask, now: number): AgentTask {
-  return { ...task, stage: 'needs_input', wait_note: null, updated_at: now };
+  return { ...task, stage: 'needs_input', updated_at: now };
 }
 
 export function applyAgentTaskRunCancelled(task: AgentTask, now: number): AgentTask {
-  return { ...task, stage: 'canceled', wait_note: null, updated_at: now };
+  return { ...task, stage: 'canceled', updated_at: now };
 }
 
 /** The agent asked the team a question: the task waits on their answer. */
 export function applyAgentTaskQuestionAsked(task: AgentTask, now: number): AgentTask {
-  return { ...task, stage: 'needs_input', wait_note: null, updated_at: now };
+  return { ...task, stage: 'needs_input', updated_at: now };
+}
+
+/** The run is queued and waits for its runner: the team's work is not in progress yet. */
+export function applyAgentTaskRunQueued(task: AgentTask, now: number): AgentTask {
+  return { ...task, stage: 'queued', updated_at: now };
 }
 
 /** The team accepted a finished task. Returns null when the task is not in review. */
@@ -986,7 +1049,6 @@ export function applyAgentTaskAccepted(
   return {
     ...task,
     stage: 'accepted',
-    wait_note: null,
     accepted_at: now,
     accepted_by_type: actorType,
     accepted_by_id: actorId,
@@ -997,20 +1059,12 @@ export function applyAgentTaskAccepted(
 /** Closing the task: no further runs are queued. Idempotent on closed tasks. */
 export function applyAgentTaskCanceled(task: AgentTask, now: number): AgentTask {
   if (isAgentTaskClosed(task.stage)) return task;
-  return { ...task, stage: 'canceled', wait_note: null, updated_at: now };
+  return { ...task, stage: 'canceled', updated_at: now };
 }
 
-/** A new run was queued for the task: planned when the runner is online, waiting otherwise. */
-export function applyAgentTaskEnqueued(
-  task: AgentTask,
-  input: { waitNote: string | null; now: number },
-): AgentTask {
-  return {
-    ...task,
-    stage: input.waitNote === null ? 'planned' : 'waiting',
-    wait_note: input.waitNote,
-    updated_at: input.now,
-  };
+/** A new run was queued for the task. */
+export function applyAgentTaskEnqueued(task: AgentTask, now: number): AgentTask {
+  return { ...task, stage: 'queued', updated_at: now };
 }
 
 function attachmentPromptNote(attachments: readonly AgentTaskAttachment[]): string {
@@ -1028,48 +1082,107 @@ function promptLine(
   return `- ${label}: ${[text, note].filter(Boolean).join(' ')}`;
 }
 
+export interface AgentTaskRunContinuation {
+  /** `resume` restarts work after a failure; `follow_up` builds on a settled run. */
+  kind: 'resume' | 'follow_up';
+  progress: readonly TaskAttentionProgress[];
+}
+
 /**
- * Prompt for one run: the task's goal plus everything the team has added since
- * the task started (comments, questions, answers, requested changes), oldest first.
+ * Prompt for one run: the task's goal, the team inputs the previous run did not
+ * receive yet, and how this run continues the existing workspace. Inputs
+ * delivered to an earlier run are not repeated, so long threads do not grow
+ * the prompt without bound or replay stale feedback.
  */
 export function buildAgentTaskRunPrompt(input: {
   prompt: string;
   comments: readonly AgentTaskComment[];
   questions: readonly AgentTaskQuestion[];
+  /** Timestamp of the previous run; inputs before it were already delivered. */
+  deliveredBefore?: number | null;
+  pendingComment?: AgentTaskComment | null;
+  pendingAnsweredQuestion?: AgentTaskQuestion | null;
+  continuation?: AgentTaskRunContinuation | null;
 }): string {
+  const since = input.deliveredBefore ?? null;
   const entries: { at: number; order: number; line: string }[] = [];
+  const seenComments = new Set<string>();
   let order = 0;
-  for (const comment of input.comments) {
+  const addComment = (comment: AgentTaskComment) => {
+    if (seenComments.has(comment.id)) return;
+    const pending = input.pendingComment?.id === comment.id;
+    if (since !== null && !pending && comment.created_at < since) return;
+    seenComments.add(comment.id);
     const label = comment.kind === 'rejection' ? 'Requested changes' : 'Team comment';
     const body = comment.body.trim();
-    if (!body && comment.attachments.length === 0) continue;
+    if (!body && comment.attachments.length === 0) return;
     entries.push({
       at: comment.created_at,
       order: order++,
       line: promptLine(label, body, comment.attachments),
     });
-  }
-  for (const question of input.questions) {
-    const text = question.text.trim();
-    if (text) {
-      entries.push({ at: question.asked_at, order: order++, line: `- Question: ${text}` });
+  };
+  for (const comment of input.comments) addComment(comment);
+  if (input.pendingComment) addComment(input.pendingComment);
+
+  const addQuestion = (question: AgentTaskQuestion, pending: boolean) => {
+    const includeQuestion = since === null || question.asked_at >= since || pending;
+    const includeAnswer =
+      question.status === 'answered' &&
+      (since === null ||
+        pending ||
+        (question.answered_at !== null && question.answered_at >= since));
+    if (includeQuestion) {
+      const text = question.text.trim();
+      if (text) {
+        entries.push({ at: question.asked_at, order: order++, line: `- Question: ${text}` });
+      }
     }
     const answer = question.answer?.trim() ?? '';
-    if (question.status === 'answered' && (answer || question.answer_attachments.length > 0)) {
+    if (includeAnswer && (answer || question.answer_attachments.length > 0)) {
       entries.push({
         at: question.answered_at ?? question.asked_at,
         order: order++,
         line: promptLine('Team answer', answer, question.answer_attachments),
       });
     }
+  };
+  for (const question of input.questions) {
+    if (input.pendingAnsweredQuestion?.id === question.id) continue;
+    addQuestion(question, false);
   }
-  if (entries.length === 0) return input.prompt;
-  entries.sort((left, right) => left.at - right.at || left.order - right.order);
-  const followUps = `Follow-up from the team (oldest first):\n${entries
-    .map((entry) => entry.line)
-    .join('\n')}`;
-  const base = input.prompt.trim() ? input.prompt : '';
-  return base ? `${base}\n\n${followUps}` : followUps;
+  if (input.pendingAnsweredQuestion) addQuestion(input.pendingAnsweredQuestion, true);
+
+  const sections: string[] = [];
+  const base = input.prompt.trim();
+  if (base) sections.push(base);
+  if (entries.length > 0) {
+    entries.sort((left, right) => left.at - right.at || left.order - right.order);
+    sections.push(
+      `Follow-up from the team (oldest first):\n${entries.map((entry) => entry.line).join('\n')}`,
+    );
+  }
+  if (input.continuation) {
+    const { kind, progress } = input.continuation;
+    const lines =
+      kind === 'resume'
+        ? [
+            'This continues an interrupted task. Inspect the existing workspace and preserve completed work.',
+          ]
+        : [
+            'This continues the same task in the existing workspace. Build on the work already there.',
+          ];
+    if (progress.length > 0) {
+      lines.push(
+        `Last confirmed progress: ${progress.map((entry) => `${entry.label} ${entry.value}`).join(', ')}.`,
+      );
+    }
+    if (kind === 'resume') {
+      lines.push('Verify the result of any previous external write before repeating it.');
+    }
+    sections.push(`Continuation:\n${lines.map((line) => `- ${line}`).join('\n')}`);
+  }
+  return sections.join('\n\n');
 }
 
 /** The agent session id a run reported, preferring its structured column over legacy result payloads. */

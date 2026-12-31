@@ -62,10 +62,18 @@ describe('seedTasks', () => {
         runner_id: expect.stringMatching(/^atrt/),
       });
       expect(
-        inboxItemForTask({ ...pushTask!, latest_run: pushRun ?? null, open_question: null }, null),
+        inboxItemForTask(
+          {
+            stage: pushTask!.stage,
+            updated_at: pushTask!.updated_at,
+            latest_run: pushRun ?? null,
+            open_question: null,
+          },
+          null,
+        ),
       ).toMatchObject({
         kind: 'unblock',
-        progress: [{ label: 'commit', value: '4b7c1e2a9f3d' }],
+        progress: expect.arrayContaining([{ label: 'commit', value: '4b7c1e2a9f3d' }]),
         continuesContext: true,
       });
 

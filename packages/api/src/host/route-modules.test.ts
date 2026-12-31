@@ -184,7 +184,7 @@ describe('task question ledger bridge', () => {
     expect(answered.answer?.text).toBe('UTC+8');
 
     const stored = await taskStore.getTask(projectId, task.id);
-    expect(stored?.stage).toBe('planned');
+    expect(stored?.stage).toBe('queued');
     const questionsInTask = await taskStore.listQuestions(projectId, task.id);
     expect(questionsInTask[0]).toMatchObject({
       status: 'answered',

@@ -2,7 +2,6 @@
   import type { AgentTaskView } from '@provon/tasks/tasks';
   import { cn } from '$lib/utils';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import { inboxItemForTask } from '@provon/inbox/inbox';
   import TaskAgentIcon from './TaskAgentIcon.svelte';
   import {
     agentTaskStatusLabel,
@@ -34,13 +33,8 @@
 
   function statusFor(task: AgentTaskView): string {
     if (isAgentTaskCanceling(task)) return 'Cancellation requested';
-    const item = inboxItemForTask(task, null);
     const note =
-      task.stage === 'waiting'
-        ? task.wait_note
-        : item && task.stage !== 'review'
-          ? item.headline
-          : null;
+      task.attention && task.stage !== 'review' ? task.attention.headline : null;
     const label = agentTaskStatusLabel(task.stage);
     return note ? `${label}: ${note}` : label;
   }

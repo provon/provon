@@ -14,7 +14,7 @@ describe('agent task stage icons', () => {
     for (const stage of AGENT_TASK_STAGES) {
       expect(agentTaskStageIcon(stage)).toBeTruthy();
     }
-    expect(agentTaskStageIcon('planned')).toBe(agentTaskStageIcon('waiting'));
+    expect(agentTaskStageIcon('queued')).toBe(agentTaskStatusIcons.queued);
     expect(agentTaskStageIcon('accepted')).not.toBe(agentTaskStageIcon('canceled'));
     expect(agentTaskCancelingIcon).toBeTruthy();
   });

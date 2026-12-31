@@ -37,11 +37,18 @@ panel when you need the original error.
 - If the agent asks a question, reply with **Answer and continue**.
 - If something outside the task must be fixed first, fix it and then select **Continue task**.
 - When the run finished, choose **Accept** or describe changes to send it back.
+- Only inputs the previous run did not receive are repeated in the next run's prompt.
+
+The panel shows the last confirmed progress the runner reported: the new commit when there is one,
+and the local folder changes when the run changed files (including uncommitted work). If neither
+was reported, the panel says so. A task waiting for an offline runner appears in the Inbox with the
+computer to bring back online.
 
 Provon carries confirmed progress into the next run when the runtime reported one. It resumes the
-saved session if the agent supports it. If no progress was confirmed, the panel says so. If the
-runner went offline during an external write, verify whether the write took effect before
-repeating it.
+saved session if the agent supports it. If the runner went offline during an external write, verify
+whether the write took effect before repeating it. Canceling settles immediately when the runner is
+offline; otherwise the runner is asked to stop the agent and the task closes when acknowledged or
+after a short timeout.
 
 In the task thread, mention a teammate with `@` in a comment; `@all` notifies every project
 member. Use **Reply** on a comment to reply to its author. Mentions always notify the people

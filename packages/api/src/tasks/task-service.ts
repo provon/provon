@@ -17,20 +17,23 @@ import {
   type AgentTaskQuestion,
   type AgentTaskRun,
   type AgentTaskRunClaim,
+  type AgentTaskRunContinuation,
   type AgentTaskStatusGroup,
   type AgentTaskStore,
   type AgentTaskView,
+  type TaskAttention,
   type TaskRunner,
   type TaskRunnerCapabilities,
+  type TaskRunnerPresence,
   type TaskRunnerView,
   type TaskSourceFolder,
   type TaskSourceFolders,
 } from '@provon/tasks/tasks';
+import { deriveTaskAttention, taskRunProgress } from '@provon/tasks/task-attention';
 import type { BlobBody, BlobStore } from '@provon/observability/blob-store';
 import { createAgentTaskAttachmentId } from '@provon/tasks/task-ids';
 import { taskAttachmentBlobKey, validateTaskImages, type TaskImageInput } from './task-images.js';
 import type { TaskQuestionResponder } from './question-responder.js';
-import { inboxItemForTask } from '@provon/inbox/inbox';
 import { inboxActivityExcerpt, inboxCommentRecipients } from '@provon/inbox/inbox-activities';
 import type { InboxMemberDirectory } from '@provon/inbox/inbox-members';
 import type { InboxStore } from '@provon/inbox/inbox-store';
@@ -221,7 +224,6 @@ export class TaskService {
     const now = this.now();
     const { attachments, blobKeys } = await this.storeTaskImages(command.projectId, now, images);
     try {
-      const waitNote = runnerWaitNote(runner, now);
       const { task, run } = await this.store.createTask({
         projectId: command.projectId,
         runnerId: command.runnerId,
@@ -234,11 +236,22 @@ export class TaskService {
         reasoningEffort: command.reasoningEffort,
         contextRefs: command.contextRefs,
         sourceFolders: binding.folders,
-        stage: waitNote === null ? 'planned' : 'waiting',
-        waitNote,
         now,
       });
-      return { ...task, latest_run: run, open_question: null };
+      return {
+        ...task,
+        latest_run: run,
+        open_question: null,
+        attention: deriveTaskAttention({
+          task: {
+            stage: task.stage,
+            updated_at: task.updated_at,
+            latest_run: run,
+            open_question: null,
+          },
+          runner: taskRunnerPresence(runner, now),
+        }),
+      };
     } catch (error) {
       await this.deleteTaskImages(blobKeys);
       throw error;
@@ -249,6 +262,7 @@ export class TaskService {
     projectId: string,
     options: { status: AgentTaskStatusGroup | null; limit: number },
   ): Promise<AgentTaskView[]> {
+    await this.store.reconcileProjectTasks(projectId, this.now());
     const tasks = await this.store.listTasks(projectId, {
       ...(options.status ? { stages: AGENT_TASK_STATUS_GROUP_STAGES[options.status] } : {}),
       limit: options.limit,
@@ -257,13 +271,14 @@ export class TaskService {
   }
 
   async getTask(projectId: string, taskId: string): Promise<AgentTaskView> {
+    await this.store.reconcileProjectTasks(projectId, this.now());
     const task = await this.store.getTask(projectId, taskId);
     if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
     return this.viewFor(task);
   }
 
   async listRuns(projectId: string, taskId: string): Promise<AgentTaskRun[]> {
-    await this.getTask(projectId, taskId);
+    await this.requireTask(projectId, taskId);
     return this.store.listRuns(projectId, taskId);
   }
 
@@ -279,7 +294,7 @@ export class TaskService {
     projectId: string,
     taskId: string,
   ): Promise<{ comments: AgentTaskComment[]; questions: AgentTaskQuestion[] }> {
-    await this.getTask(projectId, taskId);
+    await this.requireTask(projectId, taskId);
     const [comments, questions] = await Promise.all([
       this.store.listComments(projectId, taskId),
       this.store.listQuestions(projectId, taskId),
@@ -293,7 +308,7 @@ export class TaskService {
     taskId: string,
     options: { runId: string | null; afterSeq: number; limit: number },
   ): Promise<AgentTaskMessage[]> {
-    await this.getTask(projectId, taskId);
+    await this.requireTask(projectId, taskId);
     const runs = await this.store.listRuns(projectId, taskId);
     if (runs.length === 0) return [];
     const run = options.runId
@@ -513,6 +528,7 @@ export class TaskService {
     if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
     const now = this.now();
     const { attachments, blobKeys } = await this.storeTaskImages(projectId, now, images);
+    let result: NonNullable<Awaited<ReturnType<AgentTaskStore['enqueueRun']>>>;
     try {
       const pendingComment: AgentTaskComment = {
         id: 'pending',
@@ -525,15 +541,17 @@ export class TaskService {
         reply_to_comment_id: null,
         created_at: now,
       };
-      const prompt = await this.promptForRun({ task, pendingComment });
+      const prompt = await this.promptForRun({
+        task,
+        pendingComment,
+        resumeFrom: latest,
+        continuationKind: 'follow_up',
+      });
       const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
-      const waitNote = await this.waitNoteFor(latest, now);
-      const result = await this.store.enqueueRun({
+      const enqueued = await this.store.enqueueRun({
         projectId,
         taskId,
         expectedStage: 'review',
-        nextStage: waitNote === null ? 'planned' : 'waiting',
-        waitNote,
         comment: {
           kind: 'rejection',
           authorType: actor.type,
@@ -551,19 +569,20 @@ export class TaskService {
         },
         now,
       });
-      if (!result) {
+      if (!enqueued) {
         throw new TaskError(
           409,
           'TASK_NOT_IN_REVIEW',
           'Only a task in review can receive requested changes.',
         );
       }
+      result = enqueued;
       await this.recordCommentNotifications(result.task, result.comment);
-      return { ...result.task, latest_run: result.run, open_question: null };
     } catch (error) {
       await this.deleteTaskImages(blobKeys);
       throw error;
     }
+    return this.viewFor(result.task);
   }
 
   async answerQuestion(
@@ -608,9 +627,9 @@ export class TaskService {
         task,
         pendingAnsweredQuestion: answeredQuestion,
         resumeFrom: latest,
+        continuationKind: 'follow_up',
       });
       const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
-      const waitNote = await this.waitNoteFor(latest, now);
       result = await this.store.answerQuestion({
         projectId,
         taskId,
@@ -619,8 +638,6 @@ export class TaskService {
         attachments,
         answeredByType: actor.type,
         answeredById: actor.id,
-        nextStage: waitNote === null ? 'planned' : 'waiting',
-        waitNote,
         run: {
           runnerId: latest.runner_id,
           agent: latest.agent,
@@ -655,7 +672,7 @@ export class TaskService {
         console.error('[tasks] question answer write-back failed', error);
       }
     }
-    return { ...result.task, latest_run: result.run, open_question: null };
+    return this.viewFor(result.task);
   }
 
   async continueTask(
@@ -688,6 +705,7 @@ export class TaskService {
     if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
     const now = this.now();
     const { attachments, blobKeys } = await this.storeTaskImages(projectId, now, images);
+    let result: NonNullable<Awaited<ReturnType<AgentTaskStore['enqueueRun']>>>;
     try {
       const noteText = note ?? '';
       const pendingComment: AgentTaskComment | null =
@@ -704,15 +722,17 @@ export class TaskService {
               created_at: now,
             }
           : null;
-      const prompt = await this.promptForRun({ task, pendingComment, resumeFrom: latest });
+      const prompt = await this.promptForRun({
+        task,
+        pendingComment,
+        resumeFrom: latest,
+        continuationKind: latest.status === 'failed' ? 'resume' : 'follow_up',
+      });
       const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
-      const waitNote = await this.waitNoteFor(latest, now);
-      const result = await this.store.enqueueRun({
+      const enqueued = await this.store.enqueueRun({
         projectId,
         taskId,
         expectedStage: task.stage,
-        nextStage: waitNote === null ? 'planned' : 'waiting',
-        waitNote,
         comment: pendingComment
           ? {
               kind: 'comment',
@@ -732,19 +752,20 @@ export class TaskService {
         },
         now,
       });
-      if (!result) {
+      if (!enqueued) {
         throw new TaskError(
           409,
           'TASK_NOT_CONTINUABLE',
           'Only a task waiting on the team can continue with a new run.',
         );
       }
+      result = enqueued;
       await this.recordCommentNotifications(result.task, result.comment);
-      return { ...result.task, latest_run: result.run, open_question: null };
     } catch (error) {
       await this.deleteTaskImages(blobKeys);
       throw error;
     }
+    return this.viewFor(result.task);
   }
 
   async cancelTask(projectId: string, taskId: string): Promise<AgentTaskView> {
@@ -765,6 +786,7 @@ export class TaskService {
   ): Promise<ClaimedAgentTaskRuns> {
     const waitMs = Math.min(Math.max(command.waitMs, 0), AGENT_TASK_CLAIM_WAIT_MAX_MS);
     const deadline = Date.now() + waitMs;
+    await this.store.reconcileProjectTasks(command.projectId, this.now());
     let firstAttempt = true;
     while (true) {
       const runner = await this.store.getRunner(command.projectId, command.runnerId);
@@ -910,7 +932,7 @@ export class TaskService {
     return {
       run: answered.run,
       question: answered.question,
-      task: { ...answered.task, latest_run: answered.run, open_question: answered.question },
+      task: await this.viewFor(answered.task),
     };
   }
 
@@ -960,24 +982,43 @@ export class TaskService {
 
   private async viewsFor(tasks: readonly AgentTask[]): Promise<AgentTaskView[]> {
     if (tasks.length === 0) return [];
+    const projectId = tasks[0]!.project_id;
     const taskIds = tasks.map((task) => task.id);
-    const [runs, questions] = await Promise.all([
-      this.store.listLatestRuns(tasks[0]!.project_id, taskIds),
-      this.store.listOpenQuestions(tasks[0]!.project_id, taskIds),
+    const now = this.now();
+    const [runs, questions, runners] = await Promise.all([
+      this.store.listLatestRuns(projectId, taskIds),
+      this.store.listOpenQuestions(projectId, taskIds),
+      this.store.listRunners(projectId),
     ]);
     const runByTask = new Map(runs.map((run) => [run.task_id, run]));
     const questionByTask = new Map(questions.map((question) => [question.task_id, question]));
-    return tasks.map((task) => ({
-      ...task,
-      latest_run: runByTask.get(task.id) ?? null,
-      open_question: questionByTask.get(task.id) ?? null,
-    }));
+    const runnerById = new Map(runners.map((runner) => [runner.id, runner]));
+    return tasks.map((task) => {
+      const latestRun = runByTask.get(task.id) ?? null;
+      const openQuestion = questionByTask.get(task.id) ?? null;
+      const runner = latestRun ? (runnerById.get(latestRun.runner_id) ?? null) : null;
+      return composeTaskView({ task, latestRun, openQuestion, runner, now });
+    });
   }
 
   private async viewFor(task: AgentTask): Promise<AgentTaskView> {
+    const now = this.now();
     const [run] = await this.store.listLatestRuns(task.project_id, [task.id]);
     const [question] = await this.store.listOpenQuestions(task.project_id, [task.id]);
-    return { ...task, latest_run: run ?? null, open_question: question ?? null };
+    const runner = run ? await this.store.getRunner(task.project_id, run.runner_id) : null;
+    return composeTaskView({
+      task,
+      latestRun: run ?? null,
+      openQuestion: question ?? null,
+      runner,
+      now,
+    });
+  }
+
+  private async requireTask(projectId: string, taskId: string): Promise<AgentTask> {
+    const task = await this.store.getTask(projectId, taskId);
+    if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
+    return task;
   }
 
   private async latestRun(task: AgentTask): Promise<AgentTaskRun | null> {
@@ -990,38 +1031,27 @@ export class TaskService {
     pendingComment?: AgentTaskComment | null;
     pendingAnsweredQuestion?: AgentTaskQuestion;
     resumeFrom?: AgentTaskRun;
+    continuationKind?: 'resume' | 'follow_up';
   }): Promise<string> {
     const [comments, questions] = await Promise.all([
       this.store.listComments(input.task.project_id, input.task.id),
       this.store.listQuestions(input.task.project_id, input.task.id),
     ]);
-    const allComments = input.pendingComment ? [...comments, input.pendingComment] : comments;
-    const allQuestions = input.pendingAnsweredQuestion
-      ? questions.map((question) =>
-          question.id === input.pendingAnsweredQuestion!.id
-            ? input.pendingAnsweredQuestion!
-            : question,
-        )
-      : questions;
-    const prompt = buildAgentTaskRunPrompt({
+    const continuation: AgentTaskRunContinuation | null = input.resumeFrom
+      ? {
+          kind: input.continuationKind ?? 'follow_up',
+          progress: taskRunProgress(input.resumeFrom.result),
+        }
+      : null;
+    return buildAgentTaskRunPrompt({
       prompt: input.task.prompt,
-      comments: allComments,
-      questions: allQuestions,
+      comments,
+      questions,
+      deliveredBefore: input.resumeFrom?.created_at ?? null,
+      pendingComment: input.pendingComment ?? null,
+      pendingAnsweredQuestion: input.pendingAnsweredQuestion ?? null,
+      continuation,
     });
-    if (!input.resumeFrom) return prompt;
-    const item = inboxItemForTask({
-      ...input.task,
-      open_question: input.pendingAnsweredQuestion ?? null,
-      latest_run: input.resumeFrom,
-    });
-    if (!item) return prompt;
-    const progress = item.progress.map((entry) => `${entry.label} ${entry.value}`).join(', ');
-    const instructions = [
-      'This continues an interrupted task. Inspect the existing workspace and preserve completed work.',
-      ...(progress ? [`Last confirmed progress: ${progress}.`] : []),
-      'Verify the result of any previous external write before repeating it.',
-    ];
-    return `${prompt}\n\nResume instructions:\n${instructions.join(' ')}`;
   }
 
   /** Only queue a session resume when the bound runner reports session-resume support. */
@@ -1029,11 +1059,6 @@ export class TaskService {
     const runner = await this.store.getRunner(latest.project_id, latest.runner_id);
     if (!runner?.capabilities.session_resume) return null;
     return agentTaskRunAgentSessionId(latest);
-  }
-
-  private async waitNoteFor(latest: AgentTaskRun, now: number): Promise<string | null> {
-    const runner = await this.store.getRunner(latest.project_id, latest.runner_id);
-    return runnerWaitNote(runner, now);
   }
 
   private async requireRunnerRun(
@@ -1050,12 +1075,38 @@ export class TaskService {
   }
 }
 
-/** Waiting note while the bound runner is offline; null when it can claim now. */
-function runnerWaitNote(runner: TaskRunner | null, now: number): string | null {
-  if (runner && isTaskRunnerOnline(runner, now)) return null;
-  return runner
-    ? `Waiting for ${runner.device_name} to come online.`
-    : 'Waiting for the task runner to come online.';
+function taskRunnerPresence(runner: TaskRunner, now: number): TaskRunnerPresence {
+  return {
+    online: isTaskRunnerOnline(runner, now),
+    last_seen_at: runner.last_seen_at,
+    device_name: runner.device_name,
+    session_resume: runner.capabilities.session_resume === true,
+  };
+}
+
+function composeTaskView(input: {
+  task: AgentTask;
+  latestRun: AgentTaskRun | null;
+  openQuestion: AgentTaskQuestion | null;
+  runner: TaskRunner | null;
+  now: number;
+}): AgentTaskView {
+  const subject = {
+    stage: input.task.stage,
+    updated_at: input.task.updated_at,
+    latest_run: input.latestRun,
+    open_question: input.openQuestion,
+  };
+  const attention: TaskAttention | null = deriveTaskAttention({
+    task: subject,
+    runner: input.runner ? taskRunnerPresence(input.runner, input.now) : null,
+  });
+  return {
+    ...input.task,
+    latest_run: input.latestRun,
+    open_question: input.openQuestion,
+    attention,
+  };
 }
 
 function sleepFor(ms: number, signal?: AbortSignal): Promise<void> {

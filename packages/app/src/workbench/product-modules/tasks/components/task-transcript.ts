@@ -452,6 +452,9 @@ export function buildTaskTranscript(
     }
   }
   const reply = [...items].reverse().find((item): item is TaskTextItem => item.kind === 'text');
+  // The run result carries the adapter's final reply; prefer it for terminal
+  // runs so truncated message pages never surface an intermediate reply.
+  const finalText = terminal && resultText.trim() ? resultText : (reply?.text ?? resultText);
   const startedAt = run?.started_at ?? null;
   const completedAt = run?.completed_at ?? null;
   const reportedDuration = numberValue(resultRecord['duration_ms']);
@@ -463,7 +466,7 @@ export function buildTaskTranscript(
     cwd,
     items,
     hasProcess: items.some((item) => item.kind === 'reasoning' || item.kind === 'tool'),
-    finalText: reply?.text ?? resultText,
+    finalText,
     resultText,
     usage: finishUsage(usageTotals),
     todos: latestTodos,

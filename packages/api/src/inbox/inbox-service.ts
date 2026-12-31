@@ -9,7 +9,6 @@ import {
 import {
   MAX_INBOX_SNOOZE_MS,
   inboxActivityItem,
-  inboxItemForTask,
   inboxItemSnoozedUntil,
   inboxItemWakesSnooze,
   inboxViewForItem,
@@ -21,6 +20,7 @@ import {
   type InboxItemTarget,
   type InboxView,
 } from '@provon/inbox/inbox';
+import { deriveTaskAttention } from '@provon/tasks/task-attention';
 import {
   defaultInboxNotificationPreferences,
   type InboxNotificationPreferences,
@@ -32,7 +32,13 @@ import {
 } from '@provon/inbox/inbox-members';
 import type { InboxStore } from '@provon/inbox/inbox-store';
 
-const INBOX_HANDOFF_STAGES: readonly AgentTaskStage[] = ['working', 'needs_input', 'review'];
+const INBOX_HANDOFF_STAGES: readonly AgentTaskStage[] = [
+  'queued',
+  'working',
+  'needs_input',
+  'review',
+];
+const INBOX_TASK_SCAN_LIMIT = 1_000;
 
 /** Domain error mapped by the inbox route module onto a JSON error response. */
 export class InboxError extends Error {
@@ -84,12 +90,13 @@ export class InboxService {
     view: InboxView,
   ): Promise<{ items: InboxEntry[]; counts: InboxCounts }> {
     const now = this.now();
+    await this.taskStore.reconcileProjectTasks(projectId, now);
     const preferences = await this.preferencesFor(projectId, userId);
     const [handoffTasks, activities, members] = await Promise.all([
       this.taskStore.listTasks(projectId, {
         stages: INBOX_HANDOFF_STAGES,
         ...(preferences.scope === 'mine' ? { createdByUserId: userId } : {}),
-        limit: 100,
+        limit: INBOX_TASK_SCAN_LIMIT,
       }),
       this.store.listInboxActivities(projectId, userId),
       this.memberDirectory.listMembers(projectId),
@@ -123,9 +130,10 @@ export class InboxService {
     userId: string,
     taskId: string,
   ): Promise<InboxEntry | null> {
+    const now = this.now();
+    await this.taskStore.reconcileProjectTasks(projectId, now);
     const task = await this.taskStore.getTask(projectId, taskId);
     if (!task) throw new InboxError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
-    const now = this.now();
     const preferences = await this.preferencesFor(projectId, userId);
     const handoffEligible =
       INBOX_HANDOFF_STAGES.includes(task.stage) &&
@@ -317,16 +325,22 @@ export class InboxService {
       const openQuestion = questionByTask.get(task.id) ?? null;
       const runner = latestRun ? runnerById.get(latestRun.runner_id) : undefined;
       const handoff = handoffById.has(task.id)
-        ? inboxItemForTask(
-            { ...task, latest_run: latestRun, open_question: openQuestion },
-            runner
+        ? deriveTaskAttention({
+            task: {
+              stage: task.stage,
+              updated_at: task.updated_at,
+              latest_run: latestRun,
+              open_question: openQuestion,
+            },
+            runner: runner
               ? {
                   online: isTaskRunnerOnline(runner, now),
                   last_seen_at: runner.last_seen_at,
                   device_name: runner.device_name,
+                  session_resume: runner.capabilities.session_resume === true,
                 }
               : null,
-          )
+          })
         : null;
       const activity = activityByTask.get(task.id);
       const fromActivity =
