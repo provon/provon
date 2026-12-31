@@ -1,6 +1,6 @@
 ---
 description: Check rules are delivered to agents as context or skill documents; the agent decides which rules apply to its current task and checks its own work.
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Checks
@@ -12,7 +12,7 @@ against them.
 
 ```mermaid
 flowchart LR
-  R["Enabled CheckRules"] --> C["Context / Skill<br/>session hook · DSH · task prompt · MCP · CLI"]
+  R["Enabled CheckRules"] --> C["Context / Skill<br/>session hook · DSH · MCP · CLI"]
   C --> A["Agent picks the rules that fit its current task"]
   A --> W["Agent checks and fixes its own work"]
 ```
@@ -32,7 +32,6 @@ path uses the same renderer, so hosts see the same standards.
 | ------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | Session-start hooks | `hookSpecificOutput.additionalContext` alongside project memories for hosts that accept it. |
 | DSH plugin          | A `provon:checks` system-prompt context provider frozen once per session.                   |
-| Dispatched task     | `provon runner` injects the context into the task prompt before the user prompt.            |
 | MCP server          | `get_check_context` returns the context, skill document, and enabled rules on demand.       |
 | CLI                 | `provon check context [--format context                                                     | skill]` prints either form for any agent session. |
 | Skill-aware agent   | Save the `--format skill` output as `SKILL.md` in the agent's skill directory.              |

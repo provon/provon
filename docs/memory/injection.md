@@ -1,6 +1,6 @@
 ---
 description: Deliver the shared project memory library to agents as one bounded session-start context block from DSH and coding-agent session hooks.
-updated: 2026-12-27
+updated: 2026-12-31
 ---
 
 # Inject memories into agents
@@ -66,8 +66,8 @@ The plugin manages the shared library directly through the project API:
 
 ## Automatic injection with hooks
 
-Claude Code, CodeBuddy, Droid, Qwen Code, Qoder, Kimi Code, ZCode, MiniMax Code, TRAE, WorkBuddy,
-and Cursor attach the context block through `hookSpecificOutput.additionalContext` on the
+Claude Code, Codex, CodeBuddy, Droid, Qwen Code, Qoder, Kimi Code, ZCode, MiniMax Code, TRAE,
+WorkBuddy, and Cursor attach the context block through `hookSpecificOutput.additionalContext` on the
 session-start event. The same stdout reply also carries enabled project check rules from
 `GET /checks/context`; `--memory-mode` controls memories only:
 
@@ -84,16 +84,16 @@ Injection is **best-effort**: any timeout, error, or empty context produces no o
 outage can never block a session or interfere with the guard path. Re-run install to change the
 mode; it is idempotent and replaces only Provon-owned entries.
 
-| Host                                        | Session-start event | Contract                                                     |
-| ------------------------------------------- | ------------------- | ------------------------------------------------------------ |
-| Claude Code                                 | `SessionStart`      | `hookSpecificOutput.additionalContext`                       |
-| CodeBuddy / Qwen / Qoder                    | `SessionStart`      | `hookSpecificOutput.additionalContext`                       |
-| Kimi Code / ZCode / MiniMax Code            | `SessionStart`      | `hookSpecificOutput.additionalContext`                       |
-| TRAE / WorkBuddy                            | `SessionStart`      | `hookSpecificOutput.additionalContext`                       |
-| Droid                                       | `SessionStart`      | `hookSpecificOutput.additionalContext`                       |
-| Cursor                                      | `sessionStart`      | Nested `hookSpecificOutput` (Third Party Hooks)              |
-| Codex                                       | —                   | No verified stdout context contract; use the Memory REST API |
-| OpenCode / Pi / OMP / Antigravity / Copilot | —                   | No context injection yet; use the Memory REST API            |
+| Host                                        | Session-start event | Contract                                          |
+| ------------------------------------------- | ------------------- | ------------------------------------------------- |
+| Claude Code                                 | `SessionStart`      | `hookSpecificOutput.additionalContext`            |
+| CodeBuddy / Qwen / Qoder                    | `SessionStart`      | `hookSpecificOutput.additionalContext`            |
+| Kimi Code / ZCode / MiniMax Code            | `SessionStart`      | `hookSpecificOutput.additionalContext`            |
+| TRAE / WorkBuddy                            | `SessionStart`      | `hookSpecificOutput.additionalContext`            |
+| Droid                                       | `SessionStart`      | `hookSpecificOutput.additionalContext`            |
+| Cursor                                      | `sessionStart`      | Nested `hookSpecificOutput` (Third Party Hooks)   |
+| Codex                                       | `SessionStart`      | `hookSpecificOutput.additionalContext`            |
+| OpenCode / Pi / OMP / Antigravity / Copilot | —                   | No context injection yet; use the Memory REST API |
 
 ## Verify
 
@@ -106,10 +106,10 @@ mode; it is idempotent and replaces only Provon-owned entries.
 
 ## Troubleshooting
 
-| Symptom                               | Cause                                                              | Fix                                                                                        |
-| ------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| No context appears in dsh             | Mode is `off`, the library is empty, or the project key is invalid | Reinstall with `--memory-mode inject`; check `/provon status` and **Settings → Memories**. |
-| Changes do not appear mid-session     | The block is frozen for prefix-cache stability                     | Start a new session to observe library changes.                                            |
-| `/provon remember` reports 403        | Project key lacks `memory:write`                                   | Use a key with `memory:write` (the default project key includes it).                       |
-| Hook seems slow at startup            | Context fetch waits up to 4s                                       | Expected bounded wait; failures return immediately.                                        |
-| Codex/OpenCode/Pi get no auto context | No verified stdout context contract                                | Query the Memory REST API (`/v1/memories?status=active`).                                  |
+| Symptom                           | Cause                                                              | Fix                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| No context appears in dsh         | Mode is `off`, the library is empty, or the project key is invalid | Reinstall with `--memory-mode inject`; check `/provon status` and **Settings → Memories**. |
+| Changes do not appear mid-session | The block is frozen for prefix-cache stability                     | Start a new session to observe library changes.                                            |
+| `/provon remember` reports 403    | Project key lacks `memory:write`                                   | Use a key with `memory:write` (the default project key includes it).                       |
+| Hook seems slow at startup        | Context fetch waits up to 4s                                       | Expected bounded wait; failures return immediately.                                        |
+| OpenCode/Pi get no auto context   | No verified stdout context contract                                | Query the Memory REST API (`/v1/memories?status=active`).                                  |

@@ -1,6 +1,6 @@
 ---
 description: Diagnose missing check context, rules that are not rendered, and host delivery gaps.
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Checks troubleshooting
@@ -14,10 +14,10 @@ delivery path.
 1. **Rules are enabled and actionable.** Open **Settings → Rules → Checks** and confirm the
    relevant rule is enabled and has concrete criteria (for example a required-file pattern or a
    visual rubric). Removing a rule disables it and resets its configuration.
-2. **The host delivers context.** Run `provon hook install` (or `provon plugin install dsh`),
-   confirm the task prompt includes the project check rules, or call `provon check context` /
-   MCP `get_check_context`. Hosts without session-start context injection must fetch the context
-   or skill explicitly.
+2. **The host delivers context.** Run `provon hook install` (or `provon plugin install dsh`) and
+   confirm the session-start context includes the project check rules, or call `provon check
+context` / MCP `get_check_context`. Hosts without session-start context injection must fetch
+   the context or skill explicitly.
 3. **Check the rendered output.** `GET /v1/projects/:projectId/checks/context` returns `null`
    context and skill when no enabled rule has actionable criteria. Rules without criteria are
    intentionally omitted.

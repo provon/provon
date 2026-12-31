@@ -788,13 +788,6 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     directory: paths.tasks,
     log,
   });
-  const checkContext = await slot.api
-    .getCheckContext(slot.token, slot.projectId)
-    .then((result) => result.context ?? null)
-    .catch((error: unknown) => {
-      log(`run ${run.id}: check context fetch failed: ${errorMessage(error)}`);
-      return null;
-    });
   const prompt = buildTaskPrompt({
     prompt: run.prompt,
     contextRefs: run.context_refs,
@@ -803,7 +796,6 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
       path,
       filename: attachment.filename,
     })),
-    checkContext,
     questionFilePath: questionFile,
   });
   const pendingMessages: RunnerMessagePayload[] = [];

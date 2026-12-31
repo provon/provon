@@ -930,7 +930,7 @@ async function maybeInjectSessionContext(input: {
 }): Promise<void> {
   try {
     if (!isSessionStartEvent(compactHookEvent(input.hookName))) return;
-    if (agentCatalogEntry(input.source)?.capabilities.memoryContextOutput !== true) return;
+    if (agentCatalogEntry(input.source)?.capabilities.sessionContextOutput !== true) return;
     const memoryTarget = input.targets.find((candidate) =>
       memoryInjectionEnabled(candidate.memoryMode),
     );

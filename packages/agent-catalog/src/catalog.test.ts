@@ -134,7 +134,8 @@ describe('AGENT_CATALOG', () => {
       }
     }
     expect(agentCatalogEntry('claude-code')?.capabilities.askConfirmation).toBe(true);
-    expect(agentCatalogEntry('claude-code')?.capabilities.memoryContextOutput).toBe(true);
+    expect(agentCatalogEntry('claude-code')?.capabilities.sessionContextOutput).toBe(true);
+    expect(agentCatalogEntry('codex')?.capabilities.sessionContextOutput).toBe(true);
     expect(agentCatalogEntry('kimi')?.capabilities.askConfirmation).toBe(false);
     expect(agentCatalogEntry('kimi')?.capabilities.hookConfig).toBe('global');
     expect(agentCatalogEntry('hermes')?.capabilities.hookConfig).toBe('global');

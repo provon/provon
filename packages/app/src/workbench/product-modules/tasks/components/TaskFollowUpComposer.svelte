@@ -21,6 +21,7 @@
     placeholder,
     busy = false,
     actionLabel = 'Send',
+    allowEmpty = false,
     agent = '',
     runnerName = '',
     modelLabel = '',
@@ -30,6 +31,7 @@
     placeholder: string;
     busy?: boolean;
     actionLabel?: string;
+    allowEmpty?: boolean;
     agent?: string;
     runnerName?: string;
     modelLabel?: string;
@@ -46,7 +48,7 @@
     [agentLabel, runnerName].filter((part) => part.length > 0).join(' · '),
   );
   const canSubmit = $derived(
-    !disabled && (value.trim().length > 0 || images.images.length > 0),
+    !disabled && (allowEmpty || value.trim().length > 0 || images.images.length > 0),
   );
 
   onDestroy(() => {
@@ -95,7 +97,7 @@
   async function submit(): Promise<void> {
     const text = value.trim();
     const files = images.images.map((image) => image.file);
-    if ((!text && files.length === 0) || disabled) return;
+    if ((!text && files.length === 0 && !allowEmpty) || disabled) return;
     submitting = true;
     images.error = null;
     try {

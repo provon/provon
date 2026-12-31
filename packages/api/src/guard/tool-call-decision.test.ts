@@ -132,6 +132,25 @@ describe('tool-call decision projection', () => {
     expect(body.failure).toBeNull();
   });
 
+  it('keeps an audit-only verdict when the deadline fired but a rule reported it', () => {
+    const body = toolCallDecision({
+      ...base,
+      mode: 'enforce',
+      decisions: [decision({ action: 'audit', wouldAction: 'ask' })],
+      failure: null,
+      onEvaluationFailure: 'ask',
+      timedOut: true,
+    });
+    expect(body).toMatchObject({
+      status: 'completed',
+      decision: 'allow',
+      matched: true,
+      wouldAsk: true,
+      decisionSource: 'rule',
+    });
+    expect(body.failure).toBeNull();
+  });
+
   it('reports not_evaluated when no rule could run', () => {
     const body = toolCallDecision({
       ...base,

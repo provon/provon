@@ -165,10 +165,10 @@ export function toolCallDecision(input: ToolCallDecisionInput): GuardrailEvaluat
   const decision: ToolCallDecision = blocking ? 'deny' : asking ? 'ask' : 'allow';
 
   // The deadline can fire while a model rule catches the AbortError and
-  // resolves with a degraded result (or an empty allow). In that case there is
-  // no block/ask verdict to honor, so the project failure policy must decide
-  // instead of projecting a successful allow and dropping the timeout.
-  if (input.timedOut && !blocking && !asking) {
+  // resolves with a degraded verdict. Keep any verdict a rule reported
+  // (including an audit-mode would-ask); only a timeout that produced no
+  // verdict at all falls back to the project failure policy.
+  if (input.timedOut && !blocking && !asking && input.decisions.length === 0) {
     return failureBody(base, {
       status: 'timed_out',
       failure: { kind: 'timeout', message: 'Guardrail review exceeded the deadline.' },

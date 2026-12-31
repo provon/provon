@@ -206,23 +206,21 @@ export interface UninstallResult {
 }
 
 /**
- * Merge our new hook entries into the existing map: replace our previous primary
- * (config-style, or legacy env-style without APPEND_MARKER), then append the
- * fresh one. Legacy `--append`-installed hook entries are preserved, so
- * re-running install never wipes them; other tools' hooks and the other hook
- * component are untouched. (`--append` no longer adds hook entries — it grows the
- * primary hook's PROVON_TRACE_CONFIG array instead; see {@link buildConfigElements}.)
+ * Merge our new hook entries into the existing map. Provon-owned entries for
+ * this component are removed from every event first, so events the current
+ * installer no longer writes (for example a retired per-turn hook) are cleaned
+ * up on re-install; then the fresh entries are added. Other tools' hooks and the
+ * other hook component are untouched.
  */
 export function mergeHookEvents(
   existing: Record<string, HookEntry[]>,
   additions: Record<string, HookEntry[]>,
   shouldRemove: (command: string) => boolean,
 ): Record<string, HookEntry[]> {
-  const merged: Record<string, HookEntry[]> = { ...existing };
+  const merged = stripOwnedHooks(existing, shouldRemove).events;
   for (const [event, newEntries] of Object.entries(additions)) {
     const current = Array.isArray(merged[event]) ? merged[event] : [];
-    const kept = pruneHooks(current, shouldRemove).entries;
-    merged[event] = [...kept, ...newEntries];
+    merged[event] = [...current, ...newEntries];
   }
   return merged;
 }

@@ -204,6 +204,21 @@ describe('uninstallDshPlugin', () => {
     expect(written).not.toContain('sk_secret_value');
     expect(written).toContain('id: other');
   });
+
+  it('removes a residual profile node_modules package after dsh plugin remove', () => {
+    const home = tempHome();
+    process.env.DSH_HOME = home;
+    const dir = profileDir(home, 'desktop');
+    const installed = path.join(dir, 'node_modules', '@provon', 'dsh');
+    fs.mkdirSync(installed, { recursive: true });
+    fs.writeFileSync(path.join(installed, 'package.json'), JSON.stringify({ name: '@provon/dsh' }));
+    const run = runnerWith(() => ({ status: 0 }));
+
+    const result = uninstallDshPlugin({ profile: 'desktop', runner: run });
+
+    expect(result.removedFromDsh).toBe(true);
+    expect(fs.existsSync(installed)).toBe(false);
+  });
 });
 
 describe('dshPluginStatus', () => {

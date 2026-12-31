@@ -436,13 +436,30 @@ export function uninstallDshPlugin(
     removedFromDsh = result.status === 0;
     outputTailText = outputTail(result);
   }
-  if (removedFromDsh && resolved.profile) clearDshPluginConfig(resolved.profile);
+  if (removedFromDsh && resolved.profile) {
+    clearDshPluginConfig(resolved.profile);
+    removeResidualDshPluginPackage(resolved.profile);
+  }
 
   return {
     profile: resolved.profile,
     removedFromDsh,
     outputTail: outputTailText,
   };
+}
+
+/**
+ * `dsh plugin remove` updates the profile manifest and patch but can leave the
+ * package directory behind (for example a linked checkout). The bundle check
+ * reads that directory, so a successful remove must drop it too.
+ */
+function removeResidualDshPluginPackage(profile: string): void {
+  const packageDir = path.join(
+    profileDir(profile),
+    'node_modules',
+    ...DSH_PLUGIN_PACKAGE.split('/'),
+  );
+  fs.rmSync(packageDir, { recursive: true, force: true });
 }
 
 export interface DshProfileStatus {

@@ -1,6 +1,6 @@
 ---
 description: What Provon is, how the guard–trace–memory loop works, and where it enforces versus observes.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # What Provon does
@@ -60,8 +60,8 @@ with three owners: `guardrails`, `checks`, `memory`.
     A matching call is denied before it runs; every decision is recorded as a trace span.
   </Step>
   <Step title="Check and remember">
-    Enabled check rules are injected into agent sessions and task prompts; the agent decides which
-    rules fit its task and checks its own work. Settled conversations also yield durable memories.
+    Enabled check rules are injected into agent sessions; the agent decides which rules fit its task
+    and checks its own work. Settled conversations also yield durable memories.
   </Step>
   <Step title="Review and tune">
     Edit memories in **Settings → Memories** and tune check rules in **Settings → Rules → Checks**.

@@ -372,7 +372,8 @@ Runtime posture and workspace facts are client-reported claims: `unknown` does n
 | Compacted session, no root instruction visible, intrinsic risk ≠ `low` | `ask`                                                                                    |
 | Truncated transcript/arguments could change authorization              | `ask`                                                                                    |
 | Deciding rule action is `audit`                                        | `allow` with the match recorded; it does not downgrade other rules                       |
-| Review failed / timed out                                              | Project `onEvaluationFailure` (default `ask`); HTTP 200 with `status=failed`/`timed_out` |
+| A rule reported a verdict before the deadline fired                    | Keep the rule verdict (an audit verdict still allows with its match recorded)            |
+| Review failed / timed out with no rule verdict                         | Project `onEvaluationFailure` (default `ask`); HTTP 200 with `status=failed`/`timed_out` |
 
 `transform` cannot be applied before a tool runs. Hosts without a confirmation flow must downgrade
 `ask` to `deny`. If `actionHash` does not match the pending action, ignore the response or ask.

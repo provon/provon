@@ -1,6 +1,6 @@
 ---
 description: Load project check rules as agent context or a skill document with provon check.
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Check with the CLI
@@ -22,7 +22,7 @@ provon check context
 provon check context --format skill
 ```
 
-`context` prints the same bounded session-context block hooks and task prompts inject. `skill`
+`context` prints the same bounded session-context block hooks and the DSH plugin inject. `skill`
 prints a Markdown `SKILL.md` document for skill-aware agents. Both use the active project
 credential: CLI login/profile, `--api-key` / `--project`, or the task runner's
 `PROVON_TASK_TRACE_CONFIG` in dispatched runs.

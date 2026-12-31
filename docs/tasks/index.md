@@ -1,6 +1,6 @@
 ---
 description: Dispatch work to a coding agent, pick up from a blocker, and review the result in the same task.
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Tasks
@@ -73,6 +73,7 @@ To share a screenshot, paste it into the **New task** prompt, the reply box, or 
 comment box, or choose the image button in the **New task** prompt or reply box. Attached images
 stay in the task thread, and the runner downloads them for the agent on its next run.
 
-Enabled [Checks](../checks/index.md) rules are injected into the task prompt so the agent can
-decide which rules fit its current task and check its own work before finishing. Check results are
-not collected back into Provon.
+Enabled [Checks](../checks/index.md) rules and project memories reach the task's agent through its
+session-start context, the same way as interactive sessions, so the agent can decide which rules
+fit its current task and check its own work before finishing. Check results are not collected back
+into Provon.

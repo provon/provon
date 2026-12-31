@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthResolver } from '@provon/auth/resolver';
 import type { RequestContext } from '@provon/auth/request-context';
+import type {
+  GatewayModelClient,
+  GatewayModelDecisionInput,
+} from '../host-adapters/gateway-model-client.js';
 import type { GatewayToolCheckPolicy } from '../mcp/tool-check-settings.js';
 import { createGuardRoutes } from './guard-routes.js';
 
@@ -114,6 +118,56 @@ describe('guard route', () => {
     });
     expect(body).not.toHaveProperty('stage');
   });
+
+  it('keeps an audit verdict when a model rule hits the review deadline', async () => {
+    const policy: GatewayToolCheckPolicy = {
+      config: {},
+      posture: 'enforce',
+      rules: [
+        {
+          id: 'provon.guard.action-authorization',
+          enabled: true,
+          config: { action: 'audit' },
+        },
+      ],
+    };
+    const decide = vi.fn((input: GatewayModelDecisionInput) => {
+      return new Promise<never>((_, reject) => {
+        input.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    });
+    const modelClient: GatewayModelClient = {
+      chat: vi.fn(),
+      decide,
+    };
+    const routes = createGuardRoutes({
+      authResolver: authResolver(['guard:invoke']),
+      toolCallPre: {
+        settings: { get: async () => policy },
+        modelClient,
+        newReviewId: () => 'rev_timeout',
+        now: () => Date.now(),
+      },
+    });
+
+    const response = await routes.request(
+      projectRoutePath,
+      request(projectRoutePath, toolCallBody()),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      status: 'completed',
+      decision: 'allow',
+      matched: true,
+      wouldAsk: true,
+      decisionSource: 'rule',
+    });
+  }, 15_000);
 
   it('requires guard:invoke for API keys', async () => {
     const response = await toolRoute(['rules:write']).request(

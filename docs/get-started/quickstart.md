@@ -1,6 +1,6 @@
 ---
 description: Connect one agent path, add a single deterministic rule, block a tool call, and follow the event into Traces and Memory.
-updated: 2026-12-24
+updated: 2026-12-31
 ---
 
 # Quickstart
@@ -183,8 +183,8 @@ your own runtime, upload OTLP spans — see [OpenTelemetry](../tracing/opentelem
 ## 6. Deliver check rules and Memory
 
 - Enable a [check rule](../checks/rules.md) under **Settings → Rules → Checks**. Enabled rules are
-  injected into agent sessions and task prompts as context or skill; the agent decides which rules
-  fit its current task and checks its own work. `provon check context` prints the same rules.
+  injected into agent session context as context or skill; the agent decides which rules fit its
+  current task and checks its own work. `provon check context` prints the same rules.
 - Enable a memory rule under **Settings → Rules → Memory** to extract durable conventions and preferences.
   Review them in **Memory**, then inject them into future sessions.
 

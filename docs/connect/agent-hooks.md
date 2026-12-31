@@ -1,6 +1,6 @@
 ---
 description: Install Provon agent hooks for Claude Code, Codex, Cursor, OpenCode, Pi, CodeBuddy, Droid, Qwen Code, Qoder, Antigravity, Copilot CLI, Oh-My-Pi, Hermes, Kimi Code, ZCode, MiniMax Code, TRAE, and WorkBuddy — synchronous PreToolUse decisions, session evidence capture, fail modes, and memory injection.
-updated: 2026-12-24
+updated: 2026-12-31
 ---
 
 # Agent hooks
@@ -140,9 +140,9 @@ install time, so a minimal GUI `PATH` does not need a global `provon`.
 
 ## Session context injection
 
-With the default `--memory-mode inject`, Claude Code, CodeBuddy, Droid, Qwen Code, Qoder, Kimi
-Code, ZCode, MiniMax Code, TRAE, WorkBuddy, and Cursor attach the shared project memory through
-`hookSpecificOutput.additionalContext` on the session-start event (`SessionStart` /
+With the default `--memory-mode inject`, Claude Code, Codex, CodeBuddy, Droid, Qwen Code, Qoder,
+Kimi Code, ZCode, MiniMax Code, TRAE, WorkBuddy, and Cursor attach the shared project memory
+through `hookSpecificOutput.additionalContext` on the session-start event (`SessionStart` /
 `sessionStart`). The same event also delivers the enabled project check rules from
 `GET /checks/context` (independent of memory mode), so the agent can apply the rules that fit its
 current task. The hook fetches each block once and freezes the bounded result for the session:
@@ -153,7 +153,7 @@ provon hook install --memory-mode off       # no memory context
 ```
 
 Injection is best-effort with a 4-second timeout and never affects guarding. Project keys need
-`checks:read` for check rules; the desktop device and task runner keys include it. Codex, OpenCode, Pi,
+`checks:read` for check rules; the desktop device and task runner keys include it. OpenCode, Pi,
 Oh-My-Pi, Antigravity, Copilot CLI, and Hermes have no verified stdout context contract for the
 injected shape; they can call the Memory REST API. Qwen Code and Qoder project hooks require
 approving the project hook configuration or trusting the folder before they run.

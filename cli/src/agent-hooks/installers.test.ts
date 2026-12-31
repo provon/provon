@@ -240,6 +240,56 @@ describe('hook installers', () => {
     );
   });
 
+  it('cleans stale Provon hooks from events the installer no longer writes', () => {
+    const claudeDir = tempDir();
+    const settingsPath = path.join(claudeDir, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        hooks: {
+          UserPromptSubmit: [
+            {
+              matcher: '*',
+              hooks: [
+                {
+                  type: 'command',
+                  command: 'provon hook invoke claude userPromptSubmit',
+                  timeout: 10,
+                },
+                { type: 'command', command: 'other-tool prompt', timeout: 10 },
+              ],
+            },
+          ],
+          PreToolUse: [
+            {
+              matcher: '*',
+              hooks: [
+                {
+                  type: 'command',
+                  command: 'provon hook invoke claude preToolUse',
+                  timeout: 10,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    const installed = installClaudeHooks({ ...options, projectDir: claudeDir }, 'trace');
+    const settings = readJson(installed.settingsPath);
+
+    const promptCommands = (settings.hooks?.UserPromptSubmit ?? []).flatMap((entry) =>
+      (entry.hooks ?? [entry]).map((hook) => hook.command),
+    );
+    expect(promptCommands).toEqual(['other-tool prompt']);
+    const guardCommands = (settings.hooks?.PreToolUse ?? []).flatMap((entry) =>
+      (entry.hooks ?? [entry]).map((hook) => hook.command),
+    );
+    expect(guardCommands.some((command) => command?.includes('provon'))).toBe(true);
+  });
+
   it('does not register per-turn memory hooks in any mode', () => {
     const claudeDir = tempDir();
     const claude = installClaudeHooks(

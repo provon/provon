@@ -1,6 +1,6 @@
 ---
 description: The three-step Workbench onboarding — Workspace, Connect, Rule — and how each maps to the Quickstart and traces.
-updated: 2026-12-24
+updated: 2026-12-31
 ---
 
 # Workbench onboarding
@@ -76,8 +76,8 @@ point and **Open workspace**. Edit, disable, or extend every rule in
 - **Tasks** — each run shows its trajectory and guard matches; hook/DSH runs record every evaluation
   including blocks as spans with the fired rule, and SDK callers receive the decision and ingest the
   matching span.
-- **Checks** — enabled check rules are injected into agent sessions and task prompts; the agent
-  decides which rules fit its task and checks its own work ([CLI](../cli/check.md)). Settled
+- **Checks** — enabled check rules are injected into agent session context; the agent decides
+  which rules fit its task and checks its own work ([CLI](../cli/check.md)). Settled
   conversations can also yield durable [memories](../memory/index.md), injected via
   [injection](../memory/injection.md).
 

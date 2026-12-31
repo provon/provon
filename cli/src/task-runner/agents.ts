@@ -204,14 +204,12 @@ export function dispatchableAgentIds(): string[] {
   return DISPATCHABLE_AGENTS.map((adapter) => adapter.id);
 }
 
-/** Assemble the brief handed to the local agent: context refs, check rules, the prompt, then how to ask the team. */
+/** Assemble the brief handed to the local agent: context refs, source folders, attachments, the prompt, then how to ask the team. */
 export function buildTaskPrompt(input: {
   prompt: string;
   contextRefs: readonly AgentTaskContextRef[];
   sourceFolders?: readonly TaskSourceFolder[];
   attachments?: readonly { path: string; filename: string | null }[];
-  /** Server-rendered project check rules the agent verifies its work against. */
-  checkContext?: string | null;
   questionFilePath?: string | null;
 }): string {
   const parts: string[] = [];
@@ -237,7 +235,6 @@ export function buildTaskPrompt(input: {
       `Images attached to the task thread (open these local files to view them):\n${lines.join('\n')}`,
     );
   }
-  if (input.checkContext?.trim()) parts.push(input.checkContext.trim());
   if (input.prompt.trim()) parts.push(input.prompt);
   if (input.questionFilePath) {
     parts.push(

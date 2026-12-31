@@ -196,13 +196,6 @@ export class RunnerApi {
     });
   }
 
-  /** Enabled project check rules rendered as session context for the agent. */
-  getCheckContext(token: string, projectId: string): Promise<{ context?: string | null }> {
-    return this.request('GET', this.projectPath(projectId, '/checks/context'), token, {
-      signal: AbortSignal.timeout(3_000),
-    });
-  }
-
   async downloadAttachment(
     token: string,
     projectId: string,

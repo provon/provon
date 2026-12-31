@@ -2,9 +2,9 @@
  * Host-specific stdout contract for automatic session-start context injection.
  *
  * A hook can only inject context where the host documents an output channel.
- * Claude Code and Cursor both accept the nested Claude-style
+ * Claude Code, Codex, and Cursor all accept the nested Claude-style
  * `hookSpecificOutput.additionalContext` response. The agent catalog's
- * `memoryContextOutput` capability records which hosts accept it; every other
+ * `sessionContextOutput` capability records which hosts accept it; every other
  * host reads project memory and check rules through the API.
  *
  * This module is pure and side-effect free so each host contract is unit

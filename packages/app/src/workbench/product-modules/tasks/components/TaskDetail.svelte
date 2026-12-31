@@ -269,7 +269,7 @@
       case 'answer':
         return 'Answer the question so the task can continue…';
       case 'continue':
-        return 'Tell the agent what to do next…';
+        return 'Add an optional note, or continue the task…';
       case 'changes':
         return 'Describe what should change, or accept the run above…';
       default:
@@ -674,7 +674,8 @@
   }
 
   async function submitFollowUp(text: string, images: readonly File[] = []): Promise<void> {
-    if ((!text.trim() && images.length === 0) || followUpBusy) return;
+    if ((!text.trim() && images.length === 0 && followUpMode !== 'continue') || followUpBusy)
+      return;
     if (task.open_question) {
       await submitAnswerText(text, images);
       return;
@@ -1364,6 +1365,7 @@
           placeholder={followUpPlaceholder}
           busy={followUpBusy}
           actionLabel={followUpActionLabel}
+          allowEmpty={followUpMode === 'continue'}
           agent={composerAgent}
           runnerName={latestRunner?.device_name ?? ''}
           modelLabel={composerModelLabel ?? ''}

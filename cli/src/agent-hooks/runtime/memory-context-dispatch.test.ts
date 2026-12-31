@@ -3,8 +3,8 @@ import { dispatch } from './dispatch.js';
 
 /**
  * End-to-end glue for the installed session-start context triggers: the exact
- * SessionStart event tokens the Claude/Cursor installers bake into `hook invoke`
- * must fetch project memory and check rules and emit the host
+ * SessionStart event tokens the Claude/Codex/Cursor installers bake into
+ * `hook invoke` must fetch project memory and check rules and emit the host
  * additionalContext contract.
  */
 describe('dispatch session-start context', () => {
@@ -54,6 +54,7 @@ describe('dispatch session-start context', () => {
 
   it.each([
     ['claude', 'sessionStart'],
+    ['codex', 'sessionStart'],
     ['cursor', 'sessionStart'],
   ])(
     'routes %s %s to memory and check context and writes additionalContext',

@@ -1,6 +1,6 @@
 ---
 description: REST reference for reading the agent-facing check context.
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Checks API
@@ -49,8 +49,8 @@ and `rules:write`.
 ```
 
 `context` and `skill` are `null` when no enabled rule has actionable criteria. The same payload is
-available through `provon check context`, MCP `get_check_context`, session-start hooks, the DSH
-plugin, and dispatched task prompts.
+available through `provon check context`, MCP `get_check_context`, session-start hooks, and the DSH
+plugin.
 
 ## Errors
 

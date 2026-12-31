@@ -131,18 +131,6 @@ describe('buildTaskPrompt', () => {
     expect(prompt).toContain('- /tmp/a.png (a.png)');
     expect(prompt.endsWith('\n')).toBe(false);
   });
-
-  it('injects the project check context before the user prompt', () => {
-    const prompt = buildTaskPrompt({
-      prompt: 'Do it',
-      contextRefs: [],
-      checkContext:
-        'Project check rules (apply the rules that fit your current task):\n- Code file naming',
-    });
-    expect(prompt).toContain('Project check rules');
-    expect(prompt.indexOf('Project check rules')).toBeLessThan(prompt.indexOf('Do it'));
-    expect(prompt.endsWith('Do it')).toBe(true);
-  });
 });
 
 describe('session resume', () => {

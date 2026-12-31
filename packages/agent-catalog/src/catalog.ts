@@ -73,8 +73,8 @@ export interface AgentCapabilities {
   readonly hookConfig: 'project' | 'global' | 'plugin';
   /** How installed hook entries are stored: a shared JSON config file or a generated extension file. */
   readonly hookStorage: 'config-file' | 'extension-file' | 'plugin';
-  /** The host carries `hookSpecificOutput.additionalContext` from a hook into the model context. */
-  readonly memoryContextOutput: boolean;
+  /** The host carries `hookSpecificOutput.additionalContext` from a session-start hook into the model context. */
+  readonly sessionContextOutput: boolean;
 }
 
 /** One model choice a runner advertises for a headless agent CLI. */
@@ -166,7 +166,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: {
       models: [
@@ -205,7 +205,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: false,
+      sessionContextOutput: true,
     },
     launch: {
       models: [
@@ -253,7 +253,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['cursor', 'cursor-agent'],
@@ -287,7 +287,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'extension-file',
-      memoryContextOutput: false,
+      sessionContextOutput: false,
     },
     launch: null,
     sources: ['opencode'],
@@ -306,7 +306,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'extension-file',
-      memoryContextOutput: false,
+      sessionContextOutput: false,
     },
     launch: {
       models: [{ id: 'default', label: 'Default', reasoningEfforts: [] }],
@@ -331,7 +331,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['codebuddy'],
@@ -354,7 +354,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['droid'],
@@ -373,7 +373,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['qwen'],
@@ -402,7 +402,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['qoder'],
@@ -436,7 +436,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: true,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: false,
+      sessionContextOutput: false,
     },
     launch: null,
     sources: ['antigravity'],
@@ -468,7 +468,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: false,
+      sessionContextOutput: false,
     },
     launch: null,
     sources: ['copilot'],
@@ -487,7 +487,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'extension-file',
-      memoryContextOutput: false,
+      sessionContextOutput: false,
     },
     launch: null,
     sources: ['omp'],
@@ -506,7 +506,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'global',
       hookStorage: 'config-file',
-      memoryContextOutput: false,
+      sessionContextOutput: false,
     },
     launch: null,
     sources: ['hermes'],
@@ -537,7 +537,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'global',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['kimi'],
@@ -562,7 +562,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['zcode'],
@@ -587,7 +587,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['minimax'],
@@ -614,7 +614,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['trae'],
@@ -645,7 +645,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'project',
       hookStorage: 'config-file',
-      memoryContextOutput: true,
+      sessionContextOutput: true,
     },
     launch: null,
     sources: ['workbuddy'],
@@ -675,7 +675,7 @@ export const AGENT_CATALOG = [
       explicitAllowReply: false,
       hookConfig: 'plugin',
       hookStorage: 'plugin',
-      memoryContextOutput: false,
+      sessionContextOutput: false,
     },
     launch: {
       models: [{ id: 'default', label: 'Default', reasoningEfforts: [] }],
