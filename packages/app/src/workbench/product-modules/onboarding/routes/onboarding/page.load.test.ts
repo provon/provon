@@ -26,12 +26,12 @@ function invokeLoad(
 }
 
 const rulesDocument = {
-  guardrails: {
+  enforce: {
     settings: { mode: 'enforce' },
     rules: [],
   },
-  check: { rules: [] },
-  memory: { rules: [] },
+  guide: { rules: [] },
+  learn: { rules: [] },
 };
 
 function workspaceFetch(rules: unknown = rulesDocument) {
@@ -91,7 +91,7 @@ describe('onboarding rule stage route data', () => {
     };
 
     expect(data.stage).toBe('rule');
-    expect(data.initialGuardrails).toEqual(rulesDocument.guardrails);
+    expect(data.initialGuardrails).toEqual(rulesDocument.enforce);
     expect(data.initialLoadError).toBeNull();
     expect(calls.some((url) => url.includes('/projects/project_1/rules'))).toBe(true);
   });

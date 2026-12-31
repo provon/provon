@@ -22,14 +22,13 @@ import type {
  */
 
 /**
- * Family/owner label for the guardrails rule family in the unified Rules
- * store. This names the product capability (Guardrails); the synchronous
- * request-path mechanism that executes these rules is the guardrail gate,
- * whose capability binding is {@link GUARDRAILS_BINDING_ID}.
+ * Family label for the Enforce rule family in the unified Rules store. The
+ * guardrails capability is the synchronous enforcement layer: its binding is
+ * the on-path enforcement gate, {@link ENFORCE_BINDING_ID}.
  */
-export const GUARDRAILS_OWNER = 'guardrails';
-/** Capability binding of the synchronous guardrail gate (the on-path PEP). */
-export const GUARDRAILS_BINDING_ID = 'guardrail-gate';
+export const ENFORCE_OWNER = 'enforce';
+/** Capability binding of the synchronous enforcement gate (the on-path PEP). */
+export const ENFORCE_BINDING_ID = 'enforce-gate';
 const CHECK_RECORD_TARGET = 'check_record';
 
 const FAILURE_DECISIONS: readonly GuardrailFailureDecision[] = ['allow', 'deny', 'ask'];

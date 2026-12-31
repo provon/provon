@@ -1,8 +1,8 @@
 import { toast } from 'svelte-sonner';
 import { apiClient } from '$lib/api/browser-client';
-import { patchRule, type CheckRulePatch } from '$lib/api/rules';
+import { patchRule, type GuideRulePatch } from '$lib/api/rules';
 import { defaultCheckRuleConfiguration, type CheckRule } from '@provon/checks/rules/definitions';
-import { isCheckAdded } from '../rule-roster';
+import { isGuideAdded } from '../rule-roster';
 import { cleanRuleSave, RULE_SAVED_FLASH_MS, type RuleSaveState } from '../rule-save-state';
 import {
   createRuleEditor,
@@ -15,11 +15,11 @@ import {
 } from './rule-config-draft';
 
 /**
- * Owns the check rules' draft editors, serialized saves, and add/remove roster
- * membership. The Rules panel renders the shared RuleCard around a
- * CheckRuleEditor per built-in check rule.
+ * Owns the Guide family's draft editors, serialized saves, and add/remove
+ * roster membership. The Rules panel renders the shared RuleCard around a
+ * GuideRuleEditor per built-in guide rule.
  */
-export function createCheckController(projectId: string, initialRules: CheckRule[]) {
+export function createGuideController(projectId: string, initialRules: CheckRule[]) {
   let savedRules = $state<CheckRule[]>(initialRules);
   const editors = $state<Record<string, RuleEditorState>>(createRuleEditors(initialRules));
   let savingRuleIds = $state<Set<string>>(new Set());
@@ -29,7 +29,7 @@ export function createCheckController(projectId: string, initialRules: CheckRule
   const savedFlashTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   let addedIds = $state<Set<string>>(
-    new Set(initialRules.filter(isCheckAdded).map((rule) => rule.id)),
+    new Set(initialRules.filter(isGuideAdded).map((rule) => rule.id)),
   );
 
   const enabledCount = $derived(savedRules.filter((rule) => rule.status === 'enabled').length);
@@ -126,7 +126,7 @@ export function createCheckController(projectId: string, initialRules: CheckRule
       try {
         const statusChanged = editor.enabled !== (rule.status === 'enabled');
         const configurationChanged = isRuleConfigDraftDirty(rule, editor.draft);
-        const patch: CheckRulePatch = {};
+        const patch: GuideRulePatch = {};
         if (statusChanged) patch.status = editor.enabled ? 'enabled' : 'disabled';
         if (configurationChanged) patch.configuration = draftToConfiguration(rule, editor.draft);
 
@@ -249,4 +249,4 @@ export function createCheckController(projectId: string, initialRules: CheckRule
   };
 }
 
-export type CheckController = ReturnType<typeof createCheckController>;
+export type GuideController = ReturnType<typeof createGuideController>;

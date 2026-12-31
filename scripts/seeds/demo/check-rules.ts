@@ -6,8 +6,8 @@ import {
 } from '@provon/checks/rules/definitions';
 import {
   checkRuleToCanonical,
-  CHECKS_BINDING_ID,
-  CHECKS_OWNER,
+  GUIDE_BINDING_ID,
+  GUIDE_OWNER,
 } from '@provon/checks/rules/projection';
 import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
 import type { MetaDb } from '@provon/meta-store/db/meta-db';
@@ -29,8 +29,8 @@ export async function seedCheckRules(db: MetaDb, projectId: string): Promise<num
       configuration: definition.defaultConfiguration,
     });
     return {
-      owner: CHECKS_OWNER,
-      bindingId: CHECKS_BINDING_ID,
+      owner: GUIDE_OWNER,
+      bindingId: GUIDE_BINDING_ID,
       rule,
       revision: 1,
       createdAt: now,

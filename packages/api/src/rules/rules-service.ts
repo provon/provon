@@ -3,53 +3,53 @@ import { assertGuardrailPluginAction } from '@provon/guardrails/catalog';
 import { normalizeGuardrailConfig } from '@provon/guardrails/config';
 import {
   canonicalToGuardrailRule,
-  GUARDRAILS_OWNER,
+  ENFORCE_OWNER,
   familySettingsToGuardrailConfig,
   guardrailConfigToFamilySettings,
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
 import type { CheckRule } from '@provon/checks/rules/definitions';
-import { CHECKS_OWNER } from '@provon/checks/rules/projection';
-import { projectBuiltinCheckRule } from './check-rule-store-adapter.js';
-import { canonicalToMemoryRule, MEMORY_OWNER } from '@provon/memory/projection';
+import { GUIDE_OWNER } from '@provon/checks/rules/projection';
+import { projectBuiltinGuideRule } from './guide-rule-store-adapter.js';
+import { canonicalToMemoryRule, LEARN_OWNER } from '@provon/memory/projection';
 import type { MemoryRule, MemoryRuleConfiguration } from '@provon/memory';
 import { buildBuiltinRuleSet, provisionProjectRules } from './builtin-rules.js';
 import {
-  applyCheckPatch,
-  applyGuardrailPatch,
-  applyMemoryPatch,
+  applyEnforceRulePatch,
+  applyGuideRulePatch,
+  applyLearnRulePatch,
   assertCanonicalRule as assertCanonicalValid,
   ruleFamilyHandler,
 } from './rule-family-handlers.js';
 
 export interface RulesDocument {
-  guardrails: {
+  enforce: {
     settings: GuardrailConfig;
     rules: GuardrailRule[];
   };
-  checks: {
+  guide: {
     rules: CheckRule[];
   };
-  memory: {
+  learn: {
     rules: MemoryRule[];
   };
 }
 
-export interface GuardrailRulePatch {
+export interface EnforceRulePatch {
   enabled?: boolean;
   priority?: number | null;
   config?: Record<string, unknown>;
   expectedRevision?: number;
 }
 
-export interface CheckRulePatch {
+export interface GuideRulePatch {
   status?: 'enabled' | 'disabled';
   configuration?: Record<string, unknown>;
   expectedRevision?: number;
 }
 
-export interface MemoryRulePatch {
+export interface LearnRulePatch {
   status?: 'enabled' | 'disabled';
   configuration?: Partial<MemoryRuleConfiguration>;
   expectedRevision?: number;
@@ -58,27 +58,27 @@ export interface MemoryRulePatch {
 export class RulesService {
   constructor(private readonly store: RuleStore) {}
 
-  /** Provisions built-ins on first open and returns both family views. */
+  /** Provisions built-ins on first open and returns the three family views. */
   async getDocument(projectId: string): Promise<RulesDocument> {
     await provisionProjectRules(this.store, projectId);
-    const [guardrails, checks, memory, family] = await Promise.all([
-      this.store.listRules(projectId, { owner: GUARDRAILS_OWNER }),
-      this.store.listRules(projectId, { owner: CHECKS_OWNER }),
-      this.store.listRules(projectId, { owner: MEMORY_OWNER }),
-      this.store.getFamilySettings(projectId, GUARDRAILS_OWNER),
+    const [enforce, guide, learn, family] = await Promise.all([
+      this.store.listRules(projectId, { owner: ENFORCE_OWNER }),
+      this.store.listRules(projectId, { owner: GUIDE_OWNER }),
+      this.store.listRules(projectId, { owner: LEARN_OWNER }),
+      this.store.getFamilySettings(projectId, ENFORCE_OWNER),
     ]);
     return {
-      guardrails: {
+      enforce: {
         settings: family
           ? familySettingsToGuardrailConfig(family)
           : familySettingsToGuardrailConfig({}),
-        rules: guardrails.map((entry) => canonicalToGuardrailRule(entry.rule)),
+        rules: enforce.map((entry) => canonicalToGuardrailRule(entry.rule)),
       },
-      checks: {
-        rules: checks.map(projectBuiltinCheckRule).filter((rule) => rule !== null),
+      guide: {
+        rules: guide.map(projectBuiltinGuideRule).filter((rule) => rule !== null),
       },
-      memory: {
-        rules: memory.map((entry) => canonicalToMemoryRule(entry.rule)),
+      learn: {
+        rules: learn.map((entry) => canonicalToMemoryRule(entry.rule)),
       },
     };
   }
@@ -108,38 +108,35 @@ export class RulesService {
     return handler.applyPatch(this.store, projectId, ruleId, patch);
   }
 
-  async patchGuardrailRule(
+  async patchEnforceRule(
     projectId: string,
     ruleId: string,
-    patch: GuardrailRulePatch,
+    patch: EnforceRulePatch,
   ): Promise<{ revision: number; rule: GuardrailRule } | null> {
-    return applyGuardrailPatch(this.store, projectId, ruleId, patch);
+    return applyEnforceRulePatch(this.store, projectId, ruleId, patch);
   }
 
-  async patchCheckRule(
+  async patchGuideRule(
     projectId: string,
     ruleId: string,
-    patch: CheckRulePatch,
+    patch: GuideRulePatch,
   ): Promise<{ revision: number; rule: CheckRule } | null> {
-    return applyCheckPatch(this.store, projectId, ruleId, patch);
+    return applyGuideRulePatch(this.store, projectId, ruleId, patch);
   }
 
-  async patchMemoryRule(
+  async patchLearnRule(
     projectId: string,
     ruleId: string,
-    patch: MemoryRulePatch,
+    patch: LearnRulePatch,
   ): Promise<{ revision: number; rule: MemoryRule } | null> {
-    return applyMemoryPatch(this.store, projectId, ruleId, patch);
+    return applyLearnRulePatch(this.store, projectId, ruleId, patch);
   }
 
-  async putGuardrailsSettings(
-    projectId: string,
-    config: GuardrailConfig,
-  ): Promise<GuardrailConfig> {
+  async putEnforceSettings(projectId: string, config: GuardrailConfig): Promise<GuardrailConfig> {
     const normalized = normalizeGuardrailConfig(config);
     await this.store.putFamilySettings(
       projectId,
-      GUARDRAILS_OWNER,
+      ENFORCE_OWNER,
       guardrailConfigToFamilySettings(normalized),
     );
     return normalized;
@@ -151,15 +148,15 @@ export class RulesService {
    * rules absent from the submitted profile are disabled rather than deleted
    * (the runtime effect matches dropping the old config_json plugin entry).
    */
-  async replaceGuardrailsProfile(
+  async replaceEnforceProfile(
     projectId: string,
     profile: { settings: GuardrailConfig; rules: readonly GuardrailRule[] },
   ): Promise<RulesDocument> {
     await provisionProjectRules(this.store, projectId);
-    await this.putGuardrailsSettings(projectId, profile.settings);
+    await this.putEnforceSettings(projectId, profile.settings);
 
     const incomingById = new Map(profile.rules.map((rule) => [rule.id, rule]));
-    const storedRules = await this.store.listRules(projectId, { owner: GUARDRAILS_OWNER });
+    const storedRules = await this.store.listRules(projectId, { owner: ENFORCE_OWNER });
     for (const entry of storedRules) {
       const current = canonicalToGuardrailRule(entry.rule);
       const next = incomingById.get(current.id);

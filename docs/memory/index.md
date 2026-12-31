@@ -85,7 +85,7 @@ alike — so secrets are never stored as memory.
 ## Where memories come from and go
 
 <CardGrid columns="3">
-  <Card title="Configure extraction" icon="shield-check" href="./rules.md" desc="One Memory policy under Settings → Rules → Memory: focus points plus an optional extraction model."/>
+  <Card title="Configure extraction" icon="shield-check" href="./rules.md" desc="One Learn rule under Settings → Rules → Learn: focus points plus an optional extraction model."/>
   <Card title="Curate the library" icon="book-open" href="../api/memories.md" desc="Review, add, edit, archive and delete memories in Workbench or via the REST API."/>
   <Card title="Inject into agents" icon="terminal" href="./injection.md" desc="Session-start context from the shared store for DSH and session-start hooks."/>
 </CardGrid>

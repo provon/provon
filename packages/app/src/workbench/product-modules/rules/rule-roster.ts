@@ -23,17 +23,18 @@ import {
 import { type MemoryRule } from '@provon/memory';
 
 /**
- * One roster across all rule families. The Rules section renders every rule as a
- * row in this single list; family-specific editors stay behind each row.
+ * The three rule families name the guarantee the platform provides: Enforce
+ * runs synchronously on the request/tool path, Guide is delivered to agents
+ * as context, and Learn extracts project memory after conversations settle.
  */
-export type RuleFamily = 'guardrails' | 'checks' | 'memory';
+export type RuleFamily = 'enforce' | 'guide' | 'learn';
 
 /**
  * The one visual code for a rule family, rendered on every card's main tile
  * and on the filter tabs. Individual rules do not carry their own glyph on
  * the Rules section; the tile tint still encodes the rule's current action.
- * The product-wide vocabulary is shield for guardrails, scan for
- * checks, and brain for memory extraction.
+ * The product-wide vocabulary is shield for enforce, scan for guide, and
+ * brain for learn.
  */
 export type RuleFamilyIconComponent = Component<{
   class?: string;
@@ -41,16 +42,16 @@ export type RuleFamilyIconComponent = Component<{
 }>;
 
 export const RULE_FAMILY_ICONS: Record<RuleFamily, RuleFamilyIconComponent> = {
-  guardrails: ShieldCheck,
-  checks: ScanSearch,
-  memory: Brain,
+  enforce: ShieldCheck,
+  guide: ScanSearch,
+  learn: Brain,
 };
 
 /** Accessible name for the family tile; sighted users read the glyph alone. */
 export const RULE_FAMILY_LABELS: Record<RuleFamily, string> = {
-  guardrails: 'Guardrail rule',
-  checks: 'Check rule',
-  memory: 'Memory rule',
+  enforce: 'Enforce rule',
+  guide: 'Guide rule',
+  learn: 'Learn rule',
 };
 
 export type RuleCategoryId = 'data' | 'tooling' | 'security' | 'quality' | 'memory' | 'budget';
@@ -110,7 +111,7 @@ export const RULE_CATEGORIES: Record<RuleCategoryId, RuleCategory> = {
   },
 };
 
-const CHECK_CATEGORY: Record<CheckRuleKey, RuleCategoryId> = {
+const GUIDE_CATEGORY: Record<CheckRuleKey, RuleCategoryId> = {
   'file-naming': 'tooling',
   'required-files': 'quality',
   'docs-terminology': 'quality',
@@ -119,7 +120,7 @@ const CHECK_CATEGORY: Record<CheckRuleKey, RuleCategoryId> = {
 };
 
 export interface UnifiedRuleEntry {
-  /** Stable across reloads: `guardrails:<wire-id>` / `checks:<wire-id>` / `memory:<wire-id>`. */
+  /** Stable across reloads: `enforce:<wire-id>` / `guide:<wire-id>` / `learn:<wire-id>`. */
   uid: string;
   family: RuleFamily;
   /** Semantic key: GuardrailRuleId, CheckRuleKey, or MemoryRuleKey. */
@@ -169,11 +170,11 @@ function arraysEqual(left: string[], right: string[]): boolean {
 }
 
 /**
- * A guardrail plugin counts as configured when it is enabled or carries a
+ * An enforce-family rule counts as configured when it is enabled or carries a
  * non-default configuration. A disabled rule reset to its shipped defaults is
  * considered "not added" and lives only in the Add Rule catalog.
  */
-export function guardrailConfigIsCustomized(
+export function enforceConfigIsCustomized(
   rule: GuardrailRuleDef,
   config: Record<string, unknown> | undefined,
 ): boolean {
@@ -184,12 +185,9 @@ export function guardrailConfigIsCustomized(
   );
 }
 
-export function isGuardrailAdded(
-  rule: GuardrailRuleDef,
-  record: GuardrailRule | undefined,
-): boolean {
+export function isEnforceAdded(rule: GuardrailRuleDef, record: GuardrailRule | undefined): boolean {
   if (!record) return false;
-  return record.enabled !== false || guardrailConfigIsCustomized(rule, record.config);
+  return record.enabled !== false || enforceConfigIsCustomized(rule, record.config);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -216,50 +214,50 @@ export function jsonDeepEqual(left: unknown, right: unknown): boolean {
   return false;
 }
 
-/** A check family is added when active or carrying non-default configuration. */
-export function isCheckAdded(rule: CheckRule): boolean {
+/** A guide rule is added when active or carrying non-default configuration. */
+export function isGuideAdded(rule: CheckRule): boolean {
   if (rule.status === 'enabled') return true;
   return !jsonDeepEqual(rule.configuration, defaultCheckRuleConfiguration(rule.key));
 }
 
-export function buildGuardrailEntries(rules: readonly GuardrailRule[]): UnifiedRuleEntry[] {
+export function buildEnforceEntries(rules: readonly GuardrailRule[]): UnifiedRuleEntry[] {
   const byId = new Map(rules.map((rule) => [rule.id, rule]));
   return guardrailRules.map((def) => {
     const wireId = guardrailPluginIds[def.rule as GuardrailRuleId];
     const record = byId.get(wireId);
     return {
-      uid: `guardrails:${wireId}`,
-      family: 'guardrails',
+      uid: `enforce:${wireId}`,
+      family: 'enforce',
       key: def.rule,
       id: wireId,
       label: def.label,
       summary: def.summary,
       category: def.group,
-      added: isGuardrailAdded(def, record),
+      added: isEnforceAdded(def, record),
       enabled: record?.enabled === true,
     };
   });
 }
 
-export function buildCheckEntries(rules: readonly CheckRule[]): UnifiedRuleEntry[] {
+export function buildGuideEntries(rules: readonly CheckRule[]): UnifiedRuleEntry[] {
   return rules.map((rule) => ({
-    uid: `checks:${rule.id}`,
-    family: 'checks',
+    uid: `guide:${rule.id}`,
+    family: 'guide',
     key: rule.key,
     id: rule.id,
     label: rule.name,
     summary: rule.description,
-    category: CHECK_CATEGORY[rule.key],
-    added: isCheckAdded(rule),
+    category: GUIDE_CATEGORY[rule.key],
+    added: isGuideAdded(rule),
     enabled: rule.status === 'enabled',
   }));
 }
 
-/** The single memory policy is always present; its enabled flag controls runs. */
-export function buildMemoryEntries(rules: readonly MemoryRule[]): UnifiedRuleEntry[] {
+/** The single learn policy is always present; its enabled flag controls runs. */
+export function buildLearnEntries(rules: readonly MemoryRule[]): UnifiedRuleEntry[] {
   return rules.map((rule) => ({
-    uid: `memory:${rule.id}`,
-    family: 'memory',
+    uid: `learn:${rule.id}`,
+    family: 'learn',
     key: rule.key,
     id: rule.id,
     label: rule.name,
@@ -271,45 +269,30 @@ export function buildMemoryEntries(rules: readonly MemoryRule[]): UnifiedRuleEnt
 }
 
 export function buildRoster(
-  guardrails: readonly GuardrailRule[],
-  checks: readonly CheckRule[],
-  memory: readonly MemoryRule[],
+  enforce: readonly GuardrailRule[],
+  guide: readonly CheckRule[],
+  learn: readonly MemoryRule[],
 ): UnifiedRuleEntry[] {
   return [
-    ...buildGuardrailEntries(guardrails),
-    ...buildCheckEntries(checks),
-    ...buildMemoryEntries(memory),
+    ...buildEnforceEntries(enforce),
+    ...buildGuideEntries(guide),
+    ...buildLearnEntries(learn),
   ];
 }
 
 export type FamilyFilter = 'all' | RuleFamily;
 
-/**
- * User-facing `?family=` query values. The internal family ids follow the
- * domain packages (`guardrails`/`checks`/`memory`); the URL speaks the
- * same product vocabulary (`guardrails`/`checks`/`memories`).
- * The query key stays `family` because the same key names the settings model
- * families. The guardrails value is identical on both layers.
- */
-export type RuleFamilyQueryValue = 'guardrails' | 'checks' | 'memories';
-
-export const RULE_FAMILY_QUERY_VALUE: Record<RuleFamily, RuleFamilyQueryValue> = {
-  guardrails: 'guardrails',
-  checks: 'checks',
-  memory: 'memories',
-};
+/** The `?family=` query value is the family id itself. */
+export type RuleFamilyQueryValue = RuleFamily;
 
 /** Parse the `family` query value; unknown or absent values mean All. */
 export function familyFromQueryValue(value: string | null): FamilyFilter {
-  if (value === RULE_FAMILY_QUERY_VALUE.guardrails) return 'guardrails';
-  if (value === RULE_FAMILY_QUERY_VALUE.checks) return 'checks';
-  if (value === RULE_FAMILY_QUERY_VALUE.memory) return 'memory';
-  return 'all';
+  return value === 'enforce' || value === 'guide' || value === 'learn' ? value : 'all';
 }
 
 /** Serialize the active filter for the URL; All removes the parameter. */
 export function familyToQueryValue(family: FamilyFilter): RuleFamilyQueryValue | null {
-  return family === 'all' ? null : RULE_FAMILY_QUERY_VALUE[family];
+  return family === 'all' ? null : family;
 }
 
 export function entryMatchesQuery(entry: UnifiedRuleEntry, query: string): boolean {
@@ -363,8 +346,8 @@ export function countAddedByFamily(
   entries: readonly UnifiedRuleEntry[],
 ): Record<RuleFamily, number> {
   return {
-    guardrails: entries.filter((entry) => entry.family === 'guardrails' && entry.added).length,
-    checks: entries.filter((entry) => entry.family === 'checks' && entry.added).length,
-    memory: entries.filter((entry) => entry.family === 'memory' && entry.added).length,
+    enforce: entries.filter((entry) => entry.family === 'enforce' && entry.added).length,
+    guide: entries.filter((entry) => entry.family === 'guide' && entry.added).length,
+    learn: entries.filter((entry) => entry.family === 'learn' && entry.added).length,
   };
 }

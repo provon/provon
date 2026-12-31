@@ -4,9 +4,9 @@
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
-  import type { GuardrailRulesController } from './guardrail-rules-controller.svelte';
+  import type { EnforceRulesController } from './enforce-rules-controller.svelte';
 
-  let { c }: { c: GuardrailRulesController } = $props();
+  let { c }: { c: EnforceRulesController } = $props();
 </script>
 
 {#if c.testDialogOpen}

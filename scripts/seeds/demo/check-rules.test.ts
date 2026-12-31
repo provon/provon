@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createClient } from '@libsql/client';
 import { createMetaDb } from '@provon/meta-store/db/meta-db';
 import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
-import { CHECKS_OWNER } from '@provon/checks/rules/projection';
+import { GUIDE_OWNER } from '@provon/checks/rules/projection';
 import { describe, expect, it } from 'vitest';
 import { applyMetaDbMigrations } from '../../../services/node-server/src/platform/libsql/migrations/meta.js';
 import { seedWorkspace } from './meta.js';
@@ -23,7 +23,7 @@ describe('seedCheckRules', () => {
       await seedWorkspace(db, organizationId, projectId);
       await expect(seedCheckRules(db, projectId)).resolves.toBe(5);
 
-      const rules = await new DrizzleRuleStore(db).listRules(projectId, { owner: CHECKS_OWNER });
+      const rules = await new DrizzleRuleStore(db).listRules(projectId, { owner: GUIDE_OWNER });
       expect(rules).toHaveLength(5);
       const terminology = rules.find((entry) => entry.rule.key === 'docs-terminology');
       expect(terminology).toBeDefined();

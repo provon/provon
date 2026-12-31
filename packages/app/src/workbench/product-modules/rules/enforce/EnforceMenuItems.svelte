@@ -7,7 +7,7 @@
   import Copy from '@lucide/svelte/icons/copy';
   import Eye from '@lucide/svelte/icons/eye';
   import Pause from '@lucide/svelte/icons/pause';
-  import type { GuardrailRulesController } from './guardrail-rules-controller.svelte';
+  import type { EnforceRulesController } from './enforce-rules-controller.svelte';
 
   /**
    * The guardrails overflow commands shared by the wide toolbar menu and the
@@ -15,7 +15,7 @@
    * narrow menu, where the labeled chips are folded away. Per-rule testing
    * lives on each card, so there is no global "test all rules" entry.
    */
-  let { c, quickActions = false }: { c: GuardrailRulesController; quickActions?: boolean } = $props();
+  let { c, quickActions = false }: { c: EnforceRulesController; quickActions?: boolean } = $props();
 </script>
 
 {#if quickActions}

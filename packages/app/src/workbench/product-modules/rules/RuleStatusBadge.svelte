@@ -51,8 +51,8 @@
     log: Eye,
     block: Ban,
     transform: Eraser,
-    checking: ScanSearch,
-    learning: Brain,
+    guide: ScanSearch,
+    learn: Brain,
   };
 
   const Icon = $derived(iconOverride ?? (status.key === 'transform' && status.label === 'Limit' ? Wrench : KEY_ICONS[status.key]));

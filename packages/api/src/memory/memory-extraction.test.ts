@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RuleStore, StoredRule } from '@provon/rules';
-import { memoryRuleToCanonical, MEMORY_OWNER, MEMORY_BINDING_ID } from '@provon/memory/projection';
+import { memoryRuleToCanonical, LEARN_OWNER, LEARN_BINDING_ID } from '@provon/memory/projection';
 import { defaultMemoryRuleConfiguration, MEMORY_RULE_KEY } from '@provon/memory';
 import type { ConversationTrajectoryEvidence } from '@provon/observability/conversation/trajectory';
 import { MemoryExtractionExecutor, MemoryModelUnavailableError } from './memory-extraction.js';
@@ -25,8 +25,8 @@ function fakeMemoryStore(): MemoryStore & { rows: MemoryRecord[] } {
 
 function ruleStore(rule: StoredRule['rule']): RuleStore {
   const entry: StoredRule = {
-    owner: MEMORY_OWNER,
-    bindingId: MEMORY_BINDING_ID,
+    owner: LEARN_OWNER,
+    bindingId: LEARN_BINDING_ID,
     rule,
     revision: 1,
     createdAt: 1,

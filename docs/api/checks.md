@@ -13,8 +13,9 @@ Use this API to read the project's agent-facing check context. Paths below are r
 | Project API key   | `checks:read`  |
 | Signed-in session | `project:read` |
 
-The [unified Rules API](./workspace.md#unified-rules) configures check rules with `rules:read`
-and `rules:write`.
+Check rules are the **Guide** family of Rules. The
+[unified Rules API](./workspace.md#unified-rules) configures them with `rules:read` and
+`rules:write`.
 
 ## Route map
 

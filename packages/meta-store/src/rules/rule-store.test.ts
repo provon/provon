@@ -32,8 +32,8 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
 function makeStored(overrides: Partial<StoredRule> = {}): StoredRule {
   const now = 1_700_000_000_000;
   return {
-    owner: 'checks',
-    bindingId: 'checks-agent-context',
+    owner: 'guide',
+    bindingId: 'guide-context',
     rule: makeRule(),
     revision: 1,
     createdAt: now,
@@ -66,7 +66,7 @@ describe('DrizzleRuleStore', () => {
     expect(list[0]?.rule.key).toBe('sample-key');
     expect(list[0]?.rule.adjudication.minConfidence).toBe(0.5);
     expect(await store.getRule(projectA, 'rule-1')).not.toBeNull();
-    expect(await store.getRuleByKey(projectA, 'checks', 'sample-key')).not.toBeNull();
+    expect(await store.getRuleByKey(projectA, 'guide', 'sample-key')).not.toBeNull();
   });
 
   it('seeds more rules than one D1 statement can bind', async () => {
@@ -81,7 +81,7 @@ describe('DrizzleRuleStore', () => {
     await store.ensureRules(projectA, [makeStored()]);
     expect(await store.listRules(projectB)).toEqual([]);
     expect(await store.getRule(projectB, 'rule-1')).toBeNull();
-    expect(await store.getRuleByKey(projectB, 'checks', 'sample-key')).toBeNull();
+    expect(await store.getRuleByKey(projectB, 'guide', 'sample-key')).toBeNull();
   });
 
   it('makes ensureRules idempotent on the natural key and keeps edits', async () => {
@@ -146,13 +146,13 @@ describe('DrizzleRuleStore', () => {
 
   it('filters by owner and enabled', async () => {
     await store.ensureRules(projectA, [
-      makeStored({ owner: 'guardrails', bindingId: 'guardrail-gate' }),
+      makeStored({ owner: 'enforce', bindingId: 'enforce-gate' }),
       makeStored({
-        owner: 'checks',
+        owner: 'guide',
         rule: makeRule({ id: 'rule-2', key: 'diag-2', enabled: false }),
       }),
     ]);
-    expect(await store.listRules(projectA, { owner: 'guardrails' })).toHaveLength(1);
+    expect(await store.listRules(projectA, { owner: 'enforce' })).toHaveLength(1);
     expect(await store.listRules(projectA, { enabled: false })).toHaveLength(1);
     expect(await store.listRules(projectA, { enabled: true })).toHaveLength(1);
   });
@@ -163,23 +163,23 @@ describe('DrizzleRuleStore', () => {
       failurePolicy: 'ask',
       extensions: { parallelChecks: true },
     };
-    expect(await store.getFamilySettings(projectA, 'guardrails')).toBeNull();
-    await store.putFamilySettings(projectA, 'guardrails', settings);
-    expect(await store.getFamilySettings(projectA, 'guardrails')).toEqual(settings);
+    expect(await store.getFamilySettings(projectA, 'enforce')).toBeNull();
+    await store.putFamilySettings(projectA, 'enforce', settings);
+    expect(await store.getFamilySettings(projectA, 'enforce')).toEqual(settings);
 
-    await store.putFamilySettings(projectA, 'guardrails', { globalMode: 'audit' });
-    expect(await store.getFamilySettings(projectA, 'guardrails')).toEqual({
+    await store.putFamilySettings(projectA, 'enforce', { globalMode: 'audit' });
+    expect(await store.getFamilySettings(projectA, 'enforce')).toEqual({
       globalMode: 'audit',
     });
 
     await store.ensureFamilySettings(projectA, {
-      guardrails: settings,
-      checks: { scheduling: { enabled: true } },
+      enforce: settings,
+      guide: { scheduling: { enabled: true } },
     });
     const all = await store.listFamilySettings(projectA);
-    expect(all.checks).toEqual({ scheduling: { enabled: true } });
-    // Existing guardrails document is not overwritten by ensure.
-    expect(all.guardrails).toEqual({ globalMode: 'audit' });
+    expect(all.guide).toEqual({ scheduling: { enabled: true } });
+    // Existing enforce document is not overwritten by ensure.
+    expect(all.enforce).toEqual({ globalMode: 'audit' });
   });
 });
 

@@ -8,7 +8,7 @@ const read = (name: string): string => readFileSync(resolve(here, name), 'utf8')
 
 const catalog = read('../../guardrails/guardrail-rules.ts');
 const config = read('../../guardrails/components/GuardrailRuleConfig.svelte');
-const checkEditor = read('../check/CheckRuleEditor.svelte');
+const guideEditor = read('../guide/GuideRuleEditor.svelte');
 const tagInput = read('./TagInput.svelte');
 
 describe('rule card control case-by-case wiring', () => {
@@ -55,10 +55,10 @@ describe('rule card control case-by-case wiring', () => {
   });
 
   it('replaces the check keyword textarea and decimal inputs with structured controls', () => {
-    expect(checkEditor).toContain('<TagInput');
-    expect(checkEditor).toContain('<Select.Root');
-    expect(checkEditor).not.toContain('<Textarea');
-    expect(checkEditor).not.toContain('<ThresholdSlider');
+    expect(guideEditor).toContain('<TagInput');
+    expect(guideEditor).toContain('<Select.Root');
+    expect(guideEditor).not.toContain('<Textarea');
+    expect(guideEditor).not.toContain('<ThresholdSlider');
   });
 
   it('tag editor commits on Enter and comma and removes on Backspace', () => {

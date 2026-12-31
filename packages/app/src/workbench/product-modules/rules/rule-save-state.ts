@@ -4,7 +4,7 @@
  * The Rules section is a set of independent rule resources, so saving is owned
  * by each card rather than a page-level bar. The phase describes only the
  * persistence axis; it is deliberately separate from the rule's effective
- * posture (Log / Block / Checking) and from field validation.
+ * posture (Log / Block / Guide) and from field validation.
  *
  * - clean:    no pending local edits and no recent confirmation.
  * - dirty:    local edits differ from the last confirmed server state.

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RuleStore, StoredRule } from '@provon/rules';
 import { defaultMemoryRuleConfiguration, MEMORY_RULE_KEY } from '@provon/memory';
-import { memoryRuleToCanonical, MEMORY_OWNER, MEMORY_BINDING_ID } from '@provon/memory/projection';
+import { memoryRuleToCanonical, LEARN_OWNER, LEARN_BINDING_ID } from '@provon/memory/projection';
 import {
   memoryFingerprint,
   type MemoryListFilter,
@@ -114,8 +114,8 @@ function record(overrides: Partial<MemoryRecord> & { id: string; content: string
 
 function ruleStore(configuration = defaultMemoryRuleConfiguration()): RuleStore {
   const entry: StoredRule = {
-    owner: MEMORY_OWNER,
-    bindingId: MEMORY_BINDING_ID,
+    owner: LEARN_OWNER,
+    bindingId: LEARN_BINDING_ID,
     rule: memoryRuleToCanonical({
       id: 'mmrl_memory',
       key: MEMORY_RULE_KEY,

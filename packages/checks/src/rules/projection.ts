@@ -18,8 +18,8 @@ import {
  * `agent`. The concrete check configuration rides the evaluator params.
  */
 
-export const CHECKS_OWNER = 'checks';
-export const CHECKS_BINDING_ID = 'agent-checks';
+export const GUIDE_OWNER = 'guide';
+export const GUIDE_BINDING_ID = 'guide-context';
 const TELEMETRY_TARGET = 'telemetry';
 
 export interface CheckRuleProjection {

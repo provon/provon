@@ -79,17 +79,17 @@ redacted content.
 
 ## Configure
 
-All three rule families live in **Settings → Rules**: **guardrails**,
-**check** ([Checks](../checks/index.md)), and **memory**
-([Memory rules](../memory/rules.md)); choose **Guardrails** to filter them. The section
+All three rule families live in **Settings → Rules**: **Enforce** (guardrails),
+**Guide** ([checks](../checks/index.md)), and **Learn** ([memory rules](../memory/rules.md)).
+Choose **Enforce** to filter them. The section
 covers state, action/params, failure strategy, evidence capture, priorities, templates, profile
 import/export, Test/dry-run, hit stats, and **Observe all** / **Pause all** bulk actions.
 
-| Surface     | Entry                                                                                           |
-| ----------- | ----------------------------------------------------------------------------------------------- |
-| Workbench   | **Settings → Rules → Guardrails**                                                               |
-| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]`, `PUT .../rules/family-settings/guardrails` |
-| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` (same store, profile shape)                |
+| Surface     | Entry                                                                                        |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| Workbench   | **Settings → Rules → Enforce**                                                               |
+| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]`, `PUT .../rules/family-settings/enforce` |
+| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` (same store, profile shape)             |
 
 Contract and revision checks: [Workspace API](../api/workspace.md#unified-rules).
 

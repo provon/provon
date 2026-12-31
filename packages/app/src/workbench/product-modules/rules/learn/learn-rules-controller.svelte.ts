@@ -1,31 +1,31 @@
 import { toast } from 'svelte-sonner';
 import { apiClient } from '$lib/api/browser-client';
-import { patchMemoryRule, type MemoryRule } from '$lib/api/rules';
+import { patchLearnRule, type MemoryRule } from '$lib/api/rules';
 import { cleanRuleSave, RULE_SAVED_FLASH_MS, type RuleSaveState } from '../rule-save-state';
 import {
-  createMemoryRuleDraft,
-  isMemoryDraftDirty,
-  memoryConfigurationFromDraft,
-  normalizeMemoryFocusPoints,
-  validateMemoryDraft,
-  type MemoryRuleDraft,
-} from './memory-rule-draft';
+  createLearnRuleDraft,
+  isLearnDraftDirty,
+  learnConfigurationFromDraft,
+  normalizeLearnFocusPoints,
+  validateLearnDraft,
+  type LearnRuleDraft,
+} from './learn-rule-draft';
 
 const SAVE_DEBOUNCE_MS = 450;
 
 /**
- * Owns the single Memory extraction policy inside the Rules panel:
- * reactive rule state, optimistic enable/disable, and debounced focus/model
- * saves surfaced through the shared per-card RuleSaveState contract.
+ * Owns the single Learn policy inside the Rules panel: reactive rule state,
+ * optimistic enable/disable, and debounced focus/model saves surfaced through
+ * the shared per-card RuleSaveState contract.
  */
-export function createMemoryRulesController(projectId: string, initialRules: MemoryRule[]) {
+export function createLearnRulesController(projectId: string, initialRules: MemoryRule[]) {
   const rules = $state<MemoryRule[]>(initialRules);
   let savingIds = $state<Set<string>>(new Set());
   const rule = $derived(rules[0] ?? null);
 
-  let editor = $state<MemoryRuleDraft>(
+  let editor = $state<LearnRuleDraft>(
     initialRules[0]
-      ? createMemoryRuleDraft(initialRules[0])
+      ? createLearnRuleDraft(initialRules[0])
       : { focusPoints: [], extractionModel: 'auto' },
   );
   const saveState = $state<RuleSaveState>(cleanRuleSave());
@@ -84,12 +84,12 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
   async function persistConfiguration(): Promise<void> {
     const target = rules[0];
     if (!target) return;
-    if (!isMemoryDraftDirty(target, editor)) {
+    if (!isLearnDraftDirty(target, editor)) {
       setSaveState('clean');
       return;
     }
 
-    const validationError = validateMemoryDraft(editor);
+    const validationError = validateLearnDraft(editor);
     if (validationError) {
       setSaveState('error', validationError);
       return;
@@ -98,14 +98,14 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
     setSaveState('saving');
     setSaving(target.id, true);
     try {
-      const result = await patchMemoryRule(apiClient.withProject(projectId), target.id, {
-        configuration: memoryConfigurationFromDraft(editor),
+      const result = await patchLearnRule(apiClient.withProject(projectId), target.id, {
+        configuration: learnConfigurationFromDraft(editor),
       });
       replaceRule(result.rule);
       // Only adopt the server-normalized draft when no newer edit landed while
       // the PATCH was in flight; otherwise keep the newer draft and flush it.
-      if (!isMemoryDraftDirty(result.rule, editor)) {
-        editor = createMemoryRuleDraft(result.rule);
+      if (!isLearnDraftDirty(result.rule, editor)) {
+        editor = createLearnRuleDraft(result.rule);
         flashSaved();
       } else {
         setSaveState('dirty');
@@ -129,7 +129,7 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
   }
 
   function setFocusPoints(tokens: readonly string[]): void {
-    editor.focusPoints = normalizeMemoryFocusPoints(tokens);
+    editor.focusPoints = normalizeLearnFocusPoints(tokens);
     markDirty();
   }
 
@@ -150,7 +150,7 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
       clearTimeout(savedFlashTimer);
       savedFlashTimer = null;
     }
-    editor = createMemoryRuleDraft(target);
+    editor = createLearnRuleDraft(target);
     setSaveState('clean');
   }
 
@@ -166,7 +166,7 @@ export function createMemoryRulesController(projectId: string, initialRules: Mem
     target.status = enabled ? 'enabled' : 'disabled';
     setSaving(target.id, true);
     try {
-      const result = await patchMemoryRule(apiClient.withProject(projectId), target.id, {
+      const result = await patchLearnRule(apiClient.withProject(projectId), target.id, {
         status: enabled ? 'enabled' : 'disabled',
       });
       replaceRule(result.rule);

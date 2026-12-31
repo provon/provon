@@ -148,7 +148,7 @@ Full SDK guides: [TypeScript](../connect/typescript-sdk.md),
 
 ## 3. Add one deterministic rule
 
-In **Settings → Rules → Guardrails**, enable **Custom policy terms** and set:
+In **Settings → Rules → Enforce**, enable **Custom policy terms** and set:
 
 | Field  | Value          |
 | ------ | -------------- |
@@ -180,13 +180,13 @@ runs record a `provon.guard.tool_call` span (or `provon.guard.match` events) wit
 fired, and the stable conversation id groups multi-turn work. For full transcript evidence from
 your own runtime, upload OTLP spans — see [OpenTelemetry](../tracing/opentelemetry.md).
 
-## 6. Deliver check rules and Memory
+## 6. Deliver guide rules and memory
 
-- Enable a [check rule](../checks/rules.md) under **Settings → Rules → Checks**. Enabled rules are
+- Enable a [guide rule](../checks/rules.md) under **Settings → Rules → Guide**. Enabled rules are
   injected into agent session context as context or skill; the agent decides which rules fit its
   current task and checks its own work. `provon check context` prints the same rules.
-- Enable a memory rule under **Settings → Rules → Memory** to extract durable conventions and preferences.
-  Review them in **Memory**, then inject them into future sessions.
+- Enable a learn rule (memory extraction) under **Settings → Rules → Learn** to extract durable
+  conventions and preferences. Review them in **Memory**, then inject them into future sessions.
 
 See [Checks](../checks/index.md) and [Memory](../memory/index.md).
 

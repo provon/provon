@@ -96,10 +96,10 @@ export const load: Load<Record<string, string>, WorkspaceLayoutData> = async ({
 async function loadGuardrailsForProject(
   fetch: LoadEvent['fetch'],
   projectId: string,
-): Promise<{ guardrails: RulesDocument['guardrails'] | null; error: string | null }> {
+): Promise<{ guardrails: RulesDocument['enforce'] | null; error: string | null }> {
   try {
     const document = await getRulesDocument(new ApiClient({ fetch }).withProject(projectId));
-    return { guardrails: document.guardrails, error: null };
+    return { guardrails: document.enforce, error: null };
   } catch {
     return { guardrails: null, error: 'Could not load the current rules configuration.' };
   }

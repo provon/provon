@@ -1,19 +1,19 @@
 import type { RuleFamilySettings, RuleStore, StoredRule } from '@provon/rules';
 import { GUARDRAIL_CATALOG } from '@provon/guardrails/catalog';
 import {
-  GUARDRAILS_BINDING_ID,
-  GUARDRAILS_OWNER,
+  ENFORCE_BINDING_ID,
+  ENFORCE_OWNER,
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
 import { BUILTIN_CHECK_RULES, hashBuiltinCheckRuleId } from '@provon/checks/rules/definitions';
 import {
-  CHECKS_BINDING_ID,
-  CHECKS_OWNER,
+  GUIDE_BINDING_ID,
+  GUIDE_OWNER,
   checkRuleToCanonical,
 } from '@provon/checks/rules/projection';
 import { MEMORY_RULE_DEFINITION, MEMORY_RULE_KEY, hashMemoryRuleId } from '@provon/memory';
-import { MEMORY_BINDING_ID, MEMORY_OWNER, memoryRuleToCanonical } from '@provon/memory/projection';
-import { guardrailSeedFor } from './default-guardrails.js';
+import { LEARN_BINDING_ID, LEARN_OWNER, memoryRuleToCanonical } from '@provon/memory/projection';
+import { enforceSeedFor } from './default-enforce.js';
 
 export interface BuiltinRuleSet {
   rules: StoredRule[];
@@ -32,19 +32,19 @@ function envelope(
 /**
  * Builds the canonical built-in rule set for one project.
  *
- * Most guardrail plugins are seeded disabled with their catalog default
+ * Enforce (guardrails) plugins are seeded disabled with their catalog default
  * action: model-backed or noisy controls stay opt-in. A curated high-precision
  * subset (secret leakage and a catastrophic-command floor) is enabled at block
  * action so an installed guard intercepts irreversible high-impact calls out
- * of the box. Check families seed enabled at their balanced defaults,
- * matching the existing `check_rules` seeding.
+ * of the box. Guide (check) families seed enabled at their balanced defaults.
+ * Learn (memory) ships disabled because extraction incurs model calls.
  */
 export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRuleSet {
-  const guardrailRules: StoredRule[] = GUARDRAIL_CATALOG.map((descriptor) => {
-    const seed = guardrailSeedFor(descriptor.id);
+  const enforceRules: StoredRule[] = GUARDRAIL_CATALOG.map((descriptor) => {
+    const seed = enforceSeedFor(descriptor.id);
     return envelope(
-      GUARDRAILS_OWNER,
-      GUARDRAILS_BINDING_ID,
+      ENFORCE_OWNER,
+      ENFORCE_BINDING_ID,
       guardrailRuleToCanonical({
         id: descriptor.id,
         enabled: seed.enabled,
@@ -54,10 +54,10 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
     );
   });
 
-  const checkRules: StoredRule[] = BUILTIN_CHECK_RULES.map((definition) =>
+  const guideRules: StoredRule[] = BUILTIN_CHECK_RULES.map((definition) =>
     envelope(
-      CHECKS_OWNER,
-      CHECKS_BINDING_ID,
+      GUIDE_OWNER,
+      GUIDE_BINDING_ID,
       checkRuleToCanonical({
         id: hashBuiltinCheckRuleId(projectId, definition.key),
         key: definition.key,
@@ -70,10 +70,10 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
 
   // Memory extraction incurs model calls (screening + extraction), so the
   // single policy ships disabled; a project opts in and configures focus points.
-  const memoryRules: StoredRule[] = [
+  const learnRules: StoredRule[] = [
     envelope(
-      MEMORY_OWNER,
-      MEMORY_BINDING_ID,
+      LEARN_OWNER,
+      LEARN_BINDING_ID,
       memoryRuleToCanonical({
         id: hashMemoryRuleId(projectId, MEMORY_RULE_KEY),
         key: MEMORY_RULE_KEY,
@@ -85,14 +85,13 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
   ];
 
   return {
-    rules: [...guardrailRules, ...checkRules, ...memoryRules],
+    rules: [...enforceRules, ...guideRules, ...learnRules],
     familySettings: {
-      // Project-wide guardrail mode was removed; the posture is owned by each
-      // rule's enabled flag and action. The family record stays as an empty
-      // settings slot for future family-level fields.
-      [GUARDRAILS_OWNER]: {},
-      [CHECKS_OWNER]: {},
-      [MEMORY_OWNER]: {},
+      // Enforce posture is owned by each rule's enabled flag and action. The
+      // family records stay as empty settings slots for future family fields.
+      [ENFORCE_OWNER]: {},
+      [GUIDE_OWNER]: {},
+      [LEARN_OWNER]: {},
     },
   };
 }

@@ -1,6 +1,7 @@
 # memory
 
-Project-scoped durable memory extracted from settled conversations and curated by the team.
+The memory domain backs the **Learn** rule family (`owner: 'learn'`) in the unified Rules store:
+project-scoped durable memory extracted from settled conversations and curated by the team.
 
 ## Owns
 

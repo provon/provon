@@ -177,7 +177,7 @@ Then install the bundle above and restart dsh.
 | No guard decision            | `guardEnabled` off, no `guard:invoke`, or Audit rule          | Use a default key; inspect the governed `execute_tool` span.                                             |
 | Trace missing in Workbench   | Discovery failed or wrong project                             | Set `projectId`; confirm the project key matches the project you open.                                   |
 | Traces stay in spool         | Split API/OTLP domains or revoked key                         | Set `otelOrigin`; check `/provon` invalid-key state.                                                     |
-| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                | Review **Settings → Rules → Guardrails**; use `observe`/`open` while checking.                           |
+| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                | Review **Settings → Rules → Enforce**; use `observe`/`open` while checking.                              |
 | Duplicate decisions/spans    | Retired generated hooks remain                                | Delete the legacy `provon-*-plugin.mjs` files and patch rows described in Migrate; keep only the bundle. |
 | Guard adds latency           | Round-trip exceeds budget                                     | Move Provon closer; keep `guardTimeoutMs` within network budget (≥6000 semantic); or use `observe`.      |
 

@@ -29,15 +29,15 @@
   import RuleCard from './RuleCard.svelte';
   import RuleStatusBadge from './RuleStatusBadge.svelte';
   import AddRuleDialog from './AddRuleDialog.svelte';
-  import { createGuardrailRulesController } from './guardrails/guardrail-rules-controller.svelte';
-  import GuardrailToolbar from './guardrails/GuardrailToolbar.svelte';
-  import GuardrailMenuItems from './guardrails/GuardrailMenuItems.svelte';
-  import GuardrailBulkDialog from './guardrails/GuardrailBulkDialog.svelte';
-  import GuardrailOverlays from './guardrails/GuardrailOverlays.svelte';
-  import { createCheckController } from './check/check-rules-controller.svelte';
-  import CheckRuleEditor from './check/CheckRuleEditor.svelte';
-  import { createMemoryRulesController } from './memory/memory-rules-controller.svelte';
-  import MemoryRuleEditor from './memory/MemoryRuleEditor.svelte';
+  import { createEnforceRulesController } from './enforce/enforce-rules-controller.svelte';
+  import EnforceToolbar from './enforce/EnforceToolbar.svelte';
+  import EnforceMenuItems from './enforce/EnforceMenuItems.svelte';
+  import EnforceBulkDialog from './enforce/EnforceBulkDialog.svelte';
+  import EnforceOverlays from './enforce/EnforceOverlays.svelte';
+  import { createGuideController } from './guide/guide-rules-controller.svelte';
+  import GuideRuleEditor from './guide/GuideRuleEditor.svelte';
+  import { createLearnRulesController } from './learn/learn-rules-controller.svelte';
+  import LearnRuleEditor from './learn/LearnRuleEditor.svelte';
   import type { RulesPanelData } from './rules-panel-data';
 
   let {
@@ -50,12 +50,12 @@
     onFamilyChange: (family: FamilyFilter) => void;
   } = $props();
 
-  const gc = untrack(() =>
-    createGuardrailRulesController({
+  const enforce = untrack(() =>
+    createEnforceRulesController({
       projectId: data.projectId,
       projectSlug: data.projectSlug,
-      settings: data.rulesDocument.guardrails.settings,
-      rules: data.rulesDocument.guardrails.rules,
+      settings: data.rulesDocument.enforce.settings,
+      rules: data.rulesDocument.enforce.rules,
       initialHitStats: data.initialHitStats,
       initialHitsError: data.initialHitsError,
       modelOptions: data.modelOptions,
@@ -63,17 +63,17 @@
     }),
   );
 
-  const dc = untrack(() =>
-    createCheckController(data.projectId, data.rulesDocument.checks.rules),
+  const guide = untrack(() =>
+    createGuideController(data.projectId, data.rulesDocument.guide.rules),
   );
 
-  const mc = untrack(() =>
-    createMemoryRulesController(data.projectId, data.rulesDocument.memory.rules),
+  const learn = untrack(() =>
+    createLearnRulesController(data.projectId, data.rulesDocument.learn.rules),
   );
 
   let query = $state('');
   let addOpen = $state(false);
-  let checkRemoveTarget = $state<CheckRule | null>(null);
+  let guideRemoveTarget = $state<CheckRule | null>(null);
   // Every card mounts collapsed by default; only a rule just added this
   // session opens to reveal its editor. A reload drops this set.
   let justAdded = $state<Set<string>>(new Set());
@@ -83,26 +83,26 @@
   }
 
   const roster = $derived(
-    buildRoster(data.rulesDocument.guardrails.rules, dc.rules, mc.rules),
+    buildRoster(data.rulesDocument.enforce.rules, guide.rules, learn.rules),
   );
 
   function isAdded(entry: UnifiedRuleEntry): boolean {
-    if (entry.family === 'guardrails') {
-      return gc.configuredRules.has(entry.key as GuardrailRuleId);
+    if (entry.family === 'enforce') {
+      return enforce.configuredRules.has(entry.key as GuardrailRuleId);
     }
-    if (entry.family === 'memory') {
-      // The single memory policy is always present.
+    if (entry.family === 'learn') {
+      // The single learn policy is always present.
       return true;
     }
-    return dc.addedIds.has(entry.id);
+    return guide.addedIds.has(entry.id);
   }
 
   const catalogEntries = $derived(roster.map((entry) => ({ ...entry, added: isAdded(entry) })));
 
   const addedCounts = $derived({
-    guardrails: roster.filter((entry) => entry.family === 'guardrails' && isAdded(entry)).length,
-    checks: roster.filter((entry) => entry.family === 'checks' && isAdded(entry)).length,
-    memory: roster.filter((entry) => entry.family === 'memory' && isAdded(entry)).length,
+    enforce: roster.filter((entry) => entry.family === 'enforce' && isAdded(entry)).length,
+    guide: roster.filter((entry) => entry.family === 'guide' && isAdded(entry)).length,
+    learn: roster.filter((entry) => entry.family === 'learn' && isAdded(entry)).length,
   });
 
   const visibleGroups = $derived(
@@ -127,12 +127,12 @@
     {
       value: 'all',
       label: 'All',
-      count: addedCounts.guardrails + addedCounts.checks + addedCounts.memory,
+      count: addedCounts.enforce + addedCounts.guide + addedCounts.learn,
       icon: LayoutGrid,
     },
-    { value: 'guardrails', label: 'Guardrails', count: addedCounts.guardrails, icon: RULE_FAMILY_ICONS.guardrails },
-    { value: 'checks', label: 'Checks', count: addedCounts.checks, icon: RULE_FAMILY_ICONS.checks },
-    { value: 'memory', label: 'Memory', count: addedCounts.memory, icon: RULE_FAMILY_ICONS.memory },
+    { value: 'enforce', label: 'Enforce', count: addedCounts.enforce, icon: RULE_FAMILY_ICONS.enforce },
+    { value: 'guide', label: 'Guide', count: addedCounts.guide, icon: RULE_FAMILY_ICONS.guide },
+    { value: 'learn', label: 'Learn', count: addedCounts.learn, icon: RULE_FAMILY_ICONS.learn },
   ]);
 
   const familyViews = $derived<PresetView[]>(
@@ -145,22 +145,22 @@
   );
 
   function handleSelectEntry(entry: UnifiedRuleEntry): void {
-    if (entry.family === 'guardrails') {
+    if (entry.family === 'enforce') {
       const def = guardrailRules.find((rule) => rule.rule === entry.key);
       if (!def) return;
-      if (!gc.configuredRules.has(def.rule)) {
+      if (!enforce.configuredRules.has(def.rule)) {
         justAdded = new Set(justAdded).add(entry.uid);
-        void gc.addRule(def);
+        void enforce.addRule(def);
       }
-    } else if (entry.family === 'memory') {
-      // The single memory policy is always provisioned; nothing to add.
+    } else if (entry.family === 'learn') {
+      // The single learn policy is always provisioned; nothing to add.
       return;
     } else {
-      const rule = dc.rules.find((item) => item.id === entry.id);
+      const rule = guide.rules.find((item) => item.id === entry.id);
       if (!rule) return;
-      if (!dc.addedIds.has(rule.id)) {
+      if (!guide.addedIds.has(rule.id)) {
         justAdded = new Set(justAdded).add(entry.uid);
-        void dc.addRule(rule);
+        void guide.addRule(rule);
       }
     }
     addOpen = false;
@@ -168,18 +168,18 @@
 
   function handleApplyTemplate(template: GuardrailTemplate): void {
     addOpen = false;
-    void gc.applyTemplate(template);
+    void enforce.applyTemplate(template);
   }
 
   function handleImport(): void {
     addOpen = false;
-    gc.openImport();
+    enforce.openImport();
   }
 
-  function confirmCheckRemove(): void {
-    const target = checkRemoveTarget;
-    checkRemoveTarget = null;
-    if (target) void dc.removeRule(target);
+  function confirmGuideRemove(): void {
+    const target = guideRemoveTarget;
+    guideRemoveTarget = null;
+    if (target) void guide.removeRule(target);
   }
 </script>
 
@@ -197,9 +197,7 @@
           views={familyViews}
           selectedId={family}
           onSelect={(id) =>
-            selectFamily(
-              id === 'guardrails' || id === 'checks' || id === 'memory' ? id : 'all',
-            )
+            selectFamily(id === 'enforce' || id === 'guide' || id === 'learn' ? id : 'all')
           }
           label="Filter rules by type"
         />
@@ -207,11 +205,11 @@
     {/snippet}
 
     {#snippet actions()}
-      <GuardrailToolbar c={gc} />
+      <EnforceToolbar c={enforce} />
     {/snippet}
 
     {#snippet menuItems()}
-      <GuardrailMenuItems c={gc} quickActions />
+      <EnforceMenuItems c={enforce} quickActions />
     {/snippet}
 
     {#snippet primary()}
@@ -226,8 +224,9 @@
     <div class="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-border/70 bg-card/50 p-8">
       <p class="text-body font-medium text-foreground">No rules here yet</p>
       <p class="max-w-md text-label text-muted-foreground">
-        Add guardrails to block or redact risky actions while the agent runs, or checks to
-        deliver project rules to agents as context and skill.
+        Add enforce rules to block or redact risky actions while the agent runs, guide rules to
+        deliver standards to agents as context and skill, or learn rules to extract project
+        memory.
       </p>
       <Button variant="outline" size="sm" onclick={() => (addOpen = true)}>
         <Plus class="size-3.5" />
@@ -244,14 +243,14 @@
           </h2>
           <div class="mt-2 grid gap-2">
             {#each group.entries as entry (entry.uid)}
-              {#if entry.family === 'guardrails'}
+              {#if entry.family === 'enforce'}
                 {@const def = guardrailRules.find((rule) => rule.rule === entry.key)}
-                {@const estate = def ? gc.ruleState[def.rule] : undefined}
-                {@const ehits = def ? gc.ruleHitCount(def.rule) : 0}
-                {@const modelStatus = def ? gc.modelCoverage.byRule[def.rule] : undefined}
+                {@const estate = def ? enforce.ruleState[def.rule] : undefined}
+                {@const ehits = def ? enforce.ruleHitCount(def.rule) : 0}
+                {@const modelStatus = def ? enforce.modelCoverage.byRule[def.rule] : undefined}
                 {@const ruleStatus = def
                   ? deriveRuleStatus({
-                      family: 'guardrails',
+                      family: 'enforce',
                       enabled: estate?.enabled ?? false,
                       action: estate?.action,
                       transformLabel: ruleActionLabel(def, 'transform'),
@@ -260,24 +259,24 @@
                 {#if def && estate && ruleStatus}
                   <RuleCard
                     title={def.label}
-                    family="guardrails"
-                    subtitle={gc.ruleActionDescription(def, estate.action)}
+                    family="enforce"
+                    subtitle={enforce.ruleActionDescription(def, estate.action)}
                     enabled={estate.enabled}
                     switchLabel={`${def.label} enabled`}
-                    saving={gc.saveStates[def.rule]?.phase === 'saving'}
+                    saving={enforce.saveStates[def.rule]?.phase === 'saving'}
                     statusTone={ruleStatus.tone}
                     initialExpanded={justAdded.has(entry.uid)}
-                    bodyId={`guardrail-card-${def.rule}`}
+                    bodyId={`enforce-card-${def.rule}`}
                     onEnabledChange={(checked) => {
                       estate.enabled = checked;
-                      void gc.persistRule(def.rule);
+                      void enforce.persistRule(def.rule);
                     }}
-                    saveState={gc.saveStates[def.rule]}
-                    onRevert={() => gc.revertRule(def.rule)}
-                    onRetry={() => gc.retryRule(def.rule)}
-                    onTest={() => gc.openRuleTest(def)}
+                    saveState={enforce.saveStates[def.rule]}
+                    onRevert={() => enforce.revertRule(def.rule)}
+                    onRetry={() => enforce.retryRule(def.rule)}
+                    onTest={() => enforce.openRuleTest(def)}
                     testLabel={`Test ${def.label}`}
-                    testActive={gc.testDialogOpen && gc.testFocusRule === def.rule}
+                    testActive={enforce.testDialogOpen && enforce.testFocusRule === def.rule}
                   >
                     {#snippet status()}
                       <RuleStatusBadge
@@ -285,12 +284,12 @@
                         value={estate.action}
                         options={estate.enabled ? ruleActionChoices(def) : undefined}
                         onSelect={(value: string) =>
-                          void gc.setRuleAction(def.rule, value as GuardrailAction)
+                          void enforce.setRuleAction(def.rule, value as GuardrailAction)
                         }
                       />
                     {/snippet}
                     {#snippet chips()}
-                      {#if def.rule === 'tool_call_denylist' && gc.hasEmptyToolCallDenylistRule()}
+                      {#if def.rule === 'tool_call_denylist' && enforce.hasEmptyToolCallDenylistRule()}
                         <span
                           class="inline-flex shrink-0 items-center gap-1 text-caption text-warning"
                           title="Add at least one policy rule so this guardrail can match requests."
@@ -298,7 +297,7 @@
                           <CircleAlert class="size-3" />
                           Needs setup
                         </span>
-                      {:else if def.rule === 'semantic' && gc.hasEmptySemanticRule()}
+                      {:else if def.rule === 'semantic' && enforce.hasEmptySemanticRule()}
                         <span
                           class="inline-flex shrink-0 items-center gap-1 text-caption text-warning"
                           title="Write a policy so this guardrail can check traffic."
@@ -306,7 +305,7 @@
                           <CircleAlert class="size-3" />
                           Needs setup
                         </span>
-                      {:else if def.rule === 'word_list' && gc.hasEmptyWordListRule()}
+                      {:else if def.rule === 'word_list' && enforce.hasEmptyWordListRule()}
                         <span
                           class="inline-flex shrink-0 items-center gap-1 text-caption text-warning"
                           title="Add at least one policy term before enabling this rule."
@@ -315,10 +314,10 @@
                           Needs setup
                         </span>
                       {/if}
-                      {#if gc.saveStates[def.rule]?.phase === 'error'}
+                      {#if enforce.saveStates[def.rule]?.phase === 'error'}
                         <span
                           class="inline-flex shrink-0 items-center gap-1 text-caption text-destructive"
-                          title={gc.saveStates[def.rule]?.error ?? 'Could not save changes.'}
+                          title={enforce.saveStates[def.rule]?.error ?? 'Could not save changes.'}
                         >
                           <CircleAlert class="size-3" />
                           Save failed
@@ -345,24 +344,24 @@
                           <span class="truncate">{modelStatus.chipLabel}</span>
                         </span>
                       {/if}
-                      {#if estate.enabled && gc.hitStats && !gc.hitsError && ehits > 0}
+                      {#if estate.enabled && enforce.hitStats && !enforce.hitsError && ehits > 0}
                         <span class="shrink-0">
-                          · {gc.numberFormat.format(ehits)} {ehits === 1 ? 'match' : 'matches'}
+                          · {enforce.numberFormat.format(ehits)} {ehits === 1 ? 'match' : 'matches'}
                         </span>
                       {/if}
                     {/snippet}
                     {#snippet menu()}
                       <DropdownMenu.Item
                         class="cursor-pointer text-label"
-                        disabled={!gc.hitStats || ehits === 0}
-                        onclick={() => gc.openRuleHits(def.rule)}
+                        disabled={!enforce.hitStats || ehits === 0}
+                        onclick={() => enforce.openRuleHits(def.rule)}
                       >
                         View matches
                       </DropdownMenu.Item>
                       <DropdownMenu.Separator />
                       <DropdownMenu.Item
                         class="cursor-pointer text-label text-destructive"
-                        onclick={() => gc.requestRemove(def)}
+                        onclick={() => enforce.requestRemove(def)}
                       >
                         Remove
                       </DropdownMenu.Item>
@@ -371,105 +370,105 @@
                       <GuardrailRuleConfig
                         rule={def}
                         state={estate}
-                        modelOptions={gc.modelOptions}
+                        modelOptions={enforce.modelOptions}
                         denylist={{
-                          drafts: gc.toolCallDenylistRuleDrafts,
-                          add: gc.addToolCallDenylistRule,
-                          remove: gc.removeToolCallDenylistRule,
-                          setOperator: gc.setToolCallDenylistOperator,
+                          drafts: enforce.toolCallDenylistRuleDrafts,
+                          add: enforce.addToolCallDenylistRule,
+                          remove: enforce.removeToolCallDenylistRule,
+                          setOperator: enforce.setToolCallDenylistOperator,
                         }}
                         semantic={{
-                          drafts: gc.semanticPolicyDrafts,
-                          duplicateIds: gc.duplicatePolicyIds,
-                          add: gc.addSemanticPolicy,
-                          remove: gc.removeSemanticPolicy,
+                          drafts: enforce.semanticPolicyDrafts,
+                          duplicateIds: enforce.duplicatePolicyIds,
+                          add: enforce.addSemanticPolicy,
+                          remove: enforce.removeSemanticPolicy,
                         }}
-                        onSave={() => void gc.persistRule(def.rule)}
-                        onDraftInput={() => gc.handleRuleDraftInput(def.rule)}
+                        onSave={() => void enforce.persistRule(def.rule)}
+                        onDraftInput={() => enforce.handleRuleDraftInput(def.rule)}
                       />
                     </div>
                   </RuleCard>
                 {/if}
-              {:else if entry.family === 'memory'}
-                {#if mc.rule}
-                  {@const memoryStatus = deriveRuleStatus({
-                    family: 'memory',
-                    enabled: mc.rule.status === 'enabled',
+              {:else if entry.family === 'learn'}
+                {#if learn.rule}
+                  {@const learnStatus = deriveRuleStatus({
+                    family: 'learn',
+                    enabled: learn.rule.status === 'enabled',
                   })}
                   <RuleCard
-                    title={mc.rule.name}
-                    family="memory"
+                    title={learn.rule.name}
+                    family="learn"
                     subtitle="Learns conventions and preferences from settled conversations"
-                    enabled={mc.rule.status === 'enabled'}
-                    switchLabel={`${mc.rule.name} enabled`}
-                    saving={mc.savingIds.has(mc.rule.id)}
-                    statusTone={memoryStatus.tone}
-                    bodyId={`memory-card-${mc.rule.id}`}
-                    onEnabledChange={(enabled) => void mc.setStatus(enabled)}
-                    saveState={mc.saveState}
-                    onRevert={() => mc.revert()}
-                    onRetry={() => mc.retry()}
+                    enabled={learn.rule.status === 'enabled'}
+                    switchLabel={`${learn.rule.name} enabled`}
+                    saving={learn.savingIds.has(learn.rule.id)}
+                    statusTone={learnStatus.tone}
+                    bodyId={`learn-card-${learn.rule.id}`}
+                    onEnabledChange={(enabled) => void learn.setStatus(enabled)}
+                    saveState={learn.saveState}
+                    onRevert={() => learn.revert()}
+                    onRetry={() => learn.retry()}
                   >
                     {#snippet status()}
-                      <RuleStatusBadge status={memoryStatus} />
+                      <RuleStatusBadge status={learnStatus} />
                     {/snippet}
                     {#snippet chips()}
-                      {#if mc.saveState.phase === 'error'}
+                      {#if learn.saveState.phase === 'error'}
                         <span
                           class="inline-flex shrink-0 items-center gap-1 text-caption text-destructive"
-                          title={mc.saveState.error ?? 'Could not save changes.'}
+                          title={learn.saveState.error ?? 'Could not save changes.'}
                         >
                           <CircleAlert class="size-3" />
                           Save failed
                         </span>
                       {/if}
                     {/snippet}
-                    <MemoryRuleEditor
-                      rule={mc.rule}
-                      draft={mc.editor}
+                    <LearnRuleEditor
+                      rule={learn.rule}
+                      draft={learn.editor}
                       modelOptions={data.memoryModelOptions}
-                      saving={mc.savingIds.has(mc.rule.id)}
-                      onFocusPointsChange={mc.setFocusPoints}
-                      onExtractionModelChange={mc.setExtractionModel}
+                      saving={learn.savingIds.has(learn.rule.id)}
+                      onFocusPointsChange={learn.setFocusPoints}
+                      onExtractionModelChange={learn.setExtractionModel}
                     />
                   </RuleCard>
                 {/if}
               {:else}
-                {@const rule = dc.rules.find((item) => item.id === entry.id)}
-                {@const editor = rule ? dc.editors[rule.id] : undefined}
-                {@const checkStatus = deriveRuleStatus({
-                  family: 'checks',
+                {@const rule = guide.rules.find((item) => item.id === entry.id)}
+                {@const editor = rule ? guide.editors[rule.id] : undefined}
+                {@const guideStatus = deriveRuleStatus({
+                  family: 'guide',
                   enabled: editor?.enabled ?? false,
                 })}
                 {#if rule && editor}
                   <RuleCard
                     title={rule.name}
-                    family="checks"
+                    family="guide"
                     subtitle={rule.description}
                     enabled={editor.enabled}
                     switchLabel={`${editor.enabled ? 'Disable' : 'Enable'} ${rule.name}`}
-                    saving={dc.savingRuleIds.has(rule.id)}
-                    statusTone={checkStatus.tone}
+                    saving={guide.savingRuleIds.has(rule.id)}
+                    statusTone={guideStatus.tone}
                     initialExpanded={justAdded.has(entry.uid)}
-                    bodyId={`check-card-${rule.id}`}
-                    onEnabledChange={(enabled) => dc.handleEnabledChange(rule.id, enabled)}
-                    saveState={dc.saveStates[rule.id]}
-                    onRevert={() => dc.revertRule(rule.id)}
-                    onRetry={() => dc.retryRule()}
+                    bodyId={`guide-card-${rule.id}`}
+                    onEnabledChange={(enabled) => guide.handleEnabledChange(rule.id, enabled)}
+                    saveState={guide.saveStates[rule.id]}
+                    onRevert={() => guide.revertRule(rule.id)}
+                    onRetry={() => guide.retryRule()}
                   >
                     {#snippet status()}
-                      <RuleStatusBadge status={checkStatus} />
+                      <RuleStatusBadge status={guideStatus} />
                     {/snippet}
                     {#snippet chips()}
-                      {#if dc.saveStates[rule.id]?.phase === 'error'}
+                      {#if guide.saveStates[rule.id]?.phase === 'error'}
                         <span
                           class="inline-flex shrink-0 items-center gap-1 text-caption text-destructive"
-                          title={dc.saveStates[rule.id]?.error ?? 'Could not save changes.'}
+                          title={guide.saveStates[rule.id]?.error ?? 'Could not save changes.'}
                         >
                           <CircleAlert class="size-3" />
                           Save failed
                         </span>
-                      {:else if dc.invalidRuleIds.includes(rule.id)}
+                      {:else if guide.invalidRuleIds.includes(rule.id)}
                         <span
                           class="inline-flex shrink-0 items-center gap-1 text-caption text-warning"
                           title="Fix the highlighted fields before this rule can save."
@@ -482,16 +481,16 @@
                     {#snippet menu()}
                       <DropdownMenu.Item
                         class="cursor-pointer text-label text-destructive"
-                        onclick={() => (checkRemoveTarget = rule)}
+                        onclick={() => (guideRemoveTarget = rule)}
                       >
                         Remove
                       </DropdownMenu.Item>
                     {/snippet}
-                    <CheckRuleEditor
+                    <GuideRuleEditor
                       {rule}
                       {editor}
-                      saving={dc.savingRuleIds.has(rule.id)}
-                      onDraftChange={() => dc.handleDraftChange(rule.id)}
+                      saving={guide.savingRuleIds.has(rule.id)}
+                      onDraftChange={() => guide.handleDraftChange(rule.id)}
                     />
                   </RuleCard>
                 {/if}
@@ -511,22 +510,22 @@
   onClose={() => (addOpen = false)}
   onApplyTemplate={handleApplyTemplate}
   onImport={handleImport}
-  applyingTemplate={gc.applyingProfile}
+  applyingTemplate={enforce.applyingProfile}
 />
 
-<GuardrailOverlays c={gc} />
+<EnforceOverlays c={enforce} />
 
-<GuardrailBulkDialog c={gc} />
+<EnforceBulkDialog c={enforce} />
 
 <AlertDialog.Root
-  open={checkRemoveTarget !== null}
+  open={guideRemoveTarget !== null}
   onOpenChange={(open) => {
-    if (!open) checkRemoveTarget = null;
+    if (!open) guideRemoveTarget = null;
   }}
 >
   <AlertDialog.Content class="z-(--z-popover)">
     <AlertDialog.Header>
-      <AlertDialog.Title>Remove “{checkRemoveTarget?.name}”?</AlertDialog.Title>
+      <AlertDialog.Title>Remove “{guideRemoveTarget?.name}”?</AlertDialog.Title>
       <AlertDialog.Description>
         Its configuration will be reset to the shipped defaults and the rule will stop being
         delivered to agents.
@@ -534,7 +533,7 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <Button variant="destructive" onclick={confirmCheckRemove}>Remove</Button>
+      <Button variant="destructive" onclick={confirmGuideRemove}>Remove</Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

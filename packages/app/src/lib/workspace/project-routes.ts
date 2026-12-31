@@ -37,7 +37,7 @@ export const workspaceProjectRoutes = {
    */
   rules: (
     projectId: string,
-    options?: ProjectRouteOptions & { family?: 'guardrails' | 'checks' | 'memories' },
+    options?: ProjectRouteOptions & { family?: 'enforce' | 'guide' | 'learn' },
   ): string =>
     projectSettingsRouteInternal(projectId, 'rules', {
       ...options,
@@ -124,7 +124,7 @@ function mergeFamilySearch(
 
 function mergeRulesFamilySearch(
   search: URLSearchParams | string | undefined,
-  family: 'guardrails' | 'checks' | 'memories' | undefined,
+  family: 'enforce' | 'guide' | 'learn' | undefined,
 ): URLSearchParams | string | undefined {
   if (!family) return search;
   const params = new URLSearchParams();

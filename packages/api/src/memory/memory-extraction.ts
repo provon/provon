@@ -7,9 +7,8 @@ import {
   type MemoryExtractionCandidate,
 } from '@provon/memory';
 import type { OTelSpan } from '@provon/telemetry-schema';
-import { canonicalToMemoryRule } from '@provon/memory/projection';
+import { canonicalToMemoryRule, LEARN_OWNER } from '@provon/memory/projection';
 import type { RuleStore } from '@provon/rules';
-import { MEMORY_OWNER } from '@provon/memory/projection';
 import type { ConversationTrajectoryEvidence } from '@provon/observability/conversation/trajectory';
 import type { MemoryService } from './memory-service.js';
 
@@ -100,7 +99,7 @@ export class MemoryExtractionExecutor {
     };
 
     const stored = await this.opts.ruleStore.listRules(projectId, {
-      owner: MEMORY_OWNER,
+      owner: LEARN_OWNER,
       enabled: true,
     });
     const policyEntry = stored.find((entry) => entry.rule.key === 'memory');

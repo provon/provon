@@ -282,7 +282,7 @@ describe('createProvonClient', () => {
       url.pathname.endsWith('/checks/context')
         ? jsonResponse({ rules: [], context: null, skill: null })
         : jsonResponse({
-            checks: {
+            guide: {
               rules: [
                 {
                   id: 'ckrl_1',

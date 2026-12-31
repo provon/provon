@@ -131,7 +131,7 @@ export interface TraceStatsRow {
   };
 }
 
-/** One check rule from `GET /v1/projects/:projectId/rules` (`checks.rules`). */
+/** One check rule from `GET /v1/projects/:projectId/rules` (`guide.rules`). */
 export interface CheckRuleRow {
   id: string;
   key: string;
@@ -688,9 +688,9 @@ export function createProvonClient(
 
     async listCheckRules() {
       const document = await requestProjectBody<{
-        checks?: { rules?: CheckRuleRow[] };
+        guide?: { rules?: CheckRuleRow[] };
       }>('/rules');
-      return document.checks?.rules ?? [];
+      return document.guide?.rules ?? [];
     },
 
     async getCheckContext() {

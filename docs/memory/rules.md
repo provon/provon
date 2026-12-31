@@ -6,7 +6,7 @@ updated: 2026-12-27
 # Memory rules
 
 Memory extraction answers one question: **what should this project remember?**
-That is configured as a list of **focus points** in **Settings → Rules → Memory**.
+That is configured as a list of **focus points** in **Settings → Rules → Learn**.
 There is a single Memory policy per project.
 
 ## Focus points
@@ -62,7 +62,7 @@ everyone.
 
 ## Configure via API
 
-The memory family is a single rule (`key: "memory"`):
+The learn family is a single rule (`key: "memory"`):
 
 ```bash
 curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/rules/$MEMORY_RULE_ID" \
@@ -78,7 +78,7 @@ curl -X PATCH "$PROVON_API_URL/v1/projects/$PROJECT_ID/rules/$MEMORY_RULE_ID" \
 ```
 
 `GET /v1/projects/:projectId/rules` returns the memory policy under
-`memory.rules`; `POST /v1/projects/:projectId/rules/reset` restores built-in
+`learn.rules`; `POST /v1/projects/:projectId/rules/reset` restores built-in
 defaults.
 
 > [!TIP]

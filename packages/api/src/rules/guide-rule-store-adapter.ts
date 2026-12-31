@@ -8,23 +8,23 @@ import type { CheckRuleStore, UpdateCheckRuleConfigurationInput } from '@provon/
 import {
   canonicalToCheckRule,
   checkRuleToCanonical,
-  CHECKS_OWNER,
+  GUIDE_OWNER,
 } from '@provon/checks/rules/projection';
 import { provisionProjectRules } from './builtin-rules.js';
 
-export function projectBuiltinCheckRule(entry: StoredRule | null): CheckRule | null {
+export function projectBuiltinGuideRule(entry: StoredRule | null): CheckRule | null {
   const key = entry?.rule.key;
-  return entry?.owner === CHECKS_OWNER && key && isCheckRuleKey(key)
+  return entry?.owner === GUIDE_OWNER && key && isCheckRuleKey(key)
     ? canonicalToCheckRule(entry.rule)
     : null;
 }
 
 /**
  * Adapts the unified {@link RuleStore} to the checks-owned
- * {@link CheckRuleStore} port. Check rules live in the single rules table and
- * are projected losslessly.
+ * {@link CheckRuleStore} port that backs the Guide family. Guide rules live in
+ * the single rules table and are projected losslessly.
  */
-export class RuleBackedCheckRuleStore implements CheckRuleStore {
+export class RuleBackedGuideRuleStore implements CheckRuleStore {
   constructor(private readonly rules: RuleStore) {}
 
   async ensureProject(projectId: string): Promise<void> {
@@ -32,8 +32,8 @@ export class RuleBackedCheckRuleStore implements CheckRuleStore {
   }
 
   async listRules(projectId: string): Promise<CheckRule[]> {
-    const stored = await this.rules.listRules(projectId, { owner: CHECKS_OWNER });
-    return stored.map(projectBuiltinCheckRule).filter((rule) => rule !== null);
+    const stored = await this.rules.listRules(projectId, { owner: GUIDE_OWNER });
+    return stored.map(projectBuiltinGuideRule).filter((rule) => rule !== null);
   }
 
   async listEnabledRules(projectId: string): Promise<CheckRule[]> {
@@ -42,7 +42,7 @@ export class RuleBackedCheckRuleStore implements CheckRuleStore {
   }
 
   async getRule(projectId: string, ruleId: string): Promise<CheckRule | null> {
-    return projectBuiltinCheckRule(await this.rules.getRule(projectId, ruleId));
+    return projectBuiltinGuideRule(await this.rules.getRule(projectId, ruleId));
   }
 
   async updateRuleConfiguration(
@@ -62,7 +62,7 @@ export class RuleBackedCheckRuleStore implements CheckRuleStore {
       configuration,
     });
     const updated = await this.rules.updateRule(projectId, ruleId, nextRule);
-    return projectBuiltinCheckRule(updated);
+    return projectBuiltinGuideRule(updated);
   }
 
   async setRuleStatus(
@@ -72,10 +72,10 @@ export class RuleBackedCheckRuleStore implements CheckRuleStore {
   ): Promise<CheckRule | null> {
     await this.ensureProject(projectId);
     const current = await this.rules.getRule(projectId, ruleId);
-    if (!current || !projectBuiltinCheckRule(current)) return null;
+    if (!current || !projectBuiltinGuideRule(current)) return null;
 
     const nextRule = { ...current.rule, enabled: status === 'enabled' };
     const updated = await this.rules.updateRule(projectId, ruleId, nextRule);
-    return projectBuiltinCheckRule(updated);
+    return projectBuiltinGuideRule(updated);
   }
 }

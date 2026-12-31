@@ -73,18 +73,18 @@ rules keep stored config unvalidated until re-enabled.
 
 ## Manage settings
 
-| Surface     | Entry                                                                                                                           |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Workbench   | **Settings → Rules → Guardrails**: action/status, failure strategy, editors, Add Rule, templates, Test, bulk Observe/Pause.     |
-| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]`, `PUT .../rules/family-settings/guardrails` (`rules:read` / `rules:write`). |
-| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` — same unified store, profile shape.                                       |
+| Surface     | Entry                                                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Workbench   | **Settings → Rules → Enforce**: action/status, failure strategy, editors, Add Rule, templates, Test, bulk Observe/Pause.     |
+| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]`, `PUT .../rules/family-settings/enforce` (`rules:read` / `rules:write`). |
+| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` — same unified store, profile shape.                                    |
 
 The profile document holds the rule list plus family settings (parallel checks, evaluation failure
 policy, evidence capture), with no project-wide mode. Replacing the whole profile is the supported
 programmatic path — preserve existing rules. Single-rule `PATCH` needs `expectedRevision`; stale
 revisions return `409 RULE_REVISION_CONFLICT`. Full contract:
-[Workspace API](../api/workspace.md#unified-rules). The same API serves [check](../checks/rules.md)
-and [memory](../memory/rules.md) families.
+[Workspace API](../api/workspace.md#unified-rules). The same API serves the guide
+([check](../checks/rules.md)) and learn ([memory](../memory/rules.md)) families.
 
 ## Validation and evidence
 

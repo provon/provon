@@ -69,14 +69,14 @@ Every new project starts with two deterministic protections enabled — no model
 rules. When both samples are blocked, the step switches to its completion state — **Your guard loop
 is live** (or **Your guardrails are ready** until the first traffic) — with the **Tasks** entry
 point and **Open workspace**. Edit, disable, or extend every rule in
-**Settings → Rules → Guardrails**.
+**Settings → Rules → Enforce**.
 
 ## Guard loop
 
 - **Tasks** — each run shows its trajectory and guard matches; hook/DSH runs record every evaluation
   including blocks as spans with the fired rule, and SDK callers receive the decision and ingest the
   matching span.
-- **Checks** — enabled check rules are injected into agent session context; the agent decides
+- **Guide** — enabled check rules are injected into agent session context; the agent decides
   which rules fit its task and checks its own work ([CLI](../cli/check.md)). Settled
   conversations can also yield durable [memories](../memory/index.md), injected via
   [injection](../memory/injection.md).
@@ -93,14 +93,14 @@ point and **Open workspace**. Edit, disable, or extend every rule in
 
 | Symptom                    | Cause                       | Fix                                                                                                           |
 | -------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Baseline check **allowed** | Rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Settings → Rules → Guardrails**    |
+| Baseline check **allowed** | Rule disabled or set to Log | Enable **Secrets and keys** / **Destructive commands** with **Block** in **Settings → Rules → Enforce**       |
 | No trace after Connect     | Not flushed or wrong key    | Re-run one request; verify key/project — [checklist](./troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
 | Local CLI can't reach app  | `PROVON_API_URL` wrong      | Managed origin with no `/v1`; see [Install](./install.md)                                                     |
 
 ## After onboarding
 
 1. **Tasks** — open a task to inspect its run trajectory and guard matches.
-2. **Settings → Rules → Guardrails** — add model-backed checks or Log-only shadow review.
-3. **Settings → Rules → Checks** — [tune check rules](../checks/rules.md) delivered to agents.
+2. **Settings → Rules → Enforce** — add model-backed guardrails or Log-only shadow review.
+3. **Settings → Rules → Guide** — [tune guide rules](../checks/rules.md) delivered to agents.
 
 Next: the [Quickstart](./quickstart.md) or [Memory](../memory/index.md).

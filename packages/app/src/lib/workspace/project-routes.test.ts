@@ -56,19 +56,22 @@ describe('workspace project routes', () => {
     );
   });
 
-  it('routes Rules inside Project Settings with product-facing family query values', () => {
+  it('routes Rules inside Project Settings with family query values', () => {
     expect(workspaceProjectRoutes.rules('project_1')).toBe('/settings/projects/project_1/rules');
-    expect(workspaceProjectRoutes.rules('project_1', { family: 'checks' })).toBe(
-      '/settings/projects/project_1/rules?family=checks',
+    expect(workspaceProjectRoutes.rules('project_1', { family: 'guide' })).toBe(
+      '/settings/projects/project_1/rules?family=guide',
     );
-    expect(workspaceProjectRoutes.rules('project_1', { family: 'guardrails' })).toBe(
-      '/settings/projects/project_1/rules?family=guardrails',
+    expect(workspaceProjectRoutes.rules('project_1', { family: 'enforce' })).toBe(
+      '/settings/projects/project_1/rules?family=enforce',
+    );
+    expect(workspaceProjectRoutes.rules('project_1', { family: 'learn' })).toBe(
+      '/settings/projects/project_1/rules?family=learn',
     );
     expect(
       workspaceProjectRoutes.rules('project_1', {
         search: 'q=grounding',
-        family: 'checks',
+        family: 'guide',
       }),
-    ).toBe('/settings/projects/project_1/rules?q=grounding&family=checks');
+    ).toBe('/settings/projects/project_1/rules?q=grounding&family=guide');
   });
 });

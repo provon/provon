@@ -56,7 +56,7 @@
   type RuleStageData = {
     stage: 'rule';
     project: WorkspaceProject;
-    initialGuardrails: RulesDocument['guardrails'] | null;
+    initialGuardrails: RulesDocument['enforce'] | null;
     initialLoadError: string | null;
     postProvisionRedirect: string | null;
   };

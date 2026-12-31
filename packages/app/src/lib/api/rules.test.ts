@@ -6,10 +6,10 @@ import {
   getRulesDocument,
   isRulesRevisionConflict,
   listRules,
-  patchMemoryRule,
+  patchLearnRule,
   patchRule,
   resetRules,
-  saveGuardrailSettings,
+  saveEnforceSettings,
 } from './rules';
 
 interface RecordedCall {
@@ -31,11 +31,11 @@ function recorder(body: unknown = {}) {
 }
 
 const document = {
-  guardrails: {
+  enforce: {
     settings: {},
     rules: [{ id: 'provon.guard.pii', enabled: false, config: { action: 'transform' } }],
   },
-  checks: {
+  guide: {
     rules: [
       {
         id: 'ckrl_file_naming',
@@ -55,7 +55,7 @@ const document = {
       },
     ],
   },
-  memory: {
+  learn: {
     rules: [
       {
         id: 'memrl_memory',
@@ -78,9 +78,9 @@ describe('unified rules client', () => {
     const client = new ApiClient({ fetch: fetchImpl }).withProject('p 1');
 
     await expect(getRulesDocument(client)).resolves.toEqual(document);
-    await expect(listRules(client, 'guardrails')).resolves.toEqual(document.guardrails.rules);
-    await expect(listRules(client, 'checks')).resolves.toEqual(document.checks.rules);
-    await expect(listRules(client, 'memory')).resolves.toEqual(document.memory.rules);
+    await expect(listRules(client, 'enforce')).resolves.toEqual(document.enforce.rules);
+    await expect(listRules(client, 'guide')).resolves.toEqual(document.guide.rules);
+    await expect(listRules(client, 'learn')).resolves.toEqual(document.learn.rules);
     await expect(listRules(client)).resolves.toEqual(document);
     expect(calls.map((call) => call.url)).toEqual([
       '/v1/projects/p%201/rules',
@@ -92,12 +92,12 @@ describe('unified rules client', () => {
     expect(calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
-  it('patches a memory rule with status and configuration', async () => {
-    const result = { revision: 4, rule: document.memory.rules[0] };
+  it('patches a learn rule with status and configuration', async () => {
+    const result = { revision: 4, rule: document.learn.rules[0] };
     const { calls, fetchImpl } = recorder(result);
     const client = new ApiClient({ fetch: fetchImpl }).withProject('p1');
 
-    await patchMemoryRule(client, 'memrl_user_preferences', {
+    await patchLearnRule(client, 'memrl_user_preferences', {
       status: 'enabled',
       configuration: { minConfidence: 0.8 },
     });
@@ -109,7 +109,7 @@ describe('unified rules client', () => {
   });
 
   it('gets one rule by encoded full plugin id', async () => {
-    const view = { owner: 'guardrails', revision: 3, rule: document.guardrails.rules[0] };
+    const view = { owner: 'enforce', revision: 3, rule: document.enforce.rules[0] };
     const { calls, fetchImpl } = recorder(view);
     const client = new ApiClient({ fetch: fetchImpl }).withProject('p1');
 
@@ -121,7 +121,7 @@ describe('unified rules client', () => {
   });
 
   it('patches a rule with its native family body and revision', async () => {
-    const result = { revision: 2, rule: document.guardrails.rules[0] };
+    const result = { revision: 2, rule: document.enforce.rules[0] };
     const { calls, fetchImpl } = recorder(result);
     const client = new ApiClient({ fetch: fetchImpl }).withProject('p1');
 
@@ -141,14 +141,14 @@ describe('unified rules client', () => {
     });
   });
 
-  it('saves guardrails family settings and resets the document', async () => {
+  it('saves enforce family settings and resets the document', async () => {
     const settings = { parallelChecks: true };
-    const settingsRecorder = recorder({ owner: 'guardrails', settings });
+    const settingsRecorder = recorder({ owner: 'enforce', settings });
     const settingsClient = new ApiClient({ fetch: settingsRecorder.fetchImpl }).withProject('p1');
-    await saveGuardrailSettings(settingsClient, settings);
+    await saveEnforceSettings(settingsClient, settings);
     expect(settingsRecorder.calls[0]).toMatchObject({
       method: 'PUT',
-      url: '/v1/projects/p1/rules/family-settings/guardrails',
+      url: '/v1/projects/p1/rules/family-settings/enforce',
       body: JSON.stringify(settings),
     });
 

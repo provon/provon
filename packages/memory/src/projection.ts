@@ -15,8 +15,8 @@ import {
  * focus list and optional model ref live on the extractor evaluator params.
  */
 
-export const MEMORY_OWNER = 'memory';
-export const MEMORY_BINDING_ID = 'memory-extraction';
+export const LEARN_OWNER = 'learn';
+export const LEARN_BINDING_ID = 'learn-extraction';
 export const MEMORY_TARGET = 'memory';
 export const MEMORY_OUTPUT_SCHEMA_REF = 'memory-entry-v1';
 const TELEMETRY_TARGET = 'telemetry';

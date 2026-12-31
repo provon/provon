@@ -81,7 +81,7 @@
 
 <SettingsSection
   title="Rules"
-  description="Guardrails, check rules, and memory rules that apply to this project."
+  description="Rules that enforce at runtime, guide agent work, or learn project context."
 >
   {#if state.status === 'loading'}
     <div class="space-y-4" aria-label="Loading rules">

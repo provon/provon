@@ -15,7 +15,7 @@ import {
   type MemoryReconciliationOperation,
   type ParsedMemoryReconciliationOperation,
 } from '@provon/memory';
-import { canonicalToMemoryRule, MEMORY_OWNER } from '@provon/memory/projection';
+import { canonicalToMemoryRule, LEARN_OWNER } from '@provon/memory/projection';
 import type { RuleStore } from '@provon/rules';
 import type { OTelSpan } from '@provon/telemetry-schema';
 import type {
@@ -114,7 +114,7 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
     const result = emptyResult(projectId, apply, windowStartMs, windowEndMs);
 
     const stored = await this.opts.ruleStore.listRules(projectId, {
-      owner: MEMORY_OWNER,
+      owner: LEARN_OWNER,
       enabled: true,
     });
     const policyEntry = stored.find((entry) => entry.rule.key === 'memory');

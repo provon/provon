@@ -20,7 +20,7 @@
     type BaselineRuleId,
   } from './baseline-rules';
 
-  type GuardrailsView = RulesDocument['guardrails'];
+  type GuardrailsView = RulesDocument['enforce'];
 
   const LOAD_ERROR_MESSAGE = 'Could not load the current rules.';
 
@@ -67,7 +67,7 @@
     loadError = null;
     try {
       const document = await getRulesDocument(apiClient.withProject(projectId));
-      guardrails = document.guardrails;
+      guardrails = document.enforce;
       outcomes = null;
       checkError = null;
       onVerifiedChange?.(false);

@@ -1,5 +1,5 @@
 ---
-description: Workspace API reference — organizations, projects, project API keys and usage policies, Gateway model settings, the unified Rules document (guardrails, checks, memory), integrations, and setup routes.
+description: Workspace API reference — organizations, projects, project API keys and usage policies, Gateway model settings, the unified Rules document (enforce, guide, learn), integrations, and setup routes.
 updated: 2026-12-19
 ---
 
@@ -141,7 +141,7 @@ curl -X POST "$PROVON_API_URL/projects/$PROJECT_ID/api-keys" \
 ## Gateway settings
 
 Gateway settings own the Gateway slices: provider keys, model policies, auto-router, and
-observability. Guardrails/checks/memory **Rules** live in the unified Rules store below.
+observability. Enforce/guide/learn **Rules** live in the unified Rules store below.
 Auto Router (`model: "auto"`) is enabled unless a project stores `autoRouter.enabled: false`;
 it is ready to route as soon as at least one chat-capable model is configured.
 
@@ -173,27 +173,33 @@ preview fields `endpoint` (`chat-completions` · `responses` · `messages`), `re
 
 ## Unified Rules
 
-All rule configuration — synchronous enforcement, check rules, and memory extraction — is
-stored in the unified `rules` / `rule_family_settings` tables. Auth: key with `rules:read` /
-`rules:write`, or session with `project:read` / `project:update`.
+All rule configuration is stored in the unified `rules` / `rule_family_settings` tables. The three
+families name the guarantee the platform provides and use the same owner ids in storage, PATCH
+routing, and `GET /rules`:
 
-| Method  | Path                                                       | Purpose                                                                                         |
-| ------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `GET`   | `/v1/projects/:projectId/rules`                            | Full document: `{ guardrails: { settings, rules }, checks: { rules }, memory: { rules } }`      |
-| `GET`   | `/v1/projects/:projectId/rules/:ruleId`                    | One view `{ owner, revision, rule }`                                                            |
-| `PATCH` | `/v1/projects/:projectId/rules/:ruleId`                    | Update one rule; parser selected by stored `owner`                                              |
-| `PUT`   | `/v1/projects/:projectId/rules/family-settings/guardrails` | Replace the guardrails `GuardrailConfig` (failure policy, capture toggles, `parallelChecks`, …) |
-| `POST`  | `/v1/projects/:projectId/rules/reset`                      | Restore every built-in rule and family setting to defaults                                      |
+- `enforce` — synchronous guardrails that allow, deny, ask, or redact on the request/tool path.
+- `guide` — check rules delivered to agents as session context or a skill document.
+- `learn` — memory extraction from settled conversations.
+
+Auth: key with `rules:read` / `rules:write`, or session with `project:read` / `project:update`.
+
+| Method  | Path                                                    | Purpose                                                                                      |
+| ------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `GET`   | `/v1/projects/:projectId/rules`                         | Full document: `{ enforce: { settings, rules }, guide: { rules }, learn: { rules } }`        |
+| `GET`   | `/v1/projects/:projectId/rules/:ruleId`                 | One view `{ owner, revision, rule }`                                                         |
+| `PATCH` | `/v1/projects/:projectId/rules/:ruleId`                 | Update one rule; parser selected by stored `owner`                                           |
+| `PUT`   | `/v1/projects/:projectId/rules/family-settings/enforce` | Replace the enforce `GuardrailConfig` (failure policy, capture toggles, `parallelChecks`, …) |
+| `POST`  | `/v1/projects/:projectId/rules/reset`                   | Restore every built-in rule and family setting to defaults                                   |
 
 `GET /rules` provisions the built-in catalog on first open and returns three partitions:
 
 ```json
 {
-  "guardrails": {
+  "enforce": {
     "settings": { "evidenceCapture": {} },
     "rules": [{ "id": "provon.guard.pii", "enabled": true, "config": {} }]
   },
-  "checks": {
+  "guide": {
     "rules": [
       {
         "id": "ckrl_…",
@@ -203,7 +209,7 @@ stored in the unified `rules` / `rule_family_settings` tables. Auth: key with `r
       }
     ]
   },
-  "memory": { "rules": [{ "id": "memr_…", "status": "enabled", "configuration": {} }] }
+  "learn": { "rules": [{ "id": "memr_…", "status": "enabled", "configuration": {} }] }
 }
 ```
 
@@ -212,11 +218,11 @@ stored in the unified `rules` / `rule_family_settings` tables. Auth: key with `r
 Every PATCH accepts an optional integer `expectedRevision` for optimistic concurrency and returns
 `{ "revision": 4, "rule": { … } }`.
 
-| Owner        | Accepted body fields                                                                       | Notes                                                                         |
-| ------------ | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| `guardrails` | `enabled` (boolean), `priority` (integer or `null`), `config` (object), `expectedRevision` | At least one of the three config fields required                              |
-| `checks`     | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | `configuration` merges over stored config and is normalized                   |
-| `memory`     | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | Memory rule settings; records are managed via the [Memory API](./memories.md) |
+| Owner     | Accepted body fields                                                                       | Notes                                                                         |
+| --------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `enforce` | `enabled` (boolean), `priority` (integer or `null`), `config` (object), `expectedRevision` | At least one of the three config fields required                              |
+| `guide`   | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | `configuration` merges over stored config and is normalized                   |
+| `learn`   | `status` (`enabled`/`disabled`), `configuration` (object), `expectedRevision`              | Memory rule settings; records are managed via the [Memory API](./memories.md) |
 
 Check rule `configuration` carries per-rule fields: `file-naming` (`include`, `exclude`,
 `convention`, `regex`), `required-files` (`files`), `docs-terminology` (`include`, `terms`,
@@ -233,16 +239,16 @@ Memory `configuration` keys:
 An omitted/empty `focusPoints` list restores the recommended starting set rather than disabling
 extraction; disable the rule via `status: disabled` instead.
 
-Memory rules extract durable facts from settled conversations; the extracted records and their
+Learn rules extract durable facts from settled conversations; the extracted records and their
 lifecycle are documented in [Memory API](./memories.md) and [memory rules](../memory/rules.md).
-There is no `family-settings/memory` PUT; memory settings are per-rule PATCH only.
+There is no `family-settings/learn` PUT; learn settings are per-rule PATCH only.
 
 Errors: unknown rule → `404 RULE_NOT_FOUND`; invalid body → `400 INVALID_RULE_REQUEST`; stale
 revision → `409 RULE_REVISION_CONFLICT`; unknown family owner on PUT → `404 UNKNOWN_RULE_FAMILY`.
 
-### Checks routes
+### Guide routes
 
-- `GET .../checks/context` — `checks:read`; renders enabled rules as agent context/skill.
+- `GET .../checks/context` — `checks:read`; renders the enabled guide rules as agent context/skill.
 
 See the [Checks API](./checks.md).
 

@@ -93,8 +93,8 @@ export function createRulesRoutes(options: RulesRoutesOptions): Hono {
     if (body instanceof Response) return body;
 
     try {
-      if (owner === 'guardrails') {
-        const settings = await service.putGuardrailsSettings(ctx.projectId, body as never);
+      if (owner === 'enforce') {
+        const settings = await service.putEnforceSettings(ctx.projectId, body as never);
         return c.json({ owner, settings });
       }
       return jsonErrorResponse(404, 'UNKNOWN_RULE_FAMILY', `Unknown rule family: ${owner}`);

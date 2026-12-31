@@ -5,27 +5,28 @@ import type { Rule } from './rule.js';
 
 /**
  * Test-local composition registry. The real registry is assembled by the
- * composition root; these three bindings mirror the planned executors and are
- * the only place domain ownership labels appear in this package's tests.
+ * composition root; these three bindings mirror the Enforce, Guide, and Learn
+ * families and are the only place ownership labels appear in this package's
+ * tests.
  */
 const capabilities: readonly RuleCapability[] = [
   {
-    bindingId: 'guardrail-gate',
-    owner: 'guardrails',
+    bindingId: 'enforce-gate',
+    owner: 'enforce',
     synchronous: true,
     triggers: ['tool_call_pre', 'model_request_pre', 'model_response_post'],
     actions: [{ verb: 'enforce' }, { verb: 'record', targets: ['telemetry', 'check_record'] }],
   },
   {
-    bindingId: 'checks-agent-context',
-    owner: 'checks',
+    bindingId: 'guide-context',
+    owner: 'guide',
     synchronous: false,
     triggers: ['agent_context'],
     actions: [{ verb: 'record', targets: ['telemetry'] }],
   },
   {
-    bindingId: 'memory-write',
-    owner: 'memory',
+    bindingId: 'learn-extraction',
+    owner: 'learn',
     synchronous: false,
     triggers: ['conversation_settled', 'backfill'],
     actions: [
@@ -78,19 +79,19 @@ function owners(rule: Rule, registry: readonly RuleCapability[] = capabilities):
 }
 
 describe('rule capability resolution', () => {
-  it('binds an on-path enforcement rule to exactly the synchronous owner', () => {
+  it('binds an on-path enforcement rule to exactly the synchronous enforce owner', () => {
     expect(validateRule(guardRule, capabilities).valid).toBe(true);
-    expect(owners(guardRule)).toEqual(['guardrails']);
+    expect(owners(guardRule)).toEqual(['enforce']);
   });
 
-  it('binds an agent-context rule to the check owner only', () => {
+  it('binds an agent-context rule to the guide owner only', () => {
     expect(validateRule(checkRule, capabilities).valid).toBe(true);
-    expect(owners(checkRule)).toEqual(['checks']);
+    expect(owners(checkRule)).toEqual(['guide']);
   });
 
-  it('binds a settled-conversation write rule to the memory owner only', () => {
+  it('binds a settled-conversation write rule to the learn owner only', () => {
     expect(validateRule(memoryRule, capabilities).valid).toBe(true);
-    expect(owners(memoryRule)).toEqual(['memory']);
+    expect(owners(memoryRule)).toEqual(['learn']);
   });
 
   it('rejects skip failure policy on a synchronous binding', () => {

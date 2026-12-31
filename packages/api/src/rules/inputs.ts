@@ -8,7 +8,7 @@ import { isRecord } from '../http/request/payload.js';
  * rejected with 400 instead of being silently coerced.
  */
 
-export interface ParsedCheckRulePatch {
+export interface ParsedGuideRulePatch {
   status?: 'enabled' | 'disabled';
   configuration?: Record<string, unknown>;
   expectedRevision?: number;
@@ -18,11 +18,11 @@ function invalid(message: string): Response {
   return jsonErrorResponse(400, 'INVALID_RULE_REQUEST', message);
 }
 
-/** Validates a PATCH body addressed at a check rule. */
-export function parseCheckRulePatch(body: unknown): ParsedCheckRulePatch | Response {
+/** Validates a PATCH body addressed at a guide rule. */
+export function parseGuideRulePatch(body: unknown): ParsedGuideRulePatch | Response {
   if (!isRecord(body)) return invalid('Request body must be a JSON object.');
 
-  const patch: ParsedCheckRulePatch = {};
+  const patch: ParsedGuideRulePatch = {};
   let provided = false;
 
   if (body['status'] !== undefined) {
@@ -57,17 +57,17 @@ export function parseCheckRulePatch(body: unknown): ParsedCheckRulePatch | Respo
   return patch;
 }
 
-export interface ParsedGuardrailRulePatch {
+export interface ParsedEnforceRulePatch {
   enabled?: boolean;
   priority?: number | null;
   config?: Record<string, unknown>;
   expectedRevision?: number;
 }
 
-/** Validates a PATCH body addressed at a guardrail rule. */
-export function parseGuardrailRulePatch(body: unknown): ParsedGuardrailRulePatch | Response {
+/** Validates a PATCH body addressed at an enforce rule. */
+export function parseEnforceRulePatch(body: unknown): ParsedEnforceRulePatch | Response {
   if (!isRecord(body)) return invalid('Request body must be a JSON object.');
-  const patch: ParsedGuardrailRulePatch = {};
+  const patch: ParsedEnforceRulePatch = {};
 
   if (body['enabled'] !== undefined) {
     if (typeof body['enabled'] !== 'boolean') {
@@ -107,16 +107,16 @@ export function parseGuardrailRulePatch(body: unknown): ParsedGuardrailRulePatch
   return patch;
 }
 
-export interface ParsedMemoryRulePatch {
+export interface ParsedLearnRulePatch {
   status?: 'enabled' | 'disabled';
   configuration?: Record<string, unknown>;
   expectedRevision?: number;
 }
 
-/** Validates a PATCH body addressed at the memory policy. */
-export function parseMemoryRulePatch(body: unknown): ParsedMemoryRulePatch | Response {
+/** Validates a PATCH body addressed at a learn rule. */
+export function parseLearnRulePatch(body: unknown): ParsedLearnRulePatch | Response {
   if (!isRecord(body)) return invalid('Request body must be a JSON object.');
-  const patch: ParsedMemoryRulePatch = {};
+  const patch: ParsedLearnRulePatch = {};
   let provided = false;
 
   if (body['status'] !== undefined) {
@@ -164,15 +164,16 @@ export function parseMemoryRulePatch(body: unknown): ParsedMemoryRulePatch | Res
 }
 
 /**
- * Owner-keyed wire parser registry. The Rules route resolves the stored
- * owner once and dispatches through this map instead of an owner if-chain;
- * registering a new family means adding its parser here and a handler in
+ * Owner-keyed wire parser registry. Owners are the three rule families —
+ * enforce, guide, and learn. The Rules route resolves the stored owner once
+ * and dispatches through this map instead of an owner if-chain; registering a
+ * new family means adding its parser here and a handler in
  * `rule-family-handlers.ts`.
  */
 export const RULE_PATCH_PARSERS = {
-  guardrails: parseGuardrailRulePatch,
-  checks: parseCheckRulePatch,
-  memory: parseMemoryRulePatch,
+  enforce: parseEnforceRulePatch,
+  guide: parseGuideRulePatch,
+  learn: parseLearnRulePatch,
 } as const;
 
 export type RulePatchOwner = keyof typeof RULE_PATCH_PARSERS;
@@ -180,7 +181,7 @@ export type RulePatchOwner = keyof typeof RULE_PATCH_PARSERS;
 export function parseRulePatch(
   owner: string,
   body: unknown,
-): ParsedGuardrailRulePatch | ParsedCheckRulePatch | ParsedMemoryRulePatch | Response {
+): ParsedEnforceRulePatch | ParsedGuideRulePatch | ParsedLearnRulePatch | Response {
   const parse = RULE_PATCH_PARSERS[owner as RulePatchOwner];
   if (!parse) return invalid(`Unsupported rule family: ${owner}.`);
   return parse(body);

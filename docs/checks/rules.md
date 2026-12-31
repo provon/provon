@@ -5,9 +5,10 @@ updated: 2026-12-30
 
 # Check rules
 
-Check rules state what good work looks like. Each rule renders into agent context/skills
-so the agent can decide whether it applies to the current task. Configure rules in **Settings →
-Rules → Checks** or through the [unified Rules API](../api/workspace.md#unified-rules).
+Check rules form the **Guide** family of Rules. They state what good work looks like and each
+rule renders into agent context/skills so the agent can decide whether it applies to the current
+task. Configure rules in **Settings → Rules → Guide** or through the
+[unified Rules API](../api/workspace.md#unified-rules).
 
 ## Built-in rules
 

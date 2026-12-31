@@ -46,7 +46,7 @@ block.
   </Step>
 </Steps>
 
-Open **Settings → Rules → Guardrails** and use a rule's **Test** button.
+Open **Settings → Rules → Enforce** and use a rule's **Test** button.
 
 ## Trace evidence
 

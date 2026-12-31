@@ -32,7 +32,7 @@ read-back: [Tracing CLI](../cli/traces.md) · [Trace read API](../api/traces.md)
 | Dashboard query widget (spans, conversations) | Sessions filtered by the widget's dimensions, metric semantics, and time range                                                      |
 | Dashboard **Search** widget                   | Sessions for the chosen search scope                                                                                                |
 | Dashboard system map → Traces                 | Sessions for the project                                                                                                            |
-| **Settings → Rules → Guardrails** rule hits   | Sessions filtered by that rule                                                                                                      |
+| **Settings → Rules → Enforce** rule hits      | Sessions filtered by that rule                                                                                                      |
 | **Memory** citation                           | Trace view anchored at the cited conversation                                                                                       |
 
 ## Sessions

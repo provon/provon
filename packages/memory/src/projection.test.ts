@@ -3,16 +3,16 @@ import { validateRule } from '@provon/rules';
 import {
   canonicalToMemoryRule,
   memoryRuleToCanonical,
-  MEMORY_BINDING_ID,
-  MEMORY_OWNER,
+  LEARN_BINDING_ID,
+  LEARN_OWNER,
   MEMORY_TARGET,
 } from './projection.js';
 import { defaultMemoryRuleConfiguration, MEMORY_RULE_KEY } from './memory-rule.js';
 import type { RuleCapability } from '@provon/rules';
 
 const memoryCapability: RuleCapability = {
-  bindingId: MEMORY_BINDING_ID,
-  owner: MEMORY_OWNER,
+  bindingId: LEARN_BINDING_ID,
+  owner: LEARN_OWNER,
   synchronous: false,
   triggers: ['conversation_settled', 'backfill'],
   actions: [

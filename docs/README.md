@@ -48,9 +48,9 @@ They differ only in where the decision is enforced.
 - **Tasks** — [dispatch and review work](./tasks/index.md) ·
   [open the inbox for tasks that need attention](./tasks/index.md#inbox)
 - **Rules** — one unified surface in **Settings → Rules** with three families:
-  [Guardrails](./guardrails/index.md) (synchronous actions),
-  [Checks](./checks/index.md) (project rules delivered to agents as context and skill), and
-  [Memory](./memory/index.md) (what the project remembers).
+  **Enforce** ([guardrails](./guardrails/index.md) that act synchronously),
+  **Guide** ([check rules](./checks/index.md) delivered to agents as context and skill), and
+  **Learn** ([memory](./memory/index.md) extracted from settled conversations).
 - **Guardrails** — [overview](./guardrails/index.md) · [rule catalog](./guardrails/rules.md) ·
   [sensitive data](./guardrails/sensitive-data.md) · [prompt safety](./guardrails/prompt-safety.md) ·
   [tool governance](./guardrails/tool-governance.md) ·

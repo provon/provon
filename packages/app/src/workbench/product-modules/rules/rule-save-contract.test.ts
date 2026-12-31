@@ -9,8 +9,8 @@ const read = (name: string): string => readFileSync(resolve(here, name), 'utf8')
 const panel = read('./RulesPanel.svelte');
 const ruleCard = read('./RuleCard.svelte');
 const saveFoot = read('./RuleSaveFoot.svelte');
-const checkController = read('./check/check-rules-controller.svelte.ts');
-const guardrailController = read('./guardrails/guardrail-rules-controller.svelte.ts');
+const guideController = read('./guide/guide-rules-controller.svelte.ts');
+const enforceController = read('./enforce/enforce-rules-controller.svelte.ts');
 
 describe('unified per-card save contract', () => {
   it('renders one shared save foot from RuleCard', () => {
@@ -22,23 +22,23 @@ describe('unified per-card save contract', () => {
     expect(saveFoot).toContain('Revert');
   });
 
-  it('wires both rule families to per-card save state', () => {
-    expect(panel).toContain('saveState={gc.saveStates[def.rule]}');
-    expect(panel).toContain('saveState={dc.saveStates[rule.id]}');
-    expect(panel).toContain('onRevert={() => gc.revertRule(def.rule)}');
-    expect(panel).toContain('onRevert={() => dc.revertRule(rule.id)}');
-    expect(checkController).toContain('revertRule');
-    expect(guardrailController).toContain('revertRule');
-    expect(checkController).toContain('saveStates');
-    expect(guardrailController).toContain('saveStates');
+  it('wires the enforce and guide families to per-card save state', () => {
+    expect(panel).toContain('saveState={enforce.saveStates[def.rule]}');
+    expect(panel).toContain('saveState={guide.saveStates[rule.id]}');
+    expect(panel).toContain('onRevert={() => enforce.revertRule(def.rule)}');
+    expect(panel).toContain('onRevert={() => guide.revertRule(rule.id)}');
+    expect(guideController).toContain('revertRule');
+    expect(enforceController).toContain('revertRule');
+    expect(guideController).toContain('saveStates');
+    expect(enforceController).toContain('saveStates');
   });
 
   it('removes the legacy page-level save bar and global revert', () => {
     expect(panel).not.toContain('All changes saved');
     expect(panel).not.toContain('Revert changes');
     expect(panel).not.toContain('revertChanges');
-    expect(panel).not.toContain('dc.savePhase');
-    expect(checkController).not.toContain('revertChanges');
-    expect(checkController).not.toContain('savePhase');
+    expect(panel).not.toContain('guide.savePhase');
+    expect(guideController).not.toContain('revertChanges');
+    expect(guideController).not.toContain('savePhase');
   });
 });

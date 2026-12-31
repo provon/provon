@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { RulesService } from './rules-service.js';
 import { createRulesRoutes } from './routes.js';
 import { provisionProjectRules } from './builtin-rules.js';
-import { RuleBackedCheckRuleStore } from './check-rule-store-adapter.js';
+import { RuleBackedGuideRuleStore } from './guide-rule-store-adapter.js';
 
 const PROJECT = 'protest';
 
@@ -150,24 +150,25 @@ const unauthenticatedResolver: AuthResolver = {
 
 async function checkRuleId(app: ReturnType<typeof createRulesRoutes>): Promise<string> {
   const doc = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
-  return doc.checks.rules.find((rule: { key: string }) => rule.key === 'file-naming').id;
+  return doc.guide.rules.find((rule: { key: string }) => rule.key === 'file-naming').id;
 }
 
 describe('rules routes', () => {
-  it('returns the unified document with 17 guardrails and five check rules', async () => {
+  it('returns the unified document partitioned into enforce, guide, and learn', async () => {
     const { app } = await setupApp();
     const res = await app.request(`/v1/projects/${PROJECT}/rules`);
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.guardrails.rules).toHaveLength(17);
-    expect(body.checks.rules).toHaveLength(5);
+    expect(body.enforce.rules).toHaveLength(17);
+    expect(body.guide.rules).toHaveLength(5);
+    expect(body.learn.rules).toHaveLength(1);
     // The project-wide mode was removed; family settings start empty.
-    expect(body.guardrails.settings).toEqual({});
+    expect(body.enforce.settings).toEqual({});
   });
 
   it('does not expose or schedule stored rules outside the active check catalog', async () => {
     const { app, store } = await setupApp();
-    const active = (await store.listRules(PROJECT, { owner: 'checks' }))[0]!;
+    const active = (await store.listRules(PROJECT, { owner: 'guide' }))[0]!;
     const prefix = `/v1/projects/${PROJECT}/rules`;
     const removed = ['safety', 'runtime-reliability'];
     await store.ensureRules(
@@ -179,15 +180,15 @@ describe('rules routes', () => {
     );
 
     const document = await (await app.request(prefix)).json();
-    expect(document.checks.rules.map((rule: { key: string }) => rule.key).sort()).toEqual([
+    expect(document.guide.rules.map((rule: { key: string }) => rule.key).sort()).toEqual([
       'docs-structure',
       'docs-terminology',
       'file-naming',
       'required-files',
       'ui-visual',
     ]);
-    const checkStore = new RuleBackedCheckRuleStore(store);
-    expect((await checkStore.listEnabledRules(PROJECT)).map((rule) => rule.key).sort()).toEqual([
+    const guideStore = new RuleBackedGuideRuleStore(store);
+    expect((await guideStore.listEnabledRules(PROJECT)).map((rule) => rule.key).sort()).toEqual([
       'docs-structure',
       'docs-terminology',
       'file-naming',
@@ -223,14 +224,14 @@ describe('rules routes', () => {
     expect(body.revision).toBe(2);
 
     const doc = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
-    const pii = doc.guardrails.rules.find((r: { id: string }) => r.id === 'provon.guard.pii');
+    const pii = doc.enforce.rules.find((r: { id: string }) => r.id === 'provon.guard.pii');
     expect(pii.enabled).toBe(true);
   });
 
-  it('patches a check configuration', async () => {
+  it('patches a guide rule configuration', async () => {
     const { app } = await setupApp();
     const doc = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
-    const fileNaming = doc.checks.rules.find((r: { key: string }) => r.key === 'file-naming');
+    const fileNaming = doc.guide.rules.find((r: { key: string }) => r.key === 'file-naming');
     const res = await app.request(`/v1/projects/${PROJECT}/rules/${fileNaming.id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
@@ -327,9 +328,9 @@ describe('rules routes', () => {
     expect(res.status).toBe(409);
   });
 
-  it('updates guardrails family settings and resets to defaults', async () => {
+  it('updates enforce family settings and resets to defaults', async () => {
     const { app } = await setupApp();
-    const put = await app.request(`/v1/projects/${PROJECT}/rules/family-settings/guardrails`, {
+    const put = await app.request(`/v1/projects/${PROJECT}/rules/family-settings/enforce`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ parallelChecks: true }),
@@ -340,8 +341,8 @@ describe('rules routes', () => {
     const reset = await app.request(`/v1/projects/${PROJECT}/rules/reset`, { method: 'POST' });
     expect(reset.status).toBe(200);
     const body = await reset.json();
-    expect(body.guardrails.settings).toEqual({});
-    const pii = body.guardrails.rules.find((r: { id: string }) => r.id === 'provon.guard.pii');
+    expect(body.enforce.settings).toEqual({});
+    const pii = body.enforce.rules.find((r: { id: string }) => r.id === 'provon.guard.pii');
     expect(pii.enabled).toBe(false);
   });
 
@@ -435,7 +436,7 @@ describe('rules routes', () => {
 
     it('returns 403 for an API key without rules:write on family settings PUT', async () => {
       const { app } = await setupAppWithAuth(apiKeyResolver(['rules:read']));
-      const res = await app.request(`/v1/projects/${PROJECT}/rules/family-settings/guardrails`, {
+      const res = await app.request(`/v1/projects/${PROJECT}/rules/family-settings/enforce`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ mode: 'audit' }),

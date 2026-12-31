@@ -18,7 +18,7 @@ import {
   familyFromQueryValue,
   familyToQueryValue,
   groupEntriesByCategory,
-  isCheckAdded,
+  isGuideAdded,
   RULE_FAMILY_ICONS,
   RULE_FAMILY_LABELS,
   RULE_CATEGORIES,
@@ -26,7 +26,7 @@ import {
   selectVisibleEntries,
 } from './rule-roster';
 
-function guardrailRule(
+function enforceRule(
   id: string,
   enabled: boolean,
   config: Record<string, unknown> = {},
@@ -34,7 +34,7 @@ function guardrailRule(
   return { id, enabled, priority: 0, config } as GuardrailRule;
 }
 
-function checkRule(
+function guideRule(
   key: CheckRuleKey,
   status: 'enabled' | 'disabled',
   configuration = defaultCheckRuleConfiguration(key),
@@ -57,11 +57,11 @@ const ALL_KEYS: CheckRuleKey[] = [
   'ui-visual',
 ];
 
-function allCheckRules(): CheckRule[] {
-  return ALL_KEYS.map((key) => checkRule(key, 'enabled'));
+function allGuideRules(): CheckRule[] {
+  return ALL_KEYS.map((key) => guideRule(key, 'enabled'));
 }
 
-function memoryRule(
+function learnRule(
   key: MemoryRuleKey,
   status: 'enabled' | 'disabled',
   configuration = defaultMemoryRuleConfiguration(),
@@ -76,21 +76,21 @@ function memoryRule(
   };
 }
 
-function allMemoryRules(): MemoryRule[] {
-  return [memoryRule(MEMORY_RULE_KEY, 'enabled')];
+function allLearnRules(): MemoryRule[] {
+  return [learnRule(MEMORY_RULE_KEY, 'enabled')];
 }
 
 describe('rule roster mapping', () => {
-  it('maps all 17 guardrail plugins, 5 check rules, and the single memory policy', () => {
-    const roster = buildRoster([], allCheckRules(), allMemoryRules());
-    expect(roster.filter((entry) => entry.family === 'guardrails')).toHaveLength(17);
-    expect(roster.filter((entry) => entry.family === 'checks')).toHaveLength(5);
-    expect(roster.filter((entry) => entry.family === 'memory')).toHaveLength(1);
+  it('maps all 17 enforce plugins, 5 guide rules, and the single learn policy', () => {
+    const roster = buildRoster([], allGuideRules(), allLearnRules());
+    expect(roster.filter((entry) => entry.family === 'enforce')).toHaveLength(17);
+    expect(roster.filter((entry) => entry.family === 'guide')).toHaveLength(5);
+    expect(roster.filter((entry) => entry.family === 'learn')).toHaveLength(1);
     expect(new Set(roster.map((entry) => entry.uid)).size).toBe(23);
   });
 
   it('assigns every rule to one of the six categories', () => {
-    const roster = buildRoster([], allCheckRules(), allMemoryRules());
+    const roster = buildRoster([], allGuideRules(), allLearnRules());
     const groups = groupEntriesByCategory(roster);
     const categorized = groups.flatMap((group) => group.entries);
     expect(categorized).toHaveLength(23);
@@ -104,15 +104,15 @@ describe('rule roster mapping', () => {
     ]);
   });
 
-  it('places memory rules in the memory category', () => {
-    const roster = buildRoster([], [], allMemoryRules());
-    for (const entry of roster.filter((item) => item.family === 'memory')) {
+  it('places learn rules in the memory category', () => {
+    const roster = buildRoster([], [], allLearnRules());
+    for (const entry of roster.filter((item) => item.family === 'learn')) {
       expect(entry.category).toBe('memory');
     }
   });
 
   it('places the mixed families in the confirmed categories', () => {
-    const roster = buildRoster([], allCheckRules(), []);
+    const roster = buildRoster([], allGuideRules(), []);
     const categoryOf = (key: string) => roster.find((entry) => entry.key === key)?.category;
     expect(categoryOf('pii')).toBe('data');
     expect(categoryOf('structured_output')).toBe('data');
@@ -132,8 +132,8 @@ describe('presence / add state', () => {
   it('hides a disabled default guardrail rule but shows an enabled one', () => {
     const roster = buildRoster(
       [
-        guardrailRule(guardrailPluginIds.pii, true, { action: 'transform' }),
-        guardrailRule(guardrailPluginIds.content_safety, false, { action: 'block' }),
+        enforceRule(guardrailPluginIds.pii, true, { action: 'transform' }),
+        enforceRule(guardrailPluginIds.content_safety, false, { action: 'block' }),
       ],
       [],
       [],
@@ -147,38 +147,38 @@ describe('presence / add state', () => {
 
   it('keeps a disabled but customized guardrail rule added', () => {
     const roster = buildRoster(
-      [guardrailRule(guardrailPluginIds.pii, false, { action: 'block', categories: ['email'] })],
+      [enforceRule(guardrailPluginIds.pii, false, { action: 'block', categories: ['email'] })],
       [],
       [],
     );
     expect(roster.find((entry) => entry.key === 'pii')?.added).toBe(true);
   });
 
-  it('treats an enabled check rule as added', () => {
-    expect(isCheckAdded(checkRule('file-naming', 'enabled'))).toBe(true);
+  it('treats an enabled guide rule as added', () => {
+    expect(isGuideAdded(guideRule('file-naming', 'enabled'))).toBe(true);
   });
 
-  it('hides a disabled default check rule', () => {
-    expect(isCheckAdded(checkRule('required-files', 'disabled'))).toBe(false);
+  it('hides a disabled default guide rule', () => {
+    expect(isGuideAdded(guideRule('required-files', 'disabled'))).toBe(false);
   });
 
-  it('keeps a disabled but tuned check rule added', () => {
+  it('keeps a disabled but tuned guide rule added', () => {
     const configuration = {
       ...defaultCheckRuleConfiguration('docs-terminology'),
       severity: 'high' as const,
     };
-    expect(isCheckAdded(checkRule('docs-terminology', 'disabled', configuration))).toBe(true);
+    expect(isGuideAdded(guideRule('docs-terminology', 'disabled', configuration))).toBe(true);
   });
 });
 
 describe('filters and search', () => {
   const roster = buildRoster(
     [
-      guardrailRule(guardrailPluginIds.pii, true),
-      guardrailRule(guardrailPluginIds.content_safety, false),
+      enforceRule(guardrailPluginIds.pii, true),
+      enforceRule(guardrailPluginIds.content_safety, false),
     ],
-    [checkRule('file-naming', 'enabled'), checkRule('required-files', 'disabled')],
-    [memoryRule('memory', 'disabled')],
+    [guideRule('file-naming', 'enabled'), guideRule('required-files', 'disabled')],
+    [learnRule('memory', 'disabled')],
   );
 
   it('shows only added rules in the active list', () => {
@@ -192,11 +192,9 @@ describe('filters and search', () => {
   });
 
   it('filters by family', () => {
-    expect(selectVisibleEntries(roster, 'checks', '').every((e) => e.family === 'checks')).toBe(
-      true,
-    );
-    expect(selectVisibleEntries(roster, 'guardrails', '')).toHaveLength(1);
-    expect(selectVisibleEntries(roster, 'memory', '')).toHaveLength(1);
+    expect(selectVisibleEntries(roster, 'guide', '').every((e) => e.family === 'guide')).toBe(true);
+    expect(selectVisibleEntries(roster, 'enforce', '')).toHaveLength(1);
+    expect(selectVisibleEntries(roster, 'learn', '')).toHaveLength(1);
   });
 
   it('searches label and summary', () => {
@@ -207,34 +205,35 @@ describe('filters and search', () => {
   });
 
   it('counts added rules per family', () => {
-    expect(countAddedByFamily(roster)).toEqual({ guardrails: 1, checks: 1, memory: 1 });
+    expect(countAddedByFamily(roster)).toEqual({ enforce: 1, guide: 1, learn: 1 });
   });
 });
 
 describe('rule family query values', () => {
-  it('maps the product-facing query values to internal families', () => {
-    expect(familyFromQueryValue('guardrails')).toBe('guardrails');
-    expect(familyFromQueryValue('checks')).toBe('checks');
-    expect(familyFromQueryValue('memories')).toBe('memory');
+  it('accepts the three family ids as query values', () => {
+    expect(familyFromQueryValue('enforce')).toBe('enforce');
+    expect(familyFromQueryValue('guide')).toBe('guide');
+    expect(familyFromQueryValue('learn')).toBe('learn');
   });
 
   it('treats absent or unknown values as All', () => {
     expect(familyFromQueryValue(null)).toBe('all');
     expect(familyFromQueryValue('')).toBe('all');
-    expect(familyFromQueryValue('check')).toBe('all');
+    expect(familyFromQueryValue('guardrails')).toBe('all');
+    expect(familyFromQueryValue('checks')).toBe('all');
     expect(familyFromQueryValue('memory')).toBe('all');
     expect(familyFromQueryValue('nonsense')).toBe('all');
   });
 
-  it('serializes filters back to the product-facing query values', () => {
-    expect(familyToQueryValue('guardrails')).toBe('guardrails');
-    expect(familyToQueryValue('checks')).toBe('checks');
-    expect(familyToQueryValue('memory')).toBe('memories');
+  it('serializes filters back to the family id', () => {
+    expect(familyToQueryValue('enforce')).toBe('enforce');
+    expect(familyToQueryValue('guide')).toBe('guide');
+    expect(familyToQueryValue('learn')).toBe('learn');
     expect(familyToQueryValue('all')).toBeNull();
   });
 
   it('round-trips every family through the query vocabulary', () => {
-    for (const family of ['guardrails', 'checks', 'memory'] as const) {
+    for (const family of ['enforce', 'guide', 'learn'] as const) {
       expect(familyFromQueryValue(familyToQueryValue(family))).toBe(family);
     }
   });
@@ -242,27 +241,27 @@ describe('rule family query values', () => {
 
 describe('rule family visual code', () => {
   it('maps each family to one distinct glyph and accessible label', () => {
-    expect(RULE_FAMILY_ICONS.guardrails).toBeDefined();
-    expect(RULE_FAMILY_ICONS.checks).toBeDefined();
-    expect(RULE_FAMILY_ICONS.memory).toBeDefined();
-    expect(RULE_FAMILY_ICONS.guardrails).not.toBe(RULE_FAMILY_ICONS.checks);
-    expect(RULE_FAMILY_ICONS.checks).not.toBe(RULE_FAMILY_ICONS.memory);
-    expect(RULE_FAMILY_LABELS.guardrails).toBe('Guardrail rule');
-    expect(RULE_FAMILY_LABELS.checks).toBe('Check rule');
-    expect(RULE_FAMILY_LABELS.memory).toBe('Memory rule');
+    expect(RULE_FAMILY_ICONS.enforce).toBeDefined();
+    expect(RULE_FAMILY_ICONS.guide).toBeDefined();
+    expect(RULE_FAMILY_ICONS.learn).toBeDefined();
+    expect(RULE_FAMILY_ICONS.enforce).not.toBe(RULE_FAMILY_ICONS.guide);
+    expect(RULE_FAMILY_ICONS.guide).not.toBe(RULE_FAMILY_ICONS.learn);
+    expect(RULE_FAMILY_LABELS.enforce).toBe('Enforce rule');
+    expect(RULE_FAMILY_LABELS.guide).toBe('Guide rule');
+    expect(RULE_FAMILY_LABELS.learn).toBe('Learn rule');
   });
 
   it('does not carry a per-rule icon on roster entries', () => {
-    const roster = buildRoster([], allCheckRules(), allMemoryRules());
+    const roster = buildRoster([], allGuideRules(), allLearnRules());
     for (const entry of roster) {
       expect(entry).not.toHaveProperty('icon');
     }
   });
 
-  it('keeps category glyphs distinct from the guardrails and check family glyphs', () => {
+  it('keeps category glyphs distinct from the enforce and guide family glyphs', () => {
     for (const category of Object.values(RULE_CATEGORIES)) {
-      expect(category.icon).not.toBe(RULE_FAMILY_ICONS.guardrails);
-      expect(category.icon).not.toBe(RULE_FAMILY_ICONS.checks);
+      expect(category.icon).not.toBe(RULE_FAMILY_ICONS.enforce);
+      expect(category.icon).not.toBe(RULE_FAMILY_ICONS.guide);
     }
   });
 });

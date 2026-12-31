@@ -11,11 +11,13 @@ const now = 1_700_000_000_000;
 describe('buildBuiltinRuleSet', () => {
   const builtin = buildBuiltinRuleSet(projectId, now);
 
-  it('covers every guardrail plugin and the built-in check rules', () => {
-    const guardrailRules = builtin.rules.filter((r) => r.owner === 'guardrails');
-    const check = builtin.rules.filter((r) => r.owner === 'checks');
-    expect(guardrailRules).toHaveLength(GUARDRAIL_CATALOG.length);
-    expect(check).toHaveLength(BUILTIN_CHECK_RULES.length);
+  it('covers every enforce plugin, built-in guide rule, and the learn policy', () => {
+    const enforceRules = builtin.rules.filter((r) => r.owner === 'enforce');
+    const guideRules = builtin.rules.filter((r) => r.owner === 'guide');
+    const learnRules = builtin.rules.filter((r) => r.owner === 'learn');
+    expect(enforceRules).toHaveLength(GUARDRAIL_CATALOG.length);
+    expect(guideRules).toHaveLength(BUILTIN_CHECK_RULES.length);
+    expect(learnRules).toHaveLength(1);
     expect(GUARDRAIL_CATALOG.length).toBe(17);
   });
 
@@ -28,23 +30,23 @@ describe('buildBuiltinRuleSet', () => {
     }
   });
 
-  it('enables only the curated high-precision guardrail seeds and keeps check enabled', () => {
-    const guardrailRules = builtin.rules.filter((r) => r.owner === 'guardrails');
-    const enabled = guardrailRules.filter((r) => r.rule.enabled === true).map((r) => r.rule.key);
+  it('enables only the curated high-precision enforce seeds and keeps guide enabled', () => {
+    const enforceRules = builtin.rules.filter((r) => r.owner === 'enforce');
+    const enabled = enforceRules.filter((r) => r.rule.enabled === true).map((r) => r.rule.key);
     expect(enabled.sort()).toEqual(
       ['provon.guard.secret-leak', 'provon.guard.tool-call-denylist'].sort(),
     );
-    // Every other guardrail plugin stays opt-in.
+    // Every other enforce plugin stays opt-in.
     expect(
-      guardrailRules.filter((r) => r.rule.enabled !== true).every((r) => r.rule.enabled === false),
+      enforceRules.filter((r) => r.rule.enabled !== true).every((r) => r.rule.enabled === false),
     ).toBe(true);
-    const check = builtin.rules.filter((r) => r.owner === 'checks');
-    expect(check.every((r) => r.rule.enabled === true)).toBe(true);
+    const guideRules = builtin.rules.filter((r) => r.owner === 'guide');
+    expect(guideRules.every((r) => r.rule.enabled === true)).toBe(true);
   });
 
   it('seeds the denylist with a validated catastrophic-command baseline', () => {
     const denylist = builtin.rules.find(
-      (r) => r.owner === 'guardrails' && r.rule.key === 'provon.guard.tool-call-denylist',
+      (r) => r.owner === 'enforce' && r.rule.key === 'provon.guard.tool-call-denylist',
     );
     const params = denylist?.rule.evaluators.find((e) => e.kind === 'deterministic')?.params as
       | { rules?: unknown[] }
@@ -64,15 +66,16 @@ describe('buildBuiltinRuleSet', () => {
       expect(stored.revision).toBe(1);
     }
     const fileNaming = builtin.rules.find(
-      (r) => r.owner === 'checks' && r.rule.key === 'file-naming',
+      (r) => r.owner === 'guide' && r.rule.key === 'file-naming',
     );
     expect(fileNaming?.rule.id.startsWith('ckrl')).toBe(true);
   });
 
-  it('provides empty default family settings for both owners', () => {
-    // Project-wide guardrail mode was removed; guardrail posture is per-rule.
-    expect(builtin.familySettings['guardrails']).toEqual({});
-    expect(builtin.familySettings['checks']).toEqual({});
+  it('provides empty default family settings for every owner', () => {
+    // Enforce posture is per-rule; family records stay empty settings slots.
+    expect(builtin.familySettings['enforce']).toEqual({});
+    expect(builtin.familySettings['guide']).toEqual({});
+    expect(builtin.familySettings['learn']).toEqual({});
   });
 
   it('is deterministic for the same project and timestamp', () => {

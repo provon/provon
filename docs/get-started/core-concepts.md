@@ -44,13 +44,14 @@ See [Agent hooks](../connect/agent-hooks.md), the [SDKs](../connect/sdks.md), an
 ## Rule
 
 A **Rule** is a typed statement: when it triggers, what it matches, how it is evaluated, and what
-action it produces. The same rule kernel backs three families, all managed in **Settings → Rules**:
+action it produces. The same rule kernel backs three families, named for the guarantee the platform
+provides and all managed in **Settings → Rules**:
 
-| Family                         | Timing                                   | Produces                     | Guide                                |
-| ------------------------------ | ---------------------------------------- | ---------------------------- | ------------------------------------ |
-| Guardrails (enforcement point) | Synchronous, before the action           | allow / deny / ask / redact  | [Guardrails](../guardrails/index.md) |
-| Checks                         | Delivered to the agent as context/skill  | Agent applies relevant rules | [Checks](../checks/index.md)         |
-| Memory                         | Asynchronous, after conversations settle | Durable memory records       | [Memory rules](../memory/rules.md)   |
+| Family      | Backed by               | Timing                                   | Produces                     | Guide                                |
+| ----------- | ----------------------- | ---------------------------------------- | ---------------------------- | ------------------------------------ |
+| **Enforce** | Guardrails              | Synchronous, before the action           | allow / deny / ask / redact  | [Guardrails](../guardrails/index.md) |
+| **Guide**   | Check rules             | Delivered to the agent as context/skill  | Agent applies relevant rules | [Checks](../checks/index.md)         |
+| **Learn**   | Memory extraction rules | Asynchronous, after conversations settle | Durable memory records       | [Memory rules](../memory/rules.md)   |
 
 ## Task
 
@@ -65,14 +66,14 @@ latency, tokens, cost, and errors. Stable conversation identity lets Provon judg
 outcomes rather than isolated requests. Open traces from a task run, a Dashboard widget, or a
 guardrail rule's hits in the Sessions drawer. See the [trace model](../tracing/trace-model.md).
 
-## Check rule
+## Guide rule
 
-A **CheckRule** is a project standard rendered into agent context or a skill document — file
-naming, required files, terminology, document headings, or a visual rubric. The agent decides
-which delivered rules fit its current task and checks its own work; Provon does not evaluate the
-work or collect results. See [Checks](../checks/index.md).
+A **Guide rule** (`CheckRule`) is a project standard rendered into agent context or a skill
+document — file naming, required files, terminology, document headings, or a visual rubric. The
+agent decides which delivered rules fit its current task and checks its own work; Provon does not
+evaluate the work or collect results. See [Checks](../checks/index.md).
 
-## Memory
+## Learn rule (Memory)
 
 A **Memory** is a durable, project-scoped fact extracted from settled conversations — or added by
 a teammate — such as a convention, preference, architecture decision, environment fact, or

@@ -42,8 +42,8 @@ Model request retention is composed from two owned settings slices:
 - **Per-rule hits** always stay in the retained request/conversation trace; guardrail hits remain
   trace evidence only. Rules are configured in Workbench
   **Settings → Rules** and saved through `PATCH /v1/projects/:projectId/rules/:ruleId`. Supporting-evidence
-  toggles (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) are family settings
-  saved via `PUT /v1/projects/:projectId/rules/family-settings/guardrails` (the compatible
+  toggles (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) are enforce-family
+  settings saved via `PUT /v1/projects/:projectId/rules/family-settings/enforce` (the compatible
   `PUT /v1/projects/:projectId/gateway/guardrails` profile endpoint writes the same store).
 
 The API resolver projects both slices into one decision; the master mode is the single global switch.

@@ -4,13 +4,13 @@
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
   import { MAX_FOCUS_POINTS, type MemoryRule } from '@provon/memory';
   import TagInput from '../controls/TagInput.svelte';
-  import { validateMemoryDraft, type MemoryRuleDraft } from './memory-rule-draft';
+  import { validateLearnDraft, type LearnRuleDraft } from './learn-rule-draft';
 
   /**
-   * Body of the single Memory extraction RuleCard. Fully controlled: the
-   * memory controller owns the draft, debounced persistence and save state,
-   * mirroring CheckRuleEditor. The card chrome (title, switch, save foot)
-   * is provided by the shared RuleCard in RulesPanel.
+   * Body of the single Learn rule RuleCard. Fully controlled: the learn
+   * controller owns the draft, debounced persistence and save state, mirroring
+   * GuideRuleEditor. The card chrome (title, switch, save foot) is provided by
+   * the shared RuleCard in RulesPanel.
    */
   let {
     rule,
@@ -21,14 +21,14 @@
     onExtractionModelChange,
   }: {
     rule: MemoryRule;
-    draft: MemoryRuleDraft;
+    draft: LearnRuleDraft;
     modelOptions: GatewayModelOption[];
     saving?: boolean;
     onFocusPointsChange: (focusPoints: string[]) => void;
     onExtractionModelChange: (value: string) => void;
   } = $props();
 
-  const focusError = $derived(validateMemoryDraft(draft));
+  const focusError = $derived(validateLearnDraft(draft));
 </script>
 
 <form class="grid gap-4 rounded-xl bg-muted/40 p-4" onsubmit={(event) => event.preventDefault()}>

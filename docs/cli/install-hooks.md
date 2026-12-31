@@ -157,17 +157,17 @@ letting the CLI guess. For dsh use `provon plugin uninstall dsh`.
 
 ## Troubleshooting
 
-| Symptom / code                         | Cause                                             | Fix                                                                    |
-| -------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------- |
-| `hook.install.unknown_agent`           | Unsupported id                                    | Use one of the supported ids above; dsh uses the plugin.               |
-| `hook.install.dsh_uses_plugin`         | Passed `deepseek-harness` to hooks                | `provon plugin install dsh`.                                           |
-| `hook.install.missing_project_api_key` | Only a browser credential resolved                | `auth token set --api-key <key> --project <id>`, then reinstall.       |
-| `MISSING_PROJECT_ID`                   | No project in flags, env, or profile              | `provon project use <id>` or `--project <id>`.                         |
-| Target in `skipped`                    | Agent unavailable, incompatible, or ambiguous     | Check `provon hook status`; select an edition when needed.             |
-| Installed but never denies             | No enabled Block rule or key lacks `guard:invoke` | Check **Settings → Rules → Guardrails**; use a default-capability key. |
-| Denies everything                      | Broad Block rule or `closed` during outage        | Set the rule to Log; check origin reachability from the agent shell.   |
-| Codex hooks stay pending trust         | Codex was running during install                  | Re-run `provon hook install --agent codex`.                            |
-| Duplicate sessions                     | Two targets report the same project               | Uninstall one target; avoid stale plugin files.                        |
+| Symptom / code                         | Cause                                             | Fix                                                                  |
+| -------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
+| `hook.install.unknown_agent`           | Unsupported id                                    | Use one of the supported ids above; dsh uses the plugin.             |
+| `hook.install.dsh_uses_plugin`         | Passed `deepseek-harness` to hooks                | `provon plugin install dsh`.                                         |
+| `hook.install.missing_project_api_key` | Only a browser credential resolved                | `auth token set --api-key <key> --project <id>`, then reinstall.     |
+| `MISSING_PROJECT_ID`                   | No project in flags, env, or profile              | `provon project use <id>` or `--project <id>`.                       |
+| Target in `skipped`                    | Agent unavailable, incompatible, or ambiguous     | Check `provon hook status`; select an edition when needed.           |
+| Installed but never denies             | No enabled Block rule or key lacks `guard:invoke` | Check **Settings → Rules → Enforce**; use a default-capability key.  |
+| Denies everything                      | Broad Block rule or `closed` during outage        | Set the rule to Log; check origin reachability from the agent shell. |
+| Codex hooks stay pending trust         | Codex was running during install                  | Re-run `provon hook install --agent codex`.                          |
+| Duplicate sessions                     | Two targets report the same project               | Uninstall one target; avoid stale plugin files.                      |
 
 ## Next
 

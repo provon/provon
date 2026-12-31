@@ -44,7 +44,7 @@ import {
   invalidateGatewayRuntimeCacheScope,
   type GatewayRuntimeCacheScope,
 } from '../gateway/runtime/cache.js';
-import { RuleBackedCheckRuleStore } from '../rules/check-rule-store-adapter.js';
+import { RuleBackedGuideRuleStore } from '../rules/guide-rule-store-adapter.js';
 import { createRuleBackedToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import { createProviderModelDiscoveryAdapter } from './provider-model-discovery-adapter.js';
 import type { ApiAssemblyAdapters } from '../host-adapters/assembly-adapters.js';
@@ -172,7 +172,7 @@ export function createMetaStoreApiAssemblyAdapters(
     createAnalysisStores: (input) => {
       const { metaDb } = input;
       const ruleStore = ruleStoreFor(metaDb as MetaDb);
-      const checkRuleStore = new RuleBackedCheckRuleStore(ruleStore);
+      const checkRuleStore = new RuleBackedGuideRuleStore(ruleStore);
       const projectConnectorsStore = createDrizzleProjectConnectorsStore({
         db: metaDb as MetaDb,
       });

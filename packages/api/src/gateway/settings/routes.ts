@@ -171,7 +171,7 @@ export function createGatewaySettingsRoutes(
     const rulesService = services.rulesService;
     if (!rulesService) return rulesUnavailable();
     const document = await rulesService.getDocument(access.projectId);
-    return c.json(toGuardrailProfile(document.guardrails.settings, document.guardrails.rules));
+    return c.json(toGuardrailProfile(document.enforce.settings, document.enforce.rules));
   });
 
   app.put('/v1/projects/:projectId/gateway/guardrails', async (c) => {
@@ -205,11 +205,11 @@ export function createGatewaySettingsRoutes(
     } catch (error) {
       return invalidGuardrail(c, error, 'INVALID_GUARDRAIL_RULE');
     }
-    const document = await rulesService.replaceGuardrailsProfile(access.projectId, {
+    const document = await rulesService.replaceEnforceProfile(access.projectId, {
       settings: normalized.guardrails,
       rules: normalized.plugins,
     });
-    return c.json(toGuardrailProfile(document.guardrails.settings, document.guardrails.rules));
+    return c.json(toGuardrailProfile(document.enforce.settings, document.enforce.rules));
   });
 
   app.post('/v1/projects/:projectId/gateway/guardrails/dry-run', async (c) => {
@@ -252,7 +252,7 @@ export function createGatewaySettingsRoutes(
         );
       }
     }
-    const guardrails = (await rulesService.getDocument(access.projectId)).guardrails;
+    const guardrails = (await rulesService.getDocument(access.projectId)).enforce;
     const endpoint =
       typeof input.endpoint === 'string' &&
       GUARDRAIL_ENDPOINTS.includes(input.endpoint as (typeof GUARDRAIL_ENDPOINTS)[number])

@@ -13,7 +13,7 @@ const PROJECT = 'wiring-project';
 const DENYLIST_ID = 'provon.guard.tool-call-denylist';
 
 /** Local in-memory RuleStore; the test exercises the real service + projections. */
-class MemoryRuleStore implements RuleStore {
+class InMemoryRuleStore implements RuleStore {
   private rules = new Map<string, StoredRule>();
   private family = new Map<string, RuleFamilySettings>();
 
@@ -34,7 +34,7 @@ class MemoryRuleStore implements RuleStore {
   }
 
   async getRule(projectId: string, ruleId: string) {
-    return this.rules.get(MemoryRuleStore.key(projectId, ruleId)) ?? null;
+    return this.rules.get(InMemoryRuleStore.key(projectId, ruleId)) ?? null;
   }
 
   async getRuleByKey(projectId: string, owner: string, ruleKey: string) {
@@ -48,7 +48,7 @@ class MemoryRuleStore implements RuleStore {
 
   async ensureRules(projectId: string, rules: readonly StoredRule[]) {
     for (const stored of rules) {
-      const key = MemoryRuleStore.key(projectId, stored.rule.id);
+      const key = InMemoryRuleStore.key(projectId, stored.rule.id);
       if (!this.rules.has(key)) this.rules.set(key, { ...stored, rule: { ...stored.rule } });
     }
   }
@@ -59,7 +59,7 @@ class MemoryRuleStore implements RuleStore {
     rule: Rule,
     options?: { expectedRevision?: number },
   ) {
-    const key = MemoryRuleStore.key(projectId, ruleId);
+    const key = InMemoryRuleStore.key(projectId, ruleId);
     const current = this.rules.get(key);
     if (!current) return null;
     if (options?.expectedRevision !== undefined && options.expectedRevision !== current.revision) {
@@ -136,7 +136,7 @@ function hookEnvelope(): Record<string, unknown> {
 describe('rule-backed guardrail policy reaches the synchronous execution planes', () => {
   it('exposes off posture before any guardrail rule is enabled', async () => {
     // An unprovisioned project has no rule rows at all, hence no enabled rule.
-    const store = new MemoryRuleStore();
+    const store = new InMemoryRuleStore();
     const source = createRuleBackedToolCheckPolicySource(store);
 
     const policy = await source.get({ projectId: PROJECT });
@@ -145,7 +145,7 @@ describe('rule-backed guardrail policy reaches the synchronous execution planes'
   });
 
   it('provisions the secure-by-default baseline as enforce posture', async () => {
-    const store = new MemoryRuleStore();
+    const store = new InMemoryRuleStore();
     await provisionProjectRules(store, PROJECT);
     const source = createRuleBackedToolCheckPolicySource(store);
 
@@ -155,12 +155,12 @@ describe('rule-backed guardrail policy reaches the synchronous execution planes'
   });
 
   it('lets RulesService-enabled rules block the agent-hook evaluation endpoint', async () => {
-    const store = new MemoryRuleStore();
+    const store = new InMemoryRuleStore();
     await provisionProjectRules(store, PROJECT);
     const service = new RulesService(store);
     const source = createRuleBackedToolCheckPolicySource(store);
 
-    const patched = await service.patchGuardrailRule(PROJECT, DENYLIST_ID, {
+    const patched = await service.patchEnforceRule(PROJECT, DENYLIST_ID, {
       enabled: true,
       config: { action: 'block', rules: [{ tool: 'Bash' }] },
     });
@@ -194,12 +194,12 @@ describe('rule-backed guardrail policy reaches the synchronous execution planes'
   });
 
   it('lets the same rule back the MCP project tool checks', async () => {
-    const store = new MemoryRuleStore();
+    const store = new InMemoryRuleStore();
     await provisionProjectRules(store, PROJECT);
     const service = new RulesService(store);
     const source = createRuleBackedToolCheckPolicySource(store);
 
-    await service.patchGuardrailRule(PROJECT, DENYLIST_ID, {
+    await service.patchEnforceRule(PROJECT, DENYLIST_ID, {
       enabled: true,
       config: { action: 'block', rules: [{ tool: 'Bash' }] },
     });

@@ -4,7 +4,7 @@ import { assertGuardrailPluginAction } from '@provon/guardrails/catalog';
 import { assertGuardrailConfig } from '@provon/guardrails/validation';
 import {
   canonicalToGuardrailRule,
-  GUARDRAILS_OWNER,
+  ENFORCE_OWNER,
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
 import type { GuardrailRule } from '@provon/guardrails/types';
@@ -13,19 +13,19 @@ import {
   type CheckRule,
   type CheckRuleConfiguration,
 } from '@provon/checks/rules/definitions';
-import { checkRuleToCanonical, CHECKS_OWNER } from '@provon/checks/rules/projection';
+import { checkRuleToCanonical, GUIDE_OWNER } from '@provon/checks/rules/projection';
 import {
   canonicalToMemoryRule,
   memoryRuleToCanonical,
-  MEMORY_OWNER,
+  LEARN_OWNER,
 } from '@provon/memory/projection';
 import { normalizeMemoryRuleConfiguration } from '@provon/memory';
 import { RULE_CAPABILITIES } from './capabilities.js';
-import { projectBuiltinCheckRule } from './check-rule-store-adapter.js';
+import { projectBuiltinGuideRule } from './guide-rule-store-adapter.js';
 import type {
-  ParsedGuardrailRulePatch,
-  ParsedCheckRulePatch,
-  ParsedMemoryRulePatch,
+  ParsedEnforceRulePatch,
+  ParsedGuideRulePatch,
+  ParsedLearnRulePatch,
 } from './inputs.js';
 
 /** Reject a canonical rule the capability registry cannot execute. */
@@ -56,14 +56,14 @@ export interface RuleFamilyHandler {
   ): Promise<{ revision: number; rule: unknown } | null>;
 }
 
-export async function applyGuardrailPatch(
+export async function applyEnforceRulePatch(
   store: RuleStore,
   projectId: string,
   ruleId: string,
-  patch: ParsedGuardrailRulePatch,
+  patch: ParsedEnforceRulePatch,
 ): Promise<{ revision: number; rule: GuardrailRule } | null> {
   const current = await store.getRule(projectId, ruleId);
-  if (!current || current.owner !== GUARDRAILS_OWNER) return null;
+  if (!current || current.owner !== ENFORCE_OWNER) return null;
 
   const native = canonicalToGuardrailRule(current.rule);
   const next: GuardrailRule = {
@@ -101,13 +101,13 @@ export async function applyGuardrailPatch(
     : null;
 }
 
-export async function applyCheckPatch(
+export async function applyGuideRulePatch(
   store: RuleStore,
   projectId: string,
   ruleId: string,
-  patch: ParsedCheckRulePatch,
+  patch: ParsedGuideRulePatch,
 ): Promise<{ revision: number; rule: CheckRule } | null> {
-  const existing = projectBuiltinCheckRule(await store.getRule(projectId, ruleId));
+  const existing = projectBuiltinGuideRule(await store.getRule(projectId, ruleId));
   if (!existing) return null;
   const configuration = patch.configuration
     ? normalizeCheckRuleConfiguration(existing.key, {
@@ -128,18 +128,18 @@ export async function applyCheckPatch(
   const updated = await store.updateRule(projectId, ruleId, canonical, {
     ...(patch.expectedRevision !== undefined ? { expectedRevision: patch.expectedRevision } : {}),
   });
-  const rule = projectBuiltinCheckRule(updated);
+  const rule = projectBuiltinGuideRule(updated);
   return updated && rule ? { revision: updated.revision, rule } : null;
 }
 
-export async function applyMemoryPatch(
+export async function applyLearnRulePatch(
   store: RuleStore,
   projectId: string,
   ruleId: string,
-  patch: ParsedMemoryRulePatch,
+  patch: ParsedLearnRulePatch,
 ) {
   const current = await store.getRule(projectId, ruleId);
-  if (!current || current.owner !== MEMORY_OWNER) return null;
+  if (!current || current.owner !== LEARN_OWNER) return null;
 
   const existing = canonicalToMemoryRule(current.rule);
   const configuration = patch.configuration
@@ -180,9 +180,9 @@ function handler<TPatch>(
 }
 
 export const RULE_FAMILY_HANDLERS: readonly RuleFamilyHandler[] = [
-  handler(GUARDRAILS_OWNER, (entry) => canonicalToGuardrailRule(entry.rule), applyGuardrailPatch),
-  handler(CHECKS_OWNER, projectBuiltinCheckRule, applyCheckPatch),
-  handler(MEMORY_OWNER, (entry) => canonicalToMemoryRule(entry.rule), applyMemoryPatch),
+  handler(ENFORCE_OWNER, (entry) => canonicalToGuardrailRule(entry.rule), applyEnforceRulePatch),
+  handler(GUIDE_OWNER, projectBuiltinGuideRule, applyGuideRulePatch),
+  handler(LEARN_OWNER, (entry) => canonicalToMemoryRule(entry.rule), applyLearnRulePatch),
 ];
 
 const HANDLER_BY_OWNER = new Map(RULE_FAMILY_HANDLERS.map((entry) => [entry.owner, entry]));

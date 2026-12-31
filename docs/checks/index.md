@@ -1,25 +1,25 @@
 ---
-description: Check rules are delivered to agents as context or skill documents; the agent decides which rules apply to its current task and checks its own work.
+description: Check rules form the Guide family of Rules; they are delivered to agents as context or skill documents and the agent decides which rules apply to its current task and checks its own work.
 updated: 2026-12-31
 ---
 
 # Checks
 
-Checks state the standards a project expects from **agent work**. Provon does not evaluate work on
-the platform and does not collect results: it renders enabled check rules into agent context or a
-skill document, and the agent decides which rules fit its current task and checks its own work
-against them.
+Checks are the **Guide** family of Rules. They state the standards a project expects from **agent
+work**. Provon does not evaluate work on the platform and does not collect results: it renders
+enabled guide rules into agent context or a skill document, and the agent decides which rules fit
+its current task and checks its own work against them.
 
 ```mermaid
 flowchart LR
-  R["Enabled CheckRules"] --> C["Context / Skill<br/>session hook · DSH · MCP · CLI"]
+  R["Enabled guide rules"] --> C["Context / Skill<br/>session hook · DSH · MCP · CLI"]
   C --> A["Agent picks the rules that fit its current task"]
   A --> W["Agent checks and fixes its own work"]
 ```
 
 | Object           | Meaning                                                                                        |
 | ---------------- | ---------------------------------------------------------------------------------------------- |
-| **CheckRule**    | A team standard: which files it covers, what it requires, and per-rule configuration.          |
+| **CheckRule**    | A guide rule: which files it covers, what it requires, and per-rule configuration.             |
 | **CheckContext** | The enabled rules rendered into bounded agent instructions, or into a Markdown skill document. |
 
 ## How rules reach the agent
@@ -29,11 +29,11 @@ criteria into two bounded forms: a session-context block and a `SKILL.md` docume
 path uses the same renderer, so hosts see the same standards.
 
 | Path                | Delivery                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| ------------------- | ------------------------------------------------------------------------------------------- |
 | Session-start hooks | `hookSpecificOutput.additionalContext` alongside project memories for hosts that accept it. |
 | DSH plugin          | A `provon:checks` system-prompt context provider frozen once per session.                   |
 | MCP server          | `get_check_context` returns the context, skill document, and enabled rules on demand.       |
-| CLI                 | `provon check context [--format context                                                     | skill]` prints either form for any agent session. |
+| CLI                 | `provon check context --format context\|skill` prints either form for any agent session.    |
 | Skill-aware agent   | Save the `--format skill` output as `SKILL.md` in the agent's skill directory.              |
 
 The context block tells the agent to apply the rules that fit its current task and skip rules that

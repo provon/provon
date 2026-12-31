@@ -61,7 +61,7 @@
   }
 
   function openExtractionRules(): void {
-    navigateSettings(workspaceProjectRoutes.rules(project.slug, { family: 'memories' }));
+    navigateSettings(workspaceProjectRoutes.rules(project.slug, { family: 'learn' }));
   }
 
   async function load(projectId: string): Promise<void> {

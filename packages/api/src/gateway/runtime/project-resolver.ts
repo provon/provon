@@ -25,10 +25,7 @@ import {
   type ComposedGatewayObservabilitySettings,
   type ComposedGatewaySettingsDocument,
 } from '../settings/document.js';
-import {
-  loadGuardrailsSettings,
-  type GuardrailsSettings,
-} from '../../rules/guardrails-settings.js';
+import { loadEnforceSettings, type EnforceSettings } from '../../rules/enforce-settings.js';
 
 const DEFAULT_GATEWAY_RESOLVER_CACHE_TTL_MS = 30_000;
 
@@ -76,7 +73,7 @@ export function createGatewayProjectRuntimeResolver({
         projectId,
         nowMs,
       }),
-      loadGuardrailsSettings(ruleStore, projectId),
+      loadEnforceSettings(ruleStore, projectId),
     ]);
     return gatewayRuntimeSnapshotFromSettings({
       organizationId,
@@ -97,7 +94,7 @@ function gatewayRuntimeSnapshotFromSettings(input: {
   providerRegistry?: GatewayProviderManifestRegistry;
   targets: readonly GatewayProviderKeyRuntimeTargetProjection[];
   usagePolicies: readonly GatewayUsagePolicy[];
-  guardrails: GuardrailsSettings;
+  guardrails: EnforceSettings;
 }): GatewayProjectRuntimeSnapshot {
   // The persistence row is raw JSON; normalize the gateway slice at this
   // assembly boundary so the runtime sees materialized defaults. The

@@ -77,7 +77,7 @@ The complete key capability vocabulary (single source of truth in `@provon/auth`
 | `telemetry:ingest`    | OTLP trace/log/metric writes                                    | Yes         |
 | `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads       | Yes         |
 | `guard:invoke`        | Synchronous guard decisions and guardrail profile/dry-run reads | Yes         |
-| `rules:read`          | Read the unified Rules document (guardrails, checks, memory)    | Yes         |
+| `rules:read`          | Read the unified Rules document (enforce, guide, learn)         | Yes         |
 | `memory:read`         | Memory list, context, and record reads                          | Yes         |
 | `gateway:invoke`      | LLM Gateway proxy and real-time model invocations               | Yes         |
 | `model-pricing:read`  | Resolved model prices and match checks                          | Yes         |

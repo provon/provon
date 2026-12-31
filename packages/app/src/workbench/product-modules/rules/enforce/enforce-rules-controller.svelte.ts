@@ -1,7 +1,7 @@
 import { untrack } from 'svelte';
 import { toast } from 'svelte-sonner';
 import { apiClient } from '$lib/api/browser-client';
-import { patchRule, saveGuardrailSettings } from '$lib/api/rules';
+import { patchRule, saveEnforceSettings } from '$lib/api/rules';
 import { normalizeAutoModelRef, type GatewayModelOption } from '$lib/gateway/provider-catalog';
 import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
@@ -56,7 +56,7 @@ import { cleanRuleSave, RULE_SAVED_FLASH_MS, type RuleSaveState } from '../rule-
 /**
  * The serialized page document the Guardrails surface boots from.
  */
-export interface GuardrailRulesControllerData {
+export interface EnforceRulesControllerData {
   projectId: string;
   projectSlug: string;
   settings: GuardrailConfig;
@@ -73,10 +73,10 @@ export interface GuardrailRulesControllerData {
  * settings, model coverage, hit aggregation, denylist/semantic drafts,
  * templates, profile import/export, and the test/remove overlay
  * state. The Rules panel renders the shared RuleCard
- * (guardrail body + menu) plus GuardrailToolbar / GuardrailOverlays
+ * (guardrail body + menu) plus EnforceToolbar / EnforceOverlays
  * against this single controller.
  */
-export function createGuardrailRulesController(data: GuardrailRulesControllerData) {
+export function createEnforceRulesController(data: EnforceRulesControllerData) {
   const numberFormat = new Intl.NumberFormat();
 
   const groupedRules = guardrailGroupOrder.map((group) => ({
@@ -522,7 +522,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     pendingSaves += 1;
     const run = saveQueue.then(async () => {
       try {
-        await saveGuardrailSettings(apiClient.withProject(data.projectId), settings);
+        await saveEnforceSettings(apiClient.withProject(data.projectId), settings);
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Could not update guardrails');
       } finally {
@@ -579,7 +579,7 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
     pendingSaves += 1;
     const run = saveQueue.then(async () => {
       const client = apiClient.withProject(data.projectId);
-      await saveGuardrailSettings(client, settings);
+      await saveEnforceSettings(client, settings);
       for (const item of patches) {
         await patchRule(client, item.pluginId, item.patch);
       }
@@ -1060,4 +1060,4 @@ export function createGuardrailRulesController(data: GuardrailRulesControllerDat
   };
 }
 
-export type GuardrailRulesController = ReturnType<typeof createGuardrailRulesController>;
+export type EnforceRulesController = ReturnType<typeof createEnforceRulesController>;

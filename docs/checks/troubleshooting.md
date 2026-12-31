@@ -11,7 +11,7 @@ delivery path.
 
 ## The agent did not receive any rules
 
-1. **Rules are enabled and actionable.** Open **Settings → Rules → Checks** and confirm the
+1. **Rules are enabled and actionable.** Open **Settings → Rules → Guide** and confirm the
    relevant rule is enabled and has concrete criteria (for example a required-file pattern or a
    visual rubric). Removing a rule disables it and resets its configuration.
 2. **The host delivers context.** Run `provon hook install` (or `provon plugin install dsh`) and

@@ -1,6 +1,7 @@
 # Checks Domain Guide
 
-This directory owns Provon's project check rules. Use this guide when changing
+The checks capability backs the **Guide** rule family (`owner: 'guide'`) in the unified Rules
+store. This directory owns Provon's project check rules. Use this guide when changing
 built-in check rules, rule configuration normalization, canonical rule projection, or
 agent-facing context/skill rendering.
 

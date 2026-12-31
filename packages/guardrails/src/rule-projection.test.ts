@@ -13,8 +13,8 @@ import type { GuardrailConfig, GuardrailRule } from './types.js';
 
 /** Test-local guardrail binding mirroring the composition-root registry. */
 const guardrailCapability: RuleCapability = {
-  bindingId: 'guardrail-gate',
-  owner: 'guardrails',
+  bindingId: 'enforce-gate',
+  owner: 'enforce',
   synchronous: true,
   triggers: ['tool_call_pre', 'model_request_pre', 'model_response_post'],
   actions: [{ verb: 'enforce' }, { verb: 'record', targets: ['telemetry', 'check_record'] }],
