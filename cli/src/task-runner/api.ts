@@ -123,9 +123,10 @@ export class RunnerApi {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
   ): Promise<RunnerRunResponse> {
     return this.request('POST', this.runPath(projectId, runnerId, runId, 'start'), token, {
-      json: {},
+      json: { attempt },
     });
   }
 
@@ -134,10 +135,11 @@ export class RunnerApi {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     messages: readonly RunnerMessagePayload[],
   ): Promise<{ accepted: number }> {
     return this.request('POST', this.runPath(projectId, runnerId, runId, 'messages'), token, {
-      json: { messages },
+      json: { attempt, messages },
     });
   }
 
@@ -146,10 +148,11 @@ export class RunnerApi {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     result: Record<string, unknown>,
   ): Promise<RunnerRunResponse> {
     return this.request('POST', this.runPath(projectId, runnerId, runId, 'complete'), token, {
-      json: { result },
+      json: { attempt, result },
     });
   }
 
@@ -158,12 +161,14 @@ export class RunnerApi {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     failureReason: string,
     errorMessage: string,
     checkpoint?: Record<string, unknown>,
   ): Promise<RunnerRunResponse> {
     return this.request('POST', this.runPath(projectId, runnerId, runId, 'fail'), token, {
       json: {
+        attempt,
         failure_reason: failureReason,
         error: errorMessage,
         ...(checkpoint ? { result: checkpoint } : {}),
@@ -176,11 +181,12 @@ export class RunnerApi {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     text: string,
     result: Record<string, unknown>,
   ): Promise<RunnerQuestionResponse> {
     return this.request('POST', this.runPath(projectId, runnerId, runId, 'question'), token, {
-      json: { text, result },
+      json: { attempt, text, result },
     });
   }
 
@@ -189,10 +195,11 @@ export class RunnerApi {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     checkpoint?: Record<string, unknown>,
   ): Promise<RunnerRunResponse> {
     return this.request('POST', this.runPath(projectId, runnerId, runId, 'cancel-ack'), token, {
-      json: checkpoint ? { result: checkpoint } : {},
+      json: { attempt, ...(checkpoint ? { result: checkpoint } : {}) },
     });
   }
 

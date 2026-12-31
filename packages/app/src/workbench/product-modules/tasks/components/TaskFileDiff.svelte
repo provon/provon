@@ -110,7 +110,15 @@
   <p class="m-0 p-4 text-label text-muted-foreground">File too large; changes cannot be shown</p>
 {:else if !file.diff}
   <p class="m-0 p-4 text-label text-muted-foreground">
-    The diff for this file is unavailable on the runner.
+    {#if file.status === 'added'}
+      Created in this task; no text preview is available.
+    {:else if file.status === 'deleted'}
+      Removed in this task.
+    {:else if file.status === 'modified'}
+      Modified in this task; no text preview is available.
+    {:else}
+      The diff for this file is unavailable on the runner.
+    {/if}
   </p>
 {:else}
   <div class="py-3">

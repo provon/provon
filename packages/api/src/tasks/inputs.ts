@@ -301,6 +301,14 @@ function parseHeldRunIds(value: unknown): string[] | null | Response {
   return value.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0);
 }
 
+export function parseRunAttempt(body: Record<string, unknown>): number | Response {
+  const attempt = body['attempt'];
+  if (typeof attempt !== 'number' || !Number.isInteger(attempt) || attempt < 1) {
+    return badRequestResponse('attempt must be a positive integer.', 'FIELD_REQUIRED');
+  }
+  return attempt;
+}
+
 export function parseReportMessagesBody(
   body: Record<string, unknown>,
 ): IncomingAgentTaskMessage[] | Response {

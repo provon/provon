@@ -138,4 +138,32 @@ describe('collectTaskChanges', () => {
       await baseline?.cleanup();
     }
   });
+
+  it('reports file-level changes for folders that are not Git repositories', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'provon-task-files-'));
+    cleanupDirs.push(directory);
+    fs.writeFileSync(path.join(directory, 'existing.md'), 'old\n');
+    fs.writeFileSync(path.join(directory, 'remove.png'), 'bytes\n');
+    const baseline = await captureTaskWorkspaceSnapshot({ directory, env: process.env });
+    expect(baseline?.kind).toBe('files');
+    try {
+      await expect(
+        collectTaskChanges({ directory, env: process.env, baseline }),
+      ).resolves.toBeUndefined();
+
+      fs.writeFileSync(path.join(directory, 'existing.md'), 'new content\n');
+      fs.writeFileSync(path.join(directory, 'cover.png'), Buffer.alloc(2048, 1));
+      fs.rmSync(path.join(directory, 'remove.png'));
+
+      const changes = await collectTaskChanges({ directory, env: process.env, baseline });
+      expect(changes).toMatchObject({ cwd: directory, total: 3, added: 0, deleted: 0 });
+      expect(changes?.files).toEqual([
+        { path: 'cover.png', added: 0, deleted: 0, status: 'added', size: 2048 },
+        { path: 'existing.md', added: 0, deleted: 0, status: 'modified', size: 12 },
+        { path: 'remove.png', added: 0, deleted: 0, status: 'deleted' },
+      ]);
+    } finally {
+      await baseline?.cleanup();
+    }
+  });
 });

@@ -34,6 +34,7 @@ import {
   isAgentTaskClosed,
   isAgentTaskTerminalRunStatus,
   isTaskRunnerOnline,
+  primaryTaskSourceFolder,
   reclaimExpiredAgentTaskRun,
   type AcceptAgentTaskInput,
   type AddAgentTaskCommentInput,
@@ -91,6 +92,12 @@ const MAX_LIST_LIMIT = 1_000;
 const DEFAULT_MESSAGE_LIMIT = 500;
 const MAX_MESSAGE_LIMIT = 2_000;
 const CLAIM_CANDIDATE_SCAN = 8;
+
+function primaryFolderKey(folders: readonly TaskSourceFolder[]): string | null {
+  const path = primaryTaskSourceFolder(folders)?.path.trim();
+  if (!path) return null;
+  return path.replace(/[\\/]+$/, '') || path;
+}
 
 /**
  * Drizzle-backed implementation of the agent task store.
@@ -754,6 +761,51 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .get();
     const active = Number(activeRow?.count ?? 0);
     if (active >= runner.max_concurrent_tasks) return null;
+    const binding = await this.db
+      .select({ folders: projectTaskSourceFolders.folders })
+      .from(projectTaskSourceFolders)
+      .where(
+        and(
+          eq(projectTaskSourceFolders.projectId, input.projectId),
+          eq(projectTaskSourceFolders.deviceId, runner.device_id),
+        ),
+      )
+      .get();
+    // Runs on the same computer share files; serialize work that targets the
+    // same primary folder so two agents never edit it at the same time.
+    const deviceRunners = await this.db
+      .select({ id: taskRunners.id })
+      .from(taskRunners)
+      .where(
+        and(eq(taskRunners.projectId, input.projectId), eq(taskRunners.deviceId, runner.device_id)),
+      )
+      .all();
+    const activeTasks = await this.db
+      .select({ sourceFolders: agentTasks.sourceFolders })
+      .from(agentTaskRuns)
+      .innerJoin(
+        agentTasks,
+        and(
+          eq(agentTasks.projectId, agentTaskRuns.projectId),
+          eq(agentTasks.id, agentTaskRuns.taskId),
+        ),
+      )
+      .where(
+        and(
+          eq(agentTaskRuns.projectId, input.projectId),
+          inArray(
+            agentTaskRuns.runnerId,
+            deviceRunners.map((candidate) => candidate.id),
+          ),
+          inArray(agentTaskRuns.status, ['dispatched', 'running']),
+        ),
+      )
+      .all();
+    const busyFolders = new Set(
+      activeTasks
+        .map((task) => primaryFolderKey(task.sourceFolders))
+        .filter((key): key is string => key !== null),
+    );
     const candidates = await this.db
       .select({
         run: agentTaskRuns,
@@ -780,6 +832,10 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .limit(CLAIM_CANDIDATE_SCAN)
       .all();
     for (const candidate of candidates) {
+      const effectiveFolders =
+        binding && binding.folders.length > 0 ? binding.folders : candidate.sourceFolders;
+      const folderKey = primaryFolderKey(effectiveFolders);
+      if (folderKey !== null && busyFolders.has(folderKey)) continue;
       const next = applyAgentTaskRunClaim(runFromRow(candidate.run), input.now, input.leaseMs);
       const updated = await this.db
         .update(agentTaskRuns)
@@ -794,18 +850,6 @@ export class DrizzleTaskStore implements AgentTaskStore {
         .returning();
       if (!updated[0]) continue;
       await this.moveTaskStage(next.task_id, input.projectId, 'working', input.now);
-      const binding = await this.db
-        .select({ folders: projectTaskSourceFolders.folders })
-        .from(projectTaskSourceFolders)
-        .where(
-          and(
-            eq(projectTaskSourceFolders.projectId, input.projectId),
-            eq(projectTaskSourceFolders.deviceId, runner.device_id),
-          ),
-        )
-        .get();
-      const effectiveFolders =
-        binding && binding.folders.length > 0 ? binding.folders : candidate.sourceFolders;
       if (JSON.stringify(effectiveFolders) !== JSON.stringify(candidate.sourceFolders)) {
         await this.db
           .update(agentTasks)
@@ -861,10 +905,11 @@ export class DrizzleTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     now: number,
   ): Promise<AgentTaskRun | null> {
     const existing = await this.getRun(projectId, runId);
-    if (!existing || existing.runner_id !== runnerId) return null;
+    if (!existing || existing.runner_id !== runnerId || existing.attempts !== attempt) return null;
     if (existing.status === 'running') return existing;
     if (existing.status !== 'dispatched') return null;
     const next = applyAgentTaskRunStart(existing, now);
@@ -876,6 +921,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
           eq(agentTaskRuns.projectId, projectId),
           eq(agentTaskRuns.id, runId),
           eq(agentTaskRuns.runnerId, runnerId),
+          eq(agentTaskRuns.attempts, attempt),
           eq(agentTaskRuns.status, 'dispatched'),
         ),
       )
@@ -889,11 +935,12 @@ export class DrizzleTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     messages: readonly AppendAgentTaskMessageInput[],
   ): Promise<number> {
     if (messages.length === 0) return 0;
     const run = await this.getRun(projectId, runId);
-    if (!run || run.runner_id !== runnerId) return 0;
+    if (!run || run.runner_id !== runnerId || run.attempts !== attempt) return 0;
     if (run.status !== 'dispatched' && run.status !== 'running') return 0;
     const countRow = await this.db
       .select({ count: sql<number>`count(*)` })
@@ -923,7 +970,13 @@ export class DrizzleTaskStore implements AgentTaskStore {
       await this.db
         .update(agentTaskRuns)
         .set({ agentSessionId: reportedAgentSessionId })
-        .where(and(eq(agentTaskRuns.projectId, projectId), eq(agentTaskRuns.id, runId)));
+        .where(
+          and(
+            eq(agentTaskRuns.projectId, projectId),
+            eq(agentTaskRuns.id, runId),
+            eq(agentTaskRuns.attempts, attempt),
+          ),
+        );
     }
     return inserted.length;
   }
@@ -955,10 +1008,12 @@ export class DrizzleTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     result: Record<string, unknown>,
     now: number,
   ): Promise<AgentTaskRun | null> {
     return this.settleActiveRun(projectId, runnerId, runId, {
+      attempt,
       run: (run) => applyAgentTaskRunComplete(run, now, result),
       taskStage: 'review',
       checkpoint: result,
@@ -970,12 +1025,14 @@ export class DrizzleTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     failureReason: string,
     errorMessage: string,
     now: number,
     checkpoint?: Record<string, unknown>,
   ): Promise<AgentTaskRun | null> {
     return this.settleActiveRun(projectId, runnerId, runId, {
+      attempt,
       run: (run) => applyAgentTaskRunFailure(run, now, failureReason, errorMessage, checkpoint),
       taskStage: 'needs_input',
       ...(checkpoint !== undefined ? { checkpoint } : {}),
@@ -987,12 +1044,14 @@ export class DrizzleTaskStore implements AgentTaskStore {
     input: AskAgentTaskQuestionInput,
   ): Promise<{ run: AgentTaskRun; question: AgentTaskQuestion; task: AgentTask } | null> {
     const existing = await this.getRun(input.projectId, input.runId);
-    if (!existing || existing.runner_id !== input.runnerId) return null;
+    if (!existing || existing.runner_id !== input.runnerId || existing.attempts !== input.attempt)
+      return null;
     if (!isAgentTaskActiveRunStatus(existing.status)) return null;
     if (existing.cancel_requested_at !== null) {
       // The team asked to cancel: settle as canceled instead of parking the
       // task on a question nobody is waiting to answer.
       await this.settleActiveRun(input.projectId, input.runnerId, input.runId, {
+        attempt: input.attempt,
         run: (run) => applyAgentTaskRunCancelAck(run, input.now, input.result),
         taskStage: 'canceled',
         checkpoint: input.result,
@@ -1011,6 +1070,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
           eq(agentTaskRuns.projectId, input.projectId),
           eq(agentTaskRuns.id, input.runId),
           eq(agentTaskRuns.runnerId, input.runnerId),
+          eq(agentTaskRuns.attempts, input.attempt),
           inArray(agentTaskRuns.status, ['dispatched', 'running']),
         ),
       )
@@ -1051,10 +1111,12 @@ export class DrizzleTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     now: number,
     checkpoint?: Record<string, unknown>,
   ): Promise<AgentTaskRun | null> {
     return this.settleActiveRun(projectId, runnerId, runId, {
+      attempt,
       run: (run) => applyAgentTaskRunCancelAck(run, now, checkpoint),
       taskStage: 'canceled',
       ...(checkpoint !== undefined ? { checkpoint } : {}),
@@ -1277,6 +1339,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
     runnerId: string,
     runId: string,
     transition: {
+      attempt?: number;
       run: (run: AgentTaskRun) => AgentTaskRun;
       taskStage: AgentTaskStage;
       checkpoint?: Record<string, unknown>;
@@ -1285,6 +1348,9 @@ export class DrizzleTaskStore implements AgentTaskStore {
   ): Promise<AgentTaskRun | null> {
     const existing = await this.getRun(projectId, runId);
     if (!existing || existing.runner_id !== runnerId) return null;
+    if (transition.attempt !== undefined && existing.attempts !== transition.attempt) {
+      return null;
+    }
     if (isAgentTaskTerminalRunStatus(existing.status)) return existing;
     if (!isAgentTaskActiveRunStatus(existing.status)) return null;
     // A pending cancel request wins over whatever the runner reports: the task
@@ -1301,6 +1367,9 @@ export class DrizzleTaskStore implements AgentTaskStore {
           eq(agentTaskRuns.projectId, projectId),
           eq(agentTaskRuns.id, runId),
           eq(agentTaskRuns.runnerId, runnerId),
+          ...(transition.attempt !== undefined
+            ? [eq(agentTaskRuns.attempts, transition.attempt)]
+            : []),
           inArray(agentTaskRuns.status, ['dispatched', 'running']),
         ),
       )

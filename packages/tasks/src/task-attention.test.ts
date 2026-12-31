@@ -40,6 +40,23 @@ describe('taskRunProgress', () => {
     ]);
     expect(taskRunProgress({ base_commit: base, head_commit: base })).toEqual([]);
   });
+
+  it('reports files produced without git or line counts', () => {
+    expect(
+      taskRunProgress({
+        changes: {
+          cwd: '/workspace/output',
+          total: 2,
+          added: 0,
+          deleted: 0,
+          files: [
+            { path: 'brief.md', added: 0, deleted: 0, status: 'added', size: 2048 },
+            { path: 'cover.png', added: 0, deleted: 0, status: 'added', size: 4096 },
+          ],
+        },
+      }),
+    ).toEqual([{ label: 'changes', value: '2 files' }]);
+  });
 });
 
 describe('deriveTaskAttention', () => {

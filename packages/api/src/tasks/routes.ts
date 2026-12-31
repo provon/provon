@@ -31,6 +31,7 @@ import {
   parseRegisterRunnerBody,
   parseReportMessagesBody,
   parseRequestChangesRequest,
+  parseRunAttempt,
   parseTaskListQuery,
   parseTaskSourceFoldersBody,
 } from './inputs.js';
@@ -163,11 +164,16 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
   app.post('/v1/projects/:projectId/runners/:runnerId/runs/:runId/start', async (c) => {
     const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'run');
     if (isResponse(access)) return access;
+    const body = await readJsonObject(c.req.raw, { allowEmpty: true });
+    if (isResponse(body)) return body;
+    const attempt = parseRunAttempt(body);
+    if (isResponse(attempt)) return attempt;
     return respond(async () => {
       const run = await service.startRun(
         access.projectId,
         c.req.param('runnerId'),
         c.req.param('runId'),
+        attempt,
       );
       return c.json({ run });
     });
@@ -178,6 +184,8 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     if (isResponse(access)) return access;
     const body = await readJsonObject(c.req.raw);
     if (isResponse(body)) return body;
+    const attempt = parseRunAttempt(body);
+    if (isResponse(attempt)) return attempt;
     const messages = parseReportMessagesBody(body);
     if (isResponse(messages)) return messages;
     return respond(async () => {
@@ -185,6 +193,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
         projectId: access.projectId,
         runnerId: c.req.param('runnerId'),
         runId: c.req.param('runId'),
+        attempt,
         messages,
       });
       return c.json({ accepted });
@@ -196,6 +205,8 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     if (isResponse(access)) return access;
     const body = await readJsonObject(c.req.raw, { allowEmpty: true });
     if (isResponse(body)) return body;
+    const attempt = parseRunAttempt(body);
+    if (isResponse(attempt)) return attempt;
     const result = parseCompleteRunBody(body);
     if (isResponse(result)) return result;
     return respond(async () => {
@@ -203,6 +214,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
         access.projectId,
         c.req.param('runnerId'),
         c.req.param('runId'),
+        attempt,
         result,
       );
       return c.json({ run });
@@ -214,6 +226,8 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     if (isResponse(access)) return access;
     const body = await readJsonObject(c.req.raw, { allowEmpty: true });
     if (isResponse(body)) return body;
+    const attempt = parseRunAttempt(body);
+    if (isResponse(attempt)) return attempt;
     const input = parseFailRunBody(body);
     if (isResponse(input)) return input;
     return respond(async () => {
@@ -221,6 +235,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
         access.projectId,
         c.req.param('runnerId'),
         c.req.param('runId'),
+        attempt,
         input.failureReason,
         input.errorMessage,
         input.checkpoint,
@@ -234,6 +249,8 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     if (isResponse(access)) return access;
     const body = await readJsonObject(c.req.raw);
     if (isResponse(body)) return body;
+    const attempt = parseRunAttempt(body);
+    if (isResponse(attempt)) return attempt;
     const input = parseAskQuestionBody(body);
     if (isResponse(input)) return input;
     return respond(async () => {
@@ -241,6 +258,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
         access.projectId,
         c.req.param('runnerId'),
         c.req.param('runId'),
+        attempt,
         input.text,
         input.result,
       );
@@ -253,6 +271,8 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     if (isResponse(access)) return access;
     const body = await readJsonObject(c.req.raw, { allowEmpty: true });
     if (isResponse(body)) return body;
+    const attempt = parseRunAttempt(body);
+    if (isResponse(attempt)) return attempt;
     const result = parseCompleteRunBody(body);
     if (isResponse(result)) return result;
     return respond(async () => {
@@ -260,6 +280,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
         access.projectId,
         c.req.param('runnerId'),
         c.req.param('runId'),
+        attempt,
         result,
       );
       return c.json({ run });

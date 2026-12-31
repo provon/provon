@@ -60,18 +60,19 @@ flowchart LR
 
 ## Task runner
 
-A task runner claims Workbench tasks, launches a coding agent installed on the machine, and
-reports the result back to the task. The agent works in the source folders the project binds to
-the runner's computer; the primary folder is its working directory.
+A task runner claims Workbench tasks, launches an agent installed on the machine, and reports
+the result back to the task. The agent works in the folders the project binds to the runner's
+computer; the primary folder is its working directory. A task without folders runs in a
+persistent runner-managed workspace for that task.
 
 See [Tasks](../tasks/index.md) for dispatch, recovery, and review in Workbench.
 
 On the machine that will run the tasks, connect the agent you want to use to the project (from
 the Workbench **Agents** panel, `provon hook install --agent <id>`, or `provon plugin install dsh`),
 sign in with `provon auth login`, then run `provon runner start`. The runner registers the
-installed agents connected to the profile's project. In the Workbench, a project admin adds the
-source folders for that computer under **Tasks**. Folders must exist on the runner's computer;
-if the primary folder is a Git work tree, the runner also reports the changed files.
+installed agents connected to the profile's project. In the Workbench, a project admin can add
+working folders for that computer under **Tasks**. Folders must exist on the runner's computer;
+the runner reports changed files for both Git and non-Git folders.
 
 | Command                 | Purpose                                                        |
 | ----------------------- | -------------------------------------------------------------- |

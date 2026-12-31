@@ -63,8 +63,21 @@ describe('resolveTaskSourceFolders', () => {
       }),
     ).rejects.toThrow('must be an absolute path');
     await expect(resolveTaskSourceFolders({ folders: [], env: process.env })).rejects.toThrow(
-      'no valid source folders',
+      'no working folder',
     );
+  });
+
+  it('uses a persistent runner-managed workspace when the task has no folders', async () => {
+    const root = await tempDir();
+    const fallbackDir = join(root, 'workspaces', 'attk_1');
+    const resolved = await resolveTaskSourceFolders({
+      folders: [],
+      env: process.env,
+      fallbackDir,
+    });
+    expect(resolved).toEqual({ primaryDir: fallbackDir, folders: [] });
+    const info = await import('node:fs/promises').then((fs) => fs.stat(fallbackDir));
+    expect(info.isDirectory()).toBe(true);
   });
 });
 

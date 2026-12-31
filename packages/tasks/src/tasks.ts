@@ -451,6 +451,10 @@ export interface TaskChangedFile {
   oversized?: boolean;
   /** Unified diff against the task's base commit, when small enough to keep. */
   diff?: string;
+  /** File-level change for folders without line diffs (including non-Git folders). */
+  status?: 'added' | 'modified' | 'deleted';
+  /** File size in bytes when the runner reported it. */
+  size?: number;
 }
 
 /** Workspace changes produced by one completed run. */
@@ -487,6 +491,12 @@ export function parseTaskChanges(value: unknown): TaskChanges | null {
     const binary = optionalBoolean(file['binary']);
     const oversized = optionalBoolean(file['oversized']);
     const diff = typeof file['diff'] === 'string' ? file['diff'] : undefined;
+    const rawStatus = file['status'];
+    const status =
+      rawStatus === 'added' || rawStatus === 'modified' || rawStatus === 'deleted'
+        ? rawStatus
+        : undefined;
+    const size = nonNegativeInteger(file['size']);
     files.push({
       path,
       added,
@@ -494,6 +504,8 @@ export function parseTaskChanges(value: unknown): TaskChanges | null {
       ...(binary ? { binary: true } : {}),
       ...(oversized ? { oversized: true } : {}),
       ...(diff !== undefined ? { diff } : {}),
+      ...(status ? { status } : {}),
+      ...(size !== null ? { size } : {}),
     });
   }
   const declaredTotal = nonNegativeInteger(record['total']);
@@ -607,6 +619,7 @@ export interface AskAgentTaskQuestionInput {
   projectId: string;
   runnerId: string;
   runId: string;
+  attempt: number;
   text: string;
   result: Record<string, unknown>;
   now: number;
@@ -708,12 +721,14 @@ export interface AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     now: number,
   ): Promise<AgentTaskRun | null>;
   appendMessages(
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     messages: readonly AppendAgentTaskMessageInput[],
   ): Promise<number>;
   listMessages(
@@ -725,6 +740,7 @@ export interface AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     result: Record<string, unknown>,
     now: number,
   ): Promise<AgentTaskRun | null>;
@@ -732,6 +748,7 @@ export interface AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     failureReason: string,
     errorMessage: string,
     now: number,
@@ -744,6 +761,7 @@ export interface AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     now: number,
     checkpoint?: Record<string, unknown>,
   ): Promise<AgentTaskRun | null>;
@@ -1086,6 +1104,8 @@ export interface AgentTaskRunContinuation {
   /** `resume` restarts work after a failure; `follow_up` builds on a settled run. */
   kind: 'resume' | 'follow_up';
   progress: readonly TaskAttentionProgress[];
+  /** The previous agent session is not carried over, so the full history is included. */
+  contextRestarted?: boolean;
 }
 
 /**
@@ -1163,7 +1183,7 @@ export function buildAgentTaskRunPrompt(input: {
     );
   }
   if (input.continuation) {
-    const { kind, progress } = input.continuation;
+    const { kind, progress, contextRestarted } = input.continuation;
     const lines =
       kind === 'resume'
         ? [
@@ -1179,6 +1199,11 @@ export function buildAgentTaskRunPrompt(input: {
     }
     if (kind === 'resume') {
       lines.push('Verify the result of any previous external write before repeating it.');
+    }
+    if (contextRestarted) {
+      lines.push(
+        'The previous agent session did not continue, so the full task history is included above.',
+      );
     }
     sections.push(`Continuation:\n${lines.map((line) => `- ${line}`).join('\n')}`);
   }

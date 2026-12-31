@@ -155,11 +155,12 @@ describe('task question ledger bridge', () => {
       now: Date.now(),
       leaseMs: 60_000,
     });
-    await taskStore.markRunRunning(projectId, runner.id, runId, Date.now());
+    await taskStore.markRunRunning(projectId, runner.id, runId, 1, Date.now());
     const asked = await taskStore.askRunQuestion({
       projectId,
       runnerId: runner.id,
       runId,
+      attempt: 1,
       text: 'Which timezone should I reproduce with?',
       result: {},
       now: Date.now(),

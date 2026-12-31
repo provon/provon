@@ -220,11 +220,12 @@ export function extractTaskQuestion(text: string | undefined): string | null {
   return null;
 }
 
-/** Assemble the brief handed to the local agent: context refs, source folders, attachments, the prompt, then how to ask the team. */
+/** Assemble the brief handed to the local agent: context refs, working folders, attachments, the prompt, then how to ask the team. */
 export function buildTaskPrompt(input: {
   prompt: string;
   contextRefs: readonly AgentTaskContextRef[];
   sourceFolders?: readonly TaskSourceFolder[];
+  workingDir?: string;
   attachments?: readonly { path: string; filename: string | null }[];
 }): string {
   const parts: string[] = [];
@@ -239,7 +240,9 @@ export function buildTaskPrompt(input: {
     const lines = input.sourceFolders.map(
       (folder) => `- ${folder.path}${folder.primary ? ' (primary working directory)' : ''}`,
     );
-    parts.push(`Source folders on this computer:\n${lines.join('\n')}`);
+    parts.push(`Working folders on this computer:\n${lines.join('\n')}`);
+  } else if (input.workingDir) {
+    parts.push(`Working folder on this computer:\n- ${input.workingDir} (task workspace)`);
   }
   if (input.attachments && input.attachments.length > 0) {
     const lines = input.attachments.map((attachment) => {

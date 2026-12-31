@@ -95,6 +95,7 @@ export interface ReportAgentTaskMessagesCommand {
   projectId: string;
   runnerId: string;
   runId: string;
+  attempt: number;
   messages: readonly {
     seq: number;
     kind: AgentTaskMessageKind;
@@ -211,13 +212,6 @@ export class TaskService {
     if (selectionError) throw new TaskError(400, 'INVALID_MODEL_SELECTION', selectionError);
     const bindings = await this.store.listTaskSourceFolders(command.projectId);
     const binding = bindings.find((candidate) => candidate.device_id === runner.device_id);
-    if (!binding || binding.folders.length === 0) {
-      throw new TaskError(
-        409,
-        'TASK_SOURCE_FOLDERS_REQUIRED',
-        `Add source folders on ${runner.device_name} before running tasks.`,
-      );
-    }
     const images = command.images ?? [];
     const invalid = validateTaskImages(images);
     if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
@@ -235,7 +229,7 @@ export class TaskService {
         model: command.model,
         reasoningEffort: command.reasoningEffort,
         contextRefs: command.contextRefs,
-        sourceFolders: binding.folders,
+        sourceFolders: binding?.folders ?? [],
         now,
       });
       return {
@@ -541,13 +535,14 @@ export class TaskService {
         reply_to_comment_id: null,
         created_at: now,
       };
+      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
       const prompt = await this.promptForRun({
         task,
         pendingComment,
         resumeFrom: latest,
         continuationKind: 'follow_up',
+        resumeAgentSessionId,
       });
-      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
       const enqueued = await this.store.enqueueRun({
         projectId,
         taskId,
@@ -623,13 +618,14 @@ export class TaskService {
         answered_by_id: actor.id,
         answered_at: now,
       };
+      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
       const prompt = await this.promptForRun({
         task,
         pendingAnsweredQuestion: answeredQuestion,
         resumeFrom: latest,
         continuationKind: 'follow_up',
+        resumeAgentSessionId,
       });
-      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
       result = await this.store.answerQuestion({
         projectId,
         taskId,
@@ -722,13 +718,14 @@ export class TaskService {
               created_at: now,
             }
           : null;
+      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
       const prompt = await this.promptForRun({
         task,
         pendingComment,
         resumeFrom: latest,
         continuationKind: latest.status === 'failed' ? 'resume' : 'follow_up',
+        resumeAgentSessionId,
       });
-      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
       const enqueued = await this.store.enqueueRun({
         projectId,
         taskId,
@@ -819,22 +816,30 @@ export class TaskService {
     }
   }
 
-  async startRun(projectId: string, runnerId: string, runId: string): Promise<AgentTaskRun> {
-    const run = await this.store.markRunRunning(projectId, runnerId, runId, this.now());
+  async startRun(
+    projectId: string,
+    runnerId: string,
+    runId: string,
+    attempt: number,
+  ): Promise<AgentTaskRun> {
+    const run = await this.store.markRunRunning(projectId, runnerId, runId, attempt, this.now());
     if (!run)
       throw new TaskError(409, 'TASK_NOT_DISPATCHED', 'Run is not claimable by this runner.');
     return run;
   }
 
   async reportMessages(command: ReportAgentTaskMessagesCommand): Promise<number> {
-    const run = await this.requireRunnerRun(command.projectId, command.runnerId, command.runId);
-    if (run.status !== 'dispatched' && run.status !== 'running') {
-      throw new TaskError(409, 'TASK_NOT_ACTIVE', 'Run is not accepting messages.');
-    }
+    await this.requireActiveRunnerRun(
+      command.projectId,
+      command.runnerId,
+      command.runId,
+      command.attempt,
+    );
     return this.store.appendMessages(
       command.projectId,
       command.runnerId,
       command.runId,
+      command.attempt,
       command.messages.map((message) => ({
         seq: message.seq,
         kind: message.kind,
@@ -848,11 +853,19 @@ export class TaskService {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     result: Record<string, unknown>,
   ): Promise<AgentTaskRun> {
-    const run = await this.store.completeRun(projectId, runnerId, runId, result, this.now());
+    const run = await this.store.completeRun(
+      projectId,
+      runnerId,
+      runId,
+      attempt,
+      result,
+      this.now(),
+    );
     if (!run)
-      throw new TaskError(409, 'TASK_NOT_ACTIVE', 'Run cannot be completed by this runner.');
+      throw new TaskError(409, 'TASK_ATTEMPT_STALE', 'This run attempt is no longer active.');
     return run;
   }
 
@@ -860,6 +873,7 @@ export class TaskService {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     failureReason: string,
     errorMessage: string,
     checkpoint: Record<string, unknown>,
@@ -868,12 +882,14 @@ export class TaskService {
       projectId,
       runnerId,
       runId,
+      attempt,
       failureReason,
       errorMessage,
       this.now(),
       checkpoint,
     );
-    if (!run) throw new TaskError(409, 'TASK_NOT_ACTIVE', 'Run cannot be failed by this runner.');
+    if (!run)
+      throw new TaskError(409, 'TASK_ATTEMPT_STALE', 'This run attempt is no longer active.');
     return run;
   }
 
@@ -881,6 +897,7 @@ export class TaskService {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     text: string,
     result: Record<string, unknown>,
   ): Promise<{ run: AgentTaskRun; question: AgentTaskQuestion; task: AgentTaskView }> {
@@ -888,6 +905,7 @@ export class TaskService {
       projectId,
       runnerId,
       runId,
+      attempt,
       text,
       result,
       now: this.now(),
@@ -940,11 +958,19 @@ export class TaskService {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     checkpoint?: Record<string, unknown>,
   ): Promise<AgentTaskRun> {
-    const run = await this.store.cancelRunAck(projectId, runnerId, runId, this.now(), checkpoint);
+    const run = await this.store.cancelRunAck(
+      projectId,
+      runnerId,
+      runId,
+      attempt,
+      this.now(),
+      checkpoint,
+    );
     if (!run)
-      throw new TaskError(409, 'TASK_NOT_ACTIVE', 'Run cannot be cancelled by this runner.');
+      throw new TaskError(409, 'TASK_ATTEMPT_STALE', 'This run attempt is no longer active.');
     return run;
   }
 
@@ -1032,22 +1058,25 @@ export class TaskService {
     pendingAnsweredQuestion?: AgentTaskQuestion;
     resumeFrom?: AgentTaskRun;
     continuationKind?: 'resume' | 'follow_up';
+    resumeAgentSessionId?: string | null;
   }): Promise<string> {
     const [comments, questions] = await Promise.all([
       this.store.listComments(input.task.project_id, input.task.id),
       this.store.listQuestions(input.task.project_id, input.task.id),
     ]);
+    const resumesContext = Boolean(input.resumeFrom && input.resumeAgentSessionId);
     const continuation: AgentTaskRunContinuation | null = input.resumeFrom
       ? {
           kind: input.continuationKind ?? 'follow_up',
           progress: taskRunProgress(input.resumeFrom.result),
+          ...(resumesContext ? {} : { contextRestarted: true }),
         }
       : null;
     return buildAgentTaskRunPrompt({
       prompt: input.task.prompt,
       comments,
       questions,
-      deliveredBefore: input.resumeFrom?.created_at ?? null,
+      deliveredBefore: resumesContext ? input.resumeFrom!.created_at : null,
       pendingComment: input.pendingComment ?? null,
       pendingAnsweredQuestion: input.pendingAnsweredQuestion ?? null,
       continuation,
@@ -1070,6 +1099,22 @@ export class TaskService {
     if (!run) throw new TaskError(404, 'TASK_RUN_NOT_FOUND', 'Task run not found.');
     if (run.runner_id !== runnerId) {
       throw new TaskError(403, 'TASK_RUNNER_MISMATCH', 'Run belongs to another runner.');
+    }
+    return run;
+  }
+
+  private async requireActiveRunnerRun(
+    projectId: string,
+    runnerId: string,
+    runId: string,
+    attempt: number,
+  ): Promise<AgentTaskRun> {
+    const run = await this.requireRunnerRun(projectId, runnerId, runId);
+    if (run.attempts !== attempt) {
+      throw new TaskError(409, 'TASK_ATTEMPT_STALE', 'This run attempt is no longer active.');
+    }
+    if (run.status !== 'dispatched' && run.status !== 'running') {
+      throw new TaskError(409, 'TASK_NOT_ACTIVE', 'Run is not accepting messages.');
     }
     return run;
   }

@@ -126,7 +126,7 @@ describe('agent task view model', () => {
     expect(agentTaskFailureLabel('agent_error')).toBe('The agent reported an error');
     expect(agentTaskFailureLabel('agent_exit_nonzero')).toBe('The agent exited with an error');
     expect(agentTaskFailureLabel('source_folder_unavailable')).toBe(
-      'Source folder is unavailable on this computer',
+      'Folder is unavailable on this computer',
     );
     expect(agentTaskFailureLabel('custom_failure')).toBe('custom_failure');
     expect(agentTaskFailureLabel(null)).toBeNull();

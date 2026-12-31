@@ -44,6 +44,7 @@ import {
   captureGitBaseCommit,
   resolveTaskSourceFolders,
   taskProcessEnv,
+  taskWorkspaceDir,
   type ResolvedTaskSourceFolders,
 } from './task-folders.js';
 import {
@@ -693,6 +694,7 @@ async function recoverLeftoverTasks(
         slot.projectId,
         slot.runnerId,
         record.runId,
+        record.attempt || 1,
         'runner_restarted',
         'The task runner restarted before the task finished.',
       )
@@ -763,6 +765,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
   const baseFile = join(paths.tasks, `${run.task_id}.base`);
   const activeRecord: ActiveTaskRecord = {
     runId: run.id,
+    attempt: run.attempts,
     runnerId: slot.runnerId,
     agent: slot.adapter.id,
     workspaceDir: primaryTaskSourceFolder(run.source_folders)?.path ?? '',
@@ -785,7 +788,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     if (runId === run.id) preparationCancel.abort();
   };
   try {
-    await slot.api.startRun(slot.token, slot.projectId, slot.runnerId, run.id);
+    await slot.api.startRun(slot.token, slot.projectId, slot.runnerId, run.id, run.attempts);
   } catch (error) {
     log(`run ${run.id}: start rejected: ${errorMessage(error)}`);
     await cleanup();
@@ -798,7 +801,11 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
   let baseCommit: string | null = null;
   let preparationFailure = 'source_folder_unavailable';
   try {
-    resolvedFolders = await resolveTaskSourceFolders({ folders: run.source_folders, env });
+    resolvedFolders = await resolveTaskSourceFolders({
+      folders: run.source_folders,
+      env,
+      fallbackDir: taskWorkspaceDir(paths.tasks, run.task_id),
+    });
     activeRecord.workspaceDir = resolvedFolders.primaryDir;
     const recordedBase = await readFile(baseFile, 'utf8')
       .then((value) => value.trim())
@@ -816,12 +823,13 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     preparationSignal.throwIfAborted();
   } catch (error) {
     const outcome = preparationCancel.signal.aborted
-      ? slot.api.cancelRunAck(slot.token, slot.projectId, slot.runnerId, run.id)
+      ? slot.api.cancelRunAck(slot.token, slot.projectId, slot.runnerId, run.id, run.attempts)
       : slot.api.failRun(
           slot.token,
           slot.projectId,
           slot.runnerId,
           run.id,
+          run.attempts,
           signal.aborted ? 'runner_shutdown' : preparationFailure,
           signal.aborted ? 'The task runner stopped before the task started.' : errorMessage(error),
         );
@@ -848,6 +856,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     prompt: run.prompt,
     contextRefs: run.context_refs,
     sourceFolders: resolvedFolders.folders,
+    workingDir: workspaceDir,
     attachments: localAttachments.map(({ attachment, path }) => ({
       path,
       filename: attachment.filename,
@@ -872,7 +881,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
     const batch = pendingMessages.splice(0, MESSAGE_FLUSH_BATCH);
     let retry = false;
     await slot.api
-      .reportMessages(slot.token, slot.projectId, slot.runnerId, run.id, batch)
+      .reportMessages(slot.token, slot.projectId, slot.runnerId, run.id, run.attempts, batch)
       .catch((error: unknown) => {
         if (error instanceof CliApiError && error.status === 409) {
           // The server settled this run (canceled or lost); stop the local
@@ -952,6 +961,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
         slot.projectId,
         slot.runnerId,
         run.id,
+        run.attempts,
         'spawn_failed',
         `Could not start ${slot.adapter.label}: ${errorMessage(error)}`,
       )
@@ -1073,7 +1083,14 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
   try {
     if (cancelled) {
       await slot.api
-        .cancelRunAck(slot.token, slot.projectId, slot.runnerId, run.id, await checkpointFor())
+        .cancelRunAck(
+          slot.token,
+          slot.projectId,
+          slot.runnerId,
+          run.id,
+          run.attempts,
+          await checkpointFor(),
+        )
         .catch((error: unknown) => {
           log(`run ${run.id}: cancel ack failed: ${errorMessage(error)}`);
         });
@@ -1084,6 +1101,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
           slot.projectId,
           slot.runnerId,
           run.id,
+          run.attempts,
           'runner_shutdown',
           'The task runner stopped before the task finished.',
           await checkpointFor(),
@@ -1091,7 +1109,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
         .catch(() => undefined);
     } else if (question) {
       const reported = await slot.api
-        .askQuestion(slot.token, slot.projectId, slot.runnerId, run.id, question, {
+        .askQuestion(slot.token, slot.projectId, slot.runnerId, run.id, run.attempts, question, {
           ...(await checkpointFor()),
           ...(finalText ? { text: finalText } : {}),
         })
@@ -1126,6 +1144,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
           slot.projectId,
           slot.runnerId,
           run.id,
+          run.attempts,
           reason,
           message,
           await checkpointFor(),
@@ -1140,6 +1159,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
           slot.projectId,
           slot.runnerId,
           run.id,
+          run.attempts,
           'git_push_authentication',
           'Git rejected authentication during the last push.',
           await checkpointFor(),
@@ -1149,7 +1169,7 @@ async function executeTask(context: SlotWorkerContext, run: AgentTaskRunClaim): 
         });
     } else {
       await slot.api
-        .completeRun(slot.token, slot.projectId, slot.runnerId, run.id, {
+        .completeRun(slot.token, slot.projectId, slot.runnerId, run.id, run.attempts, {
           ...(await checkpointFor()),
           ...(finalText ? { text: finalText } : {}),
         })

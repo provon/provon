@@ -214,15 +214,15 @@ describe('DrizzleTaskStore', () => {
     const runner = await registerRunner(1_000);
     const { task, run } = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    const running = await store.markRunRunning(projectId, runner.id, run.id, 3_500);
+    const running = await store.markRunRunning(projectId, runner.id, run.id, 1, 3_500);
     expect(running?.status).toBe('running');
 
-    const firstAppend = await store.appendMessages(projectId, runner.id, run.id, [
+    const firstAppend = await store.appendMessages(projectId, runner.id, run.id, 1, [
       { seq: 1, kind: 'text', payload: { text: 'Working on it' }, now: 3_600 },
       { seq: 2, kind: 'tool_call', payload: { name: 'bash' }, now: 3_700 },
     ]);
     expect(firstAppend).toBe(2);
-    const duplicateAppend = await store.appendMessages(projectId, runner.id, run.id, [
+    const duplicateAppend = await store.appendMessages(projectId, runner.id, run.id, 1, [
       { seq: 2, kind: 'tool_call', payload: { name: 'bash' }, now: 3_800 },
       { seq: 3, kind: 'result', payload: { text: 'Done' }, now: 3_900 },
     ]);
@@ -236,6 +236,7 @@ describe('DrizzleTaskStore', () => {
       projectId,
       runner.id,
       run.id,
+      1,
       { agent_session_id: 'sess-9' },
       4_000,
     );
@@ -246,7 +247,7 @@ describe('DrizzleTaskStore', () => {
     });
     expect((await store.getTask(projectId, task.id))?.stage).toBe('review');
     expect(
-      await store.appendMessages(projectId, runner.id, run.id, [
+      await store.appendMessages(projectId, runner.id, run.id, 1, [
         { seq: 4, kind: 'text', payload: { text: 'late' }, now: 4_100 },
       ]),
     ).toBe(0);
@@ -256,9 +257,9 @@ describe('DrizzleTaskStore', () => {
     const runner = await registerRunner(1_000);
     const { task, run } = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, run.id, 3_500);
+    await store.markRunRunning(projectId, runner.id, run.id, 1, 3_500);
 
-    await store.appendMessages(projectId, runner.id, run.id, [
+    await store.appendMessages(projectId, runner.id, run.id, 1, [
       { seq: 1, kind: 'session', payload: { cwd: '/workspace/project' }, now: 3_550 },
       {
         seq: 2,
@@ -274,6 +275,7 @@ describe('DrizzleTaskStore', () => {
       projectId,
       runner.id,
       run.id,
+      1,
       'agent_error',
       'stopped after cancel request',
       3_800,
@@ -310,11 +312,12 @@ describe('DrizzleTaskStore', () => {
     expect(second).not.toBeNull();
     if (second) {
       await store.claimNextRun({ projectId, runnerId: runner.id, now: 4_100, leaseMs: 60_000 });
-      await store.markRunRunning(projectId, runner.id, second.run.id, 4_150);
+      await store.markRunRunning(projectId, runner.id, second.run.id, 1, 4_150);
       const asked = await store.askRunQuestion({
         projectId,
         runnerId: runner.id,
         runId: second.run.id,
+        attempt: 1,
         text: 'Which environment?',
         result: { agent_session_id: 'sess-question' },
         now: 4_200,
@@ -354,7 +357,7 @@ describe('DrizzleTaskStore', () => {
     const runner = await registerRunner(1_000);
     const { task, run } = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    await store.completeRun(projectId, runner.id, run.id, { text: 'First attempt' }, 4_000);
+    await store.completeRun(projectId, runner.id, run.id, 1, { text: 'First attempt' }, 4_000);
 
     const attachment = {
       id: 'atca_1',
@@ -426,7 +429,14 @@ describe('DrizzleTaskStore', () => {
     expect((await store.getTask(projectId, task.id))?.stage).toBe('working');
     const secondRun = (await store.listRuns(projectId, task.id)).at(-1)!;
     expect(secondRun.status).toBe('dispatched');
-    await store.completeRun(projectId, runner.id, secondRun.id, { text: 'Second attempt' }, 6_000);
+    await store.completeRun(
+      projectId,
+      runner.id,
+      secondRun.id,
+      1,
+      { text: 'Second attempt' },
+      6_000,
+    );
 
     const accepted = await store.acceptTask({
       projectId,
@@ -464,12 +474,13 @@ describe('DrizzleTaskStore', () => {
     const runner = await registerRunner(1_000);
     const { task, run } = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, run.id, 3_100);
+    await store.markRunRunning(projectId, runner.id, run.id, 1, 3_100);
 
     const asked = await store.askRunQuestion({
       projectId,
       runnerId: runner.id,
       runId: run.id,
+      attempt: 1,
       text: 'Which timezone should I reproduce with?',
       result: { text: 'Need a decision.' },
       now: 3_500,
@@ -529,11 +540,12 @@ describe('DrizzleTaskStore', () => {
     });
     expect(claimedSecond?.id).toBe(answered!.run.id);
     expect(claimedSecond?.attachments).toEqual([answerAttachment]);
-    await store.markRunRunning(projectId, runner.id, answered!.run.id, 4_600);
+    await store.markRunRunning(projectId, runner.id, answered!.run.id, 1, 4_600);
     const askedAgain = await store.askRunQuestion({
       projectId,
       runnerId: runner.id,
       runId: answered!.run.id,
+      attempt: 1,
       text: 'Second question?',
       result: {},
       now: 4_700,
@@ -569,11 +581,12 @@ describe('DrizzleTaskStore', () => {
     const runner = await registerRunner(1_000);
     const { task, run } = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, run.id, 3_100);
+    await store.markRunRunning(projectId, runner.id, run.id, 1, 3_100);
     const asked = await store.askRunQuestion({
       projectId,
       runnerId: runner.id,
       runId: run.id,
+      attempt: 1,
       text: 'Which timezone?',
       result: {},
       now: 3_500,
@@ -611,11 +624,12 @@ describe('DrizzleTaskStore', () => {
     const runner = await registerRunner(1_000);
     const { task, run } = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, run.id, 3_100);
+    await store.markRunRunning(projectId, runner.id, run.id, 1, 3_100);
     const asked = await store.askRunQuestion({
       projectId,
       runnerId: runner.id,
       runId: run.id,
+      attempt: 1,
       text: 'Which timezone?',
       result: {},
       now: 3_500,
@@ -674,7 +688,7 @@ describe('DrizzleTaskStore', () => {
     const runner = await registerRunner(1_000);
     const { task, run } = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, run.id, 3_500);
+    await store.markRunRunning(projectId, runner.id, run.id, 1, 3_500);
 
     const requested = await store.requestTaskCancel(projectId, task.id, 4_000);
     expect(requested?.task.stage).toBe('working');
@@ -683,7 +697,7 @@ describe('DrizzleTaskStore', () => {
     const heartbeat = await store.heartbeatRunner(projectId, runner.id, 4_100);
     expect(heartbeat?.cancelRunIds).toEqual([run.id]);
 
-    const acked = await store.cancelRunAck(projectId, runner.id, run.id, 4_200);
+    const acked = await store.cancelRunAck(projectId, runner.id, run.id, 1, 4_200);
     expect(acked?.status).toBe('cancelled');
     expect((await store.getTask(projectId, task.id))?.stage).toBe('canceled');
   });
@@ -692,7 +706,7 @@ describe('DrizzleTaskStore', () => {
     const runner = await registerRunner(1_000);
     const first = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, first.run.id, 3_500);
+    await store.markRunRunning(projectId, runner.id, first.run.id, 1, 3_500);
     await store.requestTaskCancel(projectId, first.task.id, 4_000);
 
     expect(
@@ -700,6 +714,7 @@ describe('DrizzleTaskStore', () => {
         projectId,
         runnerId: runner.id,
         runId: first.run.id,
+        attempt: 1,
         text: 'Which one?',
         result: {},
         now: 4_100,
@@ -711,12 +726,13 @@ describe('DrizzleTaskStore', () => {
 
     const second = await createTask(runner.id, 5_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 5_100, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, second.run.id, 5_200);
+    await store.markRunRunning(projectId, runner.id, second.run.id, 1, 5_200);
     await store.requestTaskCancel(projectId, second.task.id, 5_300);
     const completed = await store.completeRun(
       projectId,
       runner.id,
       second.run.id,
+      1,
       { text: 'done' },
       5_400,
     );
@@ -758,13 +774,14 @@ describe('DrizzleTaskStore', () => {
       projectId,
       runnerId: runner.id,
       runId: run.id,
+      attempt: 1,
       text: 'Which one?',
       result: {},
       now: 3_500,
     });
 
     expect(await store.markRunRunning(projectId, otherRunner.id, run.id, 3_500)).toBeNull();
-    expect(await store.completeRun(projectId, otherRunner.id, run.id, {}, 3_500)).toBeNull();
+    expect(await store.completeRun(projectId, otherRunner.id, run.id, 1, {}, 3_500)).toBeNull();
 
     const cancelled = await store.requestTaskCancel(projectId, task.id, 4_000);
     expect(cancelled?.task).toMatchObject({ stage: 'canceled' });
@@ -782,7 +799,7 @@ describe('DrizzleTaskStore', () => {
     const runner = await registerRunner(1_000);
     const cancelTask = await createTask(runner.id, 2_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, cancelTask.run.id, 3_500);
+    await store.markRunRunning(projectId, runner.id, cancelTask.run.id, 1, 3_500);
     await store.requestTaskCancel(projectId, cancelTask.task.id, 4_000);
     await store.reconcileProjectTasks(projectId, 4_000 + 30_000);
     expect((await store.getTask(projectId, cancelTask.task.id))?.stage).toBe('canceled');
@@ -790,7 +807,7 @@ describe('DrizzleTaskStore', () => {
 
     const offlineCancel = await createTask(runner.id, 10_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 10_100, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, offlineCancel.run.id, 10_200);
+    await store.markRunRunning(projectId, runner.id, offlineCancel.run.id, 1, 10_200);
     await store.markRunnerOffline(projectId, runner.id, 10_300);
     const cancelled = await store.requestTaskCancel(projectId, offlineCancel.task.id, 10_400);
     expect(cancelled?.task.stage).toBe('canceled');
@@ -799,10 +816,117 @@ describe('DrizzleTaskStore', () => {
     await store.heartbeatRunner(projectId, runner.id, 20_000);
     const lost = await createTask(runner.id, 21_000);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 21_100, leaseMs: 60_000 });
-    await store.markRunRunning(projectId, runner.id, lost.run.id, 21_200);
+    await store.markRunRunning(projectId, runner.id, lost.run.id, 1, 21_200);
     await store.reconcileProjectTasks(projectId, 21_300 + 5 * 60_000);
     expect((await store.getTask(projectId, lost.task.id))?.stage).toBe('needs_input');
     expect((await store.getRun(projectId, lost.run.id))?.failure_reason).toBe('runner_lost');
+  });
+
+  it('rejects reports from a superseded attempt after a lease re-claim', async () => {
+    const runner = await registerRunner(1_000);
+    const { run } = await createTask(runner.id, 2_000);
+    const first = await store.claimNextRun({
+      projectId,
+      runnerId: runner.id,
+      now: 3_000,
+      leaseMs: 60_000,
+    });
+    expect(first?.attempts).toBe(1);
+    const second = await store.claimNextRun({
+      projectId,
+      runnerId: runner.id,
+      now: 63_000,
+      leaseMs: 60_000,
+    });
+    expect(second).toMatchObject({ id: run.id, attempts: 2, status: 'dispatched' });
+
+    expect(await store.markRunRunning(projectId, runner.id, run.id, 1, 63_100)).toBeNull();
+    expect(
+      await store.appendMessages(projectId, runner.id, run.id, 1, [
+        { seq: 1, kind: 'text', payload: { text: 'stale' }, now: 63_200 },
+      ]),
+    ).toBe(0);
+    expect(
+      await store.askRunQuestion({
+        projectId,
+        runnerId: runner.id,
+        runId: run.id,
+        attempt: 1,
+        text: 'Stale question?',
+        result: {},
+        now: 63_300,
+      }),
+    ).toBeNull();
+    expect(
+      await store.completeRun(projectId, runner.id, run.id, 1, { text: 'stale' }, 63_400),
+    ).toBeNull();
+    expect(
+      await store.failRun(projectId, runner.id, run.id, 1, 'agent_error', 'stale', 63_500),
+    ).toBeNull();
+    expect(await store.cancelRunAck(projectId, runner.id, run.id, 1, 63_600)).toBeNull();
+    expect((await store.getRun(projectId, run.id))?.status).toBe('dispatched');
+
+    await store.markRunRunning(projectId, runner.id, run.id, 2, 64_000);
+    expect(
+      await store.appendMessages(projectId, runner.id, run.id, 2, [
+        { seq: 1, kind: 'text', payload: { text: 'current' }, now: 64_100 },
+      ]),
+    ).toBe(1);
+    const completed = await store.completeRun(
+      projectId,
+      runner.id,
+      run.id,
+      2,
+      { text: 'done' },
+      64_200,
+    );
+    expect(completed?.status).toBe('completed');
+  });
+
+  it('serializes tasks that share one primary folder on the same computer', async () => {
+    const runnerOne = await registerRunner(1_000);
+    const runnerTwo = await store.registerRunner({
+      projectId,
+      deviceId: 'device-1',
+      deviceName: 'macbook',
+      agent: 'codex',
+      agentVersion: '1.0.0',
+      capabilities: { models: [] },
+      now: 1_000,
+    });
+    await store.setTaskSourceFolders(
+      projectId,
+      'device-1',
+      [{ path: '/workspace/project', primary: true }],
+      1_500,
+    );
+    const first = await createTask(runnerOne.id, 2_000);
+    const second = await createTask(runnerTwo.id, 2_100);
+
+    const claimedFirst = await store.claimNextRun({
+      projectId,
+      runnerId: runnerOne.id,
+      now: 3_000,
+      leaseMs: 60_000,
+    });
+    expect(claimedFirst?.task_id).toBe(first.task.id);
+    expect(
+      await store.claimNextRun({
+        projectId,
+        runnerId: runnerTwo.id,
+        now: 3_100,
+        leaseMs: 60_000,
+      }),
+    ).toBeNull();
+
+    await store.completeRun(projectId, runnerOne.id, first.run.id, 1, { text: 'done' }, 4_000);
+    const claimedSecond = await store.claimNextRun({
+      projectId,
+      runnerId: runnerTwo.id,
+      now: 4_100,
+      leaseMs: 60_000,
+    });
+    expect(claimedSecond?.task_id).toBe(second.task.id);
   });
 
   it('lists latest runs and filters tasks by stage group', async () => {
@@ -810,7 +934,7 @@ describe('DrizzleTaskStore', () => {
     const first = await createTask(runner.id, 2_000);
     const second = await createTask(runner.id, 2_500);
     await store.claimNextRun({ projectId, runnerId: runner.id, now: 3_000, leaseMs: 60_000 });
-    await store.completeRun(projectId, runner.id, first.run.id, { text: 'done' }, 4_000);
+    await store.completeRun(projectId, runner.id, first.run.id, 1, { text: 'done' }, 4_000);
 
     const latest = await store.listLatestRuns(projectId, [first.task.id, second.task.id]);
     expect(latest).toHaveLength(2);

@@ -46,6 +46,8 @@ export interface RunnerKeyStore {
 
 export interface ActiveTaskRecord {
   runId: string;
+  /** Claim attempt this process is executing; stale attempt reports are rejected. */
+  attempt: number;
   runnerId: string;
   agent: string;
   workspaceDir: string;

@@ -287,12 +287,7 @@
   async function submit(): Promise<void> {
     const trimmed = prompt.trim();
     const files = images.images.map((image) => image.file);
-    if (
-      !selectedRunnerId ||
-      (!trimmed && files.length === 0) ||
-      submitting ||
-      folders.length === 0
-    ) {
+    if (!selectedRunnerId || (!trimmed && files.length === 0) || submitting) {
       return;
     }
     submitting = true;
@@ -325,19 +320,6 @@
 </script>
 
 <div class="flex w-full flex-col gap-3">
-  {#if selectedRunner && folders.length === 0}
-    <div
-      class="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-muted px-3 py-2 text-label text-warning-muted-foreground"
-      role="status"
-    >
-      <FolderPlus class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <span class="min-w-0 flex-1">
-        {canConfigureSourceFolders
-          ? `Add source folders on ${selectedRunner.device_name} before running tasks.`
-          : `Ask a project admin to add source folders on ${selectedRunner.device_name} before running tasks.`}
-      </span>
-    </div>
-  {/if}
   <div class="flex flex-col">
     <div class="flex flex-wrap items-center gap-1 rounded-t-2xl bg-muted px-2 pb-4 pt-1.5">
       <DropdownMenu.Root>
@@ -506,17 +488,17 @@ provon runner start</pre>
       {:else if selectedRunner && canConfigureSourceFolders}
         <button
           type="button"
-          aria-label="Add source folders"
+          aria-label="Add folder"
           class={folderTriggerClass}
           onclick={() => (foldersDialogOpen = true)}
         >
           <FolderPlus class="size-3.5 shrink-0" aria-hidden="true" />
-          <span>Add source folders</span>
+          <span>Add folder</span>
         </button>
       {:else if selectedRunner}
         <span class="inline-flex h-7 items-center gap-1.5 px-2.5 text-label text-muted-foreground">
           <FolderPlus class="size-3.5 shrink-0" aria-hidden="true" />
-          No source folders
+          No folder
         </span>
       {/if}
     </div>
@@ -654,7 +636,7 @@ provon runner start</pre>
                     size="icon-lg"
                     class="shrink-0"
                     aria-label="Dispatch task"
-                    disabled={(!prompt.trim() && images.images.length === 0) || !selectedRunnerId || submitting || folders.length === 0}
+                    disabled={(!prompt.trim() && images.images.length === 0) || !selectedRunnerId || submitting}
                     onclick={() => void submit()}
                   >
                     {#if submitting}

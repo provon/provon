@@ -1006,7 +1006,7 @@ function registerIpc(): void {
     if (!win || win.isDestroyed()) return { ok: false, error: 'Unavailable.' };
     try {
       const result = await dialog.showOpenDialog(win, {
-        title: 'Add source folders',
+        title: 'Add folders',
         buttonLabel: 'Add',
         properties: ['openDirectory', 'multiSelections', 'createDirectory'],
       });

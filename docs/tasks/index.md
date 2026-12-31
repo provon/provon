@@ -1,11 +1,11 @@
 ---
-description: Dispatch work to a coding agent, pick up from a blocker, and review the result in the same task.
+description: Dispatch work to an agent, pick up from a blocker, and review the result in the same task.
 updated: 2026-12-31
 ---
 
 # Tasks
 
-Use **New task** in the sidebar to hand work to a connected coding agent, then open any task from
+Use **New task** in the sidebar to hand work to a connected agent, then open any task from
 the sidebar task list to follow it from assignment through review. A task keeps the request,
 runs, questions, and result together. You or a teammate with project access can open the same
 task to see where the work stands.
@@ -15,8 +15,8 @@ task to see where the work stands.
 1. Connect an agent in [Provon Desktop](../../desktop/README.md) or follow the
    [CLI runner guide](../cli/index.md#task-runner).
 2. Select **New task** in the sidebar, then choose the agent and runner. A project admin can add
-   the source folders on the runner’s machine. The primary folder is the agent’s working
-   directory.
+   working folders on the runner’s machine; the primary folder is the agent’s working directory.
+   Folders are optional: without one, the runner uses a persistent workspace for that task.
 3. Describe the result you want and dispatch the task. The runner must stay online while the
    agent works. Open the task from the sidebar to see its progress or result.
 
@@ -37,12 +37,14 @@ panel when you need the original error.
 - If the agent asks a question, reply with **Answer and continue**.
 - If something outside the task must be fixed first, fix it and then select **Continue task**.
 - When the run finished, choose **Accept** or describe changes to send it back.
-- Only inputs the previous run did not receive are repeated in the next run's prompt.
+- Only inputs the previous run did not receive are repeated in the next run's prompt. When the
+  previous agent session cannot be resumed, the next run receives the full task history instead.
 
 The panel shows the last confirmed progress the runner reported: the new commit when there is one,
-and the local folder changes when the run changed files (including uncommitted work). If neither
-was reported, the panel says so. A task waiting for an offline runner appears in the Inbox with the
-computer to bring back online.
+and the files the run changed (including uncommitted work and files in folders outside Git). If
+neither was reported, the panel says so. Tasks that use the same folder on one computer run one at
+a time. A task waiting for an offline runner appears in the Inbox with the computer to bring back
+online.
 
 Provon carries confirmed progress into the next run when the runtime reported one. It resumes the
 saved session if the agent supports it. If the runner went offline during an external write, verify

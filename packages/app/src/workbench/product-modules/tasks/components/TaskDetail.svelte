@@ -1072,7 +1072,7 @@
               <div class="flex items-start justify-between gap-3">
                 <span class="shrink-0 text-muted-foreground">Folder</span>
                 <span class="min-w-0 truncate text-right text-foreground" title={sourceFolderTitle}>
-                  {primarySourceFolder ? taskSourceFolderLabel(primarySourceFolder.path) : 'No source folders'}
+                  {primarySourceFolder ? taskSourceFolderLabel(primarySourceFolder.path) : 'No folder'}
                   {#if sourceFolders.length > 1}
                     <span class="text-muted-foreground"> +{sourceFolders.length - 1}</span>
                   {/if}

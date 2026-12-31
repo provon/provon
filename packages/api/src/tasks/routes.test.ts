@@ -551,10 +551,11 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     now: number,
   ): Promise<AgentTaskRun | null> {
     const run = await this.getRun(projectId, runId);
-    if (!run || run.runner_id !== runnerId) return null;
+    if (!run || run.runner_id !== runnerId || run.attempts !== attempt) return null;
     if (run.status === 'running') return run;
     if (run.status !== 'dispatched') return null;
     const next = applyAgentTaskRunStart(run, now);
@@ -567,10 +568,11 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     messages: readonly AppendAgentTaskMessageInput[],
   ): Promise<number> {
     const run = await this.getRun(projectId, runId);
-    if (!run || run.runner_id !== runnerId) return 0;
+    if (!run || run.runner_id !== runnerId || run.attempts !== attempt) return 0;
     if (run.status !== 'dispatched' && run.status !== 'running') return 0;
     const existing = this.messages.get(runId) ?? [];
     const seen = new Set(existing.map((message) => message.seq));
@@ -618,10 +620,12 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     result: Record<string, unknown>,
     now: number,
   ): Promise<AgentTaskRun | null> {
     return this.settle(projectId, runnerId, runId, {
+      attempt,
       run: (run) => applyAgentTaskRunComplete(run, now, result),
       taskStage: 'review',
       now,
@@ -632,12 +636,14 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     failureReason: string,
     errorMessage: string,
     now: number,
     checkpoint?: Record<string, unknown>,
   ): Promise<AgentTaskRun | null> {
     return this.settle(projectId, runnerId, runId, {
+      attempt,
       run: (run) => applyAgentTaskRunFailure(run, now, failureReason, errorMessage, checkpoint),
       taskStage: 'needs_input',
       now,
@@ -648,7 +654,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     input: AskAgentTaskQuestionInput,
   ): Promise<{ run: AgentTaskRun; question: AgentTaskQuestion; task: AgentTask } | null> {
     const run = await this.getRun(input.projectId, input.runId);
-    if (!run || run.runner_id !== input.runnerId) return null;
+    if (!run || run.runner_id !== input.runnerId || run.attempts !== input.attempt) return null;
     if (!isAgentTaskActiveRunStatus(run.status)) return null;
     const task = await this.getTask(input.projectId, run.task_id);
     if (!task) return null;
@@ -686,10 +692,12 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     projectId: string,
     runnerId: string,
     runId: string,
+    attempt: number,
     now: number,
     checkpoint?: Record<string, unknown>,
   ): Promise<AgentTaskRun | null> {
     return this.settle(projectId, runnerId, runId, {
+      attempt,
       run: (run) => applyAgentTaskRunCancelAck(run, now, checkpoint),
       taskStage: 'canceled',
       now,
@@ -794,6 +802,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     runnerId: string,
     runId: string,
     transition: {
+      attempt?: number;
       run: (run: AgentTaskRun) => AgentTaskRun;
       taskStage: AgentTask['stage'];
       now: number;
@@ -801,6 +810,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   ): Promise<AgentTaskRun | null> {
     const run = await this.getRun(projectId, runId);
     if (!run || run.runner_id !== runnerId) return null;
+    if (transition.attempt !== undefined && run.attempts !== transition.attempt) return null;
     if (isAgentTaskTerminalRunStatus(run.status)) return run;
     if (!isAgentTaskActiveRunStatus(run.status)) return null;
     const next = transition.run(run);
@@ -924,6 +934,9 @@ const json = (method: string, body: unknown) => ({
   body: JSON.stringify(body),
 });
 
+const runPost = (body: Record<string, unknown> = {}, attempt = 1) =>
+  json('POST', { attempt, ...body });
+
 async function createTask(
   app: ReturnType<typeof createTaskRoutes>,
   runnerId: string,
@@ -948,7 +961,7 @@ async function claimRun(app: ReturnType<typeof createTaskRoutes>, runnerId: stri
 }
 
 describe('agent task routes', () => {
-  it('lets an admin bind source folders for a runner computer and a teammate dispatch without choosing them', async () => {
+  it('lets a teammate dispatch without folders and lets an admin bind folders for later tasks', async () => {
     const store = new MemoryAgentTaskStore();
     const runnerApi = createTaskRoutes({ store, authResolver: resolverFor(runCapabilities) });
     const admin = createTaskRoutes({ store, authResolver: userResolverFor('ADMIN') });
@@ -960,7 +973,11 @@ describe('agent task routes', () => {
       bindings: [],
       can_configure: false,
     });
-    expect((await member.request(`${BASE}/tasks`, json('POST', task))).status).toBe(409);
+    const unfiled = await member.request(`${BASE}/tasks`, json('POST', task));
+    expect(unfiled.status).toBe(201);
+    const unfiledTask = ((await unfiled.json()) as { task: AgentTask }).task;
+    expect(unfiledTask).toMatchObject({ source_folders: [], stage: 'queued' });
+    await member.request(`${BASE}/tasks/${unfiledTask.id}/cancel`, json('POST', {}));
     expect(
       (
         await member.request(
@@ -1144,9 +1161,10 @@ describe('agent task routes', () => {
     const working = await (await app.request(`${BASE}/tasks/${taskView.id}`)).json();
     expect(working).toMatchObject({ task: { stage: 'working' } });
 
-    const started = await app.request(`${BASE}/runners/${runner.id}/runs/${runId}/start`, {
-      method: 'POST',
-    });
+    const started = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${runId}/start`,
+      runPost(),
+    );
     expect(started.status).toBe(200);
     expect(((await started.json()) as { run: AgentTaskRun }).run.status).toBe('running');
 
@@ -1154,6 +1172,7 @@ describe('agent task routes', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        attempt: 1,
         messages: [
           { seq: 1, kind: 'text', payload: { text: 'Working' } },
           { seq: 2, kind: 'result', payload: { text: 'Done' } },
@@ -1166,7 +1185,7 @@ describe('agent task routes', () => {
     const completed = await app.request(`${BASE}/runners/${runner.id}/runs/${runId}/complete`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ result: { agent_session_id: 'sess-9' } }),
+      body: JSON.stringify({ attempt: 1, result: { agent_session_id: 'sess-9' } }),
     });
     expect(completed.status).toBe(200);
     expect(((await completed.json()) as { run: AgentTaskRun }).run).toMatchObject({
@@ -1210,10 +1229,10 @@ describe('agent task routes', () => {
     const { runner } = await registerRunner(app, { session_resume: true });
     const { task } = await createTask(app, runner.id, 'Fix the failing test');
     const firstRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, { method: 'POST' });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
-      json('POST', { result: { text: 'First attempt', agent_session_id: 'sess-1' } }),
+      runPost({ result: { text: 'First attempt', agent_session_id: 'sess-1' } }),
     );
 
     const comment = await member.request(
@@ -1247,12 +1266,10 @@ describe('agent task routes', () => {
 
     const secondRun = (await claimRun(app, runner.id)).runs[0]!;
     expect(secondRun.id).toBe(rejectedTask.latest_run.id);
-    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, {
-      method: 'POST',
-    });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, runPost());
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${secondRun.id}/complete`,
-      json('POST', { result: { text: 'Second attempt' } }),
+      runPost({ result: { text: 'Second attempt' } }),
     );
 
     const accepted = await member.request(
@@ -1573,12 +1590,10 @@ describe('agent task routes', () => {
     const { task } = await createTask(app, runner.id, 'Fix the layout');
     const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const firstRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, {
-      method: 'POST',
-    });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
     const asked = await app.request(
       `${BASE}/runners/${runner.id}/runs/${firstRun.id}/question`,
-      json('POST', { text: 'Which layout?', result: {} }),
+      runPost({ text: 'Which layout?', result: {} }),
     );
     const question = ((await asked.json()) as { question: AgentTaskQuestion }).question;
 
@@ -1621,12 +1636,10 @@ describe('agent task routes', () => {
     );
     expect(memberImage.status).toBe(200);
 
-    await app.request(`${BASE}/runners/${runner.id}/runs/${followUp.id}/start`, {
-      method: 'POST',
-    });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${followUp.id}/start`, runPost());
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${followUp.id}/complete`,
-      json('POST', { result: { text: 'Done' } }),
+      runPost({ result: { text: 'Done' } }),
     );
 
     const changesForm = new FormData();
@@ -1652,12 +1665,10 @@ describe('agent task routes', () => {
     });
 
     const secondRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, {
-      method: 'POST',
-    });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, runPost());
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${secondRun.id}/fail`,
-      json('POST', { failure_reason: 'agent_error', error: 'boom' }),
+      runPost({ failure_reason: 'agent_error', error: 'boom' }),
     );
     const continueForm = new FormData();
     continueForm.append('images', new File([pngBytes], 'context.png', { type: 'image/png' }));
@@ -1680,12 +1691,13 @@ describe('agent task routes', () => {
     const { runner } = await registerRunner(app);
     const { task } = await createTask(app, runner.id, 'Reproduce the timezone failure');
     const firstRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, { method: 'POST' });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
 
     const asked = await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/question`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        attempt: 1,
         text: 'Which timezone should I reproduce with?',
         result: { text: 'Need a decision.' },
       }),
@@ -1761,10 +1773,10 @@ describe('agent task routes', () => {
     const { task } = await createTask(app, runner.id, 'Reproduce the timezone failure');
 
     const firstRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, { method: 'POST' });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
     const autoAsked = await app.request(
       `${BASE}/runners/${runner.id}/runs/${firstRun.id}/question`,
-      json('POST', {
+      runPost({
         text: 'Which timezone should I reproduce with?',
         result: { text: 'Need a decision.' },
       }),
@@ -1796,12 +1808,10 @@ describe('agent task routes', () => {
 
     autoAnswer = false;
     const secondRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, {
-      method: 'POST',
-    });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, runPost());
     const manualAsked = await app.request(
       `${BASE}/runners/${runner.id}/runs/${secondRun.id}/question`,
-      json('POST', {
+      runPost({
         text: 'Which database should I target?',
         result: { text: 'Need a decision.' },
       }),
@@ -1823,10 +1833,10 @@ describe('agent task routes', () => {
     const { runner } = await registerRunner(app);
     const { task } = await createTask(app, runner.id, 'Fix the flaky test');
     const firstRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, { method: 'POST' });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${firstRun.id}/fail`,
-      json('POST', { failure_reason: 'agent_error', error: 'boom' }),
+      runPost({ failure_reason: 'agent_error', error: 'boom' }),
     );
 
     const failed = (await (await app.request(`${BASE}/tasks/${task.id}`)).json()) as {
@@ -1867,12 +1877,12 @@ describe('agent task routes', () => {
     const { task } = await createTask(memberApp, runner.id, 'Open a PR for CSV export');
     const run = (await claimRun(runnerApp, runner.id)).runs[0]!;
     const runPath = `${BASE}/runners/${runner.id}/runs/${run.id}`;
-    await runnerApp.request(`${runPath}/start`, { method: 'POST' });
+    await runnerApp.request(`${runPath}/start`, runPost());
 
     const head = 'b'.repeat(40);
     const failed = await runnerApp.request(
       `${runPath}/fail`,
-      json('POST', {
+      runPost({
         failure_reason: 'git_push_authentication',
         error: 'Git rejected authentication during the last push.',
         result: {
@@ -1905,10 +1915,10 @@ describe('agent task routes', () => {
     const { runner } = await registerRunner(app);
     const { task } = await createTask(app, runner.id, 'Fix session resume');
     const firstRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, { method: 'POST' });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
-      json('POST', { result: { agent_session_id: 'sess-old' } }),
+      runPost({ result: { agent_session_id: 'sess-old' } }),
     );
 
     const changes = await app.request(
@@ -1918,6 +1928,100 @@ describe('agent task routes', () => {
     expect(changes.status).toBe(200);
     const body = (await changes.json()) as { task: { latest_run: AgentTaskRun } };
     expect(body.task.latest_run.resume_agent_session_id).toBeNull();
+  });
+
+  it('rebuilds full history when the next run cannot resume the previous session', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const member = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('MEMBER'),
+      now: () => 10_000,
+    });
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(member, runner.id, 'Write the launch brief');
+    const firstRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
+      runPost({ result: { text: 'Draft ready', agent_session_id: 'sess-old' } }),
+    );
+    await member.request(
+      `${BASE}/tasks/${task.id}/comments`,
+      json('POST', { body: 'Audience: enterprise admins.' }),
+    );
+    const changes = await member.request(
+      `${BASE}/tasks/${task.id}/request-changes`,
+      json('POST', { feedback: 'Add a one-page summary.' }),
+    );
+    expect(changes.status).toBe(200);
+    const latest = ((await changes.json()) as { task: { latest_run: AgentTaskRun } }).task
+      .latest_run;
+    expect(latest.resume_agent_session_id).toBeNull();
+    expect(latest.prompt).toContain('Team comment: Audience: enterprise admins.');
+    expect(latest.prompt).toContain('Requested changes: Add a one-page summary.');
+    expect(latest.prompt).toContain(
+      'The previous agent session did not continue, so the full task history is included above.',
+    );
+  });
+
+  it('rejects runner reports from a superseded attempt', async () => {
+    const store = new MemoryAgentTaskStore();
+    let now = 10_000;
+    await store.setTaskSourceFolders(PROJECT, 'device-1', SOURCE_FOLDERS);
+    const app = createTaskRoutes({
+      authResolver: resolverFor(runCapabilities),
+      store,
+      now: () => now,
+      sleep: async () => undefined,
+    });
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Lease retry task');
+    const firstRun = (await claimRun(app, runner.id)).runs[0]!;
+    expect(firstRun.attempts).toBe(1);
+    now += AGENT_TASK_LEASE_MS + 1;
+    const reclaimed = (await claimRun(app, runner.id)).runs[0]!;
+    expect(reclaimed).toMatchObject({ id: firstRun.id, attempts: 2 });
+
+    const staleStart = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`,
+      runPost({}, 1),
+    );
+    expect(staleStart.status).toBe(409);
+    const staleMessages = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/messages`,
+      runPost({ messages: [{ seq: 1, kind: 'text', payload: { text: 'Late' } }] }, 1),
+    );
+    expect(staleMessages.status).toBe(409);
+    const staleComplete = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
+      runPost({ result: { text: 'Late' } }, 1),
+    );
+    expect(staleComplete.status).toBe(409);
+    const staleFail = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/fail`,
+      runPost({ failure_reason: 'agent_error', error: 'Late' }, 1),
+    );
+    expect(staleFail.status).toBe(409);
+    const staleQuestion = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/question`,
+      runPost({ text: 'Late question?', result: {} }, 1),
+    );
+    expect(staleQuestion.status).toBe(409);
+    expect(store.runs.get(firstRun.id)?.status).toBe('dispatched');
+    expect((await store.getTask(PROJECT, task.id))?.stage).toBe('working');
+
+    const started = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`,
+      runPost({}, 2),
+    );
+    expect(started.status).toBe(200);
+    const completed = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
+      runPost({ result: { text: 'Done' } }, 2),
+    );
+    expect(completed.status).toBe(200);
+    expect((await store.getTask(PROJECT, task.id))?.stage).toBe('review');
   });
 
   it('keeps the session id on cancel-ack and resolves trace subjects by run ownership', async () => {
@@ -1937,10 +2041,10 @@ describe('agent task routes', () => {
     const { runner } = await registerRunner(app, { session_resume: true });
     const { task } = await createTask(app, runner.id, 'Cancel then continue');
     const firstRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, { method: 'POST' });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${firstRun.id}/messages`,
-      json('POST', {
+      runPost({
         messages: [{ seq: 1, kind: 'session', payload: { agent_session_id: 'sess-cancelled' } }],
       }),
     );
@@ -1948,7 +2052,7 @@ describe('agent task routes', () => {
 
     const ack = await app.request(
       `${BASE}/runners/${runner.id}/runs/${firstRun.id}/cancel-ack`,
-      json('POST', { result: { agent_session_id: 'sess-cancelled' } }),
+      runPost({ result: { agent_session_id: 'sess-cancelled' } }),
     );
     expect(ack.status).toBe(200);
     expect(((await ack.json()) as { run: AgentTaskRun }).run).toMatchObject({
@@ -1969,18 +2073,16 @@ describe('agent task routes', () => {
 
     const second = await createTask(app, runner.id, 'Fail without session checkpoint');
     const secondRun = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, {
-      method: 'POST',
-    });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, runPost());
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${secondRun.id}/messages`,
-      json('POST', {
+      runPost({
         messages: [{ seq: 1, kind: 'session', payload: { agent_session_id: 'sess-from-message' } }],
       }),
     );
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${secondRun.id}/fail`,
-      json('POST', { failure_reason: 'agent_error', error: 'agent crashed', result: {} }),
+      runPost({ failure_reason: 'agent_error', error: 'agent crashed', result: {} }),
     );
     expect(store.runs.get(secondRun.id)?.agent_session_id).toBe('sess-from-message');
 
@@ -2020,6 +2122,10 @@ describe('agent task routes', () => {
     const array = await app.request(path, json('POST', []));
     expect(array.status).toBe(400);
     expect(await array.json()).toMatchObject({ error: { code: 'INVALID_REQUEST' } });
+
+    const missingAttempt = await app.request(path, json('POST', {}));
+    expect(missingAttempt.status).toBe(400);
+    expect(await missingAttempt.json()).toMatchObject({ error: { code: 'FIELD_REQUIRED' } });
   });
 
   it('waits on an offline runner and cancels queued and running work appropriately', async () => {
@@ -2051,7 +2157,7 @@ describe('agent task routes', () => {
     ).toBe('working');
     await app.request(
       `${BASE}/runners/${runner.id}/runs/${claimedWaiting[0]!.id}/complete`,
-      json('POST', { result: { text: 'done' } }),
+      runPost({ result: { text: 'done' } }),
     );
 
     const queued = await createTask(app, runner.id, 'queued task');
@@ -2068,7 +2174,7 @@ describe('agent task routes', () => {
 
     const running = await createTask(app, runner.id, 'running task');
     const run = (await claimRun(app, runner.id)).runs[0]!;
-    await app.request(`${BASE}/runners/${runner.id}/runs/${run.id}/start`, { method: 'POST' });
+    await app.request(`${BASE}/runners/${runner.id}/runs/${run.id}/start`, runPost());
     const cancelRunning = await app.request(`${BASE}/tasks/${running.task.id}/cancel`, {
       method: 'POST',
     });
@@ -2089,9 +2195,10 @@ describe('agent task routes', () => {
       next_heartbeat_ms: 15_000,
     });
 
-    const ack = await app.request(`${BASE}/runners/${runner.id}/runs/${run.id}/cancel-ack`, {
-      method: 'POST',
-    });
+    const ack = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${run.id}/cancel-ack`,
+      runPost(),
+    );
     expect(((await ack.json()) as { run: AgentTaskRun }).run.status).toBe('cancelled');
     expect(
       (

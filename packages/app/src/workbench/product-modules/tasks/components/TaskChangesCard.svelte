@@ -25,13 +25,32 @@
   );
   const title = $derived(
     singleFile
-      ? `Edited ${basename(singleFile.path)}`
-      : `Edited ${changes.total} ${changes.total === 1 ? 'file' : 'files'}`,
+      ? `Changed ${basename(singleFile.path)}`
+      : `Changed ${changes.total} ${changes.total === 1 ? 'file' : 'files'}`,
+  );
+  const hasLineCounts = $derived(files.some((file) => file.status === undefined));
+  const totalSize = $derived(
+    files.reduce((sum, file) => sum + (typeof file.size === 'number' ? file.size : 0), 0),
   );
 
   function basename(path: string): string {
     const parts = path.split('/');
     return parts[parts.length - 1] || path;
+  }
+
+  function statusLabel(status: 'added' | 'modified' | 'deleted'): string {
+    if (status === 'added') return 'Added';
+    if (status === 'deleted') return 'Removed';
+    return 'Modified';
+  }
+
+  function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round((bytes / 1024) * 10) / 10} KB`;
+    if (bytes < 1024 * 1024 * 1024) {
+      return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
+    }
+    return `${Math.round((bytes / (1024 * 1024 * 1024)) * 10) / 10} GB`;
   }
 
   function openReview(index: number): void {
@@ -40,8 +59,13 @@
   }
 </script>
 
-{#snippet counts(value: { added: number; deleted: number; binary?: boolean; oversized?: boolean })}
-  {#if value.binary}
+{#snippet counts(value: { added: number; deleted: number; binary?: boolean; oversized?: boolean; status?: 'added' | 'modified' | 'deleted'; size?: number })}
+  {#if value.status}
+    <span class="text-caption text-muted-foreground">{statusLabel(value.status)}</span>
+    {#if typeof value.size === 'number'}
+      <span class="font-mono text-caption text-muted-foreground tabular-nums">{formatFileSize(value.size)}</span>
+    {/if}
+  {:else if value.binary}
     <span class="text-caption text-muted-foreground">binary</span>
   {:else if value.oversized}
     <span class="text-caption text-muted-foreground">too large</span>
@@ -69,13 +93,19 @@
   <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
   <span class="min-w-0 flex-1 truncate text-label font-medium text-foreground">{title}</span>
   <span class="inline-flex shrink-0 items-center gap-1.5">
-    {@render counts(
-      singleFile ?? {
-        added: changes.added,
-        deleted: changes.deleted,
-        oversized: files.every((file) => file.oversized === true),
-      },
-    )}
+    {#if singleFile?.status}
+      {@render counts(singleFile)}
+    {:else if hasLineCounts}
+      {@render counts(
+        singleFile ?? {
+          added: changes.added,
+          deleted: changes.deleted,
+          oversized: files.every((file) => file.oversized === true),
+        },
+      )}
+    {:else if totalSize > 0}
+      <span class="font-mono text-caption text-muted-foreground tabular-nums">{formatFileSize(totalSize)}</span>
+    {/if}
   </span>
 {/snippet}
 

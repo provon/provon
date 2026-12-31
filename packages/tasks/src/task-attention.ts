@@ -31,10 +31,9 @@ export function taskRunProgress(
   const changes = parseTaskChanges(result['changes']);
   if (changes && changes.total > 0) {
     const files = `${changes.total} ${changes.total === 1 ? 'file' : 'files'}`;
-    progress.push({
-      label: 'changes',
-      value: `${files} (+${changes.added} -${changes.deleted})`,
-    });
+    const totals =
+      changes.added > 0 || changes.deleted > 0 ? ` (+${changes.added} -${changes.deleted})` : '';
+    progress.push({ label: 'changes', value: `${files}${totals}` });
   }
   return progress;
 }
@@ -145,9 +144,9 @@ export function deriveTaskAttention(input: {
         ...shared,
         id: run.id,
         kind: 'unblock',
-        headline: 'Make the source folder available to continue',
+        headline: 'Make the folder available to continue',
         guidance:
-          "The runner could not open the task's source folder. Restore it on the runner, then continue the task.",
+          "The runner could not open the task's folder. Restore it on the runner, then continue the task.",
       };
     case 'lease_expired':
     case 'delivery_lost':

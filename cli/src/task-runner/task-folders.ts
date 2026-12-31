@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { realpath, stat } from 'node:fs/promises';
+import { mkdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -36,6 +36,11 @@ export interface ResolvedTaskSourceFolders {
   folders: TaskSourceFolder[];
 }
 
+/** Per-task folder a runner uses when the project binds no folder to this computer. */
+export function taskWorkspaceDir(tasksDir: string, taskId: string): string {
+  return resolve(tasksDir, 'workspaces', taskId);
+}
+
 /** Expand a leading `~` against the runner's home directory. */
 function expandHome(path: string, env: NodeJS.ProcessEnv): string {
   if (path !== '~' && !path.startsWith('~/') && !path.startsWith('~\\')) return path;
@@ -44,35 +49,43 @@ function expandHome(path: string, env: NodeJS.ProcessEnv): string {
 }
 
 /**
- * Resolve the folders a task is bound to on this computer. Every folder must
- * exist as a directory; the primary folder becomes the agent's working
- * directory. Paths must be absolute so a task never resolves somewhere
- * unexpected relative to the runner's state directory.
+ * Resolve the folders a task is bound to on this computer. A task without
+ * folders runs in a persistent runner-managed workspace for that task, so
+ * non-code tasks work without a project folder. Bound folders must exist as
+ * directories and be absolute; the primary folder becomes the agent's working
+ * directory.
  */
 export async function resolveTaskSourceFolders(input: {
   folders: readonly TaskSourceFolder[];
   env: NodeJS.ProcessEnv;
+  fallbackDir?: string;
 }): Promise<ResolvedTaskSourceFolders> {
-  if (input.folders.length === 0 || input.folders.length > MAX_TASK_SOURCE_FOLDERS) {
-    throw new Error('This task has no valid source folders.');
+  if (input.folders.length === 0) {
+    if (!input.fallbackDir) throw new Error('This task has no working folder.');
+    const workspace = resolve(input.fallbackDir);
+    await mkdirFolder(workspace);
+    return { primaryDir: workspace, folders: [] };
+  }
+  if (input.folders.length > MAX_TASK_SOURCE_FOLDERS) {
+    throw new Error('This task has too many folders.');
   }
   if (!primaryTaskSourceFolder(input.folders)) {
-    throw new Error('This task has no primary source folder.');
+    throw new Error('This task has no primary folder.');
   }
   const folders: TaskSourceFolder[] = [];
   for (const folder of input.folders) {
     const path = expandHome(folder.path.trim(), input.env);
     if (!isAbsolute(path)) {
-      throw new Error(`Source folder ${folder.path} must be an absolute path on this computer.`);
+      throw new Error(`Folder ${folder.path} must be an absolute path on this computer.`);
     }
     let info;
     try {
       info = await stat(path);
     } catch {
-      throw new Error(`Source folder ${folder.path} is not available on this computer.`);
+      throw new Error(`Folder ${folder.path} is not available on this computer.`);
     }
     if (!info.isDirectory()) {
-      throw new Error(`Source folder ${folder.path} is not a directory.`);
+      throw new Error(`Folder ${folder.path} is not a directory.`);
     }
     folders.push({ path, primary: folder.primary });
   }
@@ -80,6 +93,10 @@ export async function resolveTaskSourceFolders(input: {
     primaryDir: folders.find((folder) => folder.primary)?.path ?? folders[0]!.path,
     folders,
   };
+}
+
+async function mkdirFolder(path: string): Promise<void> {
+  await mkdir(path, { recursive: true, mode: 0o700 });
 }
 
 /**

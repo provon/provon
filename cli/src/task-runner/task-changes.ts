@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { delimiter, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { TaskChangedFile, TaskChanges } from '@provon/tasks/tasks';
 import { taskProcessEnv } from './task-folders.js';
@@ -11,6 +11,9 @@ const GIT_TIMEOUT_MS = 30_000;
 const MAX_CHANGED_FILES = 200;
 const MAX_FILE_DIFF_BYTES = 48 * 1024;
 const MAX_TOTAL_DIFF_BYTES = 160 * 1024;
+const MAX_FOLDER_SCAN_FILES = 10_000;
+const MAX_FOLDER_SCAN_DEPTH = 12;
+const IGNORED_FOLDER_NAMES = new Set(['.git', 'node_modules']);
 
 interface NumstatEntry {
   path: string;
@@ -18,16 +21,32 @@ interface NumstatEntry {
   deleted: number | null;
 }
 
-/** A private working-tree snapshot whose objects live outside the user's repo. */
-export interface TaskWorkspaceSnapshot {
-  /** Tree object SHA of the full working tree (tracked, untracked, and ignored-excluded). */
-  tree: string;
-  /** Git environment that can read this snapshot's objects plus the repository's. */
-  env: NodeJS.ProcessEnv;
-  /** Private object directory holding this snapshot's blobs and trees. */
-  objectsDir: string;
-  cleanup: () => Promise<void>;
+interface FolderFileState {
+  size: number;
+  mtimeMs: number;
 }
+
+/**
+ * A private working-tree snapshot whose objects live outside the user's repo,
+ * or a plain file listing when the folder is not a Git work tree.
+ */
+export type TaskWorkspaceSnapshot =
+  | {
+      kind: 'git';
+      /** Tree object SHA of the full working tree (tracked, untracked, and ignored-excluded). */
+      tree: string;
+      /** Git environment that can read this snapshot's objects plus the repository's. */
+      env: NodeJS.ProcessEnv;
+      /** Private object directory holding this snapshot's blobs and trees. */
+      objectsDir: string;
+      cleanup: () => Promise<void>;
+    }
+  | {
+      kind: 'files';
+      directory: string;
+      files: Map<string, FolderFileState>;
+      cleanup: () => Promise<void>;
+    };
 
 function parseNumstat(output: string): NumstatEntry[] {
   const entries: NumstatEntry[] = [];
@@ -72,11 +91,13 @@ function gitRunner(directory: string, env: NodeJS.ProcessEnv) {
   };
 }
 
+type GitTaskWorkspaceSnapshot = Extract<TaskWorkspaceSnapshot, { kind: 'git' }>;
+
 async function createSnapshot(input: {
   directory: string;
   env: NodeJS.ProcessEnv;
   alternateObjectsDirs?: readonly string[];
-}): Promise<TaskWorkspaceSnapshot> {
+}): Promise<GitTaskWorkspaceSnapshot> {
   const env = gitBaseEnv(input.env);
   const git = gitRunner(input.directory, env);
   const [indexPath, objectsPath] = await Promise.all([
@@ -103,6 +124,7 @@ async function createSnapshot(input: {
     const tree = (await snapshotGit(['write-tree'])).trim();
     if (!tree) throw new Error('git write-tree returned no tree');
     return {
+      kind: 'git',
       tree,
       env: snapshotEnv,
       objectsDir,
@@ -114,10 +136,72 @@ async function createSnapshot(input: {
   }
 }
 
+async function scanFolder(directory: string): Promise<Map<string, FolderFileState>> {
+  const files = new Map<string, FolderFileState>();
+  async function walk(current: string, depth: number): Promise<void> {
+    if (depth > MAX_FOLDER_SCAN_DEPTH || files.size >= MAX_FOLDER_SCAN_FILES) return;
+    let entries;
+    try {
+      entries = await readdir(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (files.size >= MAX_FOLDER_SCAN_FILES) return;
+      if (IGNORED_FOLDER_NAMES.has(entry.name)) continue;
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full, depth + 1);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      try {
+        const info = await lstat(full);
+        files.set(relative(directory, full).split('\\').join('/'), {
+          size: info.size,
+          mtimeMs: info.mtimeMs,
+        });
+      } catch {
+        // The file changed or vanished while scanning; the next scan sees it.
+      }
+    }
+  }
+  await walk(directory, 0);
+  return files;
+}
+
+function diffFolderSnapshots(
+  before: ReadonlyMap<string, FolderFileState>,
+  after: ReadonlyMap<string, FolderFileState>,
+): Omit<TaskChanges, 'cwd'> | undefined {
+  const changed: { path: string; status: 'added' | 'modified' | 'deleted'; size?: number }[] = [];
+  for (const path of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+    const prior = before.get(path);
+    const next = after.get(path);
+    if (!prior && next) {
+      changed.push({ path, status: 'added', size: next.size });
+    } else if (prior && !next) {
+      changed.push({ path, status: 'deleted' });
+    } else if (prior && next && (prior.size !== next.size || prior.mtimeMs !== next.mtimeMs)) {
+      changed.push({ path, status: 'modified', size: next.size });
+    }
+  }
+  if (changed.length === 0) return undefined;
+  const files: TaskChangedFile[] = changed.slice(0, MAX_CHANGED_FILES).map((entry) => ({
+    path: entry.path,
+    added: 0,
+    deleted: 0,
+    status: entry.status,
+    ...(entry.size !== undefined ? { size: entry.size } : {}),
+  }));
+  return { files, total: changed.length, added: 0, deleted: 0 };
+}
+
 /**
- * Captures the working tree as it is before an agent runs. The snapshot uses a
- * private index and object directory with the repository's objects as an
- * alternate, so it never writes to the user's index or object database.
+ * Captures the working tree as it is before an agent runs. A Git work tree is
+ * snapshotted through a private index and object directory (never touching the
+ * user's index or object database); any other folder is recorded as a plain
+ * file listing so document, image and video tasks report their files too.
  */
 export async function captureTaskWorkspaceSnapshot(input: {
   directory: string;
@@ -126,7 +210,17 @@ export async function captureTaskWorkspaceSnapshot(input: {
   try {
     return await createSnapshot(input);
   } catch {
-    return null;
+    try {
+      const directory = resolve(input.directory);
+      return {
+        kind: 'files',
+        directory,
+        files: await scanFolder(directory),
+        cleanup: async () => undefined,
+      };
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -270,9 +364,14 @@ export async function collectTaskChanges(input: {
   baseline?: TaskWorkspaceSnapshot | null;
   baseCommit?: string;
 }): Promise<TaskChanges | undefined> {
+  if (input.baseline?.kind === 'files') {
+    const after = await scanFolder(input.baseline.directory);
+    const changes = diffFolderSnapshots(input.baseline.files, after);
+    return changes ? { cwd: input.baseline.directory, ...changes } : undefined;
+  }
   const baseEnv = gitBaseEnv(input.env);
-  if (input.baseline) {
-    let after: TaskWorkspaceSnapshot | null = null;
+  if (input.baseline?.kind === 'git') {
+    let after: GitTaskWorkspaceSnapshot | null = null;
     try {
       after = await createSnapshot({
         directory: input.directory,

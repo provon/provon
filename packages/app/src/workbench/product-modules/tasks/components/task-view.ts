@@ -102,7 +102,7 @@ export function isTerminalAgentTaskRunStatus(status: AgentTaskRunStatus): boolea
 const AGENT_TASK_FAILURE_LABELS: Readonly<Record<string, string>> = {
   lease_expired: 'The task lease expired before the runner finished',
   delivery_lost: 'The runner never received this run',
-  source_folder_unavailable: 'Source folder is unavailable on this computer',
+  source_folder_unavailable: 'Folder is unavailable on this computer',
   plugin_config_failed: 'Could not prepare the agent plugin',
   spawn_failed: 'Could not start the agent',
   agent_error: 'The agent reported an error',

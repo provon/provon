@@ -138,6 +138,30 @@ describe('task deliverables', () => {
     ).toBeNull();
     expect(parseTaskChanges(null)).toBeNull();
   });
+
+  it('keeps file-level changes recorded without line diffs', () => {
+    expect(
+      parseTaskChanges({
+        cwd: '/tmp/workspace',
+        files: [
+          { path: 'brief.md', added: 0, deleted: 0, status: 'added', size: 2048 },
+          { path: 'cover.png', added: 0, deleted: 0, status: 'modified', size: 4096 },
+          { path: 'old.txt', added: 0, deleted: 0, status: 'deleted' },
+        ],
+        total: 3,
+      }),
+    ).toEqual({
+      cwd: '/tmp/workspace',
+      files: [
+        { path: 'brief.md', added: 0, deleted: 0, status: 'added', size: 2048 },
+        { path: 'cover.png', added: 0, deleted: 0, status: 'modified', size: 4096 },
+        { path: 'old.txt', added: 0, deleted: 0, status: 'deleted' },
+      ],
+      total: 3,
+      added: 0,
+      deleted: 0,
+    });
+  });
 });
 
 describe('task runner liveness', () => {
@@ -358,6 +382,18 @@ describe('task stage transitions', () => {
         '- Team answer: UTC+8',
         '- Requested changes: Add a regression test.',
       ].join('\n'),
+    );
+  });
+
+  it('states when a continuation could not reuse the previous agent session', () => {
+    const prompt = buildAgentTaskRunPrompt({
+      prompt: 'Write the brief',
+      comments: [],
+      questions: [],
+      continuation: { kind: 'follow_up', progress: [], contextRestarted: true },
+    });
+    expect(prompt).toContain(
+      'The previous agent session did not continue, so the full task history is included above.',
     );
   });
 

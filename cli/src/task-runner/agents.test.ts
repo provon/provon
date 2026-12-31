@@ -94,7 +94,7 @@ describe('buildTaskPrompt', () => {
     ).toBe('Second?');
   });
 
-  it('lists the bound source folders and marks the primary working directory', () => {
+  it('lists the bound working folders and marks the primary working directory', () => {
     const prompt = buildTaskPrompt({
       prompt: 'Do it',
       contextRefs: [],
@@ -103,10 +103,22 @@ describe('buildTaskPrompt', () => {
         { path: '/workspace/dun-1', primary: false },
       ],
     });
-    expect(prompt).toContain('Source folders on this computer:');
+    expect(prompt).toContain('Working folders on this computer:');
     expect(prompt).toContain('- /workspace/project (primary working directory)');
     expect(prompt).toContain('- /workspace/dun-1');
     expect(prompt).toContain('Do it');
+  });
+
+  it('names the runner-managed working folder when the task has no folders', () => {
+    const prompt = buildTaskPrompt({
+      prompt: 'Write a brief',
+      contextRefs: [],
+      sourceFolders: [],
+      workingDir: '/runner/tasks/workspaces/attk_1',
+    });
+    expect(prompt).toContain('Working folder on this computer:');
+    expect(prompt).toContain('- /runner/tasks/workspaces/attk_1 (task workspace)');
+    expect(prompt).toContain('Write a brief');
   });
 
   it('lists local image attachments so the agent can open them', () => {

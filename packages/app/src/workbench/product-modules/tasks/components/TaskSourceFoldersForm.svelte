@@ -108,7 +108,7 @@
 </script>
 
 <div class="flex flex-col gap-3">
-  <span class="text-body font-medium text-foreground">Source folders</span>
+  <span class="text-body font-medium text-foreground">Working folders</span>
 
   <div class="overflow-hidden rounded-lg border border-border bg-card">
     {#each folders as folder, index (folder.path)}
